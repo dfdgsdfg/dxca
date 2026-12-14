@@ -10,6 +10,7 @@ This file provides orientation for agents working in **dxca** — a Wine-hosted 
 | `agents/rules/build.rules.md` | Driving builds — uv Python contract, build-dir naming contract, `install_name` fixup, ABI lockstep, Wine staging pitfalls. |
 | `agents/rules/environment_variables.rules.md` | Any `DXCA_*` runtime knob (must match `specs/configuration/`). |
 | `agents/rules/realtime_audio_correctness.rules.md` | Mixer, ring, cursor, epoch reclamation, or CoreAudio `AUHAL` changes — offline PCM oracle, RT-safety audit, TLA+ binding. |
+| `agents/rules/debug_rea.rules.md` | Target Windows audio binary inspection (`audioprobe` Tier-1 PE audit and `rea` Tier-2 rules). |
 | `agents/rules/documentation*.rules.md` | Writing specs, gap trackers, ADR logs, or rules (`agents/rules/` and `specs/` are English-only). |
 | `agents/rules/git.rules.md` | Commit message format and commit-body vs `specs/**/log.md` ADR boundary. |
 | `specs/index.md`, `specs/gap.md` | Full specification map and active implementation/evidence gap status. |

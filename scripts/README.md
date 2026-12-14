@@ -13,3 +13,4 @@ Repository automation scripts executed via `scripts/run_python.sh` (uv-owned Pyt
 | `scripts/check/audit_rt_symbols.py` | Audits compiled RT DSP targets via `nm -u` for forbidden malloc/lock/ObjC/stdio symbols. |
 | `scripts/check/audit_winedxca_install_names.py` | Verifies `winedxca.so` `otool -L` dylib dependencies once unixlib targets exist. |
 | `scripts/check/verify_tla.sh` | Verifies TLA+ inventory parity and runs TLC on safety and counterexample configs. |
+| `agents/skills/audioprobe/scripts/probe_pe_audio.py` | Tier-1 PE32/PE32+ audio import, string, GUID, and COM vtable probe (`dxca-audioprobe-pe-spec`). |

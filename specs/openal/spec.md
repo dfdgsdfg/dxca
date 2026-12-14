@@ -47,7 +47,19 @@ sequenceDiagram
 
 ### Replacing Creative `OpenAL32.dll` / `wrap_oal.dll`
 
-In X-Ray 1.6 (*S.T.A.L.K.E.R.: Call of Pripyat*), the engine probes `ALC_ENUMERATE_ALL_EXT`, opens the preferred device, requests `ALC_EXT_EFX` (`ALC_MAX_AUXILIARY_SENDS`), and runs streaming OGG voices across 32 simultaneous `snd_targets`. Providing `dxca`'s `openal32.dll` directly eliminates the legacy `wrap_oal.dll -> dsound.dll -> mmdevapi -> winecoreaudio.drv` double-emulation path.
+In X-Ray 1.6 (*S.T.A.L.K.E.R.: Call of Pripyat*), the engine probes `ALC_ENUMERATION_EXT` / `ALC_ENUMERATE_ALL_EXT`, opens the preferred device, requests `ALC_EXT_EFX` (`ALC_MAX_AUXILIARY_SENDS`), and runs streaming OGG voices across 32 simultaneous `snd_targets`. Providing `dxca`'s `openal32.dll` directly eliminates the legacy `wrap_oal.dll -> dsound.dll -> mmdevapi -> winecoreaudio.drv` double-emulation path.
+
+### Phase 1 CoP Verified Symbol Matrix (Tier-1 Audit)
+
+Observed via `audioprobe` (`probe_pe_audio.py scan-audio`) on `xrSound.dll` (PE32 `i386`, SHA-256 `b310487636a7a4b5d8b013131e13fd5d56adde709e5a0ad604e4bbf4b54ebf43`):
+
+| Category | Observed Symbols / Strings |
+|---|---|
+| `OpenAL32.dll` `al*` IAT imports (21) | `alBufferData`, `alDeleteBuffers`, `alDeleteSources`, `alGenBuffers`, `alGenSources`, `alGetError`, `alGetProcAddress`, `alGetSourcei`, `alGetString`, `alIsExtensionPresent`, `alIsSource`, `alListener3f`, `alListenerf`, `alListenerfv`, `alSource3f`, `alSourcePlay`, `alSourceQueueBuffers`, `alSourceStop`, `alSourceUnqueueBuffers`, `alSourcef`, `alSourcei` |
+| `OpenAL32.dll` `alc*` IAT imports (9) | `alcCloseDevice`, `alcCreateContext`, `alcDestroyContext`, `alcGetError`, `alcGetIntegerv`, `alcGetString`, `alcIsExtensionPresent`, `alcMakeContextCurrent`, `alcOpenDevice` |
+| X-Ray compatibility IAT import (1) | `?pLog@@3P6AXPAD@ZA` (optional X-Ray log callback pointer exported by X-Ray's bundled `OpenAL32.dll`; MUST be exported on 32-bit `openal32.dll` so `xrSound.dll` resolves its import table at load time) |
+| Extension & EAX probes | `ALC_ENUMERATION_EXT`, `ALC_EXT_EFX`, `EAX` / `EAX2`–`EAX5`, `EAXGet`, `EAXSet`, `EAX_RAM`, `Generic Software`, `Generic Hardware` |
+| `xrEngine.exe` `WINMM.dll` imports | `mmioAscend`, `mmioClose`, `mmioDescend`, `mmioOpenA`, `mmioRead`, `mmioSeek`, `timeGetTime` (confirms all game audio routes through `xrSound.dll` -> `OpenAL32.dll`) |
 
 ### Capture Flow (`ALC_EXT_CAPTURE`)
 

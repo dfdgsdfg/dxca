@@ -123,6 +123,14 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
       suite: 'audit',
     )
     test(
+      'dxca-audioprobe-pe-spec',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_probe_pe_audio.py'),
+      ],
+      suite: 'audit',
+    )
+    test(
       'dxca-rt-symbols-audit',
       python3,
       args: [
