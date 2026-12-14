@@ -1,0 +1,8 @@
+build/
+build-*/
+subprojects/
+*.generated.h
+*.generated.hpp
+*.generated.c
+*.generated.cpp
+*.inc.hpp

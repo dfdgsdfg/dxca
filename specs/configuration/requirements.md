@@ -1,0 +1,33 @@
+---
+type: "Spec Requirements"
+title: "Configuration Requirements"
+description: "Runtime configuration (dxca.conf), DXCA_* environment variable precedence, per-app profiles, and cold POD config snapshot contracts."
+tags: [specs, configuration, requirements]
+---
+
+# Configuration Requirements
+
+Defines configuration parsing, precedence, and cold bridge delivery for `dxca`.
+
+## 1. Sources & Precedence
+
+**R-CFG-1.1** Runtime settings MUST resolve deterministically in descending precedence:
+
+1. Explicit `DXCA_*` environment variables.
+2. Matching per-executable profile section (`[app:<exe_basename>]`, case-insensitive) in `dxca.conf`.
+3. `[default]` / top-level keys in `dxca.conf`.
+4. Compiled defaults.
+
+**R-CFG-1.2** `dxca.conf` discovery MUST check `DXCA_CONFIG` (when set), then `<app_dir>/dxca.conf`, then `<user_config>/dxca/dxca.conf`, failing silently to defaults if no file exists unless `DXCA_CONFIG` points to a missing explicit path (which logs a warning).
+
+## 2. Cold POD Snapshot & Validation
+
+**R-CFG-2.1** Configuration MUST be parsed once at PE/Unix bridge initialization into a fixed-layout POD `DxcaRuntimeConfig` struct and passed cold across `wine_unix_call`. Hot audio loops MUST NOT re-parse files or call `getenv`.
+
+**R-CFG-2.2** Out-of-range numeric values (e.g., `DXCA_PERIOD_FRAMES` outside `64..2048`, `DXCA_MAX_VOICES` outside `16..512`, invalid `DXCA_SAMPLE_RATE`) MUST clamp or fall back to safe defaults with a single diagnostic warning, never crashing or causing divide-by-zero in the DSP engine.
+
+**R-CFG-2.3** Audio capture and MIDI knobs (`DXCA_CAPTURE` defaulting to `silence`, `DXCA_MIDI_SYNTH` defaulting to `1`, and `DXCA_SOUNDFONT_PATH` optional DLS/SF2 path) MUST resolve cold into `DxcaRuntimeConfig` with the same precedence rules (`R-CFG-1.1`).
+
+## 3. Diagnostic Knobs
+
+**R-CFG-3.1** Diagnostic outputs (`DXCA_LOG_LEVEL`, `DXCA_LOG_PATH`, `DXCA_METRICS`, `DXCA_TAP_WAV_PATH`) MUST default to minimal/off (`err`, no WAV capture, zero runtime overhead) and MUST NEVER write files directly from the `AUHAL` RT IOProc.

@@ -1,0 +1,35 @@
+# Meson build directories (build/, build-x86_64-builtin/, build-arm64-builtin/, ...).
+build/
+build-*/
+builddir/
+meson-logs/
+meson-private/
+compile_commands.json
+
+# Compiled objects and binaries.
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.lib
+*.pdb
+
+# OS / IDE / Python / scratch artifacts.
+.DS_Store
+.idea/
+.vscode/
+.cache/
+.venv/
+tmp/
+traces/
+experiments/output/*
+!experiments/output/.gitkeep
+**/__pycache__
+*.log
+
+# Local session implementation plans must stay untracked.
+specs/**/plan.md
+specs/*.plan.md

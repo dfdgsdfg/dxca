@@ -1,0 +1,56 @@
+option(
+  'build_tests',
+  type: 'boolean',
+  value: true,
+  description: 'Build native unit and bootstrap smoke tests.',
+)
+
+option(
+  'dxca_werror',
+  type: 'boolean',
+  value: true,
+  description: 'Treat compiler warnings as errors in dxca targets (does not apply to subprojects).',
+)
+
+option(
+  'dxca_libcpp_hardening',
+  type: 'combo',
+  choices: ['auto', 'none', 'fast', 'extensive', 'debug'],
+  value: 'auto',
+  description: 'libc++ hardening mode. auto enables extensive in debug and native non-cross test builds; none in release/cross builds until perf-qualified.',
+)
+
+option(
+  'wine_builtin_dll',
+  type: 'boolean',
+  value: true,
+  description: 'Postprocess PE DLLs (openal32.dll, dsound.dll, winedxca.dll) as Wine builtin modules.',
+)
+
+option(
+  'wine_build_path',
+  type: 'string',
+  value: '',
+  description: 'Path to a Wine build tree providing winebuild and builtin import libraries.',
+)
+
+option(
+  'wine_install_path',
+  type: 'string',
+  value: '',
+  description: 'Path to a Wine install tree providing winebuild/runtime libs for builtin modules.',
+)
+
+option(
+  'wine_unix_link_stubs',
+  type: 'boolean',
+  value: false,
+  description: 'Link winedxca.so against TAPI stubs without a local Wine runtime tree.',
+)
+
+option(
+  'dxca_rt_alloc_guard',
+  type: 'feature',
+  value: 'auto',
+  description: 'Compile the CoreAudio RT IOProc heap-allocation guard. auto = enabled in buildtype=debug only.',
+)

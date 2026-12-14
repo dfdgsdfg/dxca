@@ -1,0 +1,64 @@
+---
+type: "Spec Index"
+title: "Specifications Index"
+description: "Entry point for durable dxca specifications."
+tags: [specs, index]
+---
+
+# Specifications Index
+
+Entry point for durable **dxca** specifications. Use [README](README.md) for terminology and concept mapping, [gap](gap.md) for active implementation gaps, and [log](log.md) for root specification decisions.
+
+## Root Documents
+
+- [README](README.md) - terminology, `dxmt9` concept mapping, and API layering.
+- [Gap index](gap.md) - root rollup for domain-owned implementation and evidence gaps.
+- [Spec log](log.md) - root spec-tree maintenance decisions.
+
+## Gap Documents
+
+- [architecture/gap](architecture/gap.md) - 4-binary split, unified IR, 3-plane shared transport, and ARM64/WoW64 gaps.
+- [bridge/gap](bridge/gap.md) - `winedxca` codegen, ABI-hash handshake, WoW64 low-4GB pools, and doorbell gaps.
+- [backend/gap](backend/gap.md) - CoreAudio `AUHAL`, dynamic device hot-switch, hard-RT mixer, resampler, 3D/HRTF, and EFX/EAX gaps.
+- [openal/gap](openal/gap.md) - `openal32.dll` OpenAL 1.1, streaming queue, EFX, capture, and CoP qualification gaps.
+- [dsound/gap](dsound/gap.md) - `dsound.dll` COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, EAX 1–5, and capture gaps.
+- [wasapi/gap](wasapi/gap.md) - `mmdevapi.dll` WASAPI shared-mode ring, `IAudioClock`, hot-switch, and capture gaps.
+- [xaudio2/gap](xaudio2/gap.md) - `xaudio2_7`/`2_9` and `x3daudio1_7` COM, voice graph, callbacks, and reverb gaps.
+- [winmm/gap](winmm/gap.md) - `winmm` `waveOut` delegation and native `DLSSynth` MIDI offload gaps.
+- [configuration/gap](configuration/gap.md) - `dxca.conf`, `DXCA_*` env precedence, per-app profiles, and cold POD config gaps.
+- [deploy/gap](deploy/gap.md) - builtin/app-local staging, ARM64/Rosetta manifests, and `install_name` audit gaps.
+- [tests/gap](tests/gap.md) - offline PCM oracle tests, Wine `dsound` conformance runner, and wild qualification gaps.
+- [verification/gap](verification/gap.md) - TLA+ formal models (`ring`, `cursor`, `epoch`) and RT alloc/lock audit gaps.
+- [benchmarks/gap](benchmarks/gap.md) - `dxca-bench` DSP CPU budget, bridge op-count budget, and CoP A/B qualification gaps.
+
+## Domain Logs
+
+- [architecture/log](architecture/log.md) - architecture ADR log.
+- [bridge/log](bridge/log.md) - bridge ADR log.
+- [backend/log](backend/log.md) - CoreAudio & DSP backend ADR log.
+- [openal/log](openal/log.md) - OpenAL frontend ADR log.
+- [dsound/log](dsound/log.md) - DirectSound frontend ADR log.
+- [wasapi/log](wasapi/log.md) - WASAPI frontend ADR log.
+- [xaudio2/log](xaudio2/log.md) - XAudio2 frontend ADR log.
+- [winmm/log](winmm/log.md) - WinMM audio & MIDI ADR log.
+- [configuration/log](configuration/log.md) - configuration ADR log.
+- [deploy/log](deploy/log.md) - deployment ADR log.
+- [tests/log](tests/log.md) - testing ADR log.
+- [verification/log](verification/log.md) - formal verification & RT-audit ADR log.
+- [benchmarks/log](benchmarks/log.md) - benchmark & regression policy ADR log.
+
+## Topics
+
+- architecture: [requirements](architecture/requirements.md), [spec](architecture/spec.md) - 4-binary split, unified IR, 3-plane transport, WoW64/ARM64 readiness (`R-ARCH-*`).
+- bridge: [requirements](bridge/requirements.md), [spec](bridge/spec.md) - `wine_unix_call` dispatch, ABI lockstep, shared rings/pools/tables (`R-BRG-*`).
+- backend: [requirements](backend/requirements.md), [spec](backend/spec.md) - CoreAudio `AUHAL`, hard-RT IOProc, epoch reclamation, unified DSP (`R-BACK-*`).
+- openal: [requirements](openal/requirements.md), [spec](openal/spec.md) - OpenAL 1.1 + `ALC_EXT_EFX` + Phase 1 CoP target (`R-OAL-*`).
+- dsound: [requirements](dsound/requirements.md), [spec](dsound/spec.md) - DirectSound 8 COM, circular buffers, DS3D, EAX 1.0–5.0 (`R-DS-*`).
+- wasapi: [requirements](wasapi/requirements.md), [spec](wasapi/spec.md) - `mmdevapi.dll` WASAPI shared-mode ring, `IAudioClock`, hot-switch (`R-WASAPI-*`).
+- xaudio2: [requirements](xaudio2/requirements.md), [spec](xaudio2/spec.md) - `xaudio2_7`/`2_9` & `x3daudio1_7` voice graph offload (`R-XA2-*`).
+- winmm: [requirements](winmm/requirements.md), [spec](winmm/spec.md) - `waveOut` delegation via WASAPI and `DLSSynth` MIDI (`R-WINMM-*`).
+- configuration: [requirements](configuration/requirements.md), [spec](configuration/spec.md) - `dxca.conf`, `DXCA_*` precedence, cold POD snapshot (`R-CFG-*`).
+- deploy: [requirements](deploy/requirements.md), [spec](deploy/spec.md) - Wine builtin/app-local staging, Rosetta & ARM64 Wine, `install_name` (`R-DEPLOY-*`).
+- tests: [requirements](tests/requirements.md), [spec](tests/spec.md) - deterministic offline PCM oracle, Wine conformance, wild runs (`R-TEST-*`).
+- verification: [requirements](verification/requirements.md), [spec](verification/spec.md) - TLA+ models and RT-safety alloc/lock/ObjC audits (`R-VERIF-*`).
+- benchmarks: [requirements](benchmarks/requirements.md), [spec](benchmarks/spec.md) - DSP CPU budget, zero-syscall polling budget, CoP A/B gates (`R-BENCH-*`).

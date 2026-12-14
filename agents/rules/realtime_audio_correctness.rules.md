@@ -1,0 +1,23 @@
+---
+description: Verification and correctness discipline for real-time audio DSP, lock-free shared rings, cursors, and CoreAudio AUHAL
+paths:
+  - "src/**/*"
+  - "tests/**/*"
+  - "specs/verification/**/*"
+  - "specs/backend/**/*"
+globs: "{src,tests}/**/*.{h,hpp,c,cpp,mm}"
+alwaysApply: false
+---
+
+# Real-Time Audio Correctness
+
+Changes to `SharedControlRing`, `SharedPcmPool`, `SharedCursorTable`, epoch reclamation, DSP mixing/resampling, or CoreAudio `AUHAL` lifecycle **MUST** satisfy all four layers below rather than relying on wild game audio listening alone:
+
+1. **Deterministic offline PCM oracle (`renderBlock`):**
+   Every DSP transform (format conversion, resampler, 3D attenuation/Doppler, EFX/EAX reverb, limiter, circular stream wrap) **MUST** run through a pure CPU `renderBlock()` path with no CoreAudio hardware dependency, verified in `tests/native/` via RMS, peak, SNR, and frequency/phase assertions.
+2. **Hard-RT IOProc safety audit:**
+   The `AUHAL` render callback and its transitive DSP callees **MUST** pass allocation/lock/ObjC symbol audits and debug `dxca_rt_alloc_guard` checks (zero `malloc`/`free`, zero blocking locks, zero `objc_msgSend`, zero syscalls).
+3. **Epoch-waterline lifetime safety:**
+   Unix control threads **MUST NOT** free or reuse PCM slabs, voice descriptors, or effect buffers while `currentRetiredEpoch > completedRenderEpoch`.
+4. **Formal model binding (`specs/verification/`):**
+   Concurrency protocol changes to `SharedControlRing`, `SharedCursorTable`, or epoch reclamation **MUST** stay bound to the corresponding TLA+ models (`safety`, `liveness`, and negative-control mutation configs).

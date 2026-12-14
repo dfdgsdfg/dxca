@@ -1,0 +1,69 @@
+# AGENTS.md
+
+This file provides orientation for agents working in **dxca** — a Wine-hosted Windows audio (`OpenAL32.dll`, `dsound.dll`, plus specified Phase 3–4 `mmdevapi.dll` WASAPI, `xaudio2_7/9`, and `DLSSynth` MIDI) to macOS native CoreAudio (`AUHAL`) translation layer. **Initial implementation focuses on Phase 1 (`openal32.dll` + bridge + `AUHAL`).**
+
+## Read These First
+
+| Rule / Spec | When It Applies |
+|---|---|
+| `agents/rules/codebase_conventions.rules.md` | Any C/C++/ObjC++/Meson change — PE/Unix/CoreAudio boundary, hard-RT IOProc rules, formatting, clean-room LGPL-2.1-or-later policy. |
+| `agents/rules/build.rules.md` | Driving builds — uv Python contract, build-dir naming contract, `install_name` fixup, ABI lockstep, Wine staging pitfalls. |
+| `agents/rules/environment_variables.rules.md` | Any `DXCA_*` runtime knob (must match `specs/configuration/`). |
+| `agents/rules/realtime_audio_correctness.rules.md` | Mixer, ring, cursor, epoch reclamation, or CoreAudio `AUHAL` changes — offline PCM oracle, RT-safety audit, TLA+ binding. |
+| `agents/rules/documentation*.rules.md` | Writing specs, gap trackers, ADR logs, or rules (`agents/rules/` and `specs/` are English-only). |
+| `agents/rules/git.rules.md` | Commit message format and commit-body vs `specs/**/log.md` ADR boundary. |
+| `specs/index.md`, `specs/gap.md` | Full specification map and active implementation/evidence gap status. |
+
+## Architecture
+
+dxca uses a **four-binary runtime split** across the Wine PE/Unix boundary:
+
+| Binary | Kind | Role |
+|---|---|---|
+| `openal32.dll` | PE DLL | **Phase 1 focus:** OpenAL 1.1 + `ALC_EXT_EFX` + capture + extensions. Validates API calls and records state/commands; never calls CoreAudio. |
+| `dsound.dll` | PE DLL | **Phase 2:** DirectSound 8 COM surface (`IDirectSound8`, `IDirectSoundBuffer8`, DS3D, `IDirectSoundNotify`, EAX `IKsPropertySet`, capture). Owns COM refcounts, `HRESULT` parity, and circular `Lock`/`Unlock` views. |
+| `mmdevapi.dll` | PE DLL | **Phase 3 (spec'd):** WASAPI shared-mode ring, `IAudioClock`, capture, and hot-switch endpoint (covers `winmm waveOut` and middleware). |
+| `xaudio2_7/9.dll` + MIDI | PE DLLs / drv | **Phase 4 (spec'd):** XAudio2 2.7/2.9 + `x3daudio1_7` + isolated `DLSSynth` MIDI bridge. |
+| `winedxca.dll` | PE DLL | Shared PE bridge for all dxca frontends. Dispatches `dxcac_*` ops over `wine_unix_call` and maps shared memory. |
+| `winedxca.so` | Wine unixlib (Mach-O) | Host Unix provider (`x86_64` for Rosetta Wine, `arm64` for ARM64 Wine). Owns unified DSP IR (`Voice`/`Buffer`/`Bus`/`Effect`), lock-free mixer, and CoreAudio `AUHAL`. |
+
+**Hot-path transport (three shared-memory planes):**
+1. `SharedControlRing` — lock-free POD command packets from PE to Unix with conditional doorbell wake.
+2. `SharedPcmPool` — low-4GB WoW64-safe shared PCM buffer backing (`alBufferData` and `IDirectSoundBuffer::Lock`/`Unlock`).
+3. `SharedCursorTable` — lock-free atomic telemetry updated by the `AUHAL` IOProc (`completedRenderEpoch`, `playByteOffset`, `writeSafeByteOffset`, `buffersProcessed`, `voiceState`) for zero-syscall `GetCurrentPosition` and `alGetSourcei`.
+
+**Hard boundaries:**
+- **PE code never calls CoreAudio, AudioToolbox, Foundation, or macOS APIs.**
+- **Cross-boundary records are pointer-free, little-endian, fixed-width POD**, safe for 32-bit WoW64 (`i686` PE -> 64-bit `x86_64` or `arm64` unixlib) and `ARM64EC`.
+- **The CoreAudio `AUHAL` IOProc is hard real-time:** zero heap allocation/free, zero blocking locks, zero Objective-C messaging, zero syscalls, zero PE memory waits.
+- **Resource reclamation is epoch-waterline gated:** Unix never frees PCM slabs or voice slots until `completedRenderEpoch` passes their retirement epoch.
+
+### Generated Bridge (Planned)
+
+Once `include/dxca/audio_c.h` and its bridge codegen exist, PE<->Unix dispatch tables will be Meson-generated and protected by `DXCA_WINEDXCA_CALL_ABI_HASH`. Never hand-edit `*.generated.{h,cpp}` files; edit the schema/header/generator and rebuild both PE and Unix build dirs in lockstep.
+
+## Build & Test
+
+Toolchain is **Meson + Ninja, C++23 / C17**. Python tooling runs exclusively through `scripts/run_python.sh` (uv-owned `.venv`, pinned by `.python-version` and `uv.lock`).
+
+| Dir | Cross/Native File | Produces |
+|---|---|---|
+| `build/` | native host | Native unit/DSP/spec tests — fastest inner loop. |
+| `build-x86_64-builtin/` | `cross/x86_64-macos.ini` | `winedxca.so` unixlib for Rosetta `x86_64` Wine. |
+| `build-arm64-builtin/` | `cross/arm64-macos.ini` | `winedxca.so` unixlib for native `arm64` Wine (`WoW64`/`FEX`). |
+| `build-win32-x86-builtin/` | `cross/i686-windows.ini` | 32-bit WoW64 builtin PE DLLs. |
+| `build-win32-x64-builtin/` | `cross/x86_64-windows.ini` | 64-bit builtin PE DLLs. |
+| `build-win32-arm64ec/` | `cross/arm64ec-windows.ini` | ARM64EC PE DLLs for `arm64` Wine + FEX. |
+| `build-win32-arm64/` | `cross/aarch64-windows.ini` | Native ARM64 PE DLLs. |
+
+```sh
+meson setup build
+meson compile -C build
+meson test -C build --print-errorlogs
+```
+
+## License & Oracle Policy
+
+`dxca` is strictly **LGPL-2.1-or-later clean-room**:
+- Wine's `dlls/dsound/tests/*` and OpenAL 1.1 / EFX specifications are **behavioral oracles only**.
+- **Never copy** GPL or unattributed third-party source code from Wine (`dlls/dsound`, `dlls/openal32`, `dlls/winecoreaudio.drv`) or OpenAL Soft into `dxca`.

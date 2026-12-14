@@ -1,0 +1,19 @@
+[tools]
+uv = "0.12.5"
+
+[tasks."python:sync"]
+description = "Sync uv's project environment from the committed lockfile"
+run = "uv sync --locked --managed-python"
+
+[tasks."python:check"]
+description = "Verify the pinned Python/uv environment contract"
+depends = ["python:sync"]
+run = "uv lock --check && scripts/run_python.sh scripts/check/audit_python_environment.py"
+
+[tasks."lint:specs"]
+description = "Run durable specs structure, frontmatter, link, and index audit"
+run = "scripts/run_python.sh scripts/check/audit_specs_hygiene.py --strict-gaps"
+
+[tasks."lint:format-diff"]
+description = "Check formatting of modified C/C++/ObjC++ lines against .clang-format"
+run = "git clang-format --diff -- include src tests"

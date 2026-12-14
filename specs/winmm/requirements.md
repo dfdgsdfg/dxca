@@ -1,0 +1,26 @@
+---
+type: "Spec Requirements"
+title: "WinMM Audio & MIDI Requirements"
+description: "Boundary contracts for winmm waveOut delegation via WASAPI and native macOS DLSSynth midiOut offload (Phase 4)."
+tags: [specs, winmm, requirements]
+---
+
+# WinMM Audio & MIDI Requirements
+
+Defines how `dxca` handles legacy `winmm` audio (`waveOut`) and MIDI (`midiOut`) without replacing non-audio `winmm.dll` subsystems.
+
+## 1. Non-Audio `winmm.dll` Boundary & `waveOut` Delegation
+
+**R-WINMM-1.1** `dxca` MUST NOT replace the full `winmm.dll` PE binary or reimplement non-audio WinMM subsystems (`timeGetTime`, `timeSetEvent`, `joyGetPosEx`, MCI video/CD-audio).
+
+**R-WINMM-1.2** Legacy `waveOut*` audio playback (`waveOutOpen`, `waveOutPrepareHeader`, `waveOutUnprepareHeader`, `waveOutWrite`, `waveOutPause`, `waveOutRestart`, `waveOutReset`, `waveOutGetPosition`, `waveOutSetVolume`, `waveOutClose`) MUST benefit automatically through Wine's `winmm` -> `mmdevapi` (`specs/wasapi/`) path once Phase 3 WASAPI is active.
+
+**R-WINMM-1.3** The `winmm` -> WASAPI delegation MUST preserve `WOM_DONE` callback/event notification ordering and monotonic `MMTIME` sample/byte positions across `waveOutPause`/`waveOutRestart`/`waveOutReset`.
+
+## 2. Native macOS `DLSSynth` MIDI Offload (`midiOut*`)
+
+**R-WINMM-2.1** When `DXCA_MIDI_SYNTH=1` (Phase 4), `dxca` MUST provide a Wine MIDI driver / unixlib bridge covering `midiOutGetNumDevs`, `midiOutGetDevCapsA/W`, `midiOutOpen`, `midiOutShortMsg`, `midiOutPrepareHeader`, `midiOutUnprepareHeader`, `midiOutLongMsg`, `midiOutReset`, `midiOutSetVolume`, and `midiOutClose`, translating messages (`NOTE_ON`, `NOTE_OFF`, `PROGRAM_CHANGE`, `CONTROL_CHANGE`, `PITCH_BEND`, `MIM_LONGDATA` SysEx subset) into macOS `AudioToolbox` `kAudioUnitSubType_DLSSynth` (`MusicDeviceMIDIEvent` / `MusicDeviceSysEx`).
+
+**R-WINMM-2.2** MIDI synthesis MUST support Apple's built-in macOS General MIDI DLS bank out of the box and MAY load an explicit SoundFont/DLS file when `DXCA_SOUNDFONT_PATH` is set.
+
+**R-WINMM-2.3** `kAudioUnitSubType_DLSSynth` rendering MUST execute in an isolated CoreAudio / Unix audio graph so MIDI synthesis never allocates inside or blocks the primary `OpenAL32`/`dsound` `AUHAL` mixer IOProc.
