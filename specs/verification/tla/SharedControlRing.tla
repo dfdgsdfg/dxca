@@ -1,0 +1,100 @@
+------------------------- MODULE SharedControlRing -------------------------
+EXTENDS Naturals
+
+CONSTANTS Capacity, MaxOps, AllowUnsafeSleep
+
+VARIABLES writePos, readPos, doorbell, prodPc, consPc
+
+vars == <<writePos, readPos, doorbell, prodPc, consPc>>
+
+TypeOK ==
+  /\ writePos \in 0..MaxOps
+  /\ readPos \in 0..MaxOps
+  /\ doorbell \in {"Idle", "Awake", "Sleeping"}
+  /\ prodPc \in {"Ready", "CheckDoorbell"}
+  /\ consPc \in {"Running", "SetSleep", "Recheck", "Asleep"}
+
+Init ==
+  /\ writePos = 0
+  /\ readPos = 0
+  /\ doorbell = "Idle"
+  /\ prodPc = "Ready"
+  /\ consPc = "Running"
+
+ProdWrite ==
+  /\ prodPc = "Ready"
+  /\ writePos < MaxOps
+  /\ (writePos - readPos) < Capacity
+  /\ writePos' = writePos + 1
+  /\ prodPc' = "CheckDoorbell"
+  /\ UNCHANGED <<readPos, doorbell, consPc>>
+
+ProdCheckDoorbell ==
+  /\ prodPc = "CheckDoorbell"
+  /\ doorbell' = IF doorbell = "Sleeping" THEN "Awake" ELSE doorbell
+  /\ prodPc' = "Ready"
+  /\ UNCHANGED <<writePos, readPos, consPc>>
+
+ConsConsume ==
+  /\ consPc = "Running"
+  /\ writePos > readPos
+  /\ readPos' = readPos + 1
+  /\ UNCHANGED <<writePos, doorbell, prodPc, consPc>>
+
+ConsTrySleep ==
+  /\ consPc = "Running"
+  /\ writePos = readPos
+  /\ consPc' = "SetSleep"
+  /\ UNCHANGED <<writePos, readPos, doorbell, prodPc>>
+
+ConsSetSleep ==
+  /\ consPc = "SetSleep"
+  /\ doorbell' = "Sleeping"
+  /\ consPc' = IF AllowUnsafeSleep THEN "Asleep" ELSE "Recheck"
+  /\ UNCHANGED <<writePos, readPos, prodPc>>
+
+ConsRecheck ==
+  /\ consPc = "Recheck"
+  /\ IF writePos > readPos
+       THEN /\ doorbell' = "Awake"
+            /\ consPc' = "Running"
+       ELSE /\ doorbell' = doorbell
+            /\ consPc' = "Asleep"
+  /\ UNCHANGED <<writePos, readPos, prodPc>>
+
+ConsWake ==
+  /\ consPc = "Asleep"
+  /\ doorbell = "Awake"
+  /\ consPc' = "Running"
+  /\ doorbell' = "Idle"
+  /\ UNCHANGED <<writePos, readPos, prodPc>>
+
+Done ==
+  /\ writePos = MaxOps
+  /\ readPos = MaxOps
+  /\ prodPc = "Ready"
+  /\ consPc = "Asleep"
+  /\ UNCHANGED vars
+
+Next ==
+  \/ ProdWrite
+  \/ ProdCheckDoorbell
+  \/ ConsConsume
+  \/ ConsTrySleep
+  \/ ConsSetSleep
+  \/ ConsRecheck
+  \/ ConsWake
+  \/ Done
+
+Spec == Init /\ [][Next]_vars
+
+HeadTailBounded ==
+  /\ readPos <= writePos
+  /\ (writePos - readPos) <= Capacity
+
+NoSlotOverwrite == (writePos - readPos) <= Capacity
+
+NoLostWakeup ==
+  ~(consPc = "Asleep" /\ prodPc = "Ready" /\ writePos > readPos /\ doorbell = "Sleeping")
+
+=============================================================================

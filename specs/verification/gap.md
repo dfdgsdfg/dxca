@@ -11,5 +11,5 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| TLA+ ring, cursor & epoch models | `R-VERIF-1.1` | not started | `.tla` specs, `.cfg` models, negative controls, and `verify_tla.sh` missing. |
-| RT symbol & alloc-guard audits | `R-VERIF-2.1`–`2.2` | not started | Callgraph/symbol audit script and `dxca_rt_alloc_guard` hook missing. |
+| TLA+ ring, cursor & epoch models | `R-VERIF-1.1` | partial | `SharedControlRing` and `AudioEpochLifetime` TLA+ + `verify_tla.sh` added; cursor model missing. |
+| RT symbol & alloc-guard audits | `R-VERIF-2.1`–`2.2` | partial | `audit_rt_symbols.py` and `dxca_rt_guard` pass on stub; full `AUHAL`/DSP targets missing. |

@@ -35,11 +35,20 @@ endif
 
 dxca_libcpp_hardening_args = []
 if dxca_hardening_mode == 'fast'
-  dxca_libcpp_hardening_args = ['-U_LIBCPP_HARDENING_MODE', '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST']
+  dxca_libcpp_hardening_args = [
+    '-U_LIBCPP_HARDENING_MODE',
+    '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST',
+  ]
 elif dxca_hardening_mode == 'extensive'
-  dxca_libcpp_hardening_args = ['-U_LIBCPP_HARDENING_MODE', '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE']
+  dxca_libcpp_hardening_args = [
+    '-U_LIBCPP_HARDENING_MODE',
+    '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_EXTENSIVE',
+  ]
 elif dxca_hardening_mode == 'debug'
-  dxca_libcpp_hardening_args = ['-U_LIBCPP_HARDENING_MODE', '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG']
+  dxca_libcpp_hardening_args = [
+    '-U_LIBCPP_HARDENING_MODE',
+    '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG',
+  ]
 endif
 
 if dxca_libcpp_hardening_args.length() > 0
@@ -47,21 +56,92 @@ if dxca_libcpp_hardening_args.length() > 0
 endif
 
 dxca_inc = include_directories('include')
+dxca_bridge_gen_inc = include_directories('.')
 
 python3 = find_program(
   join_paths(meson.project_source_root(), 'scripts', 'run_python.sh'),
   required: true,
 )
 
-if host_machine.system() == 'darwin' and not meson.is_cross_build() and get_option('build_tests')
-  test(
-    'dxca-specs-hygiene-audit',
+dxca_bridge_codegen = custom_target(
+  'dxca_wine_bridge_codegen',
+  input: files('include/dxca/shared_planes.h', 'include/dxca/audio_c.h'),
+  output: [
+    'dxca_bridge_ops.generated.h',
+    'dxca_bridge_table.generated.h',
+  ],
+  command: [
     python3,
-    args: [
-      join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_specs_hygiene.py'),
-      '--strict-gaps',
-    ],
-    suite: 'audit',
+    files('scripts/codegen/gen_wine_bridge.py'),
+    '--schema-header', '@INPUT0@',
+    '--schema-header', '@INPUT1@',
+    '--ops-header', '@OUTPUT0@',
+    '--table-header', '@OUTPUT1@',
+  ],
+  depend_files: files('scripts/codegen/gen_wine_bridge.py'),
+)
+
+if host_machine.system() == 'darwin' and not meson.is_cross_build()
+  dxca_dsp_rt_lib = static_library(
+    'dxca_dsp_rt',
+    files('src/dxca/dsp/rt_kernel_stub.cpp'),
+    include_directories: [dxca_inc, include_directories('src')],
+    cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
-  subdir('tests/native')
+
+  dxca_rt_guard_lib = static_library(
+    'dxca_rt_guard',
+    files('src/dxca/rt_guard.cpp'),
+    include_directories: [dxca_inc],
+    cpp_args: ['-DDXCA_RT_ALLOC_GUARD=1', '-fno-exceptions', '-fno-rtti'],
+  )
+
+  if get_option('build_tests')
+    test(
+      'dxca-specs-hygiene-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_specs_hygiene.py'),
+        '--strict-gaps',
+      ],
+      suite: 'audit',
+    )
+    test(
+      'dxca-code-style-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_code_style.py'),
+      ],
+      suite: 'audit',
+    )
+    test(
+      'dxca-pe-boundary-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_pe_boundary.py'),
+      ],
+      suite: 'audit',
+    )
+    test(
+      'dxca-rt-symbols-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_rt_symbols.py'),
+        '--target',
+        dxca_dsp_rt_lib.full_path(),
+      ],
+      depends: [dxca_dsp_rt_lib],
+      suite: 'audit',
+    )
+    test(
+      'dxca-tla-inventory-audit',
+      find_program('bash'),
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'verify_tla.sh'),
+        '--inventory-only',
+      ],
+      suite: 'verification',
+    )
+    subdir('tests/native')
+  endif
 endif

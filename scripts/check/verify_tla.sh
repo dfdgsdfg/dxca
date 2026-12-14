@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+tla_dir="$repo_root/specs/verification/tla"
+tlc_workers="${DXCA_TLC_WORKERS:-auto}"
+
+inventory_only=0
+skip_if_missing=0
+for arg in "$@"; do
+  case "$arg" in
+    --inventory-only) inventory_only=1 ;;
+    --skip-if-missing) skip_if_missing=1 ;;
+    *)
+      echo "usage: $0 [--inventory-only] [--skip-if-missing]" >&2
+      exit 2
+      ;;
+  esac
+done
+
+normal_models=(
+  SharedControlRing
+  AudioEpochLifetime
+)
+
+counterexample_models=(
+  "SharedControlRing|.lost-wakeup.counterexample|Invariant NoLostWakeup is violated"
+  "AudioEpochLifetime|.early-reclaim.counterexample|Invariant NoUseAfterFree is violated"
+)
+
+expected_normal_count=2
+expected_counterexample_count=2
+expected_cfg_count=$((expected_normal_count + expected_counterexample_count))
+
+if (( ${#normal_models[@]} != expected_normal_count )); then
+  echo "TLA normal_models inventory drifted" >&2
+  exit 1
+fi
+if (( ${#counterexample_models[@]} != expected_counterexample_count )); then
+  echo "TLA counterexample_models inventory drifted" >&2
+  exit 1
+fi
+
+inventory_dir="$(mktemp -d)"
+trap 'rm -rf "$inventory_dir"' EXIT
+
+expected_cfgs="$inventory_dir/expected.cfgs"
+actual_cfgs="$inventory_dir/actual.cfgs"
+{
+  for model in "${normal_models[@]}"; do
+    printf '%s\n' "$model.cfg"
+    if [[ ! -f "$tla_dir/$model.tla" || ! -f "$tla_dir/$model.cfg" ]]; then
+      echo "missing safety TLA model/cfg pair: $model" >&2
+      exit 1
+    fi
+  done
+  for row in "${counterexample_models[@]}"; do
+    model="${row%%|*}"
+    rest="${row#*|}"
+    suffix="${rest%%|*}"
+    printf '%s\n' "$model$suffix.cfg"
+    if [[ ! -f "$tla_dir/$model.tla" || ! -f "$tla_dir/$model$suffix.cfg" ]]; then
+      echo "missing counterexample TLA model/cfg pair: $model$suffix" >&2
+      exit 1
+    fi
+  done
+} | sort >"$expected_cfgs"
+
+find "$tla_dir" -maxdepth 1 -type f -name '*.cfg' -exec basename {} \; | sort >"$actual_cfgs"
+
+if ! diff -u "$expected_cfgs" "$actual_cfgs" >&2; then
+  echo "TLA configuration inventory drift detected in $tla_dir" >&2
+  exit 1
+fi
+
+actual_cfg_count=$(wc -l <"$actual_cfgs" | tr -d '[:space:]')
+if (( actual_cfg_count != expected_cfg_count )); then
+  echo "TLA cfg count mismatch: expected $expected_cfg_count, found $actual_cfg_count" >&2
+  exit 1
+fi
+
+if (( inventory_only )); then
+  echo "TLA inventory audit ok: ${expected_normal_count} safety + ${expected_counterexample_count} counterexamples verified"
+  exit 0
+fi
+
+if command -v tlc >/dev/null 2>&1; then
+  tlc_cmd=(tlc)
+elif [[ -n "${TLA2TOOLS_JAR:-}" && -f "${TLA2TOOLS_JAR}" ]]; then
+  tlc_cmd=(java -cp "$TLA2TOOLS_JAR" tlc2.TLC)
+elif (( skip_if_missing )); then
+  echo "tlc / TLA2TOOLS_JAR unavailable; skipping TLC execution"
+  exit 77
+else
+  jar_path="$inventory_dir/tla2tools.jar"
+  curl -fsSL -o "$jar_path" \
+    https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+  tlc_cmd=(java -cp "$jar_path" tlc2.TLC)
+fi
+
+for model in "${normal_models[@]}"; do
+  metadir="$inventory_dir/meta_$model"
+  mkdir -p "$metadir"
+  echo "=== $model.tla ==="
+  "${tlc_cmd[@]}" -workers "$tlc_workers" -metadir "$metadir" \
+    -config "$tla_dir/$model.cfg" "$tla_dir/$model.tla"
+done
+
+for row in "${counterexample_models[@]}"; do
+  model="${row%%|*}"
+  rest="${row#*|}"
+  suffix="${rest%%|*}"
+  expected="${rest#*|}"
+  metadir="$inventory_dir/meta_${model}${suffix}"
+  mkdir -p "$metadir"
+  log_file="$metadir/tlc.log"
+  set +e
+  "${tlc_cmd[@]}" -workers "$tlc_workers" -metadir "$metadir" \
+    -config "$tla_dir/$model$suffix.cfg" "$tla_dir/$model.tla" >"$log_file" 2>&1
+  status=$?
+  set -e
+  if [[ "$status" -eq 0 ]] || ! grep -Eq "$expected" "$log_file"; then
+    cat "$log_file" >&2
+    echo "counterexample $model$suffix failed to trigger expected error: $expected" >&2
+    exit 1
+  fi
+  echo "=== $model$suffix.cfg (expected counterexample triggered) ==="
+done
+
+echo "TLA+ verification ok: ${expected_normal_count} safety + ${expected_counterexample_count} counterexamples passed"
