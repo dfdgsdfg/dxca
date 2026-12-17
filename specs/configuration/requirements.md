@@ -28,6 +28,8 @@ Defines configuration parsing, precedence, and cold bridge delivery for `dxca`.
 
 **R-CFG-2.3** Audio capture and MIDI knobs (`DXCA_CAPTURE` defaulting to `silence`, `DXCA_MIDI_SYNTH` defaulting to `1`, and `DXCA_SOUNDFONT_PATH` optional DLS/SF2 path) MUST resolve cold into `DxcaRuntimeConfig` with the same precedence rules (`R-CFG-1.1`).
 
+**R-CFG-2.4** `DXCA_ASYNC_SUBMIT` (`0` | `1`, default `1`) MUST resolve cold into `DxcaRuntimeConfig` with the same precedence rules (`R-CFG-1.1`). Invalid values MUST fall back to `1` and log a single diagnostic warning.
+
 ## 3. Diagnostic Knobs
 
 **R-CFG-3.1** Diagnostic outputs (`DXCA_LOG_LEVEL`, `DXCA_LOG_PATH`, `DXCA_METRICS`, `DXCA_TAP_WAV_PATH`) MUST default to minimal/off (`err`, no WAV capture, zero runtime overhead) and MUST NEVER write files directly from the `AUHAL` RT IOProc.

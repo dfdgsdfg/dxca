@@ -41,6 +41,7 @@ sequenceDiagram
 1. **WoW64 Low-4GB Guarantee (`R-BRG-2.3`):** On 32-bit `i686` games running under Rosetta `x86_64` Wine or native `arm64` Wine + `FEX`, PE addresses are 32-bit. `winedxca.dll` and `winedxca.so` reference PCM buffers strictly by `(slabId, byteOffset, byteLength)` so neither side exchanges raw pointers across the boundary.
 2. **Copy-Once TOCTOU Validation (`R-BRG-3.1`):** Because PE can mutate shared memory concurrently, the Unix control thread copies each ring packet into local stack/slot storage once, checks all bounds and enum ranges, and only then updates IR state.
 3. **Single Bridge for Dual Frontends:** Sharing one `winedxca.dll`/`winedxca.so` pair prevents duplicate `AUHAL` instances when a title loads both `dsound.dll` and `openal32.dll` (for example, legacy Creative wrappers or mixed middleware).
+4. **Caller Isolation & Submission Policy (`R-BRG-3.4`):** Commands split into two classes — idempotent/coalesceable parameter updates (latest-value-wins under ring pressure, tracked via `control_ring_coalesced`) and ordered/structural commands that must never be dropped. Because the non-RT Unix control thread drains `SharedControlRing` independently of `AUHAL` render periods, `DXCA_ASYNC_SUBMIT=1` (default) keeps callers non-blocking under normal load and limits extreme structural saturation to bounded control-thread backpressure (`control_ring_stalls`), whereas `DXCA_ASYNC_SUBMIT=0` forces per-command synchronous flush for A/B debugging.
 
 ## Failure Policy
 
@@ -53,5 +54,5 @@ sequenceDiagram
 |---|---|
 | `R-BRG-1.1`–`1.2` | Codegen build check + ABI mismatch negative test |
 | `R-BRG-2.1`–`2.4` | `static_assert` layout tests across `i686`/`x86_64`/`arm64ec`/`aarch64` + `SharedCaptureRing` wrap tests |
-| `R-BRG-3.1`–`3.3` | Fuzz/bounds unit test on `SharedControlRing` + TLA+ ring/doorbell model |
+| `R-BRG-3.1`–`3.4` | Fuzz/bounds unit test on `SharedControlRing`, coalescing, zero-drop backpressure, `DXCA_ASYNC_SUBMIT=0` sync-flush tests, and TLA+ ring/doorbell model |
 | `R-BRG-4.1` | Repeated attach/detach lifecycle test + Wine process-exit check |

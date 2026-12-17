@@ -12,6 +12,7 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | Variable | Type / Range | Default | Owner | Purpose |
 |---|---|---|---|---|
 | `DXCA_CONFIG` | file path | auto-search | `specs/configuration/` | Override path to `dxca.conf`. |
+| `DXCA_ASYNC_SUBMIT` | `0` \| `1` | `1` | `specs/bridge/` | Enable default-on non-blocking PE->Unix control-ring submission (`0` forces per-command sync flush for A/B debugging). |
 | `DXCA_PERIOD_FRAMES` | `64..2048` | `256` | `specs/backend/` | Requested CoreAudio `AUHAL` IO buffer frame count. |
 | `DXCA_SAMPLE_RATE` | `0` (host) or `44100..192000` | `0` | `specs/backend/` | Mixer output sample rate (`0` = follow host device nominal rate). |
 | `DXCA_RESAMPLER` | `linear` \| `cubic` \| `sinc` | `cubic` | `specs/backend/` | Pitch/sample-rate interpolation filter quality. |

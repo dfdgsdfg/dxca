@@ -20,6 +20,8 @@ tags: [specs, benchmarks, spec]
 | `cursor_atomic_polls` | PE `SharedCursorTable` reader | Scales linearly with app polling |
 | `bridge_unix_calls` | `winedxca.dll` | `0` growth during steady-state cursor polling |
 | `doorbell_wakes` | `winedxca.dll` | Triggered only on idle->active ring transitions |
+| `control_ring_stalls` | `winedxca.dll` | `0` during steady-state playback under `DXCA_ASYNC_SUBMIT=1` |
+| `control_ring_coalesced` | `winedxca.dll` | Informational count of coalesced idempotent parameter updates |
 
 ## ABBA Wild Qualification Protocol
 

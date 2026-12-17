@@ -16,6 +16,8 @@ const DxcaCounterDesc kDxcaCounterTable[] = {
     DXCA_COUNTER_ENTRY(epoch_reclaimed_slabs),
     DXCA_COUNTER_ENTRY(capture_overruns),
     DXCA_COUNTER_ENTRY(render_block_ns_max),
+    DXCA_COUNTER_ENTRY(control_ring_stalls),
+    DXCA_COUNTER_ENTRY(control_ring_coalesced),
 };
 
 #undef DXCA_COUNTER_ENTRY

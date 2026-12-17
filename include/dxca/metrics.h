@@ -15,6 +15,8 @@ typedef struct DxcaMetricsCounters {
   uint64_t epoch_reclaimed_slabs;
   uint64_t capture_overruns;
   uint64_t render_block_ns_max;
+  uint64_t control_ring_stalls;
+  uint64_t control_ring_coalesced;
 } DxcaMetricsCounters;
 
 typedef struct DxcaCounterDesc {

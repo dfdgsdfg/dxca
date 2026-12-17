@@ -33,6 +33,8 @@ Defines contracts for `winedxca.dll` and `winedxca.so` crossing the Wine PE/Unix
 
 **R-BRG-3.3** Oversized cold uploads exceeding `SharedControlRing` / `SharedPcmPool` inline limits MUST fall back cleanly to bounded synchronous `wine_unix_call` transfer without dropping audio data.
 
+**R-BRG-3.4** With `DXCA_ASYNC_SUBMIT=1` (default), PE producers MUST NOT block caller threads on `AUHAL` render periods: cursor and status queries read `SharedCursorTable` lock-free, resource destruction delegates asynchronously to Unix epoch reclamation, idempotent parameter updates (e.g., source/listener position, velocity, gain, pitch) MAY coalesce latest-value-wins (`control_ring_coalesced`), and ordered/structural commands (e.g., `Play`/`Stop`, buffer queue/upload, object lifecycle) MUST NOT be silently dropped — on `SharedControlRing` saturation, PE MUST ring the doorbell and apply bounded backpressure waiting only for the non-RT Unix control thread to drain ring space while incrementing `control_ring_stalls`. With `DXCA_ASYNC_SUBMIT=0`, PE producers MUST synchronously flush and await Unix control-thread acknowledgment per command for deterministic A/B diagnosis.
+
 ## 4. Lifecycle & Process Teardown
 
 **R-BRG-4.1** On `DLL_PROCESS_DETACH` or context destruction, `winedxca.so` MUST stop audio playback, quiesce the `AUHAL` render callback, release CoreAudio units, and unmap shared regions deterministically without hanging process exit.
