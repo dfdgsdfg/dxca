@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace dxca::runtime {
@@ -13,6 +14,21 @@ namespace {
 
 bool isPowerOfTwo(uint32_t value) noexcept {
   return value != 0u && (value & (value - 1u)) == 0u;
+}
+
+const char* traceCategoryName(uint16_t cat) noexcept {
+  switch (static_cast<dxca::tracing::TraceCategory>(cat)) {
+    case dxca::tracing::TraceCategory::AuhalCallback:
+      return "auhal";
+    case dxca::tracing::TraceCategory::ControlRing:
+      return "ring";
+    case dxca::tracing::TraceCategory::EpochReclaim:
+      return "epoch";
+    case dxca::tracing::TraceCategory::DspMix:
+      return "dsp";
+    default:
+      return "dxca";
+  }
 }
 
 void writeU16Le(uint8_t* dst, uint16_t v) noexcept {
@@ -116,6 +132,10 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   if (desc.tapWavPathUtf8[0] != '\0') {
     openWavTap(desc.tapWavPathUtf8);
   }
+  if (const char* tracePath = std::getenv("DXCA_TRACE_PATH");
+      tracePath != nullptr && tracePath[0] != '\0') {
+    openTraceFile(tracePath);
+  }
 
   forceFallbackClock_ = forceFallbackClock;
   steppable_ = steppable;
@@ -143,6 +163,8 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
       }
       capture_.stop();
       closeWavTap();
+      drainTraceRing();
+      closeTraceFile();
       return false;
     }
   }
@@ -158,6 +180,8 @@ void AudioSession::shutdown() noexcept {
   capture_.stop();
   drainWavTap();
   closeWavTap();
+  drainTraceRing();
+  closeTraceFile();
 }
 
 void AudioSession::rtRenderTrampoline(void* userData,
@@ -172,6 +196,24 @@ void AudioSession::rtRenderTrampoline(void* userData,
   uint64_t prev = self->renderBlockNsMax_.load(std::memory_order_relaxed);
   while (elapsed > prev &&
          !self->renderBlockNsMax_.compare_exchange_weak(prev, elapsed, std::memory_order_relaxed)) {
+  }
+  if (self->traceEnabled_.load(std::memory_order_relaxed)) {
+    const uint32_t elapsedClamped = static_cast<uint32_t>(std::min<uint64_t>(elapsed, 0xffffffffull));
+    const uint16_t cat = static_cast<uint16_t>(dxca::tracing::TraceCategory::AuhalCallback);
+    dxca::tracing::DxcaTraceEvent beginEv{};
+    beginEv.timestampNs = t0;
+    beginEv.arg0 = frameCount;
+    beginEv.eventId = 1u;
+    beginEv.threadId = 1u;
+    beginEv.category = cat;
+    beginEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::Begin);
+    beginEv.arg1 = elapsedClamped;
+    (void)self->rtTraceRing_.tryPush(beginEv);
+
+    dxca::tracing::DxcaTraceEvent endEv = beginEv;
+    endEv.timestampNs = t0 + elapsed;
+    endEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::End);
+    (void)self->rtTraceRing_.tryPush(endEv);
   }
 }
 
@@ -242,6 +284,7 @@ void AudioSession::stepControlOnce() {
   processPendingSyncUploads();
   reapRetiredSlabs();
   drainWavTap();
+  drainTraceRing();
 }
 
 bool AudioSession::tryEnterControlSleep(void (*beforeRecheck)(void*), void* hookCtx) noexcept {
@@ -304,6 +347,7 @@ void AudioSession::controlThreadLoop() {
     processPendingSyncUploads();
     reapRetiredSlabs();
     drainWavTap();
+    drainTraceRing();
 
     const uint64_t r = __atomic_load_n(&ringHdr_->readOffset, __ATOMIC_RELAXED);
     const uint64_t w = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_ACQUIRE);
@@ -710,11 +754,13 @@ void AudioSession::retireBufferSlot(uint32_t bufferId) {
 
 void AudioSession::reapRetiredSlabs() noexcept {
   const uint64_t doneEpoch = mixer_->completedRenderEpoch();
+  uint32_t reclaimedNow = 0u;
   size_t writeIdx = 0u;
   for (size_t i = 0u; i < retiredSlabs_.size(); ++i) {
     if (doneEpoch >= retiredSlabs_[i]->retireEpoch) {
       retiredSlabs_[i].reset();
       reclaimedSlabs_.fetch_add(1u, std::memory_order_release);
+      ++reclaimedNow;
     } else {
       if (writeIdx != i) {
         retiredSlabs_[writeIdx] = std::move(retiredSlabs_[i]);
@@ -723,6 +769,12 @@ void AudioSession::reapRetiredSlabs() noexcept {
     }
   }
   retiredSlabs_.resize(writeIdx);
+  if (reclaimedNow > 0u && traceFile_ != nullptr) {
+    writeTraceEventJson(2u, static_cast<uint16_t>(dxca::tracing::TraceCategory::EpochReclaim),
+                        static_cast<uint8_t>(dxca::tracing::TracePhase::Instant),
+                        clock_gettime_nsec_np(CLOCK_UPTIME_RAW), 2u, reclaimedNow,
+                        static_cast<uint32_t>(retiredSlabs_.size()));
+  }
 }
 
 std::unique_ptr<AudioSession::BufferSlab> AudioSession::decodePcmToFloat(const void* srcBytes,
@@ -820,6 +872,65 @@ void AudioSession::closeWavTap() noexcept {
   std::fwrite(patch, 1u, 4u, wavTapFile_);
   std::fclose(wavTapFile_);
   wavTapFile_ = nullptr;
+}
+
+bool AudioSession::openTraceFile(const char* path) {
+  if (!path || path[0] == '\0' || traceFile_ != nullptr) {
+    return traceFile_ != nullptr;
+  }
+  traceFile_ = std::fopen(path, "wb");
+  if (!traceFile_) {
+    return false;
+  }
+  std::fputs("{\"traceEvents\":[", traceFile_);
+  traceFirstEvent_ = true;
+  traceEnabled_.store(true, std::memory_order_release);
+  return true;
+}
+
+void AudioSession::writeTraceEventJson(uint32_t eventId,
+                                         uint16_t category,
+                                         uint8_t phase,
+                                         uint64_t tsNs,
+                                         uint32_t tid,
+                                         uint64_t arg0,
+                                         uint32_t arg1) noexcept {
+  if (!traceFile_) {
+    return;
+  }
+  const double tsUs = static_cast<double>(tsNs) / 1000.0;
+  std::fprintf(traceFile_,
+               "%s{\"name\":\"ev_%u\",\"cat\":\"%s\",\"ph\":\"%c\",\"ts\":%.3f,\"pid\":1,\"tid\":%u,"
+               "\"args\":{\"arg0\":%llu,\"arg1\":%u}}",
+               traceFirstEvent_ ? "" : ",", eventId, traceCategoryName(category),
+               static_cast<char>(phase), tsUs, tid, static_cast<unsigned long long>(arg0), arg1);
+  traceFirstEvent_ = false;
+}
+
+void AudioSession::drainTraceRing() noexcept {
+  if (!traceFile_) {
+    return;
+  }
+  dxca::tracing::DxcaTraceEvent ev{};
+  while (rtTraceRing_.tryPop(ev)) {
+    writeTraceEventJson(ev.eventId, ev.category, ev.phase, ev.timestampNs, ev.threadId, ev.arg0,
+                        ev.arg1);
+  }
+}
+
+void AudioSession::closeTraceFile() noexcept {
+  traceEnabled_.store(false, std::memory_order_release);
+  if (!traceFile_) {
+    return;
+  }
+  drainTraceRing();
+  writeTraceEventJson(99u, static_cast<uint16_t>(dxca::tracing::TraceCategory::ControlRing),
+                      static_cast<uint8_t>(dxca::tracing::TracePhase::Instant),
+                      clock_gettime_nsec_np(CLOCK_UPTIME_RAW), 2u, rtTraceRing_.droppedCount(),
+                      static_cast<uint32_t>(reclaimedSlabs_.load(std::memory_order_relaxed)));
+  std::fputs("]}\n", traceFile_);
+  std::fclose(traceFile_);
+  traceFile_ = nullptr;
 }
 
 }  // namespace dxca::runtime

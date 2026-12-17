@@ -129,7 +129,7 @@ if host_machine.system() == 'darwin'
       'src/dxca/runtime/audio_session.cpp',
     ),
     include_directories: [dxca_inc, include_directories('src')],
-    link_with: [dxca_dsp_rt_lib],
+    link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib],
     dependencies: [dxca_apple_audio_dep],
   )
 
@@ -172,6 +172,31 @@ if host_machine.system() == 'darwin'
       python3,
       args: [
         join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_probe_pe_audio.py'),
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-audiotrace-spec',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_analyze_audiotrace.py'),
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-experiments-catalogue-check',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'run_apps', 'run_experiment.py'),
+        '--check-catalogue',
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-test-run-experiment',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_run_experiment.py'),
       ],
       suite: ['scripts', 'audits'],
     )
@@ -242,6 +267,22 @@ if host_machine.system() == 'darwin'
         dxca_runtime_hunt_exe.full_path(),
       ],
       depends: [dxca_runtime_hunt_exe],
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-test-hunt-ephyra',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_hunt_ephyra.py'),
+      ],
+      suite: ['scripts', 'ephyra', 'audits'],
+    )
+    test(
+      'dxca-harness-manifest-check',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'check_harness_manifest.py'),
+      ],
       suite: ['scripts', 'audits'],
     )
     if get_option('dxca_ephyra')

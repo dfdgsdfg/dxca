@@ -4,6 +4,7 @@
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/tracing.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -51,6 +52,8 @@ class AudioSession {
   void simulateHotSwitch(uint32_t newSampleRate) noexcept;
 
   // Deterministic steppable verification seam (for single-threaded PBT / temporal hunters).
+  bool openTraceFile(const char* path);
+  uint64_t traceDroppedCount() const noexcept { return rtTraceRing_.droppedCount(); }
   void stepControlOnce();
   bool tryEnterControlSleep(void (*beforeRecheck)(void*) = nullptr, void* hookCtx = nullptr) noexcept;
   void wakeControlFromSleep() noexcept;
@@ -106,6 +109,15 @@ class AudioSession {
   void drainWavTap();
   void openWavTap(const char* path);
   void closeWavTap() noexcept;
+  void drainTraceRing() noexcept;
+  void writeTraceEventJson(uint32_t eventId,
+                           uint16_t category,
+                           uint8_t phase,
+                           uint64_t tsNs,
+                           uint32_t tid,
+                           uint64_t arg0,
+                           uint32_t arg1) noexcept;
+  void closeTraceFile() noexcept;
 
   static std::unique_ptr<BufferSlab> decodePcmToFloat(const void* srcBytes,
                                                       uint32_t byteLength,
@@ -149,6 +161,11 @@ class AudioSession {
   uint64_t wavTapDataBytes_ = 0u;
   std::vector<float> tapFloatScratch_{};
   std::vector<int16_t> tapInt16Scratch_{};
+
+  dxca::tracing::RtTraceRing rtTraceRing_{};
+  std::FILE* traceFile_ = nullptr;
+  std::atomic<bool> traceEnabled_{false};
+  bool traceFirstEvent_ = true;
 };
 
 }  // namespace dxca::runtime

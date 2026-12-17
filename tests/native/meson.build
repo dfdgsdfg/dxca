@@ -120,7 +120,7 @@ audio_session_exe = executable(
   'dxca-audio-session-spec',
   files('runtime/audio_session_spec.cpp'),
   include_directories: [dxca_inc, include_directories('../../src')],
-  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
 
 test(

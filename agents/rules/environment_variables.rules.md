@@ -27,5 +27,6 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | `DXCA_LOG_PATH` | file path | stderr / disabled | `specs/configuration/` | Optional log sink path. |
 | `DXCA_METRICS` | `0` \| `1` | `0` | `specs/benchmarks/` | Enable lock-free atomic mixer/underrun/bridge counters. |
 | `DXCA_TAP_WAV_PATH` | file path | unset | `specs/tests/` | Optional debug ring-buffered post-mix WAV capture (non-RT writer thread). |
+| `DXCA_TRACE_PATH` | file path | unset | `specs/tracing/` | Optional Unix-side Chrome/Perfetto JSON trace output drained from `RtTraceRing`. |
 
 See `specs/configuration/requirements.md` (`R-CFG-*`) for validation and clamping behavior.

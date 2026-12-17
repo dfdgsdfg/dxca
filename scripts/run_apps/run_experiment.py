@@ -1,0 +1,646 @@
+#!/usr/bin/env python3
+"""One-command experiment and baseline-vs-dxca A/B runner for experiments/CATALOGUE.toml."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+import re
+import resource
+import subprocess
+import sys
+import time
+import tomllib
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+CATALOGUE_PATH = REPO_ROOT / "experiments" / "CATALOGUE.toml"
+STAGE_SCRIPT = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
+AUDIOTRACE_DIR = REPO_ROOT / "agents" / "skills" / "audiotrace" / "scripts"
+
+VALID_SOURCE_KINDS = {
+    "project-authored",
+    "third-party-fixture",
+    "external-application",
+}
+VALID_LICENSE_SCOPES = {
+    "project-lgpl",
+    "third-party-fixture",
+    "external-not-vendored",
+}
+VALID_STATUSES = {"passing", "exploratory", "skipped"}
+
+METRICS_KV_RE = re.compile(r"([A-Za-z0-9_]+)=([^\s]+)")
+EFX_BENCH_RE = re.compile(
+    r'\[efx-bench\]\s+vendor="([^"]*)"\s+renderer="([^"]*)"\s+voices=(\d+)\s+efx=(\d+)\s+'
+    r"ticks=(\d+)\s+api_mean_us=([0-9.]+)\s+p50_us=([0-9.]+)\s+p95_us=([0-9.]+)\s+"
+    r"p99_us=([0-9.]+)\s+max_us=([0-9.]+)\s+playing=(\d+)"
+)
+
+
+def load_catalogue(path: Path = CATALOGUE_PATH) -> dict[str, Any]:
+    if not path.is_file():
+        raise FileNotFoundError(f"missing catalogue: {path}")
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def validate_catalogue(data: dict[str, Any]) -> list[str]:
+    errors: list[str] = []
+    if data.get("schema") != 1:
+        errors.append(f"schema must be 1, got {data.get('schema')!r}")
+    runtime = data.get("runtime")
+    if not isinstance(runtime, dict) or not runtime.get("wine_id"):
+        errors.append("[runtime].wine_id is required")
+
+    apps = data.get("app", [])
+    if not isinstance(apps, list) or not apps:
+        errors.append("catalogue must define at least one [[app]]")
+        return errors
+
+    seen: set[str] = set()
+    for idx, app in enumerate(apps, 1):
+        name = app.get("name", f"<app#{idx}>")
+        if not isinstance(app.get("name"), str) or not app["name"]:
+            errors.append(f"app #{idx}: missing non-empty name")
+        elif name in seen:
+            errors.append(f"duplicate app name '{name}'")
+        seen.add(name)
+
+        for key in ("source", "source_kind", "license", "license_scope", "status"):
+            if not app.get(key):
+                errors.append(f"{name}: missing required key '{key}'")
+
+        if app.get("source_kind") not in VALID_SOURCE_KINDS:
+            errors.append(f"{name}: invalid source_kind {app.get('source_kind')!r}")
+        if app.get("license_scope") not in VALID_LICENSE_SCOPES:
+            errors.append(f"{name}: invalid license_scope {app.get('license_scope')!r}")
+        if app.get("status") not in VALID_STATUSES:
+            errors.append(f"{name}: invalid status {app.get('status')!r}")
+        if app.get("license_scope") == "project-lgpl" and app.get("license") != "LGPL-2.1-or-later":
+            errors.append(f"{name}: project-lgpl entry must set license = 'LGPL-2.1-or-later'")
+
+        if not isinstance(app.get("requires_wine"), bool):
+            errors.append(f"{name}: requires_wine must be boolean")
+        if not isinstance(app.get("supports_ab"), bool):
+            errors.append(f"{name}: supports_ab must be boolean")
+        timeout = app.get("timeout_sec")
+        if not isinstance(timeout, (int, float)) or timeout <= 0:
+            errors.append(f"{name}: timeout_sec must be positive number")
+
+        if not app.get("binary") and not app.get("binary_rel"):
+            errors.append(f"{name}: must declare either 'binary' or 'binary_rel'")
+
+    return errors
+
+
+def parse_dxca_metrics(text: str) -> dict[str, int]:
+    latest: dict[str, int] = {}
+    for line in text.splitlines():
+        if "[dxca-metrics]" not in line:
+            continue
+        parsed: dict[str, int] = {}
+        for k, raw in METRICS_KV_RE.findall(line):
+            try:
+                parsed[k] = int(raw)
+            except ValueError:
+                continue
+        if parsed:
+            latest = parsed
+    return latest
+
+
+def parse_efx_bench(text: str) -> dict[str, Any] | None:
+    for line in text.splitlines():
+        m = EFX_BENCH_RE.search(line)
+        if not m:
+            continue
+        return {
+            "vendor": m.group(1),
+            "renderer": m.group(2),
+            "voices": int(m.group(3)),
+            "efx": int(m.group(4)),
+            "ticks": int(m.group(5)),
+            "api_mean_us": float(m.group(6)),
+            "p50_us": float(m.group(7)),
+            "p95_us": float(m.group(8)),
+            "p99_us": float(m.group(9)),
+            "max_us": float(m.group(10)),
+            "playing": int(m.group(11)),
+        }
+    return None
+
+
+def check_expected_metrics(
+    metrics: dict[str, int],
+    expected: dict[str, dict[str, int | float]],
+) -> list[str]:
+    failures: list[str] = []
+    if not expected:
+        return failures
+    if not metrics:
+        return ["missing [dxca-metrics] output while expected_metrics is declared"]
+    for key, bounds in expected.items():
+        if key not in metrics:
+            failures.append(f"missing metric '{key}'")
+            continue
+        val = metrics[key]
+        if "min" in bounds and val < bounds["min"]:
+            failures.append(f"{key}={val} < min {bounds['min']}")
+        if "max" in bounds and val > bounds["max"]:
+            failures.append(f"{key}={val} > max {bounds['max']}")
+    return failures
+
+
+def resolve_app_binary(app: dict[str, Any]) -> tuple[Path, Path]:
+    if "binary" in app:
+        bin_path = (REPO_ROOT / app["binary"]).resolve()
+        return bin_path, bin_path.parent
+    ext_env = app.get("external_env", "")
+    ext_dir = os.environ.get(ext_env, "") if ext_env else ""
+    if not ext_dir:
+        ext_dir = str((REPO_ROOT / app.get("default_external_dir", "")).resolve())
+    root = Path(ext_dir)
+    bin_path = (root / app["binary_rel"]).resolve()
+    return bin_path, (root / "app" if (root / "app").is_dir() else bin_path.parent)
+
+
+def resolve_wine_root(runtime: dict[str, Any], cli_wine_root: Path | None) -> Path | None:
+    if cli_wine_root is not None:
+        return cli_wine_root.resolve()
+    env_root = os.environ.get("DXCA_WINE_ROOT")
+    if env_root:
+        return Path(env_root).resolve()
+    wine_id = str(runtime.get("wine_id", "hadron-0.4.1"))
+    candidates = [
+        REPO_ROOT / "experiments" / "wine" / wine_id / "dist",
+        REPO_ROOT / "experiments" / "wine" / wine_id,
+        REPO_ROOT.parent.parent / "dxmt9" / "experiments" / "wine" / wine_id / "dist",
+        REPO_ROOT.parent.parent / "dxmt9" / "experiments" / "wine" / wine_id,
+    ]
+    for cand in candidates:
+        if (cand / "bin" / "wine").is_file():
+            return cand.resolve()
+    return candidates[-1].resolve()
+
+
+def build_wine_env(
+    app: dict[str, Any],
+    leg: str,
+    prefix: Path | None,
+    tap_wav: Path | None,
+    trace_json: Path | None,
+    metrics: bool,
+) -> dict[str, str]:
+    env = os.environ.copy()
+    if prefix is not None:
+        env["WINEPREFIX"] = str(prefix)
+    env.setdefault("WINEDEBUG", "-all")
+    # Preserve Wine CPU baseline purity by stripping dxca knobs unless dxca leg sets them.
+    for key in ("DXCA_METRICS", "DXCA_TAP_WAV_PATH", "DXCA_TRACE_PATH"):
+        env.pop(key, None)
+
+    if leg == "dxca":
+        overrides = "openal32,winedxca=b"
+        if app.get("baseline_dll_overrides"):
+            # App-specific overrides can stay secondary while openal32/winedxca stay builtin.
+            pass
+        env["WINEDLLOVERRIDES"] = overrides
+        env["DXCA_METRICS"] = "1" if metrics else "0"
+        if tap_wav is not None:
+            env["DXCA_TAP_WAV_PATH"] = str(tap_wav)
+        if trace_json is not None:
+            env["DXCA_TRACE_PATH"] = str(trace_json)
+    else:
+        if app.get("baseline_dll_overrides"):
+            env["WINEDLLOVERRIDES"] = str(app["baseline_dll_overrides"])
+        else:
+            env["WINEDLLOVERRIDES"] = "openal32=n,b"
+    return env
+
+
+def summarize_ab_pair(baseline: dict[str, Any], dxca: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    b_cpu = float(baseline.get("cpu_total_s", 0.0))
+    d_cpu = float(dxca.get("cpu_total_s", 0.0))
+    out["baseline_cpu_s"] = round(b_cpu, 4)
+    out["dxca_cpu_s"] = round(d_cpu, 4)
+    if d_cpu > 0.0 and b_cpu > 0.0:
+        out["cpu_speedup_x"] = round(b_cpu / d_cpu, 3)
+
+    out["baseline_wall_s"] = baseline.get("wall_s")
+    out["dxca_wall_s"] = dxca.get("wall_s")
+    if isinstance(baseline.get("wall_s"), (int, float)) and isinstance(dxca.get("wall_s"), (int, float)):
+        out["wall_delta_s"] = round(float(dxca["wall_s"]) - float(baseline["wall_s"]), 4)
+
+    b_bench = baseline.get("efx_bench") or {}
+    d_bench = dxca.get("efx_bench") or {}
+    if b_bench.get("p99_us") and d_bench.get("p99_us"):
+        out["baseline_p99_us"] = b_bench["p99_us"]
+        out["dxca_p99_us"] = d_bench["p99_us"]
+        out["p99_speedup_x"] = round(float(b_bench["p99_us"]) / float(d_bench["p99_us"]), 3)
+    return out
+
+
+def _stage_cmd(
+    unstage: bool,
+    wine_root: Path,
+    prefix: Path | None,
+    unix_arch: str,
+    unix_build_dir: Path,
+    pe_build_dir: Path,
+) -> list[str]:
+    cmd = [
+        str(REPO_ROOT / "scripts" / "run_python.sh"),
+        str(STAGE_SCRIPT),
+        "--wine-root",
+        str(wine_root),
+        "--unix-arch",
+        unix_arch,
+    ]
+    if prefix is not None and (prefix / "drive_c" / "windows" / "syswow64").is_dir():
+        cmd.extend(["--prefix", str(prefix)])
+    if unstage:
+        cmd.append("--unstage")
+    else:
+        cmd.extend([
+            "--unix-build-dir",
+            str(unix_build_dir),
+            "--wow64-pe-build-dir",
+            str(pe_build_dir),
+        ])
+    return cmd
+
+
+def _export_xctrace(trace_bundle: Path, xml_out: Path) -> None:
+    if not trace_bundle.exists():
+        return
+    toc_out = xml_out.with_name("xctrace-toc.xml")
+    subprocess.run(
+        ["xcrun", "xctrace", "export", "--input", str(trace_bundle), "--toc", "--output", str(toc_out)],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    schema = "time-profile"
+    if toc_out.is_file():
+        try:
+            root = ET.parse(toc_out).getroot()
+            schemas = [t.get("schema") for t in root.findall(".//table") if t.get("schema")]
+            if "time-profile" not in schemas and schemas:
+                schema = schemas[0]
+        except ET.ParseError:
+            pass
+    subprocess.run(
+        [
+            "xcrun",
+            "xctrace",
+            "export",
+            "--input",
+            str(trace_bundle),
+            "--xpath",
+            f'/trace-toc/run[@number="1"]/data/table[@schema="{schema}"]',
+            "--output",
+            str(xml_out),
+        ],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+
+def run_leg(
+    app: dict[str, Any],
+    leg: str,
+    run_dir: Path,
+    app_bin: Path,
+    app_cwd: Path,
+    wine_root: Path | None,
+    prefix: Path | None,
+    unix_arch: str,
+    unix_build_dir: Path,
+    pe_build_dir: Path,
+    timeout_sec: int,
+    extra_args: list[str],
+    tap_wav: bool,
+    trace_json: bool,
+    use_xctrace: bool,
+    metrics: bool,
+    keep_staged: bool,
+) -> dict[str, Any]:
+    leg_dir = run_dir / leg
+    leg_dir.mkdir(parents=True, exist_ok=True)
+    stdout_path = run_dir / f"{leg}.stdout.log"
+    stderr_path = run_dir / f"{leg}.stderr.log"
+
+    requires_wine = bool(app.get("requires_wine"))
+    tap_path = (leg_dir / "dxca_tap.wav") if (leg == "dxca" and tap_wav) else None
+    trace_path = (leg_dir / "dxca_trace.json") if (leg == "dxca" and trace_json) else None
+
+    if requires_wine:
+        assert wine_root is not None
+        if prefix is not None:
+            prefix.mkdir(parents=True, exist_ok=True)
+        # Guarantee clean Wine baseline/starting state before running either leg.
+        subprocess.run(
+            _stage_cmd(True, wine_root, prefix, unix_arch, unix_build_dir, pe_build_dir),
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        wine_bin = wine_root / "bin" / "wine"
+        base_cmd = [str(wine_bin), str(app_bin), *app.get("args", []), *extra_args]
+        env = build_wine_env(app, leg, prefix, tap_path, trace_path, metrics)
+    else:
+        base_cmd = [str(app_bin), *app.get("args", []), *extra_args]
+        env = os.environ.copy()
+
+    xctrace_bundle = leg_dir / "cpu.trace"
+    xctrace_xml = leg_dir / "time-profile.xml"
+    exec_cmd = (
+        [
+            "xcrun",
+            "xctrace",
+            "record",
+            "--template",
+            "Time Profiler",
+            "--time-limit",
+            f"{timeout_sec}s",
+            "--no-prompt",
+            "--output",
+            str(xctrace_bundle),
+            "--launch",
+            "--",
+            *base_cmd,
+        ]
+        if use_xctrace
+        else base_cmd
+    )
+
+    staged = False
+    timed_out = False
+    exit_code = -1
+    t0 = time.monotonic()
+    r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    try:
+        if requires_wine and leg == "dxca":
+            assert wine_root is not None
+            subprocess.run(
+                _stage_cmd(False, wine_root, prefix, unix_arch, unix_build_dir, pe_build_dir),
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            staged = True
+            # Snapshot child rusage again so staging script cost is excluded from workload CPU.
+            t0 = time.monotonic()
+            r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+
+        with stdout_path.open("w", encoding="utf-8") as fout, stderr_path.open("w", encoding="utf-8") as ferr:
+            try:
+                proc = subprocess.run(
+                    exec_cmd,
+                    cwd=app_cwd if app_cwd.is_dir() else REPO_ROOT,
+                    env=env,
+                    stdout=fout,
+                    stderr=ferr,
+                    timeout=timeout_sec,
+                    check=False,
+                )
+                exit_code = proc.returncode
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                exit_code = 124
+    finally:
+        if staged and not keep_staged and requires_wine:
+            assert wine_root is not None
+            subprocess.run(
+                _stage_cmd(True, wine_root, prefix, unix_arch, unix_build_dir, pe_build_dir),
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+
+    r1 = resource.getrusage(resource.RUSAGE_CHILDREN)
+    wall_s = time.monotonic() - t0
+    user_s = max(0.0, r1.ru_utime - r0.ru_utime)
+    sys_s = max(0.0, r1.ru_stime - r0.ru_stime)
+
+    if use_xctrace and xctrace_bundle.exists():
+        _export_xctrace(xctrace_bundle, xctrace_xml)
+
+    stdout_text = stdout_path.read_text(encoding="utf-8", errors="replace")
+    stderr_text = stderr_path.read_text(encoding="utf-8", errors="replace")
+    parsed_metrics = parse_dxca_metrics(stderr_text)
+    efx_bench = parse_efx_bench(stdout_text)
+    threshold_failures = (
+        check_expected_metrics(parsed_metrics, app.get("expected_metrics", {}))
+        if (leg == "dxca" and metrics and requires_wine)
+        else []
+    )
+
+    artifacts: dict[str, Any] = {}
+    if tap_path is not None and tap_path.is_file():
+        sys.path.insert(0, str(AUDIOTRACE_DIR))
+        import analyze_audiotrace as atr  # noqa: PLC0415
+
+        artifacts["wav"] = atr.analyze_wav(tap_path)
+    if trace_path is not None and trace_path.is_file():
+        sys.path.insert(0, str(AUDIOTRACE_DIR))
+        import analyze_audiotrace as atr  # noqa: PLC0415
+
+        artifacts["perfetto"] = atr.analyze_perfetto(trace_path)
+    if xctrace_xml.is_file():
+        sys.path.insert(0, str(AUDIOTRACE_DIR))
+        import analyze_audiotrace as atr  # noqa: PLC0415
+
+        artifacts["xctrace"] = atr.analyze_xctrace(xctrace_xml)
+
+    return {
+        "leg": leg,
+        "command": exec_cmd,
+        "exit_code": exit_code,
+        "timed_out": timed_out,
+        "wall_s": round(wall_s, 4),
+        "user_s": round(user_s, 4),
+        "sys_s": round(sys_s, 4),
+        "cpu_total_s": round(user_s + sys_s, 4),
+        "stdout_log": str(stdout_path),
+        "stderr_log": str(stderr_path),
+        "metrics": parsed_metrics,
+        "efx_bench": efx_bench,
+        "threshold_failures": threshold_failures,
+        "artifacts": artifacts,
+    }
+
+
+def _print_list(apps: list[dict[str, Any]]) -> None:
+    print("name | status | requires_wine | supports_ab | timeout_s | binary")
+    for app in apps:
+        bin_spec = app.get("binary") or app.get("binary_rel")
+        print(
+            f"{app['name']} | {app['status']} | {app['requires_wine']} | "
+            f"{app['supports_ab']} | {app['timeout_sec']} | {bin_spec}"
+        )
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--catalogue", type=Path, default=CATALOGUE_PATH)
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--check-catalogue", action="store_true")
+    parser.add_argument("--app", help="[[app]].name from experiments/CATALOGUE.toml")
+    parser.add_argument("--mode", choices=("dxca", "baseline", "ab"), default="dxca")
+    parser.add_argument("--wine-root", type=Path)
+    parser.add_argument("--prefix", type=Path)
+    parser.add_argument("--unix-build-dir", type=Path)
+    parser.add_argument("--wow64-pe-build-dir", type=Path)
+    parser.add_argument("--unix-arch", choices=("aarch64", "x86_64"))
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--timeout", type=int)
+    parser.add_argument("--tap-wav", action="store_true")
+    parser.add_argument("--trace-json", action="store_true")
+    parser.add_argument("--xctrace", action="store_true")
+    parser.add_argument("--metrics", dest="metrics", action="store_true", default=True)
+    parser.add_argument("--no-metrics", dest="metrics", action="store_false")
+    parser.add_argument("--keep-staged", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--extra-arg", action="append", default=[])
+    args = parser.parse_args(argv)
+
+    data = load_catalogue(args.catalogue)
+    errors = validate_catalogue(data)
+    if args.check_catalogue:
+        if errors:
+            for err in errors:
+                print(f"catalogue error: {err}", file=sys.stderr)
+            return 1
+        print(f"catalogue ok: {len(data.get('app', []))} app(s) verified")
+        if not args.app and not args.list:
+            return 0
+    elif errors:
+        for err in errors:
+            print(f"catalogue error: {err}", file=sys.stderr)
+        return 1
+
+    apps = data.get("app", [])
+    if args.list:
+        _print_list(apps)
+        return 0
+
+    if not args.app:
+        parser.error("specify --app, --list, or --check-catalogue")
+
+    app = next((a for a in apps if a["name"] == args.app), None)
+    if app is None:
+        print(f"run_experiment: unknown app '{args.app}'", file=sys.stderr)
+        return 2
+    if args.mode in ("baseline", "ab") and not app.get("supports_ab", False):
+        print(f"run_experiment: app '{args.app}' does not support mode '{args.mode}'", file=sys.stderr)
+        return 2
+
+    runtime = data.get("runtime", {})
+    unix_arch = args.unix_arch or str(runtime.get("unix_arch", "aarch64"))
+    unix_build_dir = (args.unix_build_dir or (REPO_ROOT / str(runtime.get("unix_build_dir", "build-arm64-builtin")))).resolve()
+    pe_build_dir = (args.wow64_pe_build_dir or (REPO_ROOT / str(runtime.get("wow64_pe_build_dir", "build-win32-x86-builtin")))).resolve()
+    timeout_sec = args.timeout if args.timeout and args.timeout > 0 else int(app["timeout_sec"])
+
+    app_bin, app_cwd = resolve_app_binary(app)
+    wine_root = resolve_wine_root(runtime, args.wine_root) if app["requires_wine"] else None
+
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = (args.out or (REPO_ROOT / "experiments" / "output" / f"{stamp}_{args.app}_{args.mode}")).resolve()
+    env_prefix = os.environ.get("DXCA_WINE_PREFIX")
+    prefix = (
+        (args.prefix or Path(env_prefix)).resolve()
+        if (args.prefix or env_prefix)
+        else (run_dir / "wineprefix" if app["requires_wine"] else None)
+    )
+
+    legs = ["baseline", "dxca"] if args.mode == "ab" else [args.mode]
+    if args.dry_run:
+        plan = {
+            "app": app["name"],
+            "mode": args.mode,
+            "legs": legs,
+            "binary": str(app_bin),
+            "cwd": str(app_cwd),
+            "wine_root": str(wine_root) if wine_root else None,
+            "prefix": str(prefix) if prefix else None,
+            "unix_arch": unix_arch,
+            "unix_build_dir": str(unix_build_dir),
+            "wow64_pe_build_dir": str(pe_build_dir),
+            "out": str(run_dir),
+            "timeout_sec": timeout_sec,
+            "tap_wav": args.tap_wav,
+            "trace_json": args.trace_json,
+            "xctrace": args.xctrace,
+        }
+        print(json.dumps(plan, indent=2))
+        return 0
+
+    if not app_bin.is_file():
+        print(f"run_experiment: missing binary {app_bin}", file=sys.stderr)
+        return 2
+    if app["requires_wine"] and (wine_root is None or not (wine_root / "bin" / "wine").is_file()):
+        print(f"run_experiment: missing Wine root/binary under {wine_root}", file=sys.stderr)
+        return 2
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    leg_results: dict[str, dict[str, Any]] = {}
+    for leg in legs:
+        res = run_leg(
+            app=app,
+            leg=leg,
+            run_dir=run_dir,
+            app_bin=app_bin,
+            app_cwd=app_cwd,
+            wine_root=wine_root,
+            prefix=prefix,
+            unix_arch=unix_arch,
+            unix_build_dir=unix_build_dir,
+            pe_build_dir=pe_build_dir,
+            timeout_sec=timeout_sec,
+            extra_args=args.extra_arg,
+            tap_wav=args.tap_wav,
+            trace_json=args.trace_json,
+            use_xctrace=args.xctrace,
+            metrics=args.metrics,
+            keep_staged=args.keep_staged,
+        )
+        leg_results[leg] = res
+
+    summary: dict[str, Any] = {
+        "schema": 1,
+        "app": app["name"],
+        "mode": args.mode,
+        "timestamp_utc": stamp,
+        "out_dir": str(run_dir),
+        "legs": leg_results,
+    }
+    if "baseline" in leg_results and "dxca" in leg_results:
+        summary["ab"] = summarize_ab_pair(leg_results["baseline"], leg_results["dxca"])
+
+    (run_dir / "ab_summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
+
+    print(f"[run-experiment] app={app['name']} mode={args.mode} out={run_dir}")
+    for leg, res in leg_results.items():
+        print(
+            f"  {leg}: rc={res['exit_code']} wall={res['wall_s']:.3f}s "
+            f"cpu={res['cpu_total_s']:.3f}s (u={res['user_s']:.3f}s s={res['sys_s']:.3f}s) "
+            f"metrics={res['metrics']}"
+        )
+        if res["threshold_failures"]:
+            print(f"  {leg} THRESHOLD FAILURES: {res['threshold_failures']}", file=sys.stderr)
+    if "ab" in summary:
+        print(f"  A/B delta: {summary['ab']}")
+
+    ok = all(r["exit_code"] == 0 and not r["threshold_failures"] for r in leg_results.values())
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

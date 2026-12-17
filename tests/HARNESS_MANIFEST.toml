@@ -1,0 +1,236 @@
+# Repository-wide test, verification, and experiment harness inventory.
+# Guarded by scripts/check/check_harness_manifest.py (`dxca-harness-manifest-check`).
+
+schema = 1
+
+[[harness]]
+id = "native-dsp"
+name = "Native DSP, offline PCM oracle, and adversarial EFX PBT"
+path = "tests/native/dsp"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.1", "R-TEST-1.2"]
+meson_targets = [
+  "dxca-pcm-oracle-spec",
+  "dxca-mixer-rt-spec",
+  "dxca-mixer-efx-prop-spec",
+]
+evidence = [
+  "tests/native/dsp/pcm_oracle_spec.cpp",
+  "tests/native/dsp/mixer_rt_spec.cpp",
+  "tests/native/dsp/mixer_efx_prop_spec.cpp",
+]
+next = ["Expand DSP oracle coverage for Phase 2 DS3D/DirectSound buffer attributes."]
+
+[[harness]]
+id = "native-rt"
+name = "Hard-RT zero-allocation and prohibited symbol audits"
+path = "tests/native/rt"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.1", "R-RT-1.1"]
+meson_targets = [
+  "dxca-rt-guard-spec",
+  "dxca-rt-symbols-audit",
+]
+evidence = [
+  "tests/native/rt/rt_guard_spec.cpp",
+  "scripts/check/audit_rt_symbols.py",
+]
+next = ["Keep AUHAL callback and new Phase 2 DSP units registered in audit_rt_symbols.py."]
+
+[[harness]]
+id = "native-bridge"
+name = "Cross-boundary ABI layout and ControlRing state-machine PBT"
+path = "tests/native/bridge"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.2", "R-BRG-3.2"]
+meson_targets = [
+  "dxca-bridge-abi-spec",
+  "dxca-control-ring-prop-spec",
+  "dxca-pe-boundary-audit",
+]
+evidence = [
+  "tests/native/bridge/bridge_abi_spec.cpp",
+  "tests/native/bridge/control_ring_prop_spec.cpp",
+  "scripts/check/audit_pe_boundary.py",
+]
+next = ["Extend ABI specs when Phase 2 DirectSound packets land in include/dxca/audio_c.h."]
+
+[[harness]]
+id = "native-runtime"
+name = "AudioSession, byte-ring wrap, epoch reclamation, and CoP xrSound PBT"
+path = "tests/native/runtime"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.2", "R-TEST-3.1"]
+meson_targets = [
+  "dxca-audio-session-spec",
+  "dxca-runtime-ring-prop-spec",
+  "dxca-cop-xrsound-prop-spec",
+  "dxca-runtime-hunt",
+]
+evidence = [
+  "tests/native/runtime/audio_session_spec.cpp",
+  "tests/native/runtime/runtime_ring_prop_spec.cpp",
+  "tests/native/runtime/cop_xrsound_prop_spec.cpp",
+  "tests/native/runtime/runtime_hunt_driver.cpp",
+]
+next = ["Add Phase 2 DirectSound circular Lock/Unlock runtime PBT target."]
+
+[[harness]]
+id = "native-observability"
+name = "RtTraceRing JSON drain and perf-counter table audits"
+path = "tests/native/observability"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TRACE-1.1", "R-TRACE-1.2"]
+meson_targets = [
+  "dxca-trace-sink-spec",
+  "dxca-perf-counter-table-audit",
+]
+evidence = [
+  "tests/native/observability/trace_sink_spec.cpp",
+  "scripts/check/audit_perf_counter_table.py",
+]
+next = ["Add Perfetto SDK and PE QPC / Mach clock bracket verification once enabled."]
+
+[[harness]]
+id = "native-bench"
+name = "Native MixerRt microbenchmark and CI sanity gate"
+path = "tests/native/bench"
+kind = "benchmark"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.1"]
+meson_targets = [
+  "dxca-bench",
+  "dxca-bench-gate",
+]
+evidence = [
+  "tests/native/bench/dxca_bench.cpp",
+]
+next = ["Track 64-voice EFX/reverb mix headroom alongside optimization patches."]
+
+[[harness]]
+id = "native-scripts"
+name = "Binary probe, audiotrace, temporal/Ephyra hunt, and experiment runner script tests"
+path = "tests/native/scripts"
+kind = "script-audit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.2"]
+meson_targets = [
+  "dxca-audioprobe-pe-spec",
+  "dxca-audiotrace-spec",
+  "dxca-experiments-catalogue-check",
+  "dxca-test-run-experiment",
+  "dxca-test-hunt-temporal",
+  "dxca-test-hunt-ephyra",
+  "dxca-harness-manifest-check",
+  "dxca-code-style-audit",
+  "dxca-specs-hygiene-audit",
+]
+evidence = [
+  "tests/native/scripts/test_probe_pe_audio.py",
+  "tests/native/scripts/test_analyze_audiotrace.py",
+  "tests/native/scripts/test_run_experiment.py",
+  "tests/native/scripts/test_hunt_temporal.py",
+  "tests/native/scripts/test_hunt_ephyra.py",
+]
+next = ["Add DirectSound COM audit unit tests when audit-dsound lands in audioprobe."]
+
+[[harness]]
+id = "ephyra-protocol"
+name = "Offline Rust Ephyra protocol PBT and trace replay library"
+path = "tests/ephyra"
+kind = "ephyra-pbt"
+status = "implemented"
+cost_class = "opt-in-offline-build"
+release_default = "disabled"
+requirements = ["R-TEST-1.2", "R-VERIF-1.1"]
+meson_targets = [
+  "dxca-ephyra-manifest-check",
+  "dxca-ephyra-protocol-smoke",
+]
+evidence = [
+  "tests/ephyra/MANIFEST.toml",
+  "tests/ephyra/protocol_abi.cpp",
+  "scripts/run_suites/hunt_ephyra.py",
+]
+next = ["Wire SharedCaptureRing and hot-switch targets once TLA+ specs land."]
+
+[[harness]]
+id = "wine-integration"
+name = "Wine WoW64 PE OpenAL probes, EFX benchmarks, and CoP xrSound PBT"
+path = "tests/integration"
+kind = "wine-pe-integration"
+status = "implemented"
+cost_class = "opt-in-wine-build"
+release_default = "not-linked"
+requirements = ["R-TEST-2.1", "R-TEST-3.1"]
+meson_targets = [
+  "openal_probe_x86",
+  "openal_efx_bench_x86",
+  "cop_xrsound_pbt_x86",
+]
+evidence = [
+  "tests/integration/openal_probe_x86.cpp",
+  "tests/integration/openal_efx_bench_x86.cpp",
+  "tests/integration/cop_xrsound_pbt_x86.cpp",
+]
+next = ["Add Phase 2 dsound Wine conformance manifest and PE test executables."]
+
+[[harness]]
+id = "wild-experiments"
+name = "Standalone experiments/CATALOGUE.toml and baseline-vs-dxca A/B runner"
+path = "experiments"
+kind = "experiment"
+status = "implemented"
+cost_class = "opt-in-wild-run"
+release_default = "disabled"
+requirements = ["R-TEST-2.1", "R-TEST-3.1"]
+meson_targets = [
+  "dxca-experiments-catalogue-check",
+  "dxca-test-run-experiment",
+]
+evidence = [
+  "experiments/CATALOGUE.toml",
+  "scripts/run_apps/run_experiment.py",
+]
+next = ["Register Phase 2 DirectSound titles in experiments/CATALOGUE.toml."]
+
+[[harness]]
+id = "formal-tla"
+name = "TLA+ safety/progress specs and TLC counterexample C++ replay"
+path = "specs/verification/tla"
+kind = "formal-verification"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-TEST-1.2", "R-VERIF-1.1"]
+meson_targets = [
+  "dxca-tla-table-check",
+  "dxca-tla-inventory-audit",
+  "dxca-tla-binding-self-test",
+]
+evidence = [
+  "specs/verification/tla/SharedControlRing.tla",
+  "specs/verification/tla/AudioEpochLifetime.tla",
+  "specs/verification/tla/AudioCircularCursor.tla",
+  "scripts/check/verify_tla_prop_binding.py",
+]
+next = ["Add SharedCaptureRing and output hot-switch TLA+ models."]

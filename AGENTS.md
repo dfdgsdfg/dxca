@@ -11,7 +11,8 @@ This file provides orientation for agents working in **dxca** — a Wine-hosted 
 | `agents/rules/environment_variables.rules.md` | Any `DXCA_*` runtime knob (must match `specs/configuration/`). |
 | `agents/rules/realtime_audio_correctness.rules.md` | Mixer, ring, cursor, epoch reclamation, or CoreAudio `AUHAL` changes — offline PCM oracle, RT-safety audit, TLA+ binding. |
 | `agents/rules/test.rules.md` | Selecting unit, PBT (`requireAll`), Ephyra Rust, temporal hunt, and TLA+ counterexample replay evidence. |
-| `agents/rules/trace_perfetto.rules.md` | RT trace ring (`RtTraceRing`), JSON/Perfetto drain, and private Unix Perfetto boundary. |
+| `agents/rules/trace_perfetto.rules.md` | RT trace ring (`RtTraceRing`), `DXCA_TRACE_PATH` JSON drain, and private Unix Perfetto boundary. |
+| `agents/rules/trace_xctrace.rules.md` | CPU/scheduler profiling via `xcrun xctrace` and `audiotrace` (`agents/skills/audiotrace/SKILL.md`). |
 | `agents/rules/debug_rea.rules.md` | Target Windows audio binary inspection (`audioprobe` Tier-1 PE audit and `rea` Tier-2 rules). |
 | `agents/rules/documentation*.rules.md` | Writing specs, gap trackers, ADR logs, or rules (`agents/rules/` and `specs/` are English-only). |
 | `agents/rules/git.rules.md` | Commit message format and commit-body vs `specs/**/log.md` ADR boundary. |
@@ -65,6 +66,11 @@ meson setup build
 meson compile -C build
 meson test -C build --print-errorlogs
 ```
+
+- Harness inventory: `tests/HARNESS_MANIFEST.toml` (audited by `dxca-harness-manifest-check`).
+- Wild & PE A/B runner: `experiments/CATALOGUE.toml` via `scripts/run_python.sh scripts/run_apps/run_experiment.py`.
+- Offline Ephyra protocol hunter: `scripts/run_python.sh scripts/run_suites/hunt_ephyra.py`.
+- Audio tracing & WAV tap qualification: `agents/skills/audiotrace/SKILL.md`.
 
 ## License & Oracle Policy
 

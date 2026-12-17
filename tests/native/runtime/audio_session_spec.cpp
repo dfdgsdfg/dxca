@@ -1,3 +1,4 @@
+#include "dxca/rt_guard.hpp"
 #include "dxca/runtime/audio_session.hpp"
 
 #include <chrono>
@@ -5,6 +6,8 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -323,6 +326,54 @@ int main() {
     auto s = dxca::runtime::AudioSession::create(desc, controlRingMem.data(), pcmPool.data(),
                                                  cursorTable.data(), true, nullptr);
     if (!check(s != nullptr, "multi-session create failed")) {
+      return 1;
+    }
+  }
+
+  // 8. Live RtTraceRing JSON spans on steppable AudioSession with zero RT allocations.
+  {
+    std::memset(hdr, 0, sizeof(*hdr));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+    const std::filesystem::path tracePath =
+        std::filesystem::temp_directory_path() / "dxca_audio_session_trace.json";
+    std::filesystem::remove(tracePath);
+
+    auto traced = dxca::runtime::AudioSession::createSteppable(desc, controlRingMem.data(),
+                                                               pcmPool.data(), cursorTable.data(),
+                                                               nullptr);
+    if (!check(traced != nullptr && traced->openTraceFile(tracePath.c_str()),
+               "openTraceFile on steppable AudioSession failed")) {
+      return 1;
+    }
+
+    float renderOut[512] = {};
+    const uint64_t violationsBefore = dxca::rt::violationCount();
+    {
+      dxca::rt::ScopedRtScope rtScope;
+      for (int block = 0; block < 3; ++block) {
+        traced->stepRenderBlock(renderOut, 256u, 48000u);
+      }
+    }
+    if (!check(dxca::rt::violationCount() == violationsBefore,
+               "stepRenderBlock triggered RT allocation while tracing enabled")) {
+      std::filesystem::remove(tracePath);
+      return 1;
+    }
+    traced->stepControlOnce();
+    traced.reset();
+
+    std::ifstream ifs(tracePath);
+    std::string traceJson((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    ifs.close();
+    std::filesystem::remove(tracePath);
+
+    if (!check(traceJson.find("\"cat\":\"auhal\"") != std::string::npos &&
+                   traceJson.find("\"ph\":\"B\"") != std::string::npos &&
+                   traceJson.find("\"ph\":\"E\"") != std::string::npos &&
+                   traceJson.find("\"name\":\"ev_99\"") != std::string::npos,
+               "expected valid auhal B/E spans and summary event in trace JSON")) {
       return 1;
     }
   }

@@ -1,0 +1,100 @@
+# Standalone dxca experiment & A/B benchmark catalogue.
+schema = 1
+
+[runtime]
+wine_id = "hadron-0.4.1"
+unix_arch = "aarch64"
+unix_build_dir = "build-arm64-builtin"
+wow64_pe_build_dir = "build-win32-x86-builtin"
+native_build_dir = "build"
+
+[[app]]
+name = "probe-openal-x86"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/openal_probe_x86.exe"
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 30
+features = ["openal", "capture", "efx", "x86-wow64", "self-validated"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "bench-openal-efx-32"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/openal_efx_bench_x86.exe"
+args = ["--voices", "32", "--seconds", "4", "--efx", "1"]
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 45
+features = ["openal", "efx", "reverb", "32-voices", "benchmark"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "bench-openal-efx-64"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/openal_efx_bench_x86.exe"
+args = ["--voices", "64", "--seconds", "4", "--efx", "1"]
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 45
+features = ["openal", "efx", "reverb", "64-voices", "benchmark"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "pbt-cop-xrsound-x86"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/cop_xrsound_pbt_x86.exe"
+args = ["12345", "160"]
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 60
+features = ["openal", "eax2", "xrsound-oracle", "pbt", "x86-wow64"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "bench-dsp-native"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build/tests/native/dxca-bench"
+args = ["--iters", "300"]
+requires_wine = false
+supports_ab = false
+status = "passing"
+timeout_sec = 30
+features = ["dsp", "mixer", "native", "benchmark"]
+
+[[app]]
+name = "app-openal-stkcop-bench"
+source = "https://www.gsc-game.com/ (Call of Pripyat Benchmark 1.6.02)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_COP_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-stkcop-bench"
+binary_rel = "app/bin_test/xrEngine.exe"
+args = ["-benchmark", "day", "-no_intro", "-noprefetch"]
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 240
+features = ["commercial-benchmark", "openal", "eax2", "efx", "xray-engine"]
+baseline_dll_overrides = "openal32=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }

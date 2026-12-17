@@ -22,6 +22,7 @@ winedxca_unix_module = shared_library(
   link_whole: [
     dxca_runtime_lib,
     dxca_dsp_rt_lib,
+    dxca_trace_rt_lib,
   ],
   dependencies: [
     dxca_apple_audio_dep,
