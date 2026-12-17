@@ -11,6 +11,7 @@ enum class TraceCategory : uint16_t {
   ControlRing = 2u,
   EpochReclaim = 3u,
   DspMix = 4u,
+  ClockSync = 5u,
 };
 
 enum class TracePhase : uint8_t {
@@ -50,7 +51,19 @@ class RtTraceRing {
   std::atomic<uint64_t> dropped_{0u};
 };
 
+struct ClockBracket {
+  uint64_t peQpcBefore = 0u;
+  uint64_t peQpcAfter = 0u;
+  uint64_t peQpcFreqHz = 0u;
+  uint64_t hostMachNs = 0u;
+};
+
+bool isValidClockBracket(const ClockBracket& bracket) noexcept;
+uint64_t bracketUncertaintyNs(const ClockBracket& bracket) noexcept;
+uint64_t peQpcToHostNs(uint64_t peQpc, const ClockBracket& bracket) noexcept;
+std::string formatClockBracketJson(const ClockBracket& bracket);
+
 // Non-RT drain helper converting queued events into Chrome/Perfetto JSON trace events.
-std::string drainToChromeTraceJson(RtTraceRing& ring);
+std::string drainToChromeTraceJson(RtTraceRing& ring, const ClockBracket* bracket = nullptr);
 
 }  // namespace dxca::tracing

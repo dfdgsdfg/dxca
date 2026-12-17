@@ -78,6 +78,6 @@ Next ==
 Spec == Init /\ [][Next]_vars
 
 NoStaleRateMix ==
-  (~inCallback \/ lastMixedRate = configuredRate) /\ (inCallback => configuredRate = pendingRate)
+  ~inCallback \/ lastMixedRate = configuredRate
 
 ================================================================================

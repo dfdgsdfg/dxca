@@ -167,6 +167,9 @@ bool CircularCursorModel::advancePlay() noexcept {
   if (!allowUnsafeOverlap && isLocked && inRangeCircular(nextPlay, lockedStart, lockedLen)) {
     return false;
   }
+  if (nextPlay < playPos) {
+    ++cursorWraps;
+  }
   playPos = nextPlay;
   return true;
 }
@@ -182,6 +185,7 @@ bool CircularCursorModel::beginLockWrite(uint32_t len, bool forceOverlapOnPlay) 
   uint32_t start = (playPos + leadBytes) % bufferBytes;
   if (forceOverlapOnPlay) {
     if (!allowUnsafeOverlap) {
+      ++rejectedOverlapLocks;
       return false;
     }
     start = playPos;
@@ -198,6 +202,7 @@ bool CircularCursorModel::endLockWrite() noexcept {
   }
   isLocked = false;
   lockedLen = 0u;
+  ++safeLockCommits;
   return true;
 }
 

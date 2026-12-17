@@ -11,8 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Multi-frontend & bridge targets | `R-ARCH-1.1`–`1.4` | not started | `openal32.dll`, `dsound.dll`, `winedxca.*`, and Phase 3–4 frontends unbuilt. |
-| 3-plane shared transport | `R-ARCH-2.1`–`2.3` | not started | `SharedControlRing`, `SharedPcmPool`, and `SharedCursorTable` shared-memory definitions are unbuilt. |
-| Hard-RT `AUHAL` isolation | `R-ARCH-3.1`–`3.3` | not started | `AUHAL` IOProc and epoch-waterline reclamation runtime + RT audits are not implemented. |
-| WoW64 & ARM64 cross builds | `R-ARCH-4.1`–`4.2` | not started | Cross-build `meson.build` targets and low-4GB WoW64 pool verification are missing. |
-| Pure `renderBlock()` DSP | `R-ARCH-5.1` | not started | Native DSP transform library and offline PCM golden tests are not implemented yet. |
+| Live `x86_64` & `ARM64EC` Wine runtime | `R-ARCH-4.1`–`4.2` | partial | All 4 module boundaries, 3-plane + capture shared memory, hard-RT `AUHAL` IOProc (`_dxcaAudioHalRenderCallback`), `renderBlock()` DSP, and 6-arch cross builds (`arm64`/`x86_64` unixlib + `i386`/`x86_64`/`arm64ec`/`aarch64` PE) verified; live 64-bit/`ARM64EC` Wine sessions pending. |

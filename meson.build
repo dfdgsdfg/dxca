@@ -109,10 +109,27 @@ if host_machine.system() == 'darwin'
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
 
+  dxca_auhal_ioproc_rt_lib = static_library(
+    'dxca_auhal_ioproc_rt',
+    files('src/dxca/coreaudio/auhal_ioproc_rt.cpp'),
+    include_directories: [dxca_inc, include_directories('src')],
+    cpp_args: ['-fno-exceptions', '-fno-rtti'],
+    dependencies: [dxca_apple_audio_dep],
+  )
+
+  dxca_trace_drain_deps = []
+  dxca_trace_drain_cpp_args = []
+  if get_option('dxca_perfetto')
+    dxca_trace_drain_deps += [dependency('perfetto', required: true)]
+    dxca_trace_drain_cpp_args += ['-DDXCA_ENABLE_PERFETTO=1']
+  endif
+
   dxca_trace_drain_lib = static_library(
     'dxca_trace_drain',
     files('src/dxca/tracing/trace_drain.cpp'),
     include_directories: [dxca_inc],
+    cpp_args: dxca_trace_drain_cpp_args,
+    dependencies: dxca_trace_drain_deps,
   )
 
   dxca_metrics_lib = static_library(
@@ -130,7 +147,7 @@ if host_machine.system() == 'darwin'
       'src/dxca/runtime/audio_session.cpp',
     ),
     include_directories: [dxca_inc, include_directories('src')],
-    link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib],
+    link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib],
     dependencies: [dxca_apple_audio_dep],
   )
 
@@ -258,8 +275,17 @@ if host_machine.system() == 'darwin'
         dxca_protocol_rt_lib.full_path(),
         '--target',
         dxca_trace_rt_lib.full_path(),
+        '--target',
+        dxca_auhal_ioproc_rt_lib.full_path(),
+        '--require-symbol',
+        '_dxcaAudioHalRenderCallback',
       ],
-      depends: [dxca_dsp_rt_lib, dxca_protocol_rt_lib, dxca_trace_rt_lib],
+      depends: [
+        dxca_dsp_rt_lib,
+        dxca_protocol_rt_lib,
+        dxca_trace_rt_lib,
+        dxca_auhal_ioproc_rt_lib,
+      ],
       suite: ['rt', 'audits'],
     )
     test(

@@ -16,5 +16,9 @@ path = "src/bin/control_ring_pbt.rs"
 name = "epoch_lifetime_pbt"
 path = "src/bin/epoch_lifetime_pbt.rs"
 
+[[bin]]
+name = "circular_cursor_pbt"
+path = "src/bin/circular_cursor_pbt.rs"
+
 # Intentionally zero external crate dependencies for offline deterministic replay.
 [workspace]

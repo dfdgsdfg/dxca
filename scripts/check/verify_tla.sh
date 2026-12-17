@@ -112,6 +112,8 @@ if command -v tlc >/dev/null 2>&1; then
   tlc_cmd=(tlc)
 elif [[ -n "${TLA2TOOLS_JAR:-}" && -f "${TLA2TOOLS_JAR}" ]]; then
   tlc_cmd=(java -cp "$TLA2TOOLS_JAR" tlc2.TLC)
+elif [[ -f "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" ]]; then
+  tlc_cmd=(java -cp "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" tlc2.TLC)
 elif (( skip_if_missing )); then
   echo "tlc / TLA2TOOLS_JAR unavailable; skipping TLC execution"
   exit 77
@@ -126,7 +128,7 @@ for model in "${normal_models[@]}"; do
   metadir="$inventory_dir/meta_$model"
   mkdir -p "$metadir"
   echo "=== $model.tla ==="
-  "${tlc_cmd[@]}" -noTE -workers "$tlc_workers" -metadir "$metadir" \
+  "${tlc_cmd[@]}" -cleanup -workers "$tlc_workers" -metadir "$metadir" \
     -config "$tla_dir/$model.cfg" "$tla_dir/$model.tla"
 done
 
@@ -135,7 +137,7 @@ for prog in "${progress_configs[@]}"; do
   metadir="$inventory_dir/meta_${prog}"
   mkdir -p "$metadir"
   echo "=== $prog.cfg ==="
-  "${tlc_cmd[@]}" -noTE -workers "$tlc_workers" -metadir "$metadir" \
+  "${tlc_cmd[@]}" -cleanup -workers "$tlc_workers" -metadir "$metadir" \
     -config "$tla_dir/$prog.cfg" "$tla_dir/$prog_model.tla"
 done
 
@@ -148,7 +150,7 @@ for row in "${counterexample_models[@]}"; do
   mkdir -p "$metadir"
   log_file="$metadir/tlc.log"
   set +e
-  "${tlc_cmd[@]}" -noTE -workers "$tlc_workers" -metadir "$metadir" \
+  "${tlc_cmd[@]}" -cleanup -workers "$tlc_workers" -metadir "$metadir" \
     -config "$tla_dir/$model$suffix.cfg" "$tla_dir/$model.tla" >"$log_file" 2>&1
   status=$?
   set -e

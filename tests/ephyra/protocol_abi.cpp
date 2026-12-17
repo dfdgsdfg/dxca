@@ -161,5 +161,9 @@ int32_t dxca_ephyra_cursor_run_trace(uint32_t bufferBytes, uint32_t leadBytes,
       break;
     }
   }
+  outResult->cursorWraps = model.cursorWraps;
+  outResult->safeLockCommits = model.safeLockCommits;
+  outResult->rejectedOverlapLocks = model.rejectedOverlapLocks;
+  outResult->playCursorBytes = model.playPos;
   return 0;
 }

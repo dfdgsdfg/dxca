@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dxca/audio_c.h"
+#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -8,11 +9,6 @@
 #include <vector>
 
 namespace dxca::coreaudio {
-
-using RenderCallbackFn = void (*)(void* userData,
-                                  float* outStereo,
-                                  uint32_t frameCount,
-                                  uint32_t sampleRate) noexcept;
 
 using DeviceChangeFn = void (*)(void* userData) noexcept;
 
@@ -45,11 +41,7 @@ class AuhalOutput {
 
   static bool enumerateOutputDevice(uint32_t index, DxcaDeviceInfo* outInfo) noexcept;
 
-  struct CallbackBridge {
-    RenderCallbackFn fn = nullptr;
-    void* userData = nullptr;
-    uint32_t sampleRate = 48000u;
-  };
+  using CallbackBridge = AuhalCallbackBridge;
 
   void notifyPropertyChanged() noexcept;
 

@@ -1,0 +1,83 @@
+#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
+
+#include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/tracing.hpp"
+
+#include <time.h>
+
+namespace dxca::coreaudio {
+
+void rtRenderSessionStep(dsp::MixerRt* mixer,
+                         float* outStereo,
+                         uint32_t frameCount,
+                         uint32_t sampleRate,
+                         DxcaSharedCursorSlot* cursorTable,
+                         uint32_t cursorSlotCount,
+                         std::atomic<uint64_t>* renderBlockNsMax,
+                         std::atomic<bool>* traceEnabled,
+                         tracing::RtTraceRing* rtTraceRing) noexcept {
+  if (!mixer || !outStereo || frameCount == 0u) {
+    return;
+  }
+
+  const uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  mixer->renderBlock(outStereo, frameCount, sampleRate, cursorTable, cursorSlotCount);
+  const uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0;
+
+  if (renderBlockNsMax != nullptr) {
+    uint64_t prev = renderBlockNsMax->load(std::memory_order_relaxed);
+    while (elapsed > prev &&
+           !renderBlockNsMax->compare_exchange_weak(prev, elapsed, std::memory_order_relaxed)) {
+    }
+  }
+
+  if (traceEnabled != nullptr && rtTraceRing != nullptr &&
+      traceEnabled->load(std::memory_order_relaxed)) {
+    const uint32_t elapsedClamped =
+        static_cast<uint32_t>((elapsed < 0xffffffffull) ? elapsed : 0xffffffffull);
+    const uint16_t cat = static_cast<uint16_t>(dxca::tracing::TraceCategory::AuhalCallback);
+    dxca::tracing::DxcaTraceEvent beginEv{};
+    beginEv.timestampNs = t0;
+    beginEv.arg0 = frameCount;
+    beginEv.eventId = 1u;
+    beginEv.threadId = 1u;
+    beginEv.category = cat;
+    beginEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::Begin);
+    beginEv.arg1 = elapsedClamped;
+    (void)rtTraceRing->tryPush(beginEv);
+
+    dxca::tracing::DxcaTraceEvent endEv = beginEv;
+    endEv.timestampNs = t0 + elapsed;
+    endEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::End);
+    (void)rtTraceRing->tryPush(endEv);
+  }
+}
+
+}  // namespace dxca::coreaudio
+
+extern "C" OSStatus dxcaAudioHalRenderCallback(void* inRefCon,
+                                               AudioUnitRenderActionFlags* ioActionFlags,
+                                               const AudioTimeStamp* inTimeStamp,
+                                               UInt32 inBusNumber,
+                                               UInt32 inNumberFrames,
+                                               AudioBufferList* ioData) noexcept {
+  (void)ioActionFlags;
+  (void)inTimeStamp;
+  (void)inBusNumber;
+
+  auto* bridge = static_cast<dxca::coreaudio::AuhalCallbackBridge*>(inRefCon);
+  if (!bridge || !bridge->fn || !ioData || ioData->mNumberBuffers == 0u) {
+    return noErr;
+  }
+
+  AudioBuffer& buf = ioData->mBuffers[0];
+  if (!buf.mData || buf.mNumberChannels != 2u) {
+    return noErr;
+  }
+  const uint32_t maxFrames = buf.mDataByteSize / (2u * sizeof(float));
+  const uint32_t frames = inNumberFrames < maxFrames ? inNumberFrames : maxFrames;
+  if (frames > 0u) {
+    bridge->fn(bridge->userData, static_cast<float*>(buf.mData), frames, bridge->sampleRate);
+  }
+  return noErr;
+}

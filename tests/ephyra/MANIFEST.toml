@@ -33,3 +33,17 @@ requirements = ["R-ARCH-3.2", "R-BACK-2.2", "R-VERIF-1.1"]
 tla_models = ["AudioEpochLifetime"]
 temporal_properties = ["NoUseAfterFree", "EventuallyReclaimed"]
 exclusions = ["cpp-memory-order", "multithread-races", "coreaudio-driver"]
+
+[[target]]
+id = "dsound_circular_cursor"
+driver = "circular_cursor_pbt"
+status = "active"
+abi_entry = "dxca_ephyra_cursor_run_trace"
+abi_header = "tests/ephyra/protocol_abi.h"
+abi_source = "tests/ephyra/protocol_abi.cpp"
+rust_bin = "tests/ephyra/src/bin/circular_cursor_pbt.rs"
+oracle_kind = "invariant-tla-mirror"
+requirements = ["R-DS-2.1", "R-DS-2.2", "R-VERIF-1.1"]
+tla_models = ["AudioCircularCursor"]
+temporal_properties = ["PlayCursorMonotonicModN", "NoReadWhileWriteOverlap"]
+exclusions = ["cpp-memory-order", "multithread-races", "coreaudio-driver"]

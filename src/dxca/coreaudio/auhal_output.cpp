@@ -119,33 +119,6 @@ OSStatus propertyListenerProc(AudioObjectID inObjectID,
   return noErr;
 }
 
-OSStatus auhalRenderProc(void* inRefCon,
-                         AudioUnitRenderActionFlags* ioActionFlags,
-                         const AudioTimeStamp* inTimeStamp,
-                         UInt32 inBusNumber,
-                         UInt32 inNumberFrames,
-                         AudioBufferList* ioData) {
-  (void)ioActionFlags;
-  (void)inTimeStamp;
-  (void)inBusNumber;
-
-  auto* bridge = static_cast<AuhalOutput::CallbackBridge*>(inRefCon);
-  if (!bridge || !bridge->fn || !ioData || ioData->mNumberBuffers == 0u) {
-    return noErr;
-  }
-
-  AudioBuffer& buf = ioData->mBuffers[0];
-  if (!buf.mData || buf.mNumberChannels != 2u) {
-    return noErr;
-  }
-  const uint32_t maxFrames = buf.mDataByteSize / (2u * sizeof(float));
-  const uint32_t frames = inNumberFrames < maxFrames ? inNumberFrames : maxFrames;
-  if (frames > 0u) {
-    bridge->fn(bridge->userData, static_cast<float*>(buf.mData), frames, bridge->sampleRate);
-  }
-  return noErr;
-}
-
 }  // namespace
 
 AuhalOutput::~AuhalOutput() {
@@ -211,7 +184,7 @@ bool AuhalOutput::openHardwareUnit(uint32_t targetRate) noexcept {
       bridge_.sampleRate = targetRate;
 
       AURenderCallbackStruct cb{};
-      cb.inputProc = &auhalRenderProc;
+      cb.inputProc = &dxcaAudioHalRenderCallback;
       cb.inputProcRefCon = &bridge_;
       status = AudioUnitSetProperty(unit, kAudioUnitProperty_SetRenderCallback,
                                     kAudioUnitScope_Input, 0, &cb, sizeof(cb));

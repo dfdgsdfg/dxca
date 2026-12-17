@@ -61,6 +61,29 @@ def inspect_target(path: Path) -> list[str]:
     return violations
 
 
+def collect_defined_symbols(path: Path) -> tuple[set[str], str | None]:
+    if not path.exists():
+        return set(), f"{path}: target does not exist"
+    proc = subprocess.run(
+        ["nm", "-g", "-U", str(path)],
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return set(), f"{path}: nm -g -U failed ({proc.stderr.strip()})"
+
+    syms: set[str] = set()
+    for line in proc.stdout.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.endswith(":"):
+            continue
+        match = SYMBOL_TOKEN_RE.search(stripped)
+        if match:
+            syms.add(match.group(1))
+    return syms, None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -70,18 +93,38 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="Path to compiled RT static archive, object, or Mach-O binary.",
     )
+    parser.add_argument(
+        "--require-symbol",
+        action="append",
+        default=[],
+        help="Defined global symbol that must appear in at least one audited target.",
+    )
     args = parser.parse_args(argv)
 
     errors: list[str] = []
+    defined_symbols: set[str] = set()
     for target in args.target:
         errors.extend(inspect_target(target))
+        if args.require_symbol:
+            syms, err = collect_defined_symbols(target)
+            if err:
+                errors.append(err)
+            else:
+                defined_symbols.update(syms)
+
+    for required in args.require_symbol:
+        if required not in defined_symbols:
+            errors.append(f"required RT entry symbol '{required}' missing from audited targets")
 
     if errors:
         for err in errors:
             print(f"RT symbol audit: {err}", file=sys.stderr)
         return 1
 
-    print(f"RT symbol audit ok: {len(args.target)} target(s) clean")
+    print(
+        f"RT symbol audit ok: {len(args.target)} target(s) clean"
+        + (f", {len(args.require_symbol)} required symbol(s) verified" if args.require_symbol else "")
+    )
     return 0
 
 

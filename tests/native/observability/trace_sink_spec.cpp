@@ -46,8 +46,30 @@ int main() {
     return 1;
   }
 
-  const std::string json = dxca::tracing::drainToChromeTraceJson(ring);
+  const dxca::tracing::ClockBracket invalidBracket{200u, 100u, 10000000u, 5000u};
+  if (dxca::tracing::isValidClockBracket(invalidBracket) ||
+      dxca::tracing::peQpcToHostNs(150u, invalidBracket) != 0u ||
+      !dxca::tracing::formatClockBracketJson(invalidBracket).empty()) {
+    std::fprintf(stderr, "trace_sink_spec: invalid clock bracket accepted\n");
+    return 1;
+  }
+
+  const dxca::tracing::ClockBracket bracket{100u, 110u, 10000000u, 5000u};
+  if (!dxca::tracing::isValidClockBracket(bracket) ||
+      dxca::tracing::bracketUncertaintyNs(bracket) != 1000u ||
+      dxca::tracing::peQpcToHostNs(100u, bracket) != 4500u ||
+      dxca::tracing::peQpcToHostNs(105u, bracket) != 5000u ||
+      dxca::tracing::peQpcToHostNs(110u, bracket) != 5500u ||
+      dxca::tracing::peQpcToHostNs(0u, bracket) != 0u) {
+    std::fprintf(stderr, "trace_sink_spec: unexpected QPC-to-host clock bracket mapping\n");
+    return 1;
+  }
+
+  const std::string json = dxca::tracing::drainToChromeTraceJson(ring, &bracket);
   if (json.find("\"traceEvents\":[") == std::string::npos ||
+      json.find("\"name\":\"dxca_clock_bracket\"") == std::string::npos ||
+      json.find("\"cat\":\"clock\"") == std::string::npos ||
+      json.find("\"uncertainty_ns\":1000") == std::string::npos ||
       json.find("\"cat\":\"auhal\"") == std::string::npos || ring.approxSize() != 0u) {
     std::fprintf(stderr, "trace_sink_spec: invalid Chrome/Perfetto JSON drain output\n");
     return 1;

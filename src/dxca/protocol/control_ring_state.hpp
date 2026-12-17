@@ -83,6 +83,9 @@ struct CircularCursorModel {
   uint32_t lockedLen = 0u;
   bool isLocked = false;
   bool allowUnsafeOverlap = false;
+  uint32_t cursorWraps = 0u;
+  uint32_t safeLockCommits = 0u;
+  uint32_t rejectedOverlapLocks = 0u;
 
   bool advancePlay() noexcept;
   bool beginLockWrite(uint32_t len, bool forceOverlapOnPlay = false) noexcept;

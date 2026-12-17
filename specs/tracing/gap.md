@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Perfetto SDK & clock brackets | `R-TRACE-2.1`–`3.1` | not started | Optional Perfetto SDK subproject and PE QPC / Mach clock brackets missing. |
+| Optional Perfetto `.pftrace` subproject | `R-TRACE-2.1` | partial | `RtTraceRing`, JSON/Perfetto drain (`dxca-trace-sink-spec`), PE `QueryPerformanceCounter`/Mach clock brackets (`R-TRACE-2.2`), Windows PE `-Ddxca_perfetto=true` build guard, and gitignored artifact retention (`R-TRACE-3.1`) verified; optional host Perfetto C++ SDK subproject (`.pftrace` binary output) pending. |

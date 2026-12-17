@@ -29,6 +29,10 @@ class DxcaEphyraRunResult(ct.Structure):
         ("packetsSent", ct.c_uint32),
         ("peakPendingSlabs", ct.c_uint32),
         ("completedEpoch", ct.c_uint32),
+        ("cursorWraps", ct.c_uint32),
+        ("safeLockCommits", ct.c_uint32),
+        ("rejectedOverlapLocks", ct.c_uint32),
+        ("playCursorBytes", ct.c_uint32),
     ]
 
 
@@ -169,7 +173,13 @@ def score_pair(target: str, metric: str, trace_len: int, pair: dict[str, dict[st
     if metric == "pending_slabs":
         return Fraction(safe["peakPendingSlabs"] + safe["completedEpoch"], max(1, trace_len))
     if metric == "lock_churn":
-        return Fraction(safe["stepsExecuted"], max(1, trace_len))
+        churn = (
+            safe["cursorWraps"]
+            + safe["safeLockCommits"]
+            + safe["rejectedOverlapLocks"]
+            + safe["stepsExecuted"]
+        )
+        return Fraction(churn, max(1, trace_len))
     raise ValueError(f"unknown metric '{metric}'")
 
 

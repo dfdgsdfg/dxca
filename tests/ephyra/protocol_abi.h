@@ -47,6 +47,10 @@ typedef struct DxcaEphyraRunResult {
   uint32_t packetsSent;
   uint32_t peakPendingSlabs;
   uint32_t completedEpoch;
+  uint32_t cursorWraps;
+  uint32_t safeLockCommits;
+  uint32_t rejectedOverlapLocks;
+  uint32_t playCursorBytes;
 } DxcaEphyraRunResult;
 
 int32_t dxca_ephyra_ring_run_trace(uint32_t capacity, uint8_t allowUnsafeSleep,

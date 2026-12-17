@@ -16,6 +16,8 @@ const char* categoryName(uint16_t cat) {
       return "epoch";
     case TraceCategory::DspMix:
       return "dsp";
+    case TraceCategory::ClockSync:
+      return "clock";
     default:
       return "dxca";
   }
@@ -23,10 +25,67 @@ const char* categoryName(uint16_t cat) {
 
 }  // namespace
 
-std::string drainToChromeTraceJson(RtTraceRing& ring) {
+bool isValidClockBracket(const ClockBracket& bracket) noexcept {
+  return bracket.peQpcFreqHz > 0u && bracket.peQpcAfter >= bracket.peQpcBefore;
+}
+
+uint64_t bracketUncertaintyNs(const ClockBracket& bracket) noexcept {
+  if (!isValidClockBracket(bracket)) {
+    return 0u;
+  }
+  const __uint128_t spanTicks = static_cast<__uint128_t>(bracket.peQpcAfter - bracket.peQpcBefore);
+  const __uint128_t ns = (spanTicks * 1000000000ull) / bracket.peQpcFreqHz;
+  return (ns > UINT64_MAX) ? UINT64_MAX : static_cast<uint64_t>(ns);
+}
+
+uint64_t peQpcToHostNs(uint64_t peQpc, const ClockBracket& bracket) noexcept {
+  if (!isValidClockBracket(bracket)) {
+    return 0u;
+  }
+  const __int128 twoQpc = static_cast<__int128>(bracket.peQpcBefore) + bracket.peQpcAfter;
+  const __int128 diffTwice = static_cast<__int128>(peQpc) * 2 - twoQpc;
+  const __int128 denom = static_cast<__int128>(bracket.peQpcFreqHz) * 2;
+  const __int128 deltaNs = (diffTwice * 1000000000ll) / denom;
+  const __int128 mapped = static_cast<__int128>(bracket.hostMachNs) + deltaNs;
+  if (mapped <= 0) {
+    return 0u;
+  }
+  if (mapped >= static_cast<__int128>(UINT64_MAX)) {
+    return UINT64_MAX;
+  }
+  return static_cast<uint64_t>(mapped);
+}
+
+std::string formatClockBracketJson(const ClockBracket& bracket) {
+  if (!isValidClockBracket(bracket)) {
+    return {};
+  }
+  char buf[256];
+  const double tsUs = static_cast<double>(bracket.hostMachNs) / 1000.0;
+  const unsigned long long uncertaintyNs = bracketUncertaintyNs(bracket);
+  const int n = std::snprintf(
+      buf, sizeof(buf),
+      "{\"name\":\"dxca_clock_bracket\",\"cat\":\"clock\",\"ph\":\"i\",\"ts\":%.3f,\"pid\":1,"
+      "\"tid\":0,\"args\":{\"pe_qpc_before\":%llu,\"pe_qpc_after\":%llu,\"pe_qpc_freq_hz\":%llu,"
+      "\"host_mach_ns\":%llu,\"uncertainty_ns\":%llu}}",
+      tsUs, static_cast<unsigned long long>(bracket.peQpcBefore),
+      static_cast<unsigned long long>(bracket.peQpcAfter),
+      static_cast<unsigned long long>(bracket.peQpcFreqHz),
+      static_cast<unsigned long long>(bracket.hostMachNs), uncertaintyNs);
+  return (n > 0) ? std::string(buf, static_cast<std::size_t>(n)) : std::string{};
+}
+
+std::string drainToChromeTraceJson(RtTraceRing& ring, const ClockBracket* bracket) {
   std::string out = "{\"traceEvents\":[";
-  DxcaTraceEvent ev{};
   bool first = true;
+  if (bracket != nullptr) {
+    const std::string bracketJson = formatClockBracketJson(*bracket);
+    if (!bracketJson.empty()) {
+      out += bracketJson;
+      first = false;
+    }
+  }
+  DxcaTraceEvent ev{};
   char buf[256];
   while (ring.tryPop(ev)) {
     if (!first) {

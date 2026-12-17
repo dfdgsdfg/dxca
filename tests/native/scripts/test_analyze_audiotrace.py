@@ -141,6 +141,36 @@ class AnalyzeAudiotraceTest(unittest.TestCase):
             self.assertEqual(len(out["perfetto"]), 1)
             self.assertEqual(len(out["metrics"]), 1)
 
+    def test_clock_snapshot_trace_and_retention_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            trace_path = Path(tmp) / "dxca_trace.json"
+            payload = {
+                "traceEvents": [
+                    {
+                        "name": "dxca_clock_snapshot",
+                        "cat": "clock",
+                        "ph": "i",
+                        "ts": 100.0,
+                        "pid": 1,
+                        "tid": 0,
+                        "args": {"host_uptime_ns": 100000, "host_continuous_ns": 200000},
+                    },
+                    {"name": "ev_1", "cat": "auhal", "ph": "B", "ts": 1000.0, "pid": 1, "tid": 1},
+                    {"name": "ev_1", "cat": "auhal", "ph": "E", "ts": 1200.0, "pid": 1, "tid": 1},
+                ]
+            }
+            trace_path.write_text(json.dumps(payload), encoding="utf-8")
+            res = mod.analyze_perfetto(trace_path, budget_us=5333.3)
+            self.assertEqual(res["categories"]["clock"], 1)
+            self.assertEqual(res["span_count"], 1)
+            self.assertEqual(res["auhal_spans"]["over_budget_count"], 0)
+
+        gitignore_lines = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("traces/", gitignore_lines)
+        self.assertIn("experiments/output/*", gitignore_lines)
+        meson_text = (REPO_ROOT / "meson.build").read_text(encoding="utf-8")
+        self.assertIn("host_machine.system() == 'windows' and get_option('dxca_perfetto')", meson_text)
+
 
 if __name__ == "__main__":
     unittest.main()

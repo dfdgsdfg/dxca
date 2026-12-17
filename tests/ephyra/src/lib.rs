@@ -13,6 +13,10 @@ pub struct DxcaEphyraRunResult {
     pub packets_sent: u32,
     pub peak_pending_slabs: u32,
     pub completed_epoch: u32,
+    pub cursor_wraps: u32,
+    pub safe_lock_commits: u32,
+    pub rejected_overlap_locks: u32,
+    pub play_cursor_bytes: u32,
 }
 
 pub const VIOL_OK: u32 = 0;
@@ -36,6 +40,16 @@ extern "C" {
         allow_unsafe_early_reclaim: u8,
         block_reclaim: u8,
         actions: *const u8,
+        action_count: u32,
+        out_result: *mut DxcaEphyraRunResult,
+    ) -> i32;
+
+    pub fn dxca_ephyra_cursor_run_trace(
+        buffer_bytes: u32,
+        lead_bytes: u32,
+        allow_unsafe_overlap: u8,
+        actions: *const u8,
+        args: *const u32,
         action_count: u32,
         out_result: *mut DxcaEphyraRunResult,
     ) -> i32;
@@ -130,5 +144,44 @@ mod tests {
         assert_eq!(rc_m, 0);
         assert_eq!(mutant.ok, 0);
         assert_eq!(mutant.violation_code, VIOL_USE_AFTER_FREE);
+    }
+
+    #[test]
+    fn cursor_overlap_mutant_catches_race() {
+        let trace = [1u8, 0, 3, 2, 0, 0, 0, 0]; // SafeLock, Advance, EndLock, OverlapLock, Wrap
+        let args = [1u32; 8];
+        let mut safe = DxcaEphyraRunResult::default();
+        let rc = unsafe {
+            dxca_ephyra_cursor_run_trace(
+                4,
+                1,
+                0,
+                trace.as_ptr(),
+                args.as_ptr(),
+                trace.len() as u32,
+                &mut safe,
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(safe.ok, 1);
+        assert_eq!(safe.safe_lock_commits, 1);
+        assert_eq!(safe.rejected_overlap_locks, 1);
+        assert_eq!(safe.cursor_wraps, 1);
+
+        let mut mutant = DxcaEphyraRunResult::default();
+        let rc_m = unsafe {
+            dxca_ephyra_cursor_run_trace(
+                4,
+                1,
+                1,
+                trace.as_ptr(),
+                args.as_ptr(),
+                trace.len() as u32,
+                &mut mutant,
+            )
+        };
+        assert_eq!(rc_m, 0);
+        assert_eq!(mutant.ok, 0);
+        assert_eq!(mutant.violation_code, VIOL_CURSOR_OVERLAP);
     }
 }

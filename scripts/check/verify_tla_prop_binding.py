@@ -74,6 +74,10 @@ class DxcaEphyraRunResult(ct.Structure):
         ("packetsSent", ct.c_uint32),
         ("peakPendingSlabs", ct.c_uint32),
         ("completedEpoch", ct.c_uint32),
+        ("cursorWraps", ct.c_uint32),
+        ("safeLockCommits", ct.c_uint32),
+        ("rejectedOverlapLocks", ct.c_uint32),
+        ("playCursorBytes", ct.c_uint32),
     ]
 
 
@@ -99,7 +103,7 @@ def capture_tlc_trace(model: str, cfg: str, jar_path: Path | None) -> list[str]:
 
     with tempfile.TemporaryDirectory(prefix="dxca-tla-bind-") as meta:
         proc = subprocess.run(
-            [*cmd, "-noTE", "-workers", "2", "-metadir", meta, "-config", cfg, f"{model}.tla"],
+            [*cmd, "-cleanup", "-workers", "2", "-metadir", meta, "-config", cfg, f"{model}.tla"],
             cwd=TLA_DIR,
             text=True,
             capture_output=True,
@@ -116,6 +120,9 @@ def ensure_tla_jar(temp_dir: Path) -> Path | None:
     env_jar = os.environ.get("TLA2TOOLS_JAR")
     if env_jar and Path(env_jar).is_file():
         return Path(env_jar)
+    toolbox_jar = Path("/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar")
+    if toolbox_jar.is_file():
+        return toolbox_jar
     jar_path = temp_dir / "tla2tools.jar"
     url = "https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar"
     urllib.request.urlretrieve(url, jar_path)
