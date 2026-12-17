@@ -68,6 +68,24 @@ typedef struct DxcaDeviceInfo {
   char nameUtf8[128];
 } DxcaDeviceInfo;
 
+enum DxcaMidiAction {
+  DXCA_MIDI_ACT_OPEN = 1u,
+  DXCA_MIDI_ACT_CLOSE = 2u,
+  DXCA_MIDI_ACT_SHORT_MSG = 3u,
+  DXCA_MIDI_ACT_SYSEX = 4u,
+  DXCA_MIDI_ACT_RESET = 5u,
+  DXCA_MIDI_ACT_SET_VOLUME = 6u,
+  DXCA_MIDI_ACT_GET_VOLUME = 7u,
+};
+
+typedef struct DxcaMidiCommandDesc {
+  uint32_t action;
+  uint32_t shortMsg;
+  uint64_t peDataAddr;
+  uint32_t dataBytes;
+  uint32_t outValue;
+} DxcaMidiCommandDesc;
+
 DxcaResult dxcac_handshake(const DxcaHandshakeInfo* clientInfo, DxcaHandshakeInfo* outServerInfo);
 DxcaResult dxcac_session_create(const DxcaSessionCreateDesc* desc, DxcaSessionHandle* outSession);
 DxcaResult dxcac_session_destroy(DxcaSessionHandle session);
@@ -77,6 +95,7 @@ DxcaResult dxcac_slab_retire(DxcaSessionHandle session, DxcaSlabHandle slab, uin
 DxcaResult dxcac_device_enumerate(uint32_t isCapture, uint32_t index, DxcaDeviceInfo* outInfo);
 DxcaResult dxcac_buffer_upload_sync(const DxcaBufferUploadDesc* desc);
 DxcaResult dxcac_session_get_metrics(DxcaSessionMetricsDesc* inOutMetrics);
+DxcaResult dxcac_midi_command(DxcaMidiCommandDesc* inOutCmd);
 
 #ifdef __cplusplus
 }

@@ -1,0 +1,59 @@
+# DirectSound 8 clean-room behavioral conformance manifest.
+# Wine dlls/dsound/tests/* files are behavioral oracles only (never vendored).
+
+schema = 1
+
+[oracle]
+source = "wine/dlls/dsound/tests"
+license = "LGPL-2.1-or-later"
+license_scope = "external-not-vendored"
+role = "behavioral-oracle-only"
+
+[[suite]]
+id = "dsound_core"
+oracle_file = "dsound.c"
+requirements = ["R-DS-1.1", "R-DS-1.2", "R-TEST-2.2"]
+status = "active"
+summary = "Class factory, DirectSoundCreate, GetCaps, Compact priority check, SetCooperativeLevel, GetDeviceID, speaker config, and primary buffer SetFormat."
+
+[[suite]]
+id = "dsound8_surface"
+oracle_file = "dsound8.c"
+requirements = ["R-DS-1.2", "R-DS-2.1", "R-DS-2.3", "R-DS-2.4", "R-TEST-2.2"]
+status = "active"
+summary = "DirectSoundCreate8, VerifyCertification, IDirectSoundBuffer8 primary QI rejection, flag combinations, DSERR_CONTROLUNAVAIL guards, Play reserved args, circular Lock/Unlock, DuplicateSoundBuffer."
+
+[[suite]]
+id = "ds3d_legacy"
+oracle_file = "ds3d.c"
+requirements = ["R-DS-1.2", "R-DS-3.1", "R-TEST-2.2"]
+status = "active"
+summary = "IDirectSound3DListener and IDirectSound3DBuffer dwSize/range validation and immediate 3D round-trips."
+
+[[suite]]
+id = "ds3d8_deferred"
+oracle_file = "ds3d8.c"
+requirements = ["R-DS-3.1", "R-TEST-2.2"]
+status = "active"
+summary = "DS3D_DEFERRED staging isolation until CommitDeferredSettings and DS3DMODE_NORMAL/HEADRELATIVE/DISABLE."
+
+[[suite]]
+id = "capture_surface"
+oracle_file = "capture.c"
+requirements = ["R-DS-4.1", "R-DS-4.2", "R-TEST-2.2"]
+status = "active"
+summary = "DirectSoundCaptureCreate/8, EnumerateA/W, GetCaps, invalid buffer guards, Start/Stop, DSCBSTATUS, monotonic GetCurrentPosition, circular Lock/Unlock."
+
+[[suite]]
+id = "duplex_surface"
+oracle_file = "duplex.c"
+requirements = ["R-DS-1.1", "R-DS-4.1", "R-TEST-2.2"]
+status = "active"
+summary = "DirectSoundFullDuplexCreate returning valid IDirectSoundFullDuplex, capture, and playback buffers plus invalid parameter checks."
+
+[[suite]]
+id = "propset_notify"
+oracle_file = "propset.c"
+requirements = ["R-DS-3.2", "R-DS-3.3", "R-TEST-2.2"]
+status = "active"
+summary = "IKsPropertySet EAX 2.0 listener/buffer QuerySupport/Set/Get, deferred EAX commit, unsupported GUID guard, and IDirectSoundNotify."

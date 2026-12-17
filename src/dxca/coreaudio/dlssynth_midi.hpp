@@ -1,0 +1,46 @@
+#pragma once
+
+#include <AudioToolbox/AudioToolbox.h>
+
+#include <cstdint>
+#include <mutex>
+
+namespace dxca::coreaudio {
+
+// Isolated AudioToolbox AUGraph wrapping Apple's kAudioUnitSubType_DLSSynth.
+// Kept outside dxca_dsp_rt and AudioSession so MIDI synthesis never allocates
+// inside or blocks the primary AUHAL mixer IOProc.
+class DlsSynthMidi {
+ public:
+  DlsSynthMidi() = default;
+  ~DlsSynthMidi();
+
+  DlsSynthMidi(const DlsSynthMidi&) = delete;
+  DlsSynthMidi& operator=(const DlsSynthMidi&) = delete;
+
+  bool open(bool offlineGenericOutput = false, const char* soundFontPath = nullptr);
+  void close();
+
+  bool isOpen() const;
+  bool sendShortMsg(uint32_t msg);
+  bool sendSysEx(const uint8_t* data, uint32_t byteLength);
+  bool reset();
+  bool setVolume(uint32_t winmmVolume);
+  uint32_t getVolume() const;
+  bool renderOfflineFrames(float* outStereoInterleaved, uint32_t frames);
+
+ private:
+  void applyVolumeLocked();
+  void teardownLocked();
+
+  mutable std::mutex mu_{};
+  AUGraph graph_ = nullptr;
+  AudioUnit synthUnit_ = nullptr;
+  AudioUnit outputUnit_ = nullptr;
+  bool open_ = false;
+  bool offline_ = false;
+  uint32_t winmmVolume_ = 0xFFFFFFFFu;
+  uint64_t sampleCursor_ = 0u;
+};
+
+}  // namespace dxca::coreaudio

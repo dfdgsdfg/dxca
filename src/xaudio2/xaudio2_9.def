@@ -1,0 +1,9 @@
+LIBRARY xaudio2_9.dll
+EXPORTS
+  XAudio2Create
+  XAudio2CreateWithVersionInfo
+  CreateAudioReverb
+  CreateAudioVolumeMeter
+  CreateFX
+  X3DAudioInitialize
+  X3DAudioCalculate

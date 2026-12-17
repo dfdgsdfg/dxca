@@ -1,0 +1,960 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#include <windows.h>
+#include <mmreg.h>
+#include <objbase.h>
+#include <olectl.h>
+#include <unknwn.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <utility>
+#include <vector>
+
+#include "xaudio2/xaudio2_engine.hpp"
+
+// Clean-room XAudio2 2.7 COM interface surface matching XAUDIO2_VER == 7 contract.
+#pragma pack(push, 1)
+
+struct XAUDIO27_DEVICE_DETAILS {
+  WCHAR DeviceID[256];
+  WCHAR DisplayName[256];
+  UINT32 Role;
+  WAVEFORMATEXTENSIBLE OutputFormat;
+};
+
+struct XAUDIO27_VOICE_DETAILS {
+  UINT32 CreationFlags;
+  UINT32 InputChannels;
+  UINT32 InputSampleRate;
+};
+
+struct XAUDIO27_SEND_DESCRIPTOR {
+  UINT32 Flags;
+  struct IXAudio2Voice_27* pOutputVoice;
+};
+
+struct XAUDIO27_VOICE_SENDS {
+  UINT32 SendCount;
+  XAUDIO27_SEND_DESCRIPTOR* pSends;
+};
+
+struct XAUDIO27_EFFECT_DESCRIPTOR {
+  IUnknown* pEffect;
+  BOOL InitialState;
+  UINT32 OutputChannels;
+};
+
+struct XAUDIO27_EFFECT_CHAIN {
+  UINT32 EffectCount;
+  XAUDIO27_EFFECT_DESCRIPTOR* pEffectDescriptors;
+};
+
+struct XAUDIO27_FILTER_PARAMETERS {
+  UINT32 Type;
+  float Frequency;
+  float OneOverQ;
+};
+
+struct XAUDIO27_BUFFER {
+  UINT32 Flags;
+  UINT32 AudioBytes;
+  const BYTE* pAudioData;
+  UINT32 PlayBegin;
+  UINT32 PlayLength;
+  UINT32 LoopBegin;
+  UINT32 LoopLength;
+  UINT32 LoopCount;
+  void* pContext;
+};
+
+struct XAUDIO27_VOICE_STATE {
+  void* pCurrentBufferContext;
+  UINT32 BuffersQueued;
+  UINT64 SamplesPlayed;
+};
+
+struct XAUDIO27_PERFORMANCE_DATA {
+  UINT64 AudioCyclesSinceLastQuery;
+  UINT64 TotalCyclesSinceLastQuery;
+  UINT32 MinimumCyclesPerQuantum;
+  UINT32 MaximumCyclesPerQuantum;
+  UINT32 MemoryUsageInBytes;
+  UINT32 CurrentLatencyInSamples;
+  UINT32 GlitchesSinceEngineStarted;
+  UINT32 ActiveSourceVoiceCount;
+  UINT32 TotalSourceVoiceCount;
+  UINT32 ActiveSubmixVoiceCount;
+  UINT32 ActiveResamplerCount;
+  UINT32 ActiveMatrixMixCount;
+  UINT32 ActiveXmaSourceVoices;
+  UINT32 ActiveXmaStreams;
+};
+
+struct XAUDIO27_DEBUG_CONFIGURATION {
+  UINT32 TraceMask;
+  UINT32 BreakMask;
+  BOOL LogThreadID;
+  BOOL LogFileline;
+  BOOL LogFunctionName;
+  BOOL LogTiming;
+};
+
+struct IXAudio2EngineCallback_27 {
+  virtual void STDMETHODCALLTYPE OnProcessingPassStart() = 0;
+  virtual void STDMETHODCALLTYPE OnProcessingPassEnd() = 0;
+  virtual void STDMETHODCALLTYPE OnCriticalError(HRESULT Error) = 0;
+};
+
+struct IXAudio2VoiceCallback_27 {
+  virtual void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32 BytesRequired) = 0;
+  virtual void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() = 0;
+  virtual void STDMETHODCALLTYPE OnStreamEnd() = 0;
+  virtual void STDMETHODCALLTYPE OnBufferStart(void* pBufferContext) = 0;
+  virtual void STDMETHODCALLTYPE OnBufferEnd(void* pBufferContext) = 0;
+  virtual void STDMETHODCALLTYPE OnLoopEnd(void* pBufferContext) = 0;
+  virtual void STDMETHODCALLTYPE OnVoiceError(void* pBufferContext, HRESULT Error) = 0;
+};
+
+struct IXAudio2Voice_27 {
+  virtual void STDMETHODCALLTYPE GetVoiceDetails(XAUDIO27_VOICE_DETAILS* pVoiceDetails) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* pSendList) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 EffectIndex, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 EffectIndex, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetEffectState(UINT32 EffectIndex, BOOL* pEnabled) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEffectParameters(
+      UINT32 EffectIndex, const void* pParameters, UINT32 ParametersByteSize, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetEffectParameters(
+      UINT32 EffectIndex, void* pParameters, UINT32 ParametersByteSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetFilterParameters(
+      const XAUDIO27_FILTER_PARAMETERS* pParameters, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* pParameters) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
+      IXAudio2Voice_27* pDestinationVoice, const XAUDIO27_FILTER_PARAMETERS* pParameters, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetOutputFilterParameters(
+      IXAudio2Voice_27* pDestinationVoice, XAUDIO27_FILTER_PARAMETERS* pParameters) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVolume(float Volume, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetVolume(float* pVolume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetChannelVolumes(
+      UINT32 Channels, const float* pVolumes, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetChannelVolumes(UINT32 Channels, float* pVolumes) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputMatrix(
+      IXAudio2Voice_27* pDestinationVoice,
+      UINT32 SourceChannels,
+      UINT32 DestinationChannels,
+      const float* pLevelMatrix,
+      UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetOutputMatrix(
+      IXAudio2Voice_27* pDestinationVoice,
+      UINT32 SourceChannels,
+      UINT32 DestinationChannels,
+      float* pLevelMatrix) = 0;
+  virtual void STDMETHODCALLTYPE DestroyVoice() = 0;
+};
+
+struct IXAudio2SourceVoice_27 : public IXAudio2Voice_27 {
+  virtual HRESULT STDMETHODCALLTYPE Start(UINT32 Flags, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(UINT32 Flags, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(
+      const XAUDIO27_BUFFER* pBuffer, const void* pBufferWMA) = 0;
+  virtual HRESULT STDMETHODCALLTYPE FlushSourceBuffers() = 0;
+  virtual HRESULT STDMETHODCALLTYPE Discontinuity() = 0;
+  virtual HRESULT STDMETHODCALLTYPE ExitLoop(UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetState(XAUDIO27_VOICE_STATE* pVoiceState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetFrequencyRatio(float Ratio, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetFrequencyRatio(float* pRatio) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetSourceSampleRate(UINT32 NewSourceSampleRate) = 0;
+};
+
+struct IXAudio2SubmixVoice_27 : public IXAudio2Voice_27 {};
+
+struct IXAudio2MasteringVoice_27 : public IXAudio2Voice_27 {};
+
+struct IXAudio2_27 : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetDeviceCount(UINT32* pCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDeviceDetails(UINT32 Index, XAUDIO27_DEVICE_DETAILS* pDeviceDetails) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Initialize(UINT32 Flags, UINT32 XAudio2Processor) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RegisterForCallbacks(IXAudio2EngineCallback_27* pCallback) = 0;
+  virtual void STDMETHODCALLTYPE UnregisterForCallbacks(IXAudio2EngineCallback_27* pCallback) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSourceVoice(
+      IXAudio2SourceVoice_27** ppSourceVoice,
+      const WAVEFORMATEX* pSourceFormat,
+      UINT32 Flags,
+      float MaxFrequencyRatio,
+      IXAudio2VoiceCallback_27* pCallback,
+      const XAUDIO27_VOICE_SENDS* pSendList,
+      const XAUDIO27_EFFECT_CHAIN* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSubmixVoice(
+      IXAudio2SubmixVoice_27** ppSubmixVoice,
+      UINT32 InputChannels,
+      UINT32 InputSampleRate,
+      UINT32 Flags,
+      UINT32 ProcessingStage,
+      const XAUDIO27_VOICE_SENDS* pSendList,
+      const XAUDIO27_EFFECT_CHAIN* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateMasteringVoice(
+      IXAudio2MasteringVoice_27** ppMasteringVoice,
+      UINT32 InputChannels,
+      UINT32 InputSampleRate,
+      UINT32 Flags,
+      UINT32 DeviceIndex,
+      const XAUDIO27_EFFECT_CHAIN* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE StartEngine() = 0;
+  virtual void STDMETHODCALLTYPE StopEngine() = 0;
+  virtual HRESULT STDMETHODCALLTYPE CommitChanges(UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetPerformanceData(XAUDIO27_PERFORMANCE_DATA* pPerfData) = 0;
+  virtual void STDMETHODCALLTYPE SetDebugConfiguration(
+      const XAUDIO27_DEBUG_CONFIGURATION* pDebugConfiguration, void* pReserved) = 0;
+};
+
+#pragma pack(pop)
+
+namespace {
+
+using namespace dxca::xaudio2;
+
+HINSTANCE gModule = nullptr;
+std::atomic<LONG> gModuleObjects{0};
+
+class ComVoiceRegistry27 {
+ public:
+  void add(const void* comPtr, VoiceCore* core) {
+    std::lock_guard<std::mutex> lock(mu_);
+    entries_.emplace_back(comPtr, core);
+  }
+  void remove(const void* comPtr) {
+    std::lock_guard<std::mutex> lock(mu_);
+    entries_.erase(
+        std::remove_if(
+            entries_.begin(),
+            entries_.end(),
+            [comPtr](const auto& p) { return p.first == comPtr; }),
+        entries_.end());
+  }
+  VoiceCore* find(const void* comPtr) const {
+    if (!comPtr) return nullptr;
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& p : entries_) {
+      if (p.first == comPtr) return p.second;
+    }
+    return nullptr;
+  }
+
+ private:
+  mutable std::mutex mu_;
+  std::vector<std::pair<const void*, VoiceCore*>> entries_;
+};
+
+ComVoiceRegistry27& voiceRegistry27() {
+  static ComVoiceRegistry27 reg;
+  return reg;
+}
+
+std::vector<XaVoiceSendTarget> translateSends27(const XAUDIO27_VOICE_SENDS* sends) {
+  std::vector<XaVoiceSendTarget> out;
+  if (!sends || !sends->pSends) return out;
+  for (UINT32 i = 0u; i < sends->SendCount; ++i) {
+    out.push_back({sends->pSends[i].Flags, voiceRegistry27().find(sends->pSends[i].pOutputVoice)});
+  }
+  return out;
+}
+
+void applyChain27(VoiceCore& core, const XAUDIO27_EFFECT_CHAIN* chain) {
+  if (!chain || chain->EffectCount == 0u) {
+    core.setEffectChain(0u, nullptr, nullptr, nullptr);
+    return;
+  }
+  if (!chain->pEffectDescriptors) return;
+  std::vector<IUnknown*> effects(chain->EffectCount);
+  std::vector<BOOL> states(chain->EffectCount);
+  std::vector<uint32_t> outChs(chain->EffectCount);
+  for (UINT32 i = 0u; i < chain->EffectCount; ++i) {
+    effects[i] = chain->pEffectDescriptors[i].pEffect;
+    states[i] = chain->pEffectDescriptors[i].InitialState;
+    outChs[i] = chain->pEffectDescriptors[i].OutputChannels;
+  }
+  core.setEffectChain(chain->EffectCount, effects.data(), states.data(), outChs.data());
+}
+
+class VoiceCallbackBridge27 final : public SourceVoiceCore::CallbackSink {
+ public:
+  explicit VoiceCallbackBridge27(IXAudio2VoiceCallback_27* cb) : cb_(cb) {}
+  void onVoiceProcessingPassStart(uint32_t bytesRequired) override {
+    if (cb_) cb_->OnVoiceProcessingPassStart(bytesRequired);
+  }
+  void onVoiceProcessingPassEnd() override {
+    if (cb_) cb_->OnVoiceProcessingPassEnd();
+  }
+  void onStreamEnd() override {
+    if (cb_) cb_->OnStreamEnd();
+  }
+  void onBufferStart(void* context) override {
+    if (cb_) cb_->OnBufferStart(context);
+  }
+  void onBufferEnd(void* context) override {
+    if (cb_) cb_->OnBufferEnd(context);
+  }
+  void onLoopEnd(void* context) override {
+    if (cb_) cb_->OnLoopEnd(context);
+  }
+  void onVoiceError(void* context, HRESULT error) override {
+    if (cb_) cb_->OnVoiceError(context, error);
+  }
+
+ private:
+  IXAudio2VoiceCallback_27* cb_;
+};
+
+class EngineCallbackBridge27 final : public EngineCore::EngineCallbackSink {
+ public:
+  explicit EngineCallbackBridge27(IXAudio2EngineCallback_27* cb) : cb_(cb) {}
+  IXAudio2EngineCallback_27* raw() const { return cb_; }
+  void onProcessingPassStart() override {
+    if (cb_) cb_->OnProcessingPassStart();
+  }
+  void onProcessingPassEnd() override {
+    if (cb_) cb_->OnProcessingPassEnd();
+  }
+  void onCriticalError(HRESULT error) override {
+    if (cb_) cb_->OnCriticalError(error);
+  }
+
+ private:
+  IXAudio2EngineCallback_27* cb_;
+};
+
+class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
+ public:
+  Xa7SourceVoice(
+      EngineCore& engine,
+      const WAVEFORMATEX& wfx,
+      UINT32 flags,
+      float maxFreqRatio,
+      IXAudio2VoiceCallback_27* cb,
+      const XAUDIO27_VOICE_SENDS* sendList,
+      const XAUDIO27_EFFECT_CHAIN* effectChain)
+      : cbBridge_(cb),
+        core_(engine, wfx, flags, maxFreqRatio, cb ? &cbBridge_ : nullptr) {
+    voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
+    if (sendList) core_.setSends(translateSends27(sendList));
+    if (effectChain) applyChain27(core_, effectChain);
+  }
+
+  bool isValid() const { return core_.isValid(); }
+
+  void STDMETHODCALLTYPE GetVoiceDetails(XAUDIO27_VOICE_DETAILS* d) override {
+    if (!d) return;
+    d->CreationFlags = core_.creationFlags();
+    d->InputChannels = core_.inputChannels();
+    d->InputSampleRate = core_.inputSampleRate();
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* s) override {
+    core_.setSends(translateSends27(s));
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
+    applyChain27(core_, c);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, true); }
+  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, false); }
+  void STDMETHODCALLTYPE GetEffectState(UINT32 idx, BOOL* en) override {
+    if (en) *en = core_.getEffectState(idx) ? TRUE : FALSE;
+  }
+  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32) override {
+    return core_.setEffectParameters(idx, p, sz);
+  }
+  HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 idx, void* p, UINT32 sz) override {
+    return core_.getEffectParameters(idx, p, sz);
+  }
+  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+    if (!p) return E_INVALIDARG;
+    core_.setFilter(p->Type, p->Frequency, p->OneOverQ);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* p) override {
+    if (!p) return;
+    const XaFilterState f = core_.getFilter();
+    p->Type = f.type;
+    p->Frequency = f.frequency;
+    p->OneOverQ = f.oneOverQ;
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
+      IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 o) override {
+    return SetFilterParameters(p, o);
+  }
+  void STDMETHODCALLTYPE GetOutputFilterParameters(
+      IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS* p) override {
+    GetFilterParameters(p);
+  }
+  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
+    core_.setVolume(v);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetVolume(float* v) override {
+    if (v) *v = core_.getVolume();
+  }
+  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+    core_.setChannelVolumes(ch, v);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
+  HRESULT STDMETHODCALLTYPE SetOutputMatrix(
+      IXAudio2Voice_27*, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
+    core_.setOutputMatrix(sc, dc, m);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(sc, dc, m);
+  }
+  void STDMETHODCALLTYPE DestroyVoice() override {
+    voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
+    delete this;
+  }
+
+  HRESULT STDMETHODCALLTYPE Start(UINT32, UINT32) override { return core_.start(); }
+  HRESULT STDMETHODCALLTYPE Stop(UINT32 flags, UINT32) override { return core_.stop(flags); }
+  HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const XAUDIO27_BUFFER* b, const void*) override {
+    if (!b) return E_INVALIDARG;
+    return core_.submitBuffer(
+        b->Flags,
+        b->AudioBytes,
+        b->pAudioData,
+        b->PlayBegin,
+        b->PlayLength,
+        b->LoopBegin,
+        b->LoopLength,
+        b->LoopCount,
+        b->pContext);
+  }
+  HRESULT STDMETHODCALLTYPE FlushSourceBuffers() override { return core_.flushBuffers(); }
+  HRESULT STDMETHODCALLTYPE Discontinuity() override { return core_.discontinuity(); }
+  HRESULT STDMETHODCALLTYPE ExitLoop(UINT32) override { return core_.exitLoop(); }
+  void STDMETHODCALLTYPE GetState(XAUDIO27_VOICE_STATE* s) override {
+    if (!s) return;
+    core_.getStateZeroSyscall(0u, &s->pCurrentBufferContext, &s->BuffersQueued, &s->SamplesPlayed);
+  }
+  HRESULT STDMETHODCALLTYPE SetFrequencyRatio(float r, UINT32) override { return core_.setFrequencyRatio(r); }
+  void STDMETHODCALLTYPE GetFrequencyRatio(float* r) override {
+    if (r) *r = core_.getFrequencyRatio();
+  }
+  HRESULT STDMETHODCALLTYPE SetSourceSampleRate(UINT32 rate) override { return core_.setSourceSampleRate(rate); }
+
+ private:
+  VoiceCallbackBridge27 cbBridge_;
+  SourceVoiceCore core_;
+};
+
+class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
+ public:
+  Xa7SubmixVoice(
+      EngineCore& engine,
+      UINT32 ch,
+      UINT32 rate,
+      UINT32 flags,
+      const XAUDIO27_VOICE_SENDS* sends,
+      const XAUDIO27_EFFECT_CHAIN* chain)
+      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags) {
+    engine.registerVoice(&core_);
+    voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
+    if (sends) core_.setSends(translateSends27(sends));
+    if (chain) applyChain27(core_, chain);
+  }
+
+  void STDMETHODCALLTYPE GetVoiceDetails(XAUDIO27_VOICE_DETAILS* d) override {
+    if (!d) return;
+    d->CreationFlags = core_.creationFlags();
+    d->InputChannels = core_.inputChannels();
+    d->InputSampleRate = core_.inputSampleRate();
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* s) override {
+    core_.setSends(translateSends27(s));
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
+    applyChain27(core_, c);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, true); }
+  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, false); }
+  void STDMETHODCALLTYPE GetEffectState(UINT32 idx, BOOL* en) override {
+    if (en) *en = core_.getEffectState(idx) ? TRUE : FALSE;
+  }
+  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32) override {
+    return core_.setEffectParameters(idx, p, sz);
+  }
+  HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 idx, void* p, UINT32 sz) override {
+    return core_.getEffectParameters(idx, p, sz);
+  }
+  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+    if (!p) return E_INVALIDARG;
+    core_.setFilter(p->Type, p->Frequency, p->OneOverQ);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* p) override {
+    if (!p) return;
+    const XaFilterState f = core_.getFilter();
+    p->Type = f.type;
+    p->Frequency = f.frequency;
+    p->OneOverQ = f.oneOverQ;
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
+      IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 o) override {
+    return SetFilterParameters(p, o);
+  }
+  void STDMETHODCALLTYPE GetOutputFilterParameters(
+      IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS* p) override {
+    GetFilterParameters(p);
+  }
+  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
+    core_.setVolume(v);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetVolume(float* v) override {
+    if (v) *v = core_.getVolume();
+  }
+  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+    core_.setChannelVolumes(ch, v);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
+  HRESULT STDMETHODCALLTYPE SetOutputMatrix(
+      IXAudio2Voice_27*, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
+    core_.setOutputMatrix(sc, dc, m);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(sc, dc, m);
+  }
+  void STDMETHODCALLTYPE DestroyVoice() override {
+    voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
+    delete this;
+  }
+
+ private:
+  VoiceCore core_;
+};
+
+class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
+ public:
+  Xa7MasteringVoice(
+      EngineCore& engine, UINT32 ch, UINT32 rate, UINT32 flags, const XAUDIO27_EFFECT_CHAIN* chain)
+      : engine_(engine), core_(engine, VoiceCore::Kind::Mastering, ch, rate, flags) {
+    engine.registerVoice(&core_);
+    engine.registerMasteringVoice(&core_, ch, rate);
+    voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
+    if (chain) applyChain27(core_, chain);
+  }
+
+  void STDMETHODCALLTYPE GetVoiceDetails(XAUDIO27_VOICE_DETAILS* d) override {
+    if (!d) return;
+    d->CreationFlags = core_.creationFlags();
+    d->InputChannels = core_.inputChannels();
+    d->InputSampleRate = core_.inputSampleRate();
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS*) override { return kXaErrInvalidCall; }
+  HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
+    applyChain27(core_, c);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, true); }
+  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, false); }
+  void STDMETHODCALLTYPE GetEffectState(UINT32 idx, BOOL* en) override {
+    if (en) *en = core_.getEffectState(idx) ? TRUE : FALSE;
+  }
+  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32) override {
+    return core_.setEffectParameters(idx, p, sz);
+  }
+  HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 idx, void* p, UINT32 sz) override {
+    return core_.getEffectParameters(idx, p, sz);
+  }
+  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+    if (!p) return E_INVALIDARG;
+    core_.setFilter(p->Type, p->Frequency, p->OneOverQ);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* p) override {
+    if (!p) return;
+    const XaFilterState f = core_.getFilter();
+    p->Type = f.type;
+    p->Frequency = f.frequency;
+    p->OneOverQ = f.oneOverQ;
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
+      IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS*, UINT32) override {
+    return kXaErrInvalidCall;
+  }
+  void STDMETHODCALLTYPE GetOutputFilterParameters(IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS*) override {}
+  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
+    core_.setVolume(v);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetVolume(float* v) override {
+    if (v) *v = core_.getVolume();
+  }
+  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+    core_.setChannelVolumes(ch, v);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
+  HRESULT STDMETHODCALLTYPE SetOutputMatrix(IXAudio2Voice_27*, UINT32, UINT32, const float*, UINT32) override {
+    return kXaErrInvalidCall;
+  }
+  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32, UINT32, float*) override {}
+  void STDMETHODCALLTYPE DestroyVoice() override {
+    voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
+    engine_.unregisterMasteringVoice(&core_);
+    delete this;
+  }
+
+ private:
+  EngineCore& engine_;
+  VoiceCore core_;
+};
+
+class Xa7Engine final : public IXAudio2_27 {
+ public:
+  Xa7Engine() { gModuleObjects.fetch_add(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+    if (!ppvObject) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAudio2_27)) {
+      *ppvObject = static_cast<IXAudio2_27*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppvObject = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(refCount_.fetch_add(1, std::memory_order_relaxed) + 1);
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (next == 0) {
+      for (auto* b : engCallbacks_) {
+        engine_.unregisterEngineCallback(b);
+        delete b;
+      }
+      engCallbacks_.clear();
+      engine_.shutdown();
+      gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
+      delete this;
+      return 0;
+    }
+    return static_cast<ULONG>(next);
+  }
+
+  HRESULT STDMETHODCALLTYPE GetDeviceCount(UINT32* pCount) override {
+    if (!pCount) return E_INVALIDARG;
+    *pCount = 1u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetDeviceDetails(UINT32 Index, XAUDIO27_DEVICE_DETAILS* d) override {
+    if (!d || Index != 0u) return E_INVALIDARG;
+    std::memset(d, 0, sizeof(*d));
+    copyWstrBounded(d->DeviceID, 256, L"{DXCA-COREAUDIO-DEFAULT}");
+    copyWstrBounded(d->DisplayName, 256, L"dxca CoreAudio AUHAL");
+    d->Role = 0xFu;  // GlobalDefaultDevice
+    d->OutputFormat.Format.wFormatTag = kWaveFormatExtensible;
+    d->OutputFormat.Format.nChannels = 2u;
+    d->OutputFormat.Format.nSamplesPerSec = 48000u;
+    d->OutputFormat.Format.wBitsPerSample = 32u;
+    d->OutputFormat.Format.nBlockAlign = 8u;
+    d->OutputFormat.Format.nAvgBytesPerSec = 384000u;
+    d->OutputFormat.Format.cbSize = 22u;
+    d->OutputFormat.Samples.wValidBitsPerSample = 32u;
+    d->OutputFormat.dwChannelMask = 0x3u;
+    d->OutputFormat.SubFormat = kSubformatIeeeFloat;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Initialize(UINT32, UINT32) override {
+    return engine_.init() ? S_OK : kXaErrInvalidCall;
+  }
+  HRESULT STDMETHODCALLTYPE RegisterForCallbacks(IXAudio2EngineCallback_27* pCallback) override {
+    if (!pCallback) return E_INVALIDARG;
+    auto* b = new EngineCallbackBridge27(pCallback);
+    engCallbacks_.push_back(b);
+    engine_.registerEngineCallback(b);
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE UnregisterForCallbacks(IXAudio2EngineCallback_27* pCallback) override {
+    for (auto it = engCallbacks_.begin(); it != engCallbacks_.end(); ++it) {
+      if ((*it)->raw() == pCallback) {
+        engine_.unregisterEngineCallback(*it);
+        delete *it;
+        engCallbacks_.erase(it);
+        break;
+      }
+    }
+  }
+  HRESULT STDMETHODCALLTYPE CreateSourceVoice(
+      IXAudio2SourceVoice_27** ppSourceVoice,
+      const WAVEFORMATEX* pSourceFormat,
+      UINT32 Flags,
+      float MaxFrequencyRatio,
+      IXAudio2VoiceCallback_27* pCallback,
+      const XAUDIO27_VOICE_SENDS* pSendList,
+      const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
+    if (!ppSourceVoice || !pSourceFormat) return E_INVALIDARG;
+    if (!engine_.init()) return kXaErrInvalidCall;
+    auto* v = new Xa7SourceVoice(
+        engine_, *pSourceFormat, Flags, MaxFrequencyRatio, pCallback, pSendList, pEffectChain);
+    if (!v->isValid()) {
+      v->DestroyVoice();
+      return kXaErrInvalidCall;
+    }
+    *ppSourceVoice = v;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE CreateSubmixVoice(
+      IXAudio2SubmixVoice_27** ppSubmixVoice,
+      UINT32 InputChannels,
+      UINT32 InputSampleRate,
+      UINT32 Flags,
+      UINT32,
+      const XAUDIO27_VOICE_SENDS* pSendList,
+      const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
+    if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
+    if (!engine_.init()) return kXaErrInvalidCall;
+    *ppSubmixVoice = new Xa7SubmixVoice(engine_, InputChannels, InputSampleRate, Flags, pSendList, pEffectChain);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE CreateMasteringVoice(
+      IXAudio2MasteringVoice_27** ppMasteringVoice,
+      UINT32 InputChannels,
+      UINT32 InputSampleRate,
+      UINT32 Flags,
+      UINT32,
+      const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
+    if (!ppMasteringVoice) return E_INVALIDARG;
+    if (!engine_.init()) return kXaErrInvalidCall;
+    const uint32_t ch = InputChannels == 0u ? 2u : InputChannels;
+    const uint32_t rate = InputSampleRate == 0u ? 48000u : InputSampleRate;
+    *ppMasteringVoice = new Xa7MasteringVoice(engine_, ch, rate, Flags, pEffectChain);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE StartEngine() override {
+    engine_.startEngine();
+    return S_OK;
+  }
+  void STDMETHODCALLTYPE StopEngine() override { engine_.stopEngine(); }
+  HRESULT STDMETHODCALLTYPE CommitChanges(UINT32) override { return S_OK; }
+  void STDMETHODCALLTYPE GetPerformanceData(XAUDIO27_PERFORMANCE_DATA* pPerfData) override {
+    if (!pPerfData) return;
+    std::memset(pPerfData, 0, sizeof(*pPerfData));
+    pPerfData->CurrentLatencyInSamples = 480u;
+  }
+  void STDMETHODCALLTYPE SetDebugConfiguration(const XAUDIO27_DEBUG_CONFIGURATION*, void*) override {}
+
+ private:
+  ~Xa7Engine() = default;
+
+  EngineCore engine_;
+  std::atomic<LONG> refCount_{1};
+  std::vector<EngineCallbackBridge27*> engCallbacks_;
+};
+
+enum class CoclassKind {
+  XAudio2,
+  AudioReverb,
+  AudioVolumeMeter,
+};
+
+class Xa7ClassFactory final : public IClassFactory {
+ public:
+  explicit Xa7ClassFactory(CoclassKind kind) : kind_(kind) {
+    gModuleObjects.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IClassFactory)) {
+      *ppv = static_cast<IClassFactory*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(refCount_.fetch_add(1, std::memory_order_relaxed) + 1);
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (next == 0) {
+      gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
+      delete this;
+      return 0;
+    }
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    *ppv = nullptr;
+    if (outer) return CLASS_E_NOAGGREGATION;
+    if (kind_ == CoclassKind::XAudio2) {
+      auto* eng = new Xa7Engine();
+      const HRESULT hr = eng->QueryInterface(riid, ppv);
+      eng->Release();
+      return hr;
+    }
+    if (kind_ == CoclassKind::AudioReverb) {
+      auto* fx = new DxcaXapoObject(DxcaXapoObject::Kind::Reverb, kClsidAudioReverb_27);
+      const HRESULT hr = fx->QueryInterface(riid, ppv);
+      fx->Release();
+      return hr;
+    }
+    auto* fx = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidAudioVolumeMeter_27);
+    const HRESULT hr = fx->QueryInterface(riid, ppv);
+    fx->Release();
+    return hr;
+  }
+  HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override {
+    if (lock) {
+      gModuleObjects.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
+    }
+    return S_OK;
+  }
+
+ private:
+  ~Xa7ClassFactory() = default;
+
+  CoclassKind kind_;
+  std::atomic<LONG> refCount_{1};
+};
+
+void formatGuidBracesW(const GUID& g, wchar_t* out, size_t cap) {
+  _snwprintf(
+      out,
+      cap - 1u,
+      L"{%08lx-%04x-%04x-%02x%02x-%02x%02x%02x%02x%02x%02x}",
+      static_cast<unsigned long>(g.Data1),
+      static_cast<unsigned>(g.Data2),
+      static_cast<unsigned>(g.Data3),
+      static_cast<unsigned>(g.Data4[0]),
+      static_cast<unsigned>(g.Data4[1]),
+      static_cast<unsigned>(g.Data4[2]),
+      static_cast<unsigned>(g.Data4[3]),
+      static_cast<unsigned>(g.Data4[4]),
+      static_cast<unsigned>(g.Data4[5]),
+      static_cast<unsigned>(g.Data4[6]),
+      static_cast<unsigned>(g.Data4[7]));
+  out[cap - 1u] = L'\0';
+}
+
+struct Xa7ComEntry {
+  const GUID* clsid;
+  const wchar_t* label;
+};
+
+constexpr Xa7ComEntry kComEntries[] = {
+    {&kClsidXAudio2_27, L"XAudio2"},
+    {&kClsidXAudio2Debug_27, L"XAudio2Debug"},
+    {&kClsidAudioReverb_27, L"AudioReverb"},
+    {&kClsidAudioVolumeMeter_27, L"AudioVolumeMeter"},
+};
+
+HRESULT registerCoclass(const Xa7ComEntry& entry, const wchar_t* modulePath) {
+  wchar_t guidBuf[64]{};
+  formatGuidBracesW(*entry.clsid, guidBuf, 64);
+
+  wchar_t clsidPath[160]{};
+  _snwprintf(clsidPath, 159u, L"CLSID\\%ls", guidBuf);
+  clsidPath[159] = L'\0';
+
+  HKEY key = nullptr;
+  const LONG rc1 = RegCreateKeyExW(
+      HKEY_CLASSES_ROOT, clsidPath, 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &key, nullptr);
+  if (rc1 != ERROR_SUCCESS) return SELFREG_E_CLASS;
+  RegSetValueExW(
+      key, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(entry.label),
+      static_cast<DWORD>((wcslen(entry.label) + 1u) * sizeof(wchar_t)));
+
+  HKEY inproc = nullptr;
+  const LONG rc2 = RegCreateKeyExW(
+      key, L"InprocServer32", 0, nullptr, REG_OPTION_NON_VOLATILE, KEY_WRITE, nullptr, &inproc, nullptr);
+  if (rc2 == ERROR_SUCCESS) {
+    RegSetValueExW(
+        inproc, nullptr, 0, REG_SZ, reinterpret_cast<const BYTE*>(modulePath),
+        static_cast<DWORD>((wcslen(modulePath) + 1u) * sizeof(wchar_t)));
+    static constexpr wchar_t kBoth[] = L"Both";
+    RegSetValueExW(inproc, L"ThreadingModel", 0, REG_SZ, reinterpret_cast<const BYTE*>(kBoth), sizeof(kBoth));
+    RegCloseKey(inproc);
+  }
+  RegCloseKey(key);
+  return rc2 == ERROR_SUCCESS ? S_OK : SELFREG_E_CLASS;
+}
+
+}  // namespace
+
+extern "C" {
+
+HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
+  if (!ppv) return E_POINTER;
+  *ppv = nullptr;
+  CoclassKind kind = CoclassKind::XAudio2;
+  if (IsEqualGUID(rclsid, kClsidXAudio2_27) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27)) {
+    kind = CoclassKind::XAudio2;
+  } else if (IsEqualGUID(rclsid, kClsidAudioReverb_27)) {
+    kind = CoclassKind::AudioReverb;
+  } else if (IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27)) {
+    kind = CoclassKind::AudioVolumeMeter;
+  } else {
+    return CLASS_E_CLASSNOTAVAILABLE;
+  }
+  auto* cf = new Xa7ClassFactory(kind);
+  const HRESULT hr = cf->QueryInterface(riid, ppv);
+  cf->Release();
+  return hr;
+}
+
+HRESULT WINAPI DllCanUnloadNow(void) {
+  return gModuleObjects.load(std::memory_order_acquire) == 0 ? S_OK : S_FALSE;
+}
+
+HRESULT WINAPI DllRegisterServer(void) {
+  wchar_t modPath[MAX_PATH]{};
+  if (gModule) {
+    GetModuleFileNameW(gModule, modPath, MAX_PATH);
+  }
+  if (modPath[0] == L'\0') {
+    copyWstrBounded(modPath, MAX_PATH, L"xaudio2_7.dll");
+  }
+  for (const auto& entry : kComEntries) {
+    const HRESULT hr = registerCoclass(entry, modPath);
+    if (FAILED(hr)) return hr;
+  }
+  return S_OK;
+}
+
+HRESULT WINAPI DllUnregisterServer(void) {
+  for (const auto& entry : kComEntries) {
+    wchar_t guidBuf[64]{};
+    formatGuidBracesW(*entry.clsid, guidBuf, 64);
+    wchar_t inprocPath[192]{};
+    _snwprintf(inprocPath, 191u, L"CLSID\\%ls\\InprocServer32", guidBuf);
+    inprocPath[191] = L'\0';
+    RegDeleteKeyW(HKEY_CLASSES_ROOT, inprocPath);
+    wchar_t clsidPath[160]{};
+    _snwprintf(clsidPath, 159u, L"CLSID\\%ls", guidBuf);
+    clsidPath[159] = L'\0';
+    RegDeleteKeyW(HKEY_CLASSES_ROOT, clsidPath);
+  }
+  return S_OK;
+}
+
+BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID) {
+  if (reason == DLL_PROCESS_ATTACH) {
+    gModule = hinst;
+  }
+  return TRUE;
+}
+
+}  // extern "C"

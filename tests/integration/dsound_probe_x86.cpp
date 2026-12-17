@@ -170,7 +170,7 @@ int main() {
   const DWORD bufBytes = kFrames * wfx.nBlockAlign;
   DSBUFFERDESC secDesc{};
   secDesc.dwSize = sizeof(DSBUFFERDESC);
-  secDesc.dwFlags = DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLPAN | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRL3D |
+  secDesc.dwFlags = DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLPAN | DSBCAPS_CTRLFREQUENCY |
                     DSBCAPS_CTRLPOSITIONNOTIFY | DSBCAPS_GLOBALFOCUS;
   secDesc.dwBufferBytes = bufBytes;
   secDesc.lpwfxFormat = &wfx;
@@ -211,9 +211,22 @@ int main() {
     return 1;
   }
 
+  DSBUFFERDESC sec3dDesc{};
+  sec3dDesc.dwSize = sizeof(DSBUFFERDESC);
+  sec3dDesc.dwFlags = DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRL3D |
+                      DSBCAPS_GLOBALFOCUS;
+  sec3dDesc.dwBufferBytes = bufBytes;
+  sec3dDesc.lpwfxFormat = &wfx;
+  LPDIRECTSOUNDBUFFER sec3dBuf = nullptr;
+  if (!check(SUCCEEDED(ds->CreateSoundBuffer(&sec3dDesc, &sec3dBuf, nullptr)) &&
+                 sec3dBuf != nullptr,
+             "CreateSoundBuffer(CTRL3D) failed")) {
+    return 1;
+  }
+
   LPDIRECTSOUND3DBUFFER buf3d = nullptr;
-  if (!check(SUCCEEDED(secBuf->QueryInterface(IID_IDirectSound3DBuffer,
-                                              reinterpret_cast<void**>(&buf3d))) &&
+  if (!check(SUCCEEDED(sec3dBuf->QueryInterface(IID_IDirectSound3DBuffer,
+                                                reinterpret_cast<void**>(&buf3d))) &&
                  buf3d != nullptr,
              "QI IDirectSound3DBuffer failed")) {
     return 1;
@@ -380,6 +393,7 @@ int main() {
   dupBuf->Release();
   ksBuf->Release();
   buf3d->Release();
+  sec3dBuf->Release();
   secBuf->Release();
   ksListener->Release();
   listener->Release();

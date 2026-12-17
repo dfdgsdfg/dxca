@@ -17,6 +17,45 @@ evidence = ["tests/native/dsound/dsound_core_spec.cpp"]
 next = ["Add Phase 2 Wine dlls/dsound/tests conformance manifest."]
 
 [[harness]]
+id = "native-wasapi"
+name = "Native WASAPI REFERENCE_TIME conversion, ring tracker, and gain/pan PBT"
+path = "tests/native/wasapi"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-WASAPI-2.1", "R-WASAPI-2.2", "R-WASAPI-2.3"]
+meson_targets = ["dxca-wasapi-core-spec"]
+evidence = ["tests/native/wasapi/wasapi_core_spec.cpp"]
+next = ["Extend with CoreAudio hot-switch endpoint simulation tests."]
+
+[[harness]]
+id = "native-midi"
+name = "Isolated macOS AudioToolbox DLSSynth MIDI offline PCM rendering spec"
+path = "tests/native/midi"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-WINMM-2.1", "R-WINMM-2.2", "R-WINMM-2.3"]
+meson_targets = ["dxca-dlssynth-midi-spec"]
+evidence = ["tests/native/midi/dlssynth_midi_spec.cpp"]
+next = ["Add optional custom SF2 bank rendering test."]
+
+[[harness]]
+id = "native-xaudio2"
+name = "Native XAudio2 ADPCM decode, X3DAudio PBT, reverb/filter lowering, and FIFO queue shadow PBT"
+path = "tests/native/xaudio2"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-XA-2.1", "R-XA-2.2", "R-XA-2.3"]
+meson_targets = ["dxca-xaudio2-core-spec"]
+evidence = ["tests/native/xaudio2/xaudio2_core_spec.cpp"]
+next = ["Qualify against real Windows XAudio2 2.7/2.9 games."]
+
+[[harness]]
 id = "native-dsp"
 name = "Native DSP, offline PCM oracle, and adversarial EFX PBT"
 path = "tests/native/dsp"
@@ -187,6 +226,26 @@ evidence = [
 next = ["Wire SharedCaptureRing and hot-switch targets once TLA+ specs land."]
 
 [[harness]]
+id = "dsound-conformance"
+name = "Wine-oracle DirectSound 8 PE conformance suite"
+path = "tests/conformance/dsound"
+kind = "wine-pe-conformance"
+status = "implemented"
+cost_class = "opt-in-wine-build"
+release_default = "not-linked"
+requirements = ["R-DS-1.2", "R-TEST-2.2"]
+meson_targets = [
+  "dxca-dsound-conformance-manifest-check",
+  "dsound_conformance_x86",
+]
+evidence = [
+  "tests/conformance/dsound/MANIFEST.toml",
+  "tests/conformance/dsound/dsound_conformance_x86.cpp",
+  "scripts/run_suites/run_dsound_conformance.py",
+]
+next = ["Qualify against real Windows DirectSound games (SFIV) under wild experiments."]
+
+[[harness]]
 id = "wine-integration"
 name = "Wine WoW64 PE OpenAL probes, EFX benchmarks, and CoP xrSound PBT"
 path = "tests/integration"
@@ -200,12 +259,18 @@ meson_targets = [
   "openal_efx_bench_x86",
   "cop_xrsound_pbt_x86",
   "dsound_probe_x86",
+  "wasapi_probe_x86",
+  "midi_probe_x86",
+  "xaudio2_probe_x86",
 ]
 evidence = [
   "tests/integration/openal_probe_x86.cpp",
   "tests/integration/openal_efx_bench_x86.cpp",
   "tests/integration/cop_xrsound_pbt_x86.cpp",
   "tests/integration/dsound_probe_x86.cpp",
+  "tests/integration/wasapi_probe_x86.cpp",
+  "tests/integration/midi_probe_x86.cpp",
+  "tests/integration/xaudio2_probe_x86.cpp",
 ]
 next = ["Add Phase 2 dsound Wine conformance manifest and PE test executables."]
 

@@ -10,7 +10,7 @@
 
 static_assert(DXCA_WINEDXCA_CALL_ABI_HASH != 0u);
 static_assert(DXCA_WINEDXCA_CALL_ABI_HASH == DXCA_BRIDGE_TABLE_ABI_HASH);
-static_assert(DXCA_BRIDGE_OP_COUNT == 9u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 10u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSharedControlRingHeader>);
 static_assert(std::is_standard_layout_v<DxcaSharedControlRingHeader>);
@@ -115,6 +115,10 @@ static_assert(offsetof(DxcaSessionMetricsDesc, counters) == 8u);
 static_assert(std::is_trivially_copyable_v<DxcaDeviceInfo>);
 static_assert(sizeof(DxcaDeviceInfo) == 152u);
 
+static_assert(std::is_trivially_copyable_v<DxcaMidiCommandDesc>);
+static_assert(std::is_standard_layout_v<DxcaMidiCommandDesc>);
+static_assert(sizeof(DxcaMidiCommandDesc) == 24u);
+
 int main() {
   uint32_t opCount = 0u;
 #define COUNT_OP(ENUM_NAME, FUNC_NAME) ++opCount;
@@ -131,6 +135,9 @@ int main() {
     return 1;
   }
   if (std::strcmp(dxcaBridgeOpName(DXCA_OP_SESSION_GET_METRICS), "dxcac_session_get_metrics") != 0) {
+    return 1;
+  }
+  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_MIDI_COMMAND), "dxcac_midi_command") != 0) {
     return 1;
   }
   return 0;

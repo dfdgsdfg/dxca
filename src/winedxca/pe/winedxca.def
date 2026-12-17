@@ -16,3 +16,4 @@ EXPORTS
   winedxca_get_capture_ring_hdr
   winedxca_get_capture_ring_data
   winedxca_get_pe_unix_call_count
+  winedxca_midi_command

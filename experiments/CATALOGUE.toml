@@ -37,6 +37,49 @@ features = ["dsound", "ds3d", "notify", "eax2", "capture", "x86-wow64", "self-va
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
 
 [[app]]
+name = "probe-wasapi-x86"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/wasapi_probe_x86.exe"
+requires_wine = true
+supports_ab = true
+stage_mmdevapi = true
+status = "passing"
+timeout_sec = 30
+features = ["wasapi", "mmdevapi", "winmm-waveout", "iaudioclock", "capture", "x86-wow64", "self-validated"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "probe-midi-x86"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/midi_probe_x86.exe"
+requires_wine = true
+supports_ab = false
+stage_mmdevapi = true
+status = "passing"
+timeout_sec = 30
+features = ["winmm-midi", "dlssynth", "mmdevapi", "x86-wow64", "self-validated"]
+
+[[app]]
+name = "conf-dsound-x86"
+source = "wine/dlls/dsound/tests (behavioral oracle)"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/conformance/dsound/dsound_conformance_x86.exe"
+requires_wine = true
+supports_ab = false
+status = "passing"
+timeout_sec = 60
+features = ["dsound", "conformance", "wine-oracle", "x86-wow64", "self-validated"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
 name = "bench-openal-efx-32"
 source = "repo-local"
 source_kind = "project-authored"
@@ -111,4 +154,20 @@ status = "exploratory"
 timeout_sec = 240
 features = ["commercial-benchmark", "openal", "eax2", "efx", "xray-engine"]
 baseline_dll_overrides = "openal32=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "probe-xaudio2-x86"
+source = "tests/integration/xaudio2_probe_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/xaudio2_probe_x86.exe"
+args = []
+requires_wine = true
+supports_ab = true
+stage_xaudio2 = true
+status = "passing"
+timeout_sec = 45
+features = ["xaudio2_7", "xaudio2_9", "x3daudio1_7", "reverb", "probe", "wow64"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }

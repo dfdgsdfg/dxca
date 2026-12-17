@@ -1,0 +1,205 @@
+#include "pbt_harness.hpp"
+#include "wasapi/wasapi_math.hpp"
+
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace {
+
+bool check(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "wasapi_core_spec failure: %s\n", msg);
+    return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+int main() {
+  // 1. REFERENCE_TIME <-> frame conversions across common sample rates.
+  if (!check(dxca::wasapi::hnsToFrames(0, 48000u) == 0u &&
+                 dxca::wasapi::hnsToFrames(-1000, 48000u) == 0u &&
+                 dxca::wasapi::hnsToFrames(100000, 0u) == 0u &&
+                 dxca::wasapi::hnsToFrames(100000, 48000u) == 480u &&
+                 dxca::wasapi::hnsToFrames(100000, 44100u) == 441u &&
+                 dxca::wasapi::hnsToFrames(10000000LL, 96000u) == 96000u &&
+                 dxca::wasapi::hnsToFrames(10000000LL, 192000u) == 192000u &&
+                 dxca::wasapi::hnsToFrames(1, 44100u) == 1u,
+             "hnsToFrames conversion mismatch")) {
+    return 1;
+  }
+
+  if (!check(dxca::wasapi::framesToHns(0u, 48000u) == 0 &&
+                 dxca::wasapi::framesToHns(480u, 0u) == 0 &&
+                 dxca::wasapi::framesToHns(480u, 48000u) == 100000 &&
+                 dxca::wasapi::framesToHns(441u, 44100u) == 100000 &&
+                 dxca::wasapi::framesToHns(96000u, 96000u) == 10000000LL &&
+                 dxca::wasapi::framesToHns(192000u, 192000u) == 10000000LL,
+             "framesToHns conversion mismatch")) {
+    return 1;
+  }
+
+  // 2. Stereo gain & pan mapping from WASAPI ISimpleAudioVolume + IAudioStreamVolume.
+  {
+    float gain = 0.0f;
+    float pan = 0.0f;
+    const float equalCh[2] = {0.5f, 0.5f};
+    dxca::wasapi::computeStereoGainPan(equalCh, 2u, 0.8f, true, gain, pan);
+    if (!check(gain == 0.0f && pan == 0.0f, "muted gain/pan mismatch")) {
+      return 1;
+    }
+
+    const float leftOnly[2] = {1.0f, 0.0f};
+    dxca::wasapi::computeStereoGainPan(leftOnly, 2u, 0.75f, false, gain, pan);
+    if (!check(std::fabs(gain - 0.75f) < 1e-6f && std::fabs(pan + 1.0f) < 1e-6f,
+               "left-only gain/pan mismatch")) {
+      return 1;
+    }
+
+    const float rightOnly[2] = {0.0f, 0.6f};
+    dxca::wasapi::computeStereoGainPan(rightOnly, 2u, 1.0f, false, gain, pan);
+    if (!check(std::fabs(gain - 0.6f) < 1e-6f && std::fabs(pan - 1.0f) < 1e-6f,
+               "right-only gain/pan mismatch")) {
+      return 1;
+    }
+
+    dxca::wasapi::computeStereoGainPan(equalCh, 2u, 1.0f, false, gain, pan);
+    if (!check(std::fabs(gain - 0.5f) < 1e-6f && std::fabs(pan) < 1e-6f,
+               "equal channel gain/pan mismatch")) {
+      return 1;
+    }
+  }
+
+  // 3. Deterministic pre-roll and drain sequence check.
+  {
+    dxca::wasapi::WasapiRingTracker tr{};
+    tr.reset(1024u, 4u, 48000u);
+    tr.onReleaseWrite(512u);
+    if (!check(tr.currentPaddingFrames() == 512u && tr.availableWriteFrames() == 512u &&
+                   tr.writeFramePos == 512u && tr.clockFrequencyBytesPerSec() == 192000ULL,
+               "pre-roll padding mismatch")) {
+      return 1;
+    }
+    tr.onStart(10u);
+    // Stale cursor sample before startLifecycleSeq must be ignored.
+    tr.observeCursor(768u * 4u, 9u, true);
+    if (!check(tr.clockPositionBytes() == 0u && tr.currentPaddingFrames() == 512u,
+               "stale lifecycle epoch was not ignored")) {
+      return 1;
+    }
+    tr.observeCursor(256u * 4u, 10u, true);
+    if (!check(tr.currentPaddingFrames() == 256u && tr.clockPositionBytes() == 256u * 4u,
+               "drain padding mismatch")) {
+      return 1;
+    }
+    // Underrun clamp test: cursor moves past written frames -> padding 0, full write capacity.
+    tr.observeCursor(768u * 4u, 11u, true);
+    if (!check(tr.currentPaddingFrames() == 0u && tr.availableWriteFrames() == 1024u &&
+                   tr.writeFramePos == 768u && tr.clockPositionBytes() == 768u * 4u,
+               "underrun clamp mismatch")) {
+      return 1;
+    }
+  }
+
+  // 4. Seeded PBT over WasapiRingTracker invariants.
+  constexpr uint64_t kSeed = 0x5741534150490001ULL;
+  dxca::test::SplitMix64 rng(kSeed);
+  dxca::test::ScenarioHits hits;
+  dxca::test::TraceRecorder rec;
+
+  for (uint32_t c = 0u; c < 400u; ++c) {
+    rec.clear();
+    const uint32_t bufFrames = 256u + rng.range(0u, 2048u);
+    const uint32_t blockAlign = rng.coin(1u, 2u) ? 4u : 8u;
+    const uint32_t sampleRate = rng.coin(1u, 2u) ? 44100u : 48000u;
+
+    dxca::wasapi::WasapiRingTracker tracker{};
+    tracker.reset(bufFrames, blockAlign, sampleRate);
+
+    bool running = false;
+    uint32_t seqCounter = 1u;
+    uint32_t simPlayFrame = 0u;
+    uint64_t prevClockPos = 0u;
+
+    for (uint32_t step = 0u; step < 80u; ++step) {
+      const uint32_t op = rng.range(0u, 5u);
+      if (op == 0u) {
+        if (!running) {
+          running = true;
+          ++seqCounter;
+          tracker.onStart(seqCounter);
+          hits.hit("start");
+          rec.record(step, "start", seqCounter, 0u);
+        } else {
+          running = false;
+          tracker.onStop();
+          hits.hit("stop");
+          rec.record(step, "stop", 0u, 0u);
+        }
+      } else if (op == 1u || op == 2u) {
+        const uint32_t avail = tracker.availableWriteFrames();
+        if (avail > 0u) {
+          const uint32_t req = 1u + rng.range(0u, avail);
+          if (tracker.writeFramePos + req > bufFrames) {
+            hits.hit("write_wrap");
+          } else {
+            hits.hit("write_linear");
+          }
+          tracker.onReleaseWrite(req);
+          rec.record(step, "write", req, tracker.currentPaddingFrames());
+        }
+      } else {
+        const uint32_t adv = rng.range(0u, bufFrames / 2u);
+        if (running) {
+          if (simPlayFrame + adv >= bufFrames) {
+            hits.hit("cursor_wrap");
+          }
+          const bool staleEpoch = rng.coin(1u, 10u);
+          if (staleEpoch) {
+            const uint32_t fakeFrame = (simPlayFrame + 33u) % bufFrames;
+            tracker.observeCursor(static_cast<uint64_t>(fakeFrame) * blockAlign, seqCounter - 1u,
+                                  true);
+            hits.hit("stale_epoch_ignored");
+          } else {
+            const bool underrunExpected =
+                (static_cast<uint64_t>(adv) > tracker.currentPaddingFrames());
+            simPlayFrame = (simPlayFrame + adv) % bufFrames;
+            tracker.observeCursor(static_cast<uint64_t>(simPlayFrame) * blockAlign, seqCounter,
+                                  true);
+            if (underrunExpected) {
+              hits.hit("underrun_clamp");
+            } else {
+              hits.hit("cursor_drain");
+            }
+          }
+        } else {
+          tracker.observeCursor(static_cast<uint64_t>(simPlayFrame) * blockAlign, seqCounter, false);
+        }
+        rec.record(step, "cursor", simPlayFrame, tracker.currentPaddingFrames());
+      }
+
+      const uint32_t padding = tracker.currentPaddingFrames();
+      const uint32_t avail = tracker.availableWriteFrames();
+      const uint64_t clockPos = tracker.clockPositionBytes();
+      if (padding > bufFrames || padding + avail != bufFrames) {
+        rec.dumpFailure(kSeed, c, step, "padding bounds invariant violated");
+        return 1;
+      }
+      if (clockPos < prevClockPos) {
+        rec.dumpFailure(kSeed, c, step, "IAudioClock position moved backwards");
+        return 1;
+      }
+      prevClockPos = clockPos;
+    }
+  }
+
+  if (!hits.requireAll({"start", "stop", "write_linear", "write_wrap", "cursor_drain",
+                        "cursor_wrap", "stale_epoch_ignored", "underrun_clamp"})) {
+    return 1;
+  }
+
+  std::printf("dxca-wasapi-core-spec passed (400 PBT traces, clock & wrap invariants verified)\n");
+  return 0;
+}

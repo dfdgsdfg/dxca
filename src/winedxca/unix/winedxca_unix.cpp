@@ -3,6 +3,7 @@
 #include "dxca/audio_c.h"
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
+#include "dxca/coreaudio/dlssynth_midi.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
@@ -206,6 +207,56 @@ NTSTATUS unixSessionGetMetrics(void* rawArgs) {
   return DXCA_STATUS_SUCCESS;
 }
 
+dxca::coreaudio::DlsSynthMidi& globalMidiSynth() {
+  static dxca::coreaudio::DlsSynthMidi midi;
+  return midi;
+}
+
+NTSTATUS unixMidiCommand(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsMidiCommand*>(rawArgs);
+  auto& midi = globalMidiSynth();
+  bool ok = false;
+  switch (args->cmd.action) {
+    case DXCA_MIDI_ACT_OPEN:
+      ok = midi.isOpen() ? true : midi.open(false, nullptr);
+      break;
+    case DXCA_MIDI_ACT_CLOSE:
+      midi.close();
+      ok = true;
+      break;
+    case DXCA_MIDI_ACT_SHORT_MSG:
+      ok = midi.sendShortMsg(args->cmd.shortMsg);
+      break;
+    case DXCA_MIDI_ACT_SYSEX: {
+      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 65536u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      const auto* ptr = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      ok = midi.sendSysEx(ptr, args->cmd.dataBytes);
+      break;
+    }
+    case DXCA_MIDI_ACT_RESET:
+      ok = midi.reset();
+      break;
+    case DXCA_MIDI_ACT_SET_VOLUME:
+      ok = midi.setVolume(args->cmd.shortMsg);
+      break;
+    case DXCA_MIDI_ACT_GET_VOLUME:
+      args->cmd.outValue = midi.getVolume();
+      ok = true;
+      break;
+    default:
+      ok = false;
+      break;
+  }
+  args->result = ok ? 0 : -1;
+  return DXCA_STATUS_SUCCESS;
+}
+
 }  // namespace
 
 static_assert(DXCA_OP_HANDSHAKE == 0u);
@@ -217,7 +268,8 @@ static_assert(DXCA_OP_SLAB_RETIRE == 5u);
 static_assert(DXCA_OP_DEVICE_ENUMERATE == 6u);
 static_assert(DXCA_OP_BUFFER_UPLOAD_SYNC == 7u);
 static_assert(DXCA_OP_SESSION_GET_METRICS == 8u);
-static_assert(DXCA_BRIDGE_OP_COUNT == 9u);
+static_assert(DXCA_OP_MIDI_COMMAND == 9u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 10u);
 
 extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
     &unixHandshake,
@@ -229,6 +281,7 @@ extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
     &unixDeviceEnumerate,
     &unixBufferUploadSync,
     &unixSessionGetMetrics,
+    &unixMidiCommand,
 };
 
 extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] = {
@@ -241,6 +294,7 @@ extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] 
     &unixDeviceEnumerate,
     &unixBufferUploadSync,
     &unixSessionGetMetrics,
+    &unixMidiCommand,
 };
 
 static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) ==

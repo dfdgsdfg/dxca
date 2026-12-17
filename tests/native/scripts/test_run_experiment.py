@@ -115,6 +115,152 @@ class RunExperimentTest(unittest.TestCase):
                 summary = json.loads((out_dir / "ab_summary.json").read_text(encoding="utf-8"))
                 self.assertEqual(summary["legs"]["dxca"]["exit_code"], 0)
 
+    def test_stage_mmdevapi_env_override_opt_in(self) -> None:
+        env_default = mod.build_wine_env({}, "dxca", None, None, None, metrics=False)
+        self.assertEqual(env_default["WINEDLLOVERRIDES"], "openal32,dsound,winedxca=b")
+        env_wasapi = mod.build_wine_env({"stage_mmdevapi": True}, "dxca", None, None, None, metrics=False)
+        self.assertEqual(env_wasapi["WINEDLLOVERRIDES"], "openal32,dsound,mmdevapi,winedxca=b")
+        env_xa = mod.build_wine_env({"stage_xaudio2": True}, "dxca", None, None, None, metrics=False)
+        self.assertEqual(env_xa["WINEDLLOVERRIDES"], "openal32,dsound,xaudio2_7,xaudio2_9,x3daudio1_7,winedxca=b")
+
+    def test_stage_dxca_preserves_and_restores_wine_xaudio2(self) -> None:
+        stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
+        xaudio2_dlls = ("xaudio2_7.dll", "xaudio2_9.dll", "x3daudio1_7.dll")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wine_root = root / "wine"
+            unix_dst = wine_root / "lib" / "wine" / "aarch64-unix"
+            pe_dst = wine_root / "lib" / "wine" / "i386-windows"
+            unix_dst.mkdir(parents=True)
+            pe_dst.mkdir(parents=True)
+            for dll in xaudio2_dlls:
+                (pe_dst / dll).write_bytes(f"ORIG-{dll}".encode("ascii"))
+
+            unix_build = root / "ub"
+            pe_build = root / "pb"
+            (unix_build / "src" / "winedxca" / "unix").mkdir(parents=True)
+            (pe_build / "src" / "winedxca" / "pe").mkdir(parents=True)
+            (pe_build / "src" / "openal").mkdir(parents=True)
+            (pe_build / "src" / "xaudio2").mkdir(parents=True)
+            (unix_build / "src" / "winedxca" / "unix" / "winedxca.so").write_bytes(b"SO")
+            (pe_build / "src" / "winedxca" / "pe" / "winedxca.dll").write_bytes(b"DXCA")
+            (pe_build / "src" / "openal" / "openal32.dll").write_bytes(b"OAL")
+            for dll in xaudio2_dlls:
+                (pe_build / "src" / "xaudio2" / dll).write_bytes(f"DXCA-{dll}".encode("ascii"))
+
+            p0 = subprocess.run(
+                [sys.executable, str(stage_script), "--wine-root", str(wine_root), "--unstage"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p0.returncode, 0, msg=p0.stderr)
+            for dll in xaudio2_dlls:
+                self.assertEqual((pe_dst / dll).read_bytes(), f"ORIG-{dll}".encode("ascii"))
+
+            p1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(stage_script),
+                    "--wine-root",
+                    str(wine_root),
+                    "--unix-build-dir",
+                    str(unix_build),
+                    "--wow64-pe-build-dir",
+                    str(pe_build),
+                    "--include-xaudio2",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, msg=p1.stderr)
+            for dll in xaudio2_dlls:
+                self.assertEqual((pe_dst / dll).read_bytes(), f"DXCA-{dll}".encode("ascii"))
+                self.assertTrue((pe_dst / f"{dll}.dxca_orig").is_file())
+                self.assertTrue((pe_dst / f"{dll}.dxca_staged").is_file())
+
+            p2 = subprocess.run(
+                [sys.executable, str(stage_script), "--wine-root", str(wine_root), "--unstage"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p2.returncode, 0, msg=p2.stderr)
+            for dll in xaudio2_dlls:
+                self.assertEqual((pe_dst / dll).read_bytes(), f"ORIG-{dll}".encode("ascii"))
+                self.assertFalse((pe_dst / f"{dll}.dxca_orig").exists())
+                self.assertFalse((pe_dst / f"{dll}.dxca_staged").exists())
+
+    def test_stage_dxca_preserves_and_restores_wine_mmdevapi(self) -> None:
+        stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wine_root = root / "wine"
+            unix_dst = wine_root / "lib" / "wine" / "aarch64-unix"
+            pe_dst = wine_root / "lib" / "wine" / "i386-windows"
+            unix_dst.mkdir(parents=True)
+            pe_dst.mkdir(parents=True)
+            orig_mm = pe_dst / "mmdevapi.dll"
+            orig_mm.write_bytes(b"ORIG-WINE-MMDEVAPI")
+
+            unix_build = root / "ub"
+            pe_build = root / "pb"
+            (unix_build / "src" / "winedxca" / "unix").mkdir(parents=True)
+            (pe_build / "src" / "winedxca" / "pe").mkdir(parents=True)
+            (pe_build / "src" / "openal").mkdir(parents=True)
+            (pe_build / "src" / "wasapi").mkdir(parents=True)
+            (unix_build / "src" / "winedxca" / "unix" / "winedxca.so").write_bytes(b"SO")
+            (pe_build / "src" / "winedxca" / "pe" / "winedxca.dll").write_bytes(b"DXCA")
+            (pe_build / "src" / "openal" / "openal32.dll").write_bytes(b"OAL")
+            (pe_build / "src" / "wasapi" / "mmdevapi.dll").write_bytes(b"DXCA-MM")
+
+            # Pre-run unstage must leave untouched Wine builtin mmdevapi.dll intact.
+            p0 = subprocess.run(
+                [sys.executable, str(stage_script), "--wine-root", str(wine_root), "--unstage"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p0.returncode, 0, msg=p0.stderr)
+            self.assertEqual(orig_mm.read_bytes(), b"ORIG-WINE-MMDEVAPI")
+
+            # Staging with --include-mmdevapi backs up and replaces mmdevapi.dll.
+            p1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(stage_script),
+                    "--wine-root",
+                    str(wine_root),
+                    "--unix-build-dir",
+                    str(unix_build),
+                    "--wow64-pe-build-dir",
+                    str(pe_build),
+                    "--include-mmdevapi",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, msg=p1.stderr)
+            self.assertEqual(orig_mm.read_bytes(), b"DXCA-MM")
+            self.assertTrue((pe_dst / "mmdevapi.dll.dxca_orig").is_file())
+            self.assertTrue((pe_dst / "mmdevapi.dll.dxca_staged").is_file())
+
+            # Unstaging restores original bytes and leaves no sidecar markers or winedxca files.
+            p2 = subprocess.run(
+                [sys.executable, str(stage_script), "--wine-root", str(wine_root), "--unstage"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p2.returncode, 0, msg=p2.stderr)
+            self.assertEqual(orig_mm.read_bytes(), b"ORIG-WINE-MMDEVAPI")
+            self.assertFalse((pe_dst / "mmdevapi.dll.dxca_orig").exists())
+            self.assertFalse((pe_dst / "mmdevapi.dll.dxca_staged").exists())
+            self.assertFalse((pe_dst / "winedxca.dll").exists())
+            self.assertFalse((unix_dst / "winedxca.so").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

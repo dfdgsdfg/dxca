@@ -42,6 +42,11 @@ int32_t winedxca_enumerate_device(uint32_t isCapture, uint32_t index, char* outN
 DxcaSharedCaptureRingHeader* winedxca_get_capture_ring_hdr(void);
 const uint8_t* winedxca_get_capture_ring_data(void);
 uint64_t winedxca_get_pe_unix_call_count(void);
+int32_t winedxca_midi_command(uint32_t action,
+                              uint32_t shortMsg,
+                              const void* data,
+                              uint32_t dataBytes,
+                              uint32_t* outValue);
 
 #ifdef __cplusplus
 }

@@ -68,6 +68,12 @@ typedef struct DxcaArgsSessionGetMetrics {
   uint32_t reserved;
 } DxcaArgsSessionGetMetrics;
 
+typedef struct DxcaArgsMidiCommand {
+  DxcaMidiCommandDesc cmd;
+  DxcaResult result;
+  uint32_t reserved;
+} DxcaArgsMidiCommand;
+
 #ifdef __cplusplus
 }
 #endif

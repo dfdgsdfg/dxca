@@ -620,6 +620,31 @@ uint64_t winedxca_get_pe_unix_call_count(void) {
   return gState.unixCalls.load(std::memory_order_acquire);
 }
 
+int32_t winedxca_midi_command(uint32_t action,
+                              uint32_t shortMsg,
+                              const void* data,
+                              uint32_t dataBytes,
+                              uint32_t* outValue) {
+  if (!gState.bridgeReady) {
+    return 0;
+  }
+  DxcaArgsMidiCommand args{};
+  args.cmd.action = action;
+  args.cmd.shortMsg = shortMsg;
+  args.cmd.peDataAddr =
+      data ? static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)) : 0u;
+  args.cmd.dataBytes = dataBytes;
+  args.cmd.outValue = 0u;
+  const NTSTATUS status = callUnix(DXCA_OP_MIDI_COMMAND, &args);
+  if (status != DXCA_STATUS_SUCCESS || args.result != 0) {
+    return 0;
+  }
+  if (outValue) {
+    *outValue = args.cmd.outValue;
+  }
+  return 1;
+}
+
 }  // extern "C"
 
 extern "C" uint8_t* winedxca_pcm_pool_base(void) {

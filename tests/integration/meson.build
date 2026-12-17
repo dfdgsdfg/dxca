@@ -50,3 +50,47 @@ executable(
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: ['-fno-exceptions', '-fno-rtti', '-static-libgcc', '-static-libstdc++'],
 )
+
+executable(
+  'wasapi_probe_x86',
+  files('wasapi_probe_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-lwinmm',
+    '-luuid',
+  ],
+)
+
+executable(
+  'midi_probe_x86',
+  files('midi_probe_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lwinmm',
+  ],
+)
+
+executable(
+  'xaudio2_probe_x86',
+  files('xaudio2_probe_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+  ],
+)

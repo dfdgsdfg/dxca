@@ -11,6 +11,5 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| `mmdevapi.dll` COM & enumeration | `R-WASAPI-1.1`–`1.2` | not started | `IMMDeviceEnumerator`, `IAudioClient1–3`, and `ISimpleAudioVolume` unimplemented. |
-| Ring buffer, rate convert & clock | `R-WASAPI-2.1`–`2.3` | not started | `GetBuffer`/`ReleaseBuffer` over `SharedPcmPool` and atomic `IAudioClock` missing. |
-| Hot-switch & middleware sink | `R-WASAPI-3.1`–`3.2` | not started | Virtual endpoint hot-switch and Wine `winmm`/`FAudio` qualification missing. |
+| Hardware hot-switch validation | `R-WASAPI-3.1` | partial | Live macOS default-device hot-switch across active `IAudioClient` streams unverified under hardware output transitions. |
+| Wild middleware qualification | `R-WASAPI-3.2` | partial | `mmdevapi.dll` + `winmm waveOut*` verified via `wasapi_probe_x86`; `FMOD Studio`, `Wwise`, `FAudio`, and `SDL2` wild-app runs pending. |

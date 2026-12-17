@@ -1,0 +1,850 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <vector>
+
+namespace dxca::xaudio2 {
+
+inline constexpr uint16_t kWaveFormatPcm = 0x0001u;
+inline constexpr uint16_t kWaveFormatMsAdpcm = 0x0002u;
+inline constexpr uint16_t kWaveFormatIeeeFloat = 0x0003u;
+inline constexpr uint16_t kWaveFormatImaAdpcm = 0x0011u;
+inline constexpr uint16_t kWaveFormatExtensible = 0xFFFEu;
+
+inline constexpr uint32_t kX3dCalculateMatrix = 0x00000001u;
+inline constexpr uint32_t kX3dCalculateDelay = 0x00000002u;
+inline constexpr uint32_t kX3dCalculateLpfDirect = 0x00000004u;
+inline constexpr uint32_t kX3dCalculateLpfReverb = 0x00000008u;
+inline constexpr uint32_t kX3dCalculateReverb = 0x00000010u;
+inline constexpr uint32_t kX3dCalculateDoppler = 0x00000020u;
+inline constexpr uint32_t kX3dCalculateEmitterAngle = 0x00000040u;
+inline constexpr uint32_t kX3dCalculateZeroCenter = 0x00010000u;
+
+inline constexpr std::array<std::array<int32_t, 2>, 7> kDefaultMsAdpcmCoefs{{
+    {256, 0},
+    {512, -256},
+    {0, 0},
+    {192, 64},
+    {240, 0},
+    {460, -208},
+    {392, -232},
+}};
+
+inline constexpr std::array<int32_t, 16> kMsAdpcmAdaptationTable = {
+    230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230,
+};
+
+inline constexpr std::array<int32_t, 16> kImaIndexTable = {
+    -1, -1, -1, -1, 2, 4, 6, 8, -1, -1, -1, -1, 2, 4, 6, 8,
+};
+
+inline constexpr std::array<int32_t, 89> kImaStepTable = {
+    7,     8,     9,     10,    11,    12,    13,    14,    16,    17,    19,    21,    23,    25,    28,
+    31,    34,    37,    41,    45,    50,    55,    60,    66,    73,    80,    88,    97,    107,   118,
+    130,   143,   157,   173,   190,   209,   230,   253,   279,   307,   337,   371,   408,   449,   494,
+    544,   598,   658,   724,   796,   876,   963,   1060,  1166,  1282,  1411,  1552,  1707,  1878,  2066,
+    2272,  2499,  2749,  3024,  3327,  3660,  4026,  4428,  4871,  5358,  5894,  6484,  7132,  7845,  8630,
+    9493,  10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767,
+};
+
+inline int16_t readLeI16(const uint8_t* p) {
+  const uint16_t v = static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+  return static_cast<int16_t>(v);
+}
+
+inline int16_t clampS16(int32_t v) {
+  return static_cast<int16_t>(std::clamp(v, -32768, 32767));
+}
+
+struct MsAdpcmConfig {
+  uint16_t channels = 1;
+  uint16_t blockAlign = 256;
+  uint16_t samplesPerBlock = 500;
+  std::span<const std::array<int32_t, 2>> coefs{};
+};
+
+inline bool decodeMsAdpcmToS16(
+    std::span<const uint8_t> src,
+    const MsAdpcmConfig& cfg,
+    std::vector<int16_t>& outSamples) {
+  outSamples.clear();
+  if (cfg.channels == 0 || cfg.channels > 2 || cfg.blockAlign < cfg.channels * 7u) {
+    return false;
+  }
+  const auto coefs = cfg.coefs.empty() ? std::span<const std::array<int32_t, 2>>(kDefaultMsAdpcmCoefs) : cfg.coefs;
+  if (coefs.empty()) {
+    return false;
+  }
+  if (src.empty()) {
+    return true;
+  }
+
+  const size_t headerBytes = static_cast<size_t>(cfg.channels) * 7u;
+  const size_t totalBlocks = (src.size() + cfg.blockAlign - 1u) / cfg.blockAlign;
+  const uint32_t maxSamplesPerBlock =
+      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock : static_cast<uint32_t>(((cfg.blockAlign - headerBytes) * 2u) / cfg.channels + 2u);
+  outSamples.reserve(totalBlocks * maxSamplesPerBlock * cfg.channels);
+
+  size_t offset = 0;
+  while (offset < src.size()) {
+    const size_t blockBytes = std::min(static_cast<size_t>(cfg.blockAlign), src.size() - offset);
+    if (blockBytes < headerBytes) {
+      break;
+    }
+    const uint8_t* blk = src.data() + offset;
+    offset += blockBytes;
+
+    std::array<int32_t, 2> coef1{};
+    std::array<int32_t, 2> coef2{};
+    std::array<int32_t, 2> delta{};
+    std::array<int32_t, 2> samp1{};
+    std::array<int32_t, 2> samp2{};
+
+    size_t pos = 0;
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      const uint8_t pred = blk[pos++];
+      const size_t idx = pred < coefs.size() ? pred : 0u;
+      coef1[ch] = coefs[idx][0];
+      coef2[ch] = coefs[idx][1];
+    }
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      delta[ch] = readLeI16(blk + pos);
+      pos += 2;
+      if (delta[ch] < 16) {
+        delta[ch] = 16;
+      }
+    }
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      samp1[ch] = readLeI16(blk + pos);
+      pos += 2;
+    }
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      samp2[ch] = readLeI16(blk + pos);
+      pos += 2;
+    }
+
+    uint32_t emittedFrames = 0;
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      outSamples.push_back(clampS16(samp2[ch]));
+    }
+    ++emittedFrames;
+    if (emittedFrames < maxSamplesPerBlock) {
+      for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+        outSamples.push_back(clampS16(samp1[ch]));
+      }
+      ++emittedFrames;
+    }
+
+    auto stepChannel = [&](uint16_t ch, uint8_t nibble) -> int16_t {
+      const int32_t signedNibble = (nibble & 0x08u) ? (static_cast<int32_t>(nibble) - 16) : static_cast<int32_t>(nibble);
+      const int32_t pred = ((samp1[ch] * coef1[ch]) + (samp2[ch] * coef2[ch])) / 256;
+      const int32_t sample = std::clamp(pred + signedNibble * delta[ch], -32768, 32767);
+      samp2[ch] = samp1[ch];
+      samp1[ch] = sample;
+      delta[ch] = std::max(16, (delta[ch] * kMsAdpcmAdaptationTable[nibble & 0x0Fu]) >> 8);
+      return static_cast<int16_t>(sample);
+    };
+
+    if (cfg.channels == 1) {
+      while (pos < blockBytes && emittedFrames < maxSamplesPerBlock) {
+        const uint8_t b = blk[pos++];
+        outSamples.push_back(stepChannel(0, static_cast<uint8_t>((b >> 4) & 0x0Fu)));
+        ++emittedFrames;
+        if (emittedFrames < maxSamplesPerBlock) {
+          outSamples.push_back(stepChannel(0, static_cast<uint8_t>(b & 0x0Fu)));
+          ++emittedFrames;
+        }
+      }
+    } else {
+      while (pos < blockBytes && emittedFrames < maxSamplesPerBlock) {
+        const uint8_t b = blk[pos++];
+        outSamples.push_back(stepChannel(0, static_cast<uint8_t>((b >> 4) & 0x0Fu)));
+        outSamples.push_back(stepChannel(1, static_cast<uint8_t>(b & 0x0Fu)));
+        ++emittedFrames;
+      }
+    }
+  }
+  return true;
+}
+
+struct ImaAdpcmConfig {
+  uint16_t channels = 1;
+  uint16_t blockAlign = 256;
+  uint16_t samplesPerBlock = 0;
+};
+
+inline bool decodeImaAdpcmToS16(
+    std::span<const uint8_t> src,
+    const ImaAdpcmConfig& cfg,
+    std::vector<int16_t>& outSamples) {
+  outSamples.clear();
+  if (cfg.channels == 0 || cfg.channels > 2 || cfg.blockAlign < cfg.channels * 4u) {
+    return false;
+  }
+  if (src.empty()) {
+    return true;
+  }
+
+  const size_t headerBytes = static_cast<size_t>(cfg.channels) * 4u;
+  const size_t totalBlocks = (src.size() + cfg.blockAlign - 1u) / cfg.blockAlign;
+  const uint32_t maxSamplesPerBlock =
+      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock : static_cast<uint32_t>(((cfg.blockAlign - headerBytes) * 2u) / cfg.channels + 1u);
+  outSamples.reserve(totalBlocks * maxSamplesPerBlock * cfg.channels);
+
+  size_t offset = 0;
+  while (offset < src.size()) {
+    const size_t blockBytes = std::min(static_cast<size_t>(cfg.blockAlign), src.size() - offset);
+    if (blockBytes < headerBytes) {
+      break;
+    }
+    const uint8_t* blk = src.data() + offset;
+    offset += blockBytes;
+
+    std::array<int32_t, 2> predictor{};
+    std::array<int32_t, 2> stepIndex{};
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      const uint8_t* hdr = blk + ch * 4u;
+      predictor[ch] = readLeI16(hdr);
+      stepIndex[ch] = std::clamp(static_cast<int32_t>(hdr[2]), 0, 88);
+    }
+
+    for (uint16_t ch = 0; ch < cfg.channels; ++ch) {
+      outSamples.push_back(clampS16(predictor[ch]));
+    }
+    uint32_t emittedFrames = 1;
+
+    auto stepChannel = [&](uint16_t ch, uint8_t nibble) -> int16_t {
+      const int32_t step = kImaStepTable[static_cast<size_t>(stepIndex[ch])];
+      int32_t diff = step >> 3;
+      if ((nibble & 4u) != 0u) {
+        diff += step;
+      }
+      if ((nibble & 2u) != 0u) {
+        diff += step >> 1;
+      }
+      if ((nibble & 1u) != 0u) {
+        diff += step >> 2;
+      }
+      if ((nibble & 8u) != 0u) {
+        predictor[ch] -= diff;
+      } else {
+        predictor[ch] += diff;
+      }
+      predictor[ch] = std::clamp(predictor[ch], -32768, 32767);
+      stepIndex[ch] = std::clamp(stepIndex[ch] + kImaIndexTable[nibble & 0x0Fu], 0, 88);
+      return static_cast<int16_t>(predictor[ch]);
+    };
+
+    size_t pos = headerBytes;
+    if (cfg.channels == 1) {
+      while (pos < blockBytes && emittedFrames < maxSamplesPerBlock) {
+        const uint8_t b = blk[pos++];
+        outSamples.push_back(stepChannel(0, static_cast<uint8_t>(b & 0x0Fu)));
+        ++emittedFrames;
+        if (emittedFrames < maxSamplesPerBlock) {
+          outSamples.push_back(stepChannel(0, static_cast<uint8_t>((b >> 4) & 0x0Fu)));
+          ++emittedFrames;
+        }
+      }
+    } else {
+      while (pos + 8u <= blockBytes && emittedFrames < maxSamplesPerBlock) {
+        std::array<int16_t, 8> leftChunk{};
+        std::array<int16_t, 8> rightChunk{};
+        for (size_t i = 0; i < 4; ++i) {
+          const uint8_t bl = blk[pos + i];
+          const uint8_t br = blk[pos + 4u + i];
+          leftChunk[i * 2u] = stepChannel(0, static_cast<uint8_t>(bl & 0x0Fu));
+          leftChunk[i * 2u + 1u] = stepChannel(0, static_cast<uint8_t>((bl >> 4) & 0x0Fu));
+          rightChunk[i * 2u] = stepChannel(1, static_cast<uint8_t>(br & 0x0Fu));
+          rightChunk[i * 2u + 1u] = stepChannel(1, static_cast<uint8_t>((br >> 4) & 0x0Fu));
+        }
+        pos += 8u;
+        for (size_t k = 0; k < 8u && emittedFrames < maxSamplesPerBlock; ++k) {
+          outSamples.push_back(leftChunk[k]);
+          outSamples.push_back(rightChunk[k]);
+          ++emittedFrames;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+struct X3dVec3 {
+  float x = 0.0f;
+  float y = 0.0f;
+  float z = 0.0f;
+};
+
+struct X3dCone {
+  float innerAngle = 0.0f;
+  float outerAngle = 0.0f;
+  float innerVolume = 1.0f;
+  float outerVolume = 1.0f;
+  float innerLpf = 0.0f;
+  float outerLpf = 1.0f;
+  float innerReverb = 0.0f;
+  float outerReverb = 1.0f;
+};
+
+struct X3dDistancePoint {
+  float distance = 0.0f;
+  float dspSetting = 1.0f;
+};
+
+struct X3dListenerDesc {
+  X3dVec3 orientFront{0.0f, 0.0f, 1.0f};
+  X3dVec3 orientTop{0.0f, 1.0f, 0.0f};
+  X3dVec3 position{0.0f, 0.0f, 0.0f};
+  X3dVec3 velocity{0.0f, 0.0f, 0.0f};
+  const X3dCone* cone = nullptr;
+};
+
+struct X3dEmitterDesc {
+  const X3dCone* cone = nullptr;
+  X3dVec3 orientFront{0.0f, 0.0f, 1.0f};
+  X3dVec3 orientTop{0.0f, 1.0f, 0.0f};
+  X3dVec3 position{0.0f, 0.0f, 0.0f};
+  X3dVec3 velocity{0.0f, 0.0f, 0.0f};
+  float innerRadius = 0.0f;
+  float innerRadiusAngle = 0.0f;
+  uint32_t channelCount = 1;
+  float channelRadius = 0.0f;
+  const float* channelAzimuths = nullptr;
+  const X3dDistancePoint* volumeCurve = nullptr;
+  uint32_t volumeCurveCount = 0;
+  const X3dDistancePoint* lpfDirectCurve = nullptr;
+  uint32_t lpfDirectCurveCount = 0;
+  const X3dDistancePoint* lpfReverbCurve = nullptr;
+  uint32_t lpfReverbCurveCount = 0;
+  const X3dDistancePoint* reverbCurve = nullptr;
+  uint32_t reverbCurveCount = 0;
+  float curveDistanceScaler = 1.0f;
+  float dopplerScaler = 1.0f;
+};
+
+struct X3dHandleState {
+  uint32_t speakerChannelMask = 0x3u;
+  float speedOfSound = 343.5f;
+};
+
+struct X3dSettingsOut {
+  float* matrixCoefficients = nullptr;
+  float* delayTimes = nullptr;
+  uint32_t srcChannelCount = 1;
+  uint32_t dstChannelCount = 2;
+  float lpfDirectCoefficient = 1.0f;
+  float lpfReverbCoefficient = 1.0f;
+  float reverbLevel = 0.0f;
+  float dopplerFactor = 1.0f;
+  float emitterToListenerAngle = 0.0f;
+  float emitterToListenerDistance = 0.0f;
+  float emitterVelocityComponent = 0.0f;
+  float listenerVelocityComponent = 0.0f;
+};
+
+inline X3dVec3 normalizeOr(X3dVec3 v, X3dVec3 fallback) {
+  const float lenSq = v.x * v.x + v.y * v.y + v.z * v.z;
+  if (!std::isfinite(lenSq) || lenSq < 1e-12f) {
+    return fallback;
+  }
+  const float inv = 1.0f / std::sqrt(lenSq);
+  return {v.x * inv, v.y * inv, v.z * inv};
+}
+
+inline float dot3(X3dVec3 a, X3dVec3 b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+inline X3dVec3 cross3(X3dVec3 a, X3dVec3 b) {
+  return {
+      a.y * b.z - a.z * b.y,
+      a.z * b.x - a.x * b.z,
+      a.x * b.y - a.y * b.x,
+  };
+}
+
+inline float evalCurve(const X3dDistancePoint* pts, uint32_t count, float normDist, float fallback) {
+  if (!pts || count == 0u) {
+    return fallback;
+  }
+  if (normDist <= pts[0].distance) {
+    return pts[0].dspSetting;
+  }
+  for (uint32_t i = 1; i < count; ++i) {
+    if (normDist <= pts[i].distance) {
+      const float span = std::max(1e-6f, pts[i].distance - pts[i - 1].distance);
+      const float t = (normDist - pts[i - 1].distance) / span;
+      return pts[i - 1].dspSetting + t * (pts[i].dspSetting - pts[i - 1].dspSetting);
+    }
+  }
+  return pts[count - 1].dspSetting;
+}
+
+inline float evalConeGain(const X3dCone& cone, float cosAngle, bool isLpf, bool isReverb) {
+  const float angle = std::acos(std::clamp(cosAngle, -1.0f, 1.0f)) * 2.0f;
+  const float innerVal = isLpf ? cone.innerLpf : (isReverb ? cone.innerReverb : cone.innerVolume);
+  const float outerVal = isLpf ? cone.outerLpf : (isReverb ? cone.outerReverb : cone.outerVolume);
+  if (angle <= cone.innerAngle) {
+    return innerVal;
+  }
+  if (angle >= cone.outerAngle || cone.outerAngle <= cone.innerAngle) {
+    return outerVal;
+  }
+  const float t = (angle - cone.innerAngle) / (cone.outerAngle - cone.innerAngle);
+  return innerVal + t * (outerVal - innerVal);
+}
+
+inline bool x3dAudioInit(uint32_t speakerChannelMask, float speedOfSound, X3dHandleState& outState) {
+  if (!std::isfinite(speedOfSound) || speedOfSound <= 0.0f) {
+    return false;
+  }
+  outState.speakerChannelMask = speakerChannelMask == 0u ? 0x3u : speakerChannelMask;
+  outState.speedOfSound = speedOfSound;
+  return true;
+}
+
+inline void x3dAudioCalculate(
+    const X3dHandleState& state,
+    const X3dListenerDesc& listener,
+    const X3dEmitterDesc& emitter,
+    uint32_t flags,
+    X3dSettingsOut& out) {
+  const X3dVec3 delta{
+      emitter.position.x - listener.position.x,
+      emitter.position.y - listener.position.y,
+      emitter.position.z - listener.position.z,
+  };
+  const float dist = std::sqrt(dot3(delta, delta));
+  const float scaler = (std::isfinite(emitter.curveDistanceScaler) && emitter.curveDistanceScaler > 0.0f)
+      ? emitter.curveDistanceScaler
+      : 1.0f;
+  const float normDist = dist / scaler;
+  const X3dVec3 forward = normalizeOr(listener.orientFront, {0.0f, 0.0f, 1.0f});
+  const X3dVec3 top = normalizeOr(listener.orientTop, {0.0f, 1.0f, 0.0f});
+  const X3dVec3 right = normalizeOr(cross3(top, forward), {1.0f, 0.0f, 0.0f});
+  const X3dVec3 toEmitter = dist > 1e-6f ? X3dVec3{delta.x / dist, delta.y / dist, delta.z / dist} : forward;
+
+  out.emitterToListenerDistance = dist;
+  out.emitterVelocityComponent = dot3(emitter.velocity, toEmitter);
+  out.listenerVelocityComponent = dot3(listener.velocity, toEmitter);
+
+  float emitterAngle = 0.0f;
+  if (emitter.cone != nullptr || (flags & kX3dCalculateEmitterAngle) != 0u) {
+    const X3dVec3 emFront = normalizeOr(emitter.orientFront, {0.0f, 0.0f, 1.0f});
+    const X3dVec3 emToListener{-toEmitter.x, -toEmitter.y, -toEmitter.z};
+    emitterAngle = std::acos(std::clamp(dot3(emFront, emToListener), -1.0f, 1.0f));
+    out.emitterToListenerAngle = emitterAngle;
+  }
+
+  float distGain = evalCurve(
+      emitter.volumeCurve,
+      emitter.volumeCurveCount,
+      normDist,
+      normDist <= 1.0f ? 1.0f : (1.0f / normDist));
+  distGain = std::clamp(distGain, 0.0f, 1.0f);
+
+  float lpfDirect = evalCurve(emitter.lpfDirectCurve, emitter.lpfDirectCurveCount, normDist, 1.0f);
+  float lpfReverb = evalCurve(emitter.lpfReverbCurve, emitter.lpfReverbCurveCount, normDist, 1.0f);
+  float reverbLevel = evalCurve(
+      emitter.reverbCurve,
+      emitter.reverbCurveCount,
+      normDist,
+      std::clamp(0.25f * std::min(normDist, 1.0f), 0.0f, 1.0f));
+
+  if (emitter.cone != nullptr) {
+    const X3dVec3 emFront = normalizeOr(emitter.orientFront, {0.0f, 0.0f, 1.0f});
+    const X3dVec3 emToListener{-toEmitter.x, -toEmitter.y, -toEmitter.z};
+    const float c = dot3(emFront, emToListener);
+    distGain *= std::clamp(evalConeGain(*emitter.cone, c, false, false), 0.0f, 2.0f);
+    lpfDirect *= std::clamp(1.0f - 0.5f * evalConeGain(*emitter.cone, c, true, false), 0.05f, 1.0f);
+    reverbLevel *= std::clamp(evalConeGain(*emitter.cone, c, false, true), 0.0f, 1.0f);
+  }
+  if (listener.cone != nullptr) {
+    const float c = dot3(forward, toEmitter);
+    distGain *= std::clamp(evalConeGain(*listener.cone, c, false, false), 0.0f, 2.0f);
+  }
+  distGain = std::clamp(distGain, 0.0f, 1.0f);
+
+  if ((flags & kX3dCalculateLpfDirect) != 0u) {
+    out.lpfDirectCoefficient = std::clamp(lpfDirect, 0.0f, 1.0f);
+  }
+  if ((flags & kX3dCalculateLpfReverb) != 0u) {
+    out.lpfReverbCoefficient = std::clamp(lpfReverb, 0.0f, 1.0f);
+  }
+  if ((flags & kX3dCalculateReverb) != 0u) {
+    out.reverbLevel = std::clamp(reverbLevel, 0.0f, 1.0f);
+  }
+
+  if ((flags & kX3dCalculateDoppler) != 0u) {
+    const float dScale = std::max(0.0f, emitter.dopplerScaler);
+    const float c = state.speedOfSound;
+    const float num = std::max(0.01f * c, c + out.listenerVelocityComponent * dScale);
+    const float den = std::max(0.01f * c, c + out.emitterVelocityComponent * dScale);
+    out.dopplerFactor = std::clamp(num / den, 0.125f, 8.0f);
+  } else {
+    out.dopplerFactor = 1.0f;
+  }
+
+  const uint32_t srcCh = std::max(1u, out.srcChannelCount);
+  const uint32_t dstCh = std::max(1u, out.dstChannelCount);
+
+  if ((flags & kX3dCalculateMatrix) != 0u && out.matrixCoefficients != nullptr) {
+    float pan = dist > 1e-6f ? std::clamp(dot3(toEmitter, right), -1.0f, 1.0f) : 0.0f;
+    float frontDot = dist > 1e-6f ? std::clamp(dot3(toEmitter, forward), -1.0f, 1.0f) : 1.0f;
+    if (emitter.innerRadius > 0.0f && dist < emitter.innerRadius) {
+      const float innerBlend = dist / emitter.innerRadius;
+      pan *= innerBlend;
+    }
+
+    for (uint32_t s = 0; s < srcCh; ++s) {
+      float* row = out.matrixCoefficients + static_cast<size_t>(s) * dstCh;
+      std::fill(row, row + dstCh, 0.0f);
+      if (dstCh == 1u) {
+        row[0] = distGain;
+      } else if (dstCh == 2u) {
+        const float theta = (pan + 1.0f) * 0.25f * 3.14159265358979323846f;
+        row[0] = std::cos(theta) * distGain;
+        row[1] = std::sin(theta) * distGain;
+      } else {
+        const float theta = (pan + 1.0f) * 0.25f * 3.14159265358979323846f;
+        const float frontWeight = std::clamp(0.5f + 0.5f * frontDot, 0.15f, 1.0f);
+        const float backWeight = std::clamp(0.5f - 0.5f * frontDot, 0.0f, 0.85f);
+        const float lBase = std::cos(theta) * distGain;
+        const float rBase = std::sin(theta) * distGain;
+        row[0] = lBase * frontWeight;
+        row[1] = rBase * frontWeight;
+        if (dstCh > 2u && (flags & kX3dCalculateZeroCenter) == 0u) {
+          row[2] = distGain * std::max(0.0f, frontDot) * (1.0f - std::abs(pan)) * 0.5f;
+        }
+        if (dstCh > 5u) {
+          row[4] = lBase * backWeight;
+          row[5] = rBase * backWeight;
+        }
+      }
+    }
+  }
+
+  if ((flags & kX3dCalculateDelay) != 0u && out.delayTimes != nullptr) {
+    const float baseDelayMs = (dist / state.speedOfSound) * 1000.0f;
+    const float pan = dist > 1e-6f ? std::clamp(dot3(toEmitter, right), -1.0f, 1.0f) : 0.0f;
+    for (uint32_t d = 0; d < dstCh; ++d) {
+      float itd = 0.0f;
+      if (dstCh >= 2u) {
+        if (d == 0u || d == 4u) {
+          itd = std::max(0.0f, pan) * 0.6f;
+        } else if (d == 1u || d == 5u) {
+          itd = std::max(0.0f, -pan) * 0.6f;
+        }
+      }
+      out.delayTimes[d] = std::max(0.0f, baseDelayMs + itd);
+    }
+  }
+}
+
+struct DxcaXAudio2FxReverbParams {
+  float wetDryMix = 100.0f;
+  uint32_t reflectionsDelay = 5u;
+  uint8_t reverbDelay = 5u;
+  uint8_t rearDelay = 5u;
+  uint8_t positionLeft = 6u;
+  uint8_t positionRight = 6u;
+  uint8_t positionMatrixLeft = 27u;
+  uint8_t positionMatrixRight = 27u;
+  uint8_t earlyDiffusion = 8u;
+  uint8_t lateDiffusion = 8u;
+  uint8_t lowEqGain = 8u;
+  uint8_t lowEqCutoff = 4u;
+  uint8_t highEqGain = 8u;
+  uint8_t highEqCutoff = 4u;
+  float roomFilterFreq = 5000.0f;
+  float roomFilterMain = 0.0f;
+  float roomFilterHf = 0.0f;
+  float reflectionsGain = 0.0f;
+  float reverbGain = 0.0f;
+  float decayTime = 1.0f;
+  float density = 100.0f;
+  float roomSize = 100.0f;
+};
+
+struct EfxReverbScalarParams {
+  float density = 1.0f;
+  float diffusion = 1.0f;
+  float gain = 0.32f;
+  float gainHf = 0.89f;
+  float decayTime = 1.49f;
+  float decayHfRatio = 0.83f;
+  float reflectionsGain = 0.05f;
+  float reflectionsDelay = 0.007f;
+  float lateReverbGain = 1.26f;
+  float lateReverbDelay = 0.011f;
+  float hfReference = 5000.0f;
+  float wetGain = 1.0f;
+};
+
+inline float mbToLinearClamped(float db, float minLin, float maxLin) {
+  if (!std::isfinite(db)) {
+    return minLin;
+  }
+  const float lin = std::pow(10.0f, db / 20.0f);
+  return std::clamp(lin, minLin, maxLin);
+}
+
+inline EfxReverbScalarParams reverbParamsToEfx(const DxcaXAudio2FxReverbParams& in) {
+  EfxReverbScalarParams out{};
+  out.density = std::clamp(in.density / 100.0f, 0.0f, 1.0f);
+  out.diffusion = std::clamp(static_cast<float>(in.lateDiffusion) / 15.0f, 0.0f, 1.0f);
+  out.gain = mbToLinearClamped(in.roomFilterMain, 0.0f, 1.0f);
+  out.gainHf = mbToLinearClamped(in.roomFilterHf, 0.0f, 1.0f);
+  out.decayTime = std::clamp(in.decayTime, 0.1f, 20.0f);
+  const float eqFactor = std::clamp(0.5f + static_cast<float>(in.highEqGain) / 16.0f, 0.1f, 2.0f);
+  out.decayHfRatio = eqFactor;
+  out.reflectionsGain = mbToLinearClamped(in.reflectionsGain, 0.0f, 3.16f);
+  out.reflectionsDelay = std::clamp(static_cast<float>(in.reflectionsDelay) / 1000.0f, 0.0f, 0.3f);
+  out.lateReverbGain = mbToLinearClamped(in.reverbGain, 0.0f, 10.0f);
+  out.lateReverbDelay = std::clamp(static_cast<float>(in.reverbDelay) / 1000.0f, 0.0f, 0.1f);
+  out.hfReference = std::clamp(in.roomFilterFreq, 20.0f, 20000.0f);
+  out.wetGain = std::clamp(in.wetDryMix / 100.0f, 0.0f, 1.0f);
+  return out;
+}
+
+enum class XaFilterType : uint32_t {
+  LowPass = 0,
+  BandPass = 1,
+  HighPass = 2,
+  Notch = 3,
+  LowPassOnePole = 4,
+  HighPassOnePole = 5,
+};
+
+struct EfxFilterScalarParams {
+  uint32_t filterType = 0u;  // 0=none, 1=lowpass, 2=highpass, 3=bandpass
+  float gain = 1.0f;
+  float gainHf = 1.0f;
+  float gainLf = 1.0f;
+};
+
+inline EfxFilterScalarParams filterParamsToEfx(XaFilterType type, float omegaRadians, float oneOverQ) {
+  EfxFilterScalarParams out{};
+  const float w = std::clamp(omegaRadians, 0.0f, 1.0f);
+  const float damp = std::clamp(oneOverQ * 0.5f, 0.1f, 1.0f);
+  switch (type) {
+    case XaFilterType::LowPass:
+    case XaFilterType::LowPassOnePole:
+      out.filterType = 1u;
+      out.gainHf = std::clamp(w, 0.02f, 1.0f);
+      out.gainLf = 1.0f;
+      break;
+    case XaFilterType::HighPass:
+    case XaFilterType::HighPassOnePole:
+      out.filterType = 2u;
+      out.gainLf = std::clamp(1.0f - w * 0.9f, 0.02f, 1.0f);
+      out.gainHf = 1.0f;
+      break;
+    case XaFilterType::BandPass:
+      out.filterType = 3u;
+      out.gainLf = std::clamp(damp, 0.1f, 1.0f);
+      out.gainHf = std::clamp(w, 0.05f, 1.0f);
+      break;
+    case XaFilterType::Notch:
+      out.filterType = 0u;
+      break;
+  }
+  return out;
+}
+
+inline void computeMatrixGainPan(
+    uint32_t srcChannels,
+    uint32_t dstChannels,
+    const float* matrix,
+    float voiceVolume,
+    float& outLinearGain,
+    float& outPan) {
+  const float clampedVol = std::isfinite(voiceVolume) ? std::max(0.0f, voiceVolume) : 1.0f;
+  if (!matrix || srcChannels == 0u || dstChannels == 0u) {
+    outLinearGain = clampedVol;
+    outPan = 0.0f;
+    return;
+  }
+  if (dstChannels == 1u) {
+    float sum = 0.0f;
+    for (uint32_t s = 0; s < srcChannels; ++s) {
+      sum += std::max(0.0f, matrix[s]);
+    }
+    outLinearGain = clampedVol * (sum / static_cast<float>(srcChannels));
+    outPan = 0.0f;
+    return;
+  }
+  float leftSum = 0.0f;
+  float rightSum = 0.0f;
+  for (uint32_t s = 0; s < srcChannels; ++s) {
+    const float* row = matrix + static_cast<size_t>(s) * dstChannels;
+    leftSum += std::max(0.0f, row[0]);
+    rightSum += std::max(0.0f, row[1]);
+    if (dstChannels >= 6u) {
+      leftSum += std::max(0.0f, row[4]) * 0.7f;
+      rightSum += std::max(0.0f, row[5]) * 0.7f;
+    }
+  }
+  const float peakLR = std::max(leftSum, rightSum);
+  const float energy = std::sqrt(0.5f * (leftSum * leftSum + rightSum * rightSum)) / static_cast<float>(srcChannels);
+  outLinearGain = clampedVol * std::max(energy, peakLR / static_cast<float>(srcChannels) * 0.70710678f);
+  const float total = leftSum + rightSum;
+  if (total > 1e-6f) {
+    outPan = std::clamp((rightSum - leftSum) / total, -1.0f, 1.0f);
+  } else {
+    outPan = 0.0f;
+  }
+}
+
+struct XaQueuedBufferDesc {
+  uintptr_t context = 0u;
+  uint64_t decodedFrames = 0u;
+  uint64_t decodedBytes = 0u;
+  uint64_t effectiveFrames = 0u;
+  bool endOfStream = false;
+  uint32_t loopCount = 0u;
+};
+
+struct XaCallbackEvent {
+  enum class Kind {
+    BufferStart,
+    BufferEnd,
+    LoopEnd,
+    StreamEnd,
+  };
+  Kind kind = Kind::BufferStart;
+  uintptr_t context = 0u;
+};
+
+class XAudio2QueueShadow {
+ public:
+  void reset() {
+    entries_.clear();
+    baseCompletedSamples_ = 0u;
+    lastRawPlayBytes_ = 0u;
+    totalBytesPerFrame_ = 4u;
+  }
+
+  void setBytesPerFrame(uint32_t bytesPerFrame) {
+    totalBytesPerFrame_ = std::max(1u, bytesPerFrame);
+  }
+
+  void enqueue(const XaQueuedBufferDesc& desc) {
+    Entry e{};
+    e.desc = desc;
+    const uint64_t effFrames = desc.effectiveFrames > 0u ? desc.effectiveFrames : desc.decodedFrames;
+    e.effectiveFrames = effFrames;
+    e.startCumulativeByte = nextCumulativeByte_;
+    const uint64_t spanBytes = effFrames * static_cast<uint64_t>(totalBytesPerFrame_);
+    e.endCumulativeByte = nextCumulativeByte_ + spanBytes;
+    nextCumulativeByte_ = e.endCumulativeByte;
+    entries_.push_back(e);
+  }
+
+  uint32_t advanceCursor(
+      uint64_t rawPlayByteOffset,
+      uint32_t rawBuffersProcessed,
+      std::vector<XaCallbackEvent>& outEvents) {
+    outEvents.clear();
+    lastRawPlayBytes_ = rawPlayByteOffset;
+    if (entries_.empty()) {
+      return 0u;
+    }
+
+    size_t completedCount = 0u;
+    for (size_t i = 0u; i < entries_.size(); ++i) {
+      auto& e = entries_[i];
+      const bool doneByBufferCount = (processedBeforeQueueReset_ + i) < rawBuffersProcessed;
+      const bool doneByByte = e.endCumulativeByte > e.startCumulativeByte && rawPlayByteOffset >= e.endCumulativeByte;
+      const bool done = doneByBufferCount || doneByByte;
+
+      if (!e.started && (rawPlayByteOffset >= e.startCumulativeByte || done || i == 0u)) {
+        e.started = true;
+        outEvents.push_back({XaCallbackEvent::Kind::BufferStart, e.desc.context});
+      }
+      if (done && !e.ended) {
+        e.ended = true;
+        if (e.desc.loopCount > 0u) {
+          outEvents.push_back({XaCallbackEvent::Kind::LoopEnd, e.desc.context});
+        }
+        outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, e.desc.context});
+        if (e.desc.endOfStream) {
+          outEvents.push_back({XaCallbackEvent::Kind::StreamEnd, e.desc.context});
+        }
+        baseCompletedSamples_ += e.effectiveFrames;
+        ++completedCount;
+      }
+    }
+
+    if (completedCount > 0u) {
+      entries_.erase(entries_.begin(), entries_.begin() + static_cast<ptrdiff_t>(completedCount));
+    }
+    return static_cast<uint32_t>(entries_.size());
+  }
+
+  uint32_t flush(std::vector<XaCallbackEvent>& outEvents) {
+    outEvents.clear();
+    uint32_t flushed = 0u;
+    for (const auto& e : entries_) {
+      if (!e.ended) {
+        outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, e.desc.context});
+        ++flushed;
+      }
+    }
+    processedBeforeQueueReset_ += flushed;
+    entries_.clear();
+    return flushed;
+  }
+
+  void syncProcessedWatermark(uint32_t rawBuffersProcessed) {
+    processedBeforeQueueReset_ = rawBuffersProcessed;
+  }
+
+  uint32_t buffersQueued() const {
+    return static_cast<uint32_t>(entries_.size());
+  }
+
+  uintptr_t currentBufferContext() const {
+    return entries_.empty() ? 0u : entries_.front().desc.context;
+  }
+
+  uint64_t samplesPlayed(uint64_t rawPlayByteOffset) const {
+    if (entries_.empty()) {
+      return baseCompletedSamples_;
+    }
+    const auto& head = entries_.front();
+    if (rawPlayByteOffset <= head.startCumulativeByte) {
+      return baseCompletedSamples_;
+    }
+    const uint64_t relBytes = std::min(rawPlayByteOffset, head.endCumulativeByte) - head.startCumulativeByte;
+    const uint64_t relFrames = relBytes / static_cast<uint64_t>(totalBytesPerFrame_);
+    return baseCompletedSamples_ + relFrames;
+  }
+
+ private:
+  struct Entry {
+    XaQueuedBufferDesc desc{};
+    uint64_t effectiveFrames = 0u;
+    uint64_t startCumulativeByte = 0u;
+    uint64_t endCumulativeByte = 0u;
+    bool started = false;
+    bool ended = false;
+  };
+
+  std::vector<Entry> entries_;
+  uint64_t baseCompletedSamples_ = 0u;
+  uint64_t nextCumulativeByte_ = 0u;
+  uint64_t lastRawPlayBytes_ = 0u;
+  uint32_t totalBytesPerFrame_ = 4u;
+  uint32_t processedBeforeQueueReset_ = 0u;
+};
+
+}  // namespace dxca::xaudio2

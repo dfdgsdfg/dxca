@@ -126,6 +126,7 @@ if host_machine.system() == 'darwin'
     files(
       'src/dxca/coreaudio/auhal_output.cpp',
       'src/dxca/coreaudio/auhal_capture.cpp',
+      'src/dxca/coreaudio/dlssynth_midi.cpp',
       'src/dxca/runtime/audio_session.cpp',
     ),
     include_directories: [dxca_inc, include_directories('src')],
@@ -285,6 +286,15 @@ if host_machine.system() == 'darwin'
       ],
       suite: ['scripts', 'audits'],
     )
+    test(
+      'dxca-dsound-conformance-manifest-check',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'run_suites', 'run_dsound_conformance.py'),
+        '--check-manifest',
+      ],
+      suite: ['dsound', 'scripts', 'audits'],
+    )
     if get_option('dxca_ephyra')
       subdir('tests/ephyra')
     endif
@@ -293,7 +303,10 @@ elif host_machine.system() == 'windows'
   subdir('src/winedxca/pe')
   subdir('src/openal')
   subdir('src/dsound')
+  subdir('src/wasapi')
+  subdir('src/xaudio2')
   if get_option('build_tests')
     subdir('tests/integration')
+    subdir('tests/conformance/dsound')
   endif
 endif

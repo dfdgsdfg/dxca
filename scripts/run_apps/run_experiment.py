@@ -87,6 +87,10 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: requires_wine must be boolean")
         if not isinstance(app.get("supports_ab"), bool):
             errors.append(f"{name}: supports_ab must be boolean")
+        if "stage_mmdevapi" in app and not isinstance(app.get("stage_mmdevapi"), bool):
+            errors.append(f"{name}: stage_mmdevapi must be boolean")
+        if "stage_xaudio2" in app and not isinstance(app.get("stage_xaudio2"), bool):
+            errors.append(f"{name}: stage_xaudio2 must be boolean")
         timeout = app.get("timeout_sec")
         if not isinstance(timeout, (int, float)) or timeout <= 0:
             errors.append(f"{name}: timeout_sec must be positive number")
@@ -204,9 +208,15 @@ def build_wine_env(
         env.pop(key, None)
 
     if leg == "dxca":
-        overrides = "openal32,dsound,winedxca=b"
+        dlls = ["openal32", "dsound"]
+        if app.get("stage_mmdevapi"):
+            dlls.append("mmdevapi")
+        if app.get("stage_xaudio2"):
+            dlls.extend(["xaudio2_7", "xaudio2_9", "x3daudio1_7"])
+        dlls.append("winedxca")
+        overrides = ",".join(dlls) + "=b"
         if app.get("baseline_dll_overrides"):
-            # App-specific overrides can stay secondary while openal32/winedxca stay builtin.
+            # App-specific overrides can stay secondary while dxca builtins stay active.
             pass
         env["WINEDLLOVERRIDES"] = overrides
         env["DXCA_METRICS"] = "1" if metrics else "0"
@@ -252,6 +262,8 @@ def _stage_cmd(
     unix_arch: str,
     unix_build_dir: Path,
     pe_build_dir: Path,
+    include_mmdevapi: bool = False,
+    include_xaudio2: bool = False,
 ) -> list[str]:
     cmd = [
         str(REPO_ROOT / "scripts" / "run_python.sh"),
@@ -266,6 +278,10 @@ def _stage_cmd(
     if unstage:
         cmd.append("--unstage")
     else:
+        if include_mmdevapi:
+            cmd.append("--include-mmdevapi")
+        if include_xaudio2:
+            cmd.append("--include-xaudio2")
         cmd.extend([
             "--unix-build-dir",
             str(unix_build_dir),
@@ -389,7 +405,16 @@ def run_leg(
         if requires_wine and leg == "dxca":
             assert wine_root is not None
             subprocess.run(
-                _stage_cmd(False, wine_root, prefix, unix_arch, unix_build_dir, pe_build_dir),
+                _stage_cmd(
+                    False,
+                    wine_root,
+                    prefix,
+                    unix_arch,
+                    unix_build_dir,
+                    pe_build_dir,
+                    include_mmdevapi=bool(app.get("stage_mmdevapi", False)),
+                    include_xaudio2=bool(app.get("stage_xaudio2", False)),
+                ),
                 check=True,
                 capture_output=True,
                 text=True,

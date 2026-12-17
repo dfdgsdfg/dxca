@@ -15,6 +15,7 @@ MESON_FILES = (
     REPO_ROOT / "tests" / "native" / "meson.build",
     REPO_ROOT / "tests" / "ephyra" / "meson.build",
     REPO_ROOT / "tests" / "integration" / "meson.build",
+    REPO_ROOT / "tests" / "conformance" / "dsound" / "meson.build",
 )
 
 VALID_KINDS = {

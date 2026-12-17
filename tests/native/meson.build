@@ -145,6 +145,55 @@ test(
   suite: ['dsound', 'cpu'],
 )
 
+wasapi_core_exe = executable(
+  'dxca-wasapi-core-spec',
+  files('wasapi/wasapi_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-wasapi-core-spec',
+  wasapi_core_exe,
+  suite: ['wasapi', 'cpu'],
+)
+
+dlssynth_midi_exe = executable(
+  'dxca-dlssynth-midi-spec',
+  files('midi/dlssynth_midi_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+test(
+  'dxca-dlssynth-midi-spec',
+  dlssynth_midi_exe,
+  suite: ['midi', 'cpu'],
+)
+
+xaudio2_core_exe = executable(
+  'dxca-xaudio2-core-spec',
+  files('xaudio2/xaudio2_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-xaudio2-core-spec',
+  xaudio2_core_exe,
+  suite: ['xaudio2', 'cpu'],
+)
+
 runtime_ring_prop_exe = executable(
   'dxca-runtime-ring-prop-spec',
   files('runtime/runtime_ring_prop_spec.cpp'),
