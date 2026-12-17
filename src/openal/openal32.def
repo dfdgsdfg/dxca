@@ -70,6 +70,7 @@ EXPORTS
   alGetSourcei
   alGetSourceiv
   alGetString
+  alGetStringiSOFT
   alIsAuxiliaryEffectSlot
   alIsBuffer
   alIsEffect
@@ -115,10 +116,12 @@ EXPORTS
   alcGetIntegerv
   alcGetProcAddress
   alcGetString
+  alcGetStringiSOFT
   alcGetThreadContext
   alcIsExtensionPresent
   alcMakeContextCurrent
   alcOpenDevice
   alcProcessContext
+  alcResetDeviceSOFT
   alcSetThreadContext
   alcSuspendContext

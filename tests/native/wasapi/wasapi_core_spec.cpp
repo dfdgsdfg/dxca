@@ -200,6 +200,49 @@ int main() {
     return 1;
   }
 
-  std::printf("dxca-wasapi-core-spec passed (400 PBT traces, clock & wrap invariants verified)\n");
+  // 3. Endpoint volume math & loopback endpoint-flow validation.
+  {
+    if (!check(std::fabs(dxca::wasapi::scalarToDb(0.0f) - dxca::wasapi::kEndpointMinDb) < 1e-4f &&
+                   std::fabs(dxca::wasapi::scalarToDb(1.0f) - dxca::wasapi::kEndpointMaxDb) < 1e-4f &&
+                   std::fabs(dxca::wasapi::dbToScalar(dxca::wasapi::kEndpointMinDb)) < 1e-5f &&
+                   std::fabs(dxca::wasapi::dbToScalar(0.0f) - 1.0f) < 1e-5f,
+               "endpoint volume boundary dB/scalar mismatch")) {
+      return 1;
+    }
+    for (float s : {0.0f, 0.05f, 0.25f, 0.5f, 0.75f, 0.9f, 1.0f}) {
+      const float db = dxca::wasapi::scalarToDb(s);
+      const float back = dxca::wasapi::dbToScalar(db);
+      if (!check(db >= dxca::wasapi::kEndpointMinDb && db <= dxca::wasapi::kEndpointMaxDb &&
+                     std::fabs(back - s) < 1e-4f,
+                 "scalar<->dB round-trip mismatch")) {
+        return 1;
+      }
+    }
+    const uint32_t s0 = dxca::wasapi::scalarToVolumeStep(0.0f, dxca::wasapi::kEndpointStepCount);
+    const uint32_t smax = dxca::wasapi::scalarToVolumeStep(1.0f, dxca::wasapi::kEndpointStepCount);
+    const uint32_t shalf = dxca::wasapi::scalarToVolumeStep(0.5f, dxca::wasapi::kEndpointStepCount);
+    if (!check(s0 == 0u && smax == dxca::wasapi::kEndpointStepCount - 1u &&
+                   shalf == (dxca::wasapi::kEndpointStepCount - 1u) / 2u &&
+                   std::fabs(dxca::wasapi::volumeStepToScalar(smax, dxca::wasapi::kEndpointStepCount) - 1.0f) < 1e-5f,
+               "volume step conversion mismatch")) {
+      return 1;
+    }
+    if (!check(dxca::wasapi::isValidLoopbackRequest(true, dxca::wasapi::kAudClntStreamFlagsLoopback) &&
+                   !dxca::wasapi::isValidLoopbackRequest(false, dxca::wasapi::kAudClntStreamFlagsLoopback) &&
+                   !dxca::wasapi::isValidLoopbackRequest(true, 0u),
+               "loopback flow validation mismatch")) {
+      return 1;
+    }
+    float sx = 0.0f, sy = 0.0f, sz = 0.0f;
+    dxca::wasapi::spatialObjectTypeToPosition(0x2u, sx, sy, sz);
+    const float pitchOk = dxca::wasapi::computeSampleRatePitchRatio(96000.0f, 48000u);
+    const float pitchBad = dxca::wasapi::computeSampleRatePitchRatio(0.0f, 48000u);
+    if (!check(sx < -0.5f && sz < -0.5f && std::fabs(pitchOk - 2.0f) < 1e-5f && pitchBad == 0.0f,
+               "spatial position or clock adjustment pitch mismatch")) {
+      return 1;
+    }
+  }
+
+  std::printf("dxca-wasapi-core-spec passed (400 PBT traces, clock & wrap & endpoint invariants verified)\n");
   return 0;
 }

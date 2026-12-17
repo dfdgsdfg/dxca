@@ -119,6 +119,9 @@ struct SourceMeta {
   float roomRolloffFactor = 0.0f;
   uint32_t looping = 0u;
   uint32_t sourceRelative = 0u;
+  ALint directChannelsSoft = AL_FALSE;
+  ALint spatializeSoft = AL_AUTO_SOFT;
+  ALint resamplerSoft = 0;
 
   uint32_t directFilterId = 0u;
   std::array<uint32_t, kMaxAuxSends> auxSlotId{};
@@ -163,6 +166,71 @@ struct EffectMeta {
   float lfReference = 250.0f;
   float roomRolloffFactor = 0.0f;
   ALint decayHfLimit = AL_TRUE;
+
+  // Non-reverb EFX effect parameters.
+  ALint chorusWaveform = 1;
+  ALint chorusPhase = 90;
+  float chorusRate = 1.1f;
+  float chorusDepth = 0.1f;
+  float chorusFeedback = 0.25f;
+  float chorusDelay = 0.016f;
+
+  float distEdge = 0.2f;
+  float distGain = 0.05f;
+  float distLowpassCutoff = 8000.0f;
+  float distEqCenter = 3600.0f;
+  float distEqBandwidth = 3600.0f;
+
+  float echoDamping = 0.5f;
+  float echoDelay = 0.1f;
+  float echoLrDelay = 0.1f;
+  float echoFeedback = 0.5f;
+  float echoSpread = -1.0f;
+
+  ALint flangerWaveform = 1;
+  ALint flangerPhase = 0;
+  float flangerRate = 0.27f;
+  float flangerDepth = 1.0f;
+  float flangerFeedback = -0.5f;
+  float flangerDelay = 0.002f;
+
+  float ringModFreq = 440.0f;
+  float ringModHighpassCutoff = 800.0f;
+  ALint ringModWaveform = 0;
+
+  float autowahAttack = 0.06f;
+  float autowahRelease = 0.06f;
+  float autowahResonance = 1000.0f;
+  float autowahPeakGain = 11.22f;
+
+  ALint compressorOnOff = 1;
+
+  float eqLowGain = 1.0f;
+  float eqLowCutoff = 200.0f;
+  float eqMid1Gain = 1.0f;
+  float eqMid1Center = 500.0f;
+  float eqMid1Width = 1.0f;
+  float eqMid2Gain = 1.0f;
+  float eqMid2Center = 3000.0f;
+  float eqMid2Width = 1.0f;
+  float eqHighGain = 1.0f;
+  float eqHighCutoff = 6000.0f;
+
+  float freqShifterFreq = 0.0f;
+  ALint freqShifterLeftDir = 0;
+  ALint freqShifterRightDir = 0;
+
+  ALint vocalMorpherPhonemeA = 0;
+  ALint vocalMorpherPhonemeACoarse = 0;
+  ALint vocalMorpherPhonemeB = 10;
+  ALint vocalMorpherPhonemeBCoarse = 0;
+  ALint vocalMorpherWaveform = 0;
+  float vocalMorpherRate = 1.41f;
+
+  ALint pitchShifterCoarseTune = 12;
+  ALint pitchShifterFineTune = 0;
+
+  float dedicatedGain = 1.0f;
 };
 
 struct FilterMeta {
@@ -224,15 +292,18 @@ char gDefaultCaptureName[128] = "dxca Silence Capture";
 
 const char kAlExtensionsWithEax[] =
     "AL_EXT_FLOAT32 AL_EXT_MCFORMATS AL_EXT_STATIC_BUFFER AL_EXT_OFFSET "
-    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE EAX2.0";
+    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_SOFT_direct_channels "
+    "AL_SOFT_source_spatialize AL_SOFT_source_resampler EAX2.0";
 const char kAlExtensionsNoEax[] =
     "AL_EXT_FLOAT32 AL_EXT_MCFORMATS AL_EXT_STATIC_BUFFER AL_EXT_OFFSET "
-    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE";
+    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_SOFT_direct_channels "
+    "AL_SOFT_source_spatialize AL_SOFT_source_resampler";
 const char kAlcExtensionsWithEfx[] =
     "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE "
-    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_EXT_EFX";
+    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_EXT_EFX";
 const char kAlcExtensionsNoEfx[] =
-    "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE ALC_EXT_THREAD_LOCAL_CONTEXT";
+    "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE "
+    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF";
 
 void ensureOalLockReady() {
   if (!gOalCsReady) {
@@ -531,27 +602,138 @@ void pushSourceEfxLocked(ALuint sid, const SourceMeta& s, uint32_t updateMask) {
 void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
   DxcaCmdEfxEffectPayload p{};
   p.effectId = eid;
-  if (e.type == AL_EFFECT_REVERB) {
-    p.effectType = DXCA_EFX_EFFECT_REVERB;
-  } else if (e.type == AL_EFFECT_EAXREVERB) {
-    p.effectType = DXCA_EFX_EFFECT_EAXREVERB;
-  } else {
-    p.effectType = DXCA_EFX_EFFECT_NULL;
+  switch (e.type) {
+    case AL_EFFECT_REVERB:
+      p.effectType = DXCA_EFX_EFFECT_REVERB;
+      p.density = e.density;
+      p.diffusion = e.diffusion;
+      p.gain = e.gain;
+      p.gainHf = e.gainHf;
+      p.gainLf = e.gainLf;
+      p.decayTime = e.decayTime;
+      p.decayHfRatio = e.decayHfRatio;
+      p.reflectionsGain = e.reflectionsGain;
+      p.reflectionsDelay = e.reflectionsDelay;
+      p.lateReverbGain = e.lateReverbGain;
+      p.lateReverbDelay = e.lateReverbDelay;
+      p.airAbsorptionGainHf = e.airAbsorptionGainHf;
+      p.roomRolloffFactor = e.roomRolloffFactor;
+      p.decayHfLimit = e.decayHfLimit ? 1u : 0u;
+      break;
+    case AL_EFFECT_EAXREVERB:
+      p.effectType = DXCA_EFX_EFFECT_EAXREVERB;
+      p.density = e.density;
+      p.diffusion = e.diffusion;
+      p.gain = e.gain;
+      p.gainHf = e.gainHf;
+      p.gainLf = e.gainLf;
+      p.decayTime = e.decayTime;
+      p.decayHfRatio = e.decayHfRatio;
+      p.reflectionsGain = e.reflectionsGain;
+      p.reflectionsDelay = e.reflectionsDelay;
+      p.lateReverbGain = e.lateReverbGain;
+      p.lateReverbDelay = e.lateReverbDelay;
+      p.airAbsorptionGainHf = e.airAbsorptionGainHf;
+      p.roomRolloffFactor = e.roomRolloffFactor;
+      p.decayHfLimit = e.decayHfLimit ? 1u : 0u;
+      break;
+    case AL_EFFECT_ECHO:
+      p.effectType = DXCA_EFX_EFFECT_ECHO;
+      p.reflectionsDelay = e.echoDelay;
+      p.lateReverbDelay = e.echoLrDelay;
+      p.decayHfRatio = e.echoDamping;
+      p.reflectionsGain = e.echoFeedback;
+      p.diffusion = e.echoSpread;
+      break;
+    case AL_EFFECT_CHORUS:
+      p.effectType = DXCA_EFX_EFFECT_CHORUS;
+      p.decayHfLimit = e.chorusWaveform ? 1u : 0u;
+      p.density = static_cast<float>(e.chorusPhase);
+      p.decayTime = e.chorusRate;
+      p.diffusion = e.chorusDepth;
+      p.reflectionsGain = e.chorusFeedback;
+      p.reflectionsDelay = e.chorusDelay;
+      p.gain = 1.0f;
+      break;
+    case AL_EFFECT_FLANGER:
+      p.effectType = DXCA_EFX_EFFECT_FLANGER;
+      p.decayHfLimit = e.flangerWaveform ? 1u : 0u;
+      p.density = static_cast<float>(e.flangerPhase);
+      p.decayTime = e.flangerRate;
+      p.diffusion = e.flangerDepth;
+      p.reflectionsGain = e.flangerFeedback;
+      p.reflectionsDelay = e.flangerDelay;
+      p.gain = 1.0f;
+      break;
+    case AL_EFFECT_DISTORTION:
+      p.effectType = DXCA_EFX_EFFECT_DISTORTION;
+      p.density = e.distEdge;
+      p.gain = e.distGain;
+      p.gainHf = e.distLowpassCutoff;
+      p.reflectionsDelay = e.distEqCenter;
+      p.diffusion = e.distEqBandwidth;
+      break;
+    case AL_EFFECT_EQUALIZER:
+      p.effectType = DXCA_EFX_EFFECT_EQUALIZER;
+      p.gainLf = e.eqLowGain;
+      p.reflectionsDelay = e.eqLowCutoff;
+      p.gain = e.eqMid1Gain;
+      p.decayTime = e.eqMid1Center;
+      p.density = e.eqMid1Width;
+      p.lateReverbGain = e.eqMid2Gain;
+      p.lateReverbDelay = e.eqMid2Center;
+      p.diffusion = e.eqMid2Width;
+      p.gainHf = e.eqHighGain;
+      p.airAbsorptionGainHf = e.eqHighCutoff;
+      break;
+    case AL_EFFECT_COMPRESSOR:
+      p.effectType = DXCA_EFX_EFFECT_COMPRESSOR;
+      p.decayHfLimit = e.compressorOnOff ? 1u : 0u;
+      p.gain = 1.0f;
+      break;
+    case AL_EFFECT_AUTOWAH:
+      p.effectType = DXCA_EFX_EFFECT_AUTOWAH;
+      p.reflectionsDelay = e.autowahAttack;
+      p.lateReverbDelay = e.autowahRelease;
+      p.density = e.autowahResonance;
+      p.gain = e.autowahPeakGain;
+      break;
+    case AL_EFFECT_RING_MODULATOR:
+      p.effectType = DXCA_EFX_EFFECT_RING_MODULATOR;
+      p.decayTime = e.ringModFreq;
+      p.gainHf = e.ringModHighpassCutoff;
+      p.decayHfLimit = static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.ringModWaveform)));
+      break;
+    case AL_EFFECT_FREQUENCY_SHIFTER:
+      p.effectType = DXCA_EFX_EFFECT_FREQUENCY_SHIFTER;
+      p.decayTime = e.freqShifterFreq;
+      p.decayHfLimit = (static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.freqShifterLeftDir))) & 0x3u) |
+                       ((static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.freqShifterRightDir))) & 0x3u) << 2u);
+      break;
+    case AL_EFFECT_VOCAL_MORPHER:
+      p.effectType = DXCA_EFX_EFFECT_VOCAL_MORPHER;
+      p.density = static_cast<float>(e.vocalMorpherPhonemeA);
+      p.diffusion = static_cast<float>(e.vocalMorpherPhonemeB);
+      p.decayTime = e.vocalMorpherRate;
+      p.decayHfLimit = static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.vocalMorpherWaveform)));
+      break;
+    case AL_EFFECT_PITCH_SHIFTER:
+      p.effectType = DXCA_EFX_EFFECT_PITCH_SHIFTER;
+      p.density = static_cast<float>(e.pitchShifterCoarseTune);
+      p.diffusion = static_cast<float>(e.pitchShifterFineTune);
+      break;
+    case AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT:
+      p.effectType = DXCA_EFX_EFFECT_DEDICATED_LFE;
+      p.gain = e.dedicatedGain;
+      break;
+    case AL_EFFECT_DEDICATED_DIALOGUE:
+      p.effectType = DXCA_EFX_EFFECT_DEDICATED_DIALOGUE;
+      p.gain = e.dedicatedGain;
+      break;
+    default:
+      p.effectType = DXCA_EFX_EFFECT_NULL;
+      break;
   }
-  p.density = e.density;
-  p.diffusion = e.diffusion;
-  p.gain = e.gain;
-  p.gainHf = e.gainHf;
-  p.gainLf = e.gainLf;
-  p.decayTime = e.decayTime;
-  p.decayHfRatio = e.decayHfRatio;
-  p.reflectionsGain = e.reflectionsGain;
-  p.reflectionsDelay = e.reflectionsDelay;
-  p.lateReverbGain = e.lateReverbGain;
-  p.lateReverbDelay = e.lateReverbDelay;
-  p.airAbsorptionGainHf = e.airAbsorptionGainHf;
-  p.roomRolloffFactor = e.roomRolloffFactor;
-  p.decayHfLimit = e.decayHfLimit ? 1u : 0u;
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &p, sizeof(p), 1, nullptr);
 }
 
@@ -1219,7 +1401,8 @@ ALCboolean __cdecl alcIsExtensionPresent(ALCdevice* device, const ALCchar* extna
   if (std::strcmp(extname, "ALC_ENUMERATION_EXT") == 0 ||
       std::strcmp(extname, "ALC_ENUMERATE_ALL_EXT") == 0 ||
       std::strcmp(extname, "ALC_EXT_CAPTURE") == 0 ||
-      std::strcmp(extname, "ALC_EXT_THREAD_LOCAL_CONTEXT") == 0) {
+      std::strcmp(extname, "ALC_EXT_THREAD_LOCAL_CONTEXT") == 0 ||
+      std::strcmp(extname, "ALC_SOFT_HRTF") == 0) {
     return ALC_TRUE;
   }
   if (std::strcmp(extname, "ALC_EXT_EFX") == 0) {
@@ -1260,6 +1443,8 @@ void* __cdecl alcGetProcAddress(ALCdevice* device, const ALCchar* funcname) {
       {"alcCaptureStart", reinterpret_cast<void*>(&alcCaptureStart)},
       {"alcCaptureStop", reinterpret_cast<void*>(&alcCaptureStop)},
       {"alcCaptureSamples", reinterpret_cast<void*>(&alcCaptureSamples)},
+      {"alcGetStringiSOFT", reinterpret_cast<void*>(&alcGetStringiSOFT)},
+      {"alcResetDeviceSOFT", reinterpret_cast<void*>(&alcResetDeviceSOFT)},
   };
   for (const auto& e : kTable) {
     if (std::strcmp(funcname, e.name) == 0) {
@@ -1285,6 +1470,12 @@ ALCenum __cdecl alcGetEnumValue(ALCdevice* device, const ALCchar* enumname) {
       {"ALC_CAPTURE_DEVICE_SPECIFIER", ALC_CAPTURE_DEVICE_SPECIFIER},
       {"ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER", ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER},
       {"ALC_CAPTURE_SAMPLES", ALC_CAPTURE_SAMPLES},
+      {"ALC_HRTF_SOFT", ALC_HRTF_SOFT},
+      {"ALC_DONT_CARE_SOFT", ALC_DONT_CARE_SOFT},
+      {"ALC_HRTF_STATUS_SOFT", ALC_HRTF_STATUS_SOFT},
+      {"ALC_NUM_HRTF_SPECIFIERS_SOFT", ALC_NUM_HRTF_SPECIFIERS_SOFT},
+      {"ALC_HRTF_SPECIFIER_SOFT", ALC_HRTF_SPECIFIER_SOFT},
+      {"ALC_HRTF_ID_SOFT", ALC_HRTF_ID_SOFT},
   };
   for (const auto& e : kEnums) {
     if (std::strcmp(enumname, e.name) == 0) {
@@ -1355,6 +1546,20 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
       break;
     case ALC_MAX_AUXILIARY_SENDS:
       values[0] = isEaxEnabled() ? static_cast<ALCint>(kMaxAuxSends) : 0;
+      break;
+    case ALC_HRTF_SOFT:
+    case ALC_HRTF_STATUS_SOFT: {
+      const DxcaRuntimeConfig* cfg = winedxca_get_config();
+      const bool on = cfg && cfg->hrtfMode != 0u;
+      if (param == ALC_HRTF_SOFT) {
+        values[0] = on ? ALC_TRUE : ALC_FALSE;
+      } else {
+        values[0] = on ? ALC_HRTF_ENABLED_SOFT : ALC_HRTF_DISABLED_SOFT;
+      }
+      break;
+    }
+    case ALC_NUM_HRTF_SPECIFIERS_SOFT:
+      values[0] = 1;
       break;
     case ALC_CAPTURE_SAMPLES: {
       if (device != &gCaptureDevice || !gCaptureDevice.open) {
@@ -1563,6 +1768,9 @@ ALboolean __cdecl alIsExtensionPresent(const ALchar* extname) {
       "AL_EXT_OFFSET",
       "AL_EXT_LINEAR_DISTANCE",
       "AL_EXT_EXPONENT_DISTANCE",
+      "AL_SOFT_direct_channels",
+      "AL_SOFT_source_spatialize",
+      "AL_SOFT_source_resampler",
   };
   for (const char* name : kSupported) {
     if (std::strcmp(extname, name) == 0) {
@@ -1682,6 +1890,7 @@ void* __cdecl alGetProcAddress(const ALchar* fname) {
       {"alGetAuxiliaryEffectSlotiv", reinterpret_cast<void*>(&alGetAuxiliaryEffectSlotiv)},
       {"alGetAuxiliaryEffectSlotf", reinterpret_cast<void*>(&alGetAuxiliaryEffectSlotf)},
       {"alGetAuxiliaryEffectSlotfv", reinterpret_cast<void*>(&alGetAuxiliaryEffectSlotfv)},
+      {"alGetStringiSOFT", reinterpret_cast<void*>(&alGetStringiSOFT)},
   };
   if (isEaxEnabled()) {
     if (std::strcmp(fname, "EAXSet") == 0) {
@@ -1737,7 +1946,27 @@ ALenum __cdecl alGetEnumValue(const ALchar* ename) {
       {"AL_METERS_PER_UNIT", AL_METERS_PER_UNIT},
       {"AL_EFFECT_REVERB", AL_EFFECT_REVERB},
       {"AL_EFFECT_EAXREVERB", AL_EFFECT_EAXREVERB},
+      {"AL_EFFECT_CHORUS", AL_EFFECT_CHORUS},
+      {"AL_EFFECT_DISTORTION", AL_EFFECT_DISTORTION},
+      {"AL_EFFECT_ECHO", AL_EFFECT_ECHO},
+      {"AL_EFFECT_FLANGER", AL_EFFECT_FLANGER},
+      {"AL_EFFECT_RING_MODULATOR", AL_EFFECT_RING_MODULATOR},
+      {"AL_EFFECT_AUTOWAH", AL_EFFECT_AUTOWAH},
+      {"AL_EFFECT_COMPRESSOR", AL_EFFECT_COMPRESSOR},
+      {"AL_EFFECT_EQUALIZER", AL_EFFECT_EQUALIZER},
+      {"AL_EFFECT_FREQUENCY_SHIFTER", AL_EFFECT_FREQUENCY_SHIFTER},
+      {"AL_EFFECT_VOCAL_MORPHER", AL_EFFECT_VOCAL_MORPHER},
+      {"AL_EFFECT_PITCH_SHIFTER", AL_EFFECT_PITCH_SHIFTER},
+      {"AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT", AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT},
+      {"AL_EFFECT_DEDICATED_DIALOGUE", AL_EFFECT_DEDICATED_DIALOGUE},
       {"AL_EFFECT_TYPE", AL_EFFECT_TYPE},
+      {"AL_DIRECT_CHANNELS_SOFT", AL_DIRECT_CHANNELS_SOFT},
+      {"AL_SOURCE_SPATIALIZE_SOFT", AL_SOURCE_SPATIALIZE_SOFT},
+      {"AL_AUTO_SOFT", AL_AUTO_SOFT},
+      {"AL_NUM_RESAMPLERS_SOFT", AL_NUM_RESAMPLERS_SOFT},
+      {"AL_DEFAULT_RESAMPLER_SOFT", AL_DEFAULT_RESAMPLER_SOFT},
+      {"AL_SOURCE_RESAMPLER_SOFT", AL_SOURCE_RESAMPLER_SOFT},
+      {"AL_RESAMPLER_NAME_SOFT", AL_RESAMPLER_NAME_SOFT},
       {"AL_FILTER_LOWPASS", AL_FILTER_LOWPASS},
       {"AL_FILTER_HIGHPASS", AL_FILTER_HIGHPASS},
       {"AL_FILTER_BANDPASS", AL_FILTER_BANDPASS},
@@ -1768,7 +1997,51 @@ ALboolean __cdecl alGetBoolean(ALenum param) {
   return AL_FALSE;
 }
 ALint __cdecl alGetInteger(ALenum param) {
-  return param == AL_DISTANCE_MODEL ? gDistanceModel : 0;
+  if (param == AL_DISTANCE_MODEL) return gDistanceModel;
+  if (param == AL_NUM_RESAMPLERS_SOFT) return 3;
+  if (param == AL_DEFAULT_RESAMPLER_SOFT) {
+    const DxcaRuntimeConfig* cfg = winedxca_get_config();
+    return cfg ? static_cast<ALint>(cfg->resamplerMode) : 0;
+  }
+  return 0;
+}
+
+const ALchar* __cdecl alGetStringiSOFT(ALenum pname, ALsizei index) {
+  if (pname != AL_RESAMPLER_NAME_SOFT) {
+    setAlError(AL_INVALID_ENUM);
+    return nullptr;
+  }
+  static const char* const kResamplerNames[3] = {"Linear", "Cubic", "Sinc (4-point)"};
+  if (index < 0 || index >= 3) {
+    setAlError(AL_INVALID_VALUE);
+    return nullptr;
+  }
+  return kResamplerNames[index];
+}
+
+const ALCchar* __cdecl alcGetStringiSOFT(ALCdevice* device, ALCenum paramName, ALCsizei index) {
+  if (!device || device != &gDevice || !gDevice.open) {
+    setAlcError(device, ALC_INVALID_DEVICE);
+    return nullptr;
+  }
+  if (paramName != ALC_HRTF_SPECIFIER_SOFT) {
+    setAlcError(device, ALC_INVALID_ENUM);
+    return nullptr;
+  }
+  if (index != 0) {
+    setAlcError(device, ALC_INVALID_VALUE);
+    return nullptr;
+  }
+  return "dxca Built-in Head-Shadow HRTF";
+}
+
+ALCboolean __cdecl alcResetDeviceSOFT(ALCdevice* device, const ALCint* attrList) {
+  (void)attrList;
+  if (!device || device != &gDevice || !gDevice.open) {
+    setAlcError(device, ALC_INVALID_DEVICE);
+    return ALC_FALSE;
+  }
+  return ALC_TRUE;
 }
 ALfloat __cdecl alGetFloat(ALenum param) {
   if (param == AL_DOPPLER_FACTOR) return gDopplerFactor;
@@ -2564,6 +2837,26 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
     case AL_AUXILIARY_SEND_FILTER_GAIN_AUTO:
     case AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO:
       break;
+    case AL_DIRECT_CHANNELS_SOFT:
+      s.directChannelsSoft = value ? AL_TRUE : AL_FALSE;
+      if (s.directChannelsSoft && !s.sourceRelative) {
+        s.sourceRelative = 1u;
+        pushSourceParams(source, s, DXCA_VPARAM_SOURCE_REL);
+      }
+      break;
+    case AL_SOURCE_SPATIALIZE_SOFT:
+      s.spatializeSoft = value;
+      if (value == AL_FALSE && !s.sourceRelative) {
+        s.sourceRelative = 1u;
+        pushSourceParams(source, s, DXCA_VPARAM_SOURCE_REL);
+      } else if (value == AL_TRUE && s.sourceRelative) {
+        s.sourceRelative = 0u;
+        pushSourceParams(source, s, DXCA_VPARAM_SOURCE_REL);
+      }
+      break;
+    case AL_SOURCE_RESAMPLER_SOFT:
+      s.resamplerSoft = std::max(0, std::min(2, value));
+      break;
     default:
       setAlError(AL_INVALID_ENUM);
       break;
@@ -2661,6 +2954,15 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
       break;
     case AL_DIRECT_FILTER:
       *value = static_cast<ALint>(s.directFilterId);
+      break;
+    case AL_DIRECT_CHANNELS_SOFT:
+      *value = s.directChannelsSoft;
+      break;
+    case AL_SOURCE_SPATIALIZE_SOFT:
+      *value = s.spatializeSoft;
+      break;
+    case AL_SOURCE_RESAMPLER_SOFT:
+      *value = s.resamplerSoft;
       break;
     case AL_BYTE_OFFSET:
     case AL_SAMPLE_OFFSET:
@@ -3045,7 +3347,15 @@ void __cdecl alEffecti(ALuint effect, ALenum param, ALint iValue) {
   EnterCriticalSection(&gOalCs);
   EffectMeta& e = gEffects[effect];
   if (param == AL_EFFECT_TYPE) {
-    if (iValue != AL_EFFECT_NULL && iValue != AL_EFFECT_REVERB && iValue != AL_EFFECT_EAXREVERB) {
+    if (iValue != AL_EFFECT_NULL && iValue != AL_EFFECT_REVERB && iValue != AL_EFFECT_EAXREVERB &&
+        iValue != AL_EFFECT_CHORUS && iValue != AL_EFFECT_DISTORTION &&
+        iValue != AL_EFFECT_ECHO && iValue != AL_EFFECT_FLANGER &&
+        iValue != AL_EFFECT_RING_MODULATOR && iValue != AL_EFFECT_AUTOWAH &&
+        iValue != AL_EFFECT_COMPRESSOR && iValue != AL_EFFECT_EQUALIZER &&
+        iValue != AL_EFFECT_FREQUENCY_SHIFTER && iValue != AL_EFFECT_VOCAL_MORPHER &&
+        iValue != AL_EFFECT_PITCH_SHIFTER &&
+        iValue != AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT &&
+        iValue != AL_EFFECT_DEDICATED_DIALOGUE) {
       setAlError(AL_INVALID_VALUE);
       LeaveCriticalSection(&gOalCs);
       return;
@@ -3060,6 +3370,49 @@ void __cdecl alEffecti(ALuint effect, ALenum param, ALint iValue) {
   if ((e.type == AL_EFFECT_REVERB && param == AL_REVERB_DECAY_HFLIMIT) ||
       (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_DECAY_HFLIMIT)) {
     e.decayHfLimit = iValue ? AL_TRUE : AL_FALSE;
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_CHORUS && param == AL_CHORUS_WAVEFORM) {
+    e.chorusWaveform = (iValue == 0) ? 0 : 1;
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_CHORUS && param == AL_CHORUS_PHASE) {
+    e.chorusPhase = std::max(-180, std::min(180, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_FLANGER && param == AL_FLANGER_WAVEFORM) {
+    e.flangerWaveform = (iValue == 0) ? 0 : 1;
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_FLANGER && param == AL_FLANGER_PHASE) {
+    e.flangerPhase = std::max(-180, std::min(180, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_RING_MODULATOR && param == AL_RING_MODULATOR_WAVEFORM) {
+    e.ringModWaveform = std::max(0, std::min(2, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_COMPRESSOR && param == AL_COMPRESSOR_ONOFF) {
+    e.compressorOnOff = iValue ? 1 : 0;
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_LEFT_DIRECTION) {
+    e.freqShifterLeftDir = std::max(0, std::min(2, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION) {
+    e.freqShifterRightDir = std::max(0, std::min(2, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA) {
+    e.vocalMorpherPhonemeA = std::max(0, std::min(29, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING) {
+    e.vocalMorpherPhonemeACoarse = std::max(-24, std::min(24, iValue));
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB) {
+    e.vocalMorpherPhonemeB = std::max(0, std::min(29, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING) {
+    e.vocalMorpherPhonemeBCoarse = std::max(-24, std::min(24, iValue));
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_WAVEFORM) {
+    e.vocalMorpherWaveform = std::max(0, std::min(2, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_COARSE_TUNE) {
+    e.pitchShifterCoarseTune = std::max(-12, std::min(12, iValue));
+    pushEffectPacketLocked(effect, e);
+  } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_FINE_TUNE) {
+    e.pitchShifterFineTune = std::max(-50, std::min(50, iValue));
     pushEffectPacketLocked(effect, e);
   } else {
     setAlError(AL_INVALID_ENUM);
@@ -3129,6 +3482,97 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
         LeaveCriticalSection(&gOalCs);
         return;
     }
+  } else if (e.type == AL_EFFECT_ECHO) {
+    switch (param) {
+      case AL_ECHO_DELAY: e.echoDelay = flValue; break;
+      case AL_ECHO_LRDELAY: e.echoLrDelay = flValue; break;
+      case AL_ECHO_DAMPING: e.echoDamping = flValue; break;
+      case AL_ECHO_FEEDBACK: e.echoFeedback = flValue; break;
+      case AL_ECHO_SPREAD: e.echoSpread = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_CHORUS) {
+    switch (param) {
+      case AL_CHORUS_RATE: e.chorusRate = flValue; break;
+      case AL_CHORUS_DEPTH: e.chorusDepth = flValue; break;
+      case AL_CHORUS_FEEDBACK: e.chorusFeedback = flValue; break;
+      case AL_CHORUS_DELAY: e.chorusDelay = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_FLANGER) {
+    switch (param) {
+      case AL_FLANGER_RATE: e.flangerRate = flValue; break;
+      case AL_FLANGER_DEPTH: e.flangerDepth = flValue; break;
+      case AL_FLANGER_FEEDBACK: e.flangerFeedback = flValue; break;
+      case AL_FLANGER_DELAY: e.flangerDelay = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_DISTORTION) {
+    switch (param) {
+      case AL_DISTORTION_EDGE: e.distEdge = flValue; break;
+      case AL_DISTORTION_GAIN: e.distGain = flValue; break;
+      case AL_DISTORTION_LOWPASS_CUTOFF: e.distLowpassCutoff = flValue; break;
+      case AL_DISTORTION_EQCENTER: e.distEqCenter = flValue; break;
+      case AL_DISTORTION_EQBANDWIDTH: e.distEqBandwidth = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_EQUALIZER) {
+    switch (param) {
+      case AL_EQUALIZER_LOW_GAIN: e.eqLowGain = flValue; break;
+      case AL_EQUALIZER_LOW_CUTOFF: e.eqLowCutoff = flValue; break;
+      case AL_EQUALIZER_MID1_GAIN: e.eqMid1Gain = flValue; break;
+      case AL_EQUALIZER_MID1_CENTER: e.eqMid1Center = flValue; break;
+      case AL_EQUALIZER_MID1_WIDTH: e.eqMid1Width = flValue; break;
+      case AL_EQUALIZER_MID2_GAIN: e.eqMid2Gain = flValue; break;
+      case AL_EQUALIZER_MID2_CENTER: e.eqMid2Center = flValue; break;
+      case AL_EQUALIZER_MID2_WIDTH: e.eqMid2Width = flValue; break;
+      case AL_EQUALIZER_HIGH_GAIN: e.eqHighGain = flValue; break;
+      case AL_EQUALIZER_HIGH_CUTOFF: e.eqHighCutoff = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_AUTOWAH) {
+    switch (param) {
+      case AL_AUTOWAH_ATTACK_TIME: e.autowahAttack = flValue; break;
+      case AL_AUTOWAH_RELEASE_TIME: e.autowahRelease = flValue; break;
+      case AL_AUTOWAH_RESONANCE: e.autowahResonance = flValue; break;
+      case AL_AUTOWAH_PEAK_GAIN: e.autowahPeakGain = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_RING_MODULATOR) {
+    switch (param) {
+      case AL_RING_MODULATOR_FREQUENCY: e.ringModFreq = flValue; break;
+      case AL_RING_MODULATOR_HIGHPASS_CUTOFF: e.ringModHighpassCutoff = flValue; break;
+      default:
+        setAlError(AL_INVALID_ENUM);
+        LeaveCriticalSection(&gOalCs);
+        return;
+    }
+  } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_FREQUENCY) {
+    e.freqShifterFreq = flValue;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_RATE) {
+    e.vocalMorpherRate = flValue;
+  } else if ((e.type == AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT ||
+              e.type == AL_EFFECT_DEDICATED_DIALOGUE) &&
+             param == AL_DEDICATED_GAIN) {
+    e.dedicatedGain = flValue;
   } else {
     setAlError(AL_INVALID_OPERATION);
     LeaveCriticalSection(&gOalCs);
@@ -3177,6 +3621,32 @@ void __cdecl alGetEffecti(ALuint effect, ALenum param, ALint* piValue) {
   } else if ((e.type == AL_EFFECT_REVERB && param == AL_REVERB_DECAY_HFLIMIT) ||
              (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_DECAY_HFLIMIT)) {
     *piValue = e.decayHfLimit;
+  } else if (e.type == AL_EFFECT_CHORUS && param == AL_CHORUS_WAVEFORM) {
+    *piValue = e.chorusWaveform;
+  } else if (e.type == AL_EFFECT_CHORUS && param == AL_CHORUS_PHASE) {
+    *piValue = e.chorusPhase;
+  } else if (e.type == AL_EFFECT_FLANGER && param == AL_FLANGER_WAVEFORM) {
+    *piValue = e.flangerWaveform;
+  } else if (e.type == AL_EFFECT_FLANGER && param == AL_FLANGER_PHASE) {
+    *piValue = e.flangerPhase;
+  } else if (e.type == AL_EFFECT_RING_MODULATOR && param == AL_RING_MODULATOR_WAVEFORM) {
+    *piValue = e.ringModWaveform;
+  } else if (e.type == AL_EFFECT_COMPRESSOR && param == AL_COMPRESSOR_ONOFF) {
+    *piValue = e.compressorOnOff;
+  } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_LEFT_DIRECTION) {
+    *piValue = e.freqShifterLeftDir;
+  } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION) {
+    *piValue = e.freqShifterRightDir;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA) {
+    *piValue = e.vocalMorpherPhonemeA;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB) {
+    *piValue = e.vocalMorpherPhonemeB;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_WAVEFORM) {
+    *piValue = e.vocalMorpherWaveform;
+  } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_COARSE_TUNE) {
+    *piValue = e.pitchShifterCoarseTune;
+  } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_FINE_TUNE) {
+    *piValue = e.pitchShifterFineTune;
   } else {
     setAlError(AL_INVALID_ENUM);
   }
@@ -3223,6 +3693,79 @@ void __cdecl alGetEffectf(ALuint effect, ALenum param, ALfloat* pflValue) {
       case AL_EAXREVERB_LATE_REVERB_GAIN: *pflValue = e.lateReverbGain; return;
       default: break;
     }
+  } else if (e.type == AL_EFFECT_ECHO) {
+    switch (param) {
+      case AL_ECHO_DELAY: *pflValue = e.echoDelay; return;
+      case AL_ECHO_LRDELAY: *pflValue = e.echoLrDelay; return;
+      case AL_ECHO_DAMPING: *pflValue = e.echoDamping; return;
+      case AL_ECHO_FEEDBACK: *pflValue = e.echoFeedback; return;
+      case AL_ECHO_SPREAD: *pflValue = e.echoSpread; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_CHORUS) {
+    switch (param) {
+      case AL_CHORUS_RATE: *pflValue = e.chorusRate; return;
+      case AL_CHORUS_DEPTH: *pflValue = e.chorusDepth; return;
+      case AL_CHORUS_FEEDBACK: *pflValue = e.chorusFeedback; return;
+      case AL_CHORUS_DELAY: *pflValue = e.chorusDelay; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_FLANGER) {
+    switch (param) {
+      case AL_FLANGER_RATE: *pflValue = e.flangerRate; return;
+      case AL_FLANGER_DEPTH: *pflValue = e.flangerDepth; return;
+      case AL_FLANGER_FEEDBACK: *pflValue = e.flangerFeedback; return;
+      case AL_FLANGER_DELAY: *pflValue = e.flangerDelay; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_DISTORTION) {
+    switch (param) {
+      case AL_DISTORTION_EDGE: *pflValue = e.distEdge; return;
+      case AL_DISTORTION_GAIN: *pflValue = e.distGain; return;
+      case AL_DISTORTION_LOWPASS_CUTOFF: *pflValue = e.distLowpassCutoff; return;
+      case AL_DISTORTION_EQCENTER: *pflValue = e.distEqCenter; return;
+      case AL_DISTORTION_EQBANDWIDTH: *pflValue = e.distEqBandwidth; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_EQUALIZER) {
+    switch (param) {
+      case AL_EQUALIZER_LOW_GAIN: *pflValue = e.eqLowGain; return;
+      case AL_EQUALIZER_LOW_CUTOFF: *pflValue = e.eqLowCutoff; return;
+      case AL_EQUALIZER_MID1_GAIN: *pflValue = e.eqMid1Gain; return;
+      case AL_EQUALIZER_MID1_CENTER: *pflValue = e.eqMid1Center; return;
+      case AL_EQUALIZER_MID1_WIDTH: *pflValue = e.eqMid1Width; return;
+      case AL_EQUALIZER_MID2_GAIN: *pflValue = e.eqMid2Gain; return;
+      case AL_EQUALIZER_MID2_CENTER: *pflValue = e.eqMid2Center; return;
+      case AL_EQUALIZER_MID2_WIDTH: *pflValue = e.eqMid2Width; return;
+      case AL_EQUALIZER_HIGH_GAIN: *pflValue = e.eqHighGain; return;
+      case AL_EQUALIZER_HIGH_CUTOFF: *pflValue = e.eqHighCutoff; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_AUTOWAH) {
+    switch (param) {
+      case AL_AUTOWAH_ATTACK_TIME: *pflValue = e.autowahAttack; return;
+      case AL_AUTOWAH_RELEASE_TIME: *pflValue = e.autowahRelease; return;
+      case AL_AUTOWAH_RESONANCE: *pflValue = e.autowahResonance; return;
+      case AL_AUTOWAH_PEAK_GAIN: *pflValue = e.autowahPeakGain; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_RING_MODULATOR) {
+    switch (param) {
+      case AL_RING_MODULATOR_FREQUENCY: *pflValue = e.ringModFreq; return;
+      case AL_RING_MODULATOR_HIGHPASS_CUTOFF: *pflValue = e.ringModHighpassCutoff; return;
+      default: break;
+    }
+  } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_FREQUENCY) {
+    *pflValue = e.freqShifterFreq;
+    return;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_RATE) {
+    *pflValue = e.vocalMorpherRate;
+    return;
+  } else if ((e.type == AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT ||
+              e.type == AL_EFFECT_DEDICATED_DIALOGUE) &&
+             param == AL_DEDICATED_GAIN) {
+    *pflValue = e.dedicatedGain;
+    return;
   }
   setAlError(AL_INVALID_ENUM);
 }

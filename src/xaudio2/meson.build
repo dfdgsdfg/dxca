@@ -49,24 +49,79 @@ xaudio2_9_dll = shared_library(
   install_dir: winedxca_install_dir,
 )
 
-xaudio2_7_dll = shared_library(
-  'xaudio2_7',
-  files('xaudio2_7.cpp'),
+xaudio2_8_dll = shared_library(
+  'xaudio2_8',
+  files('xaudio2_9.cpp'),
   name_prefix: '',
   name_suffix: 'dll',
-  vs_module_defs: files('xaudio2_7.def')[0],
+  vs_module_defs: files('xaudio2_8.def')[0],
   include_directories: [
     dxca_inc,
     include_directories('..'),
     include_directories('../winedxca/pe'),
   ],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
-  cpp_args: dxca_pe_builtin_cpp_args,
+  cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XAUDIO2_IS_28=1'],
   link_args: xaudio2_link_args,
   link_depends: dxca_pe_builtin_link_depends,
   install: true,
   install_dir: winedxca_install_dir,
 )
+
+xaudio2_7_series = []
+foreach xa_minor : ['0', '1', '2', '3', '4', '5', '6', '7']
+  xa_name = 'xaudio2_' + xa_minor
+  xa_dll = shared_library(
+    xa_name,
+    files('xaudio2_7.cpp'),
+    name_prefix: '',
+    name_suffix: 'dll',
+    vs_module_defs: files(xa_name + '.def')[0],
+    include_directories: [
+      dxca_inc,
+      include_directories('..'),
+      include_directories('../winedxca/pe'),
+    ],
+    dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
+    cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XAUDIO2_MINOR_VER=' + xa_minor],
+    link_args: xaudio2_link_args,
+    link_depends: dxca_pe_builtin_link_depends,
+    install: true,
+    install_dir: winedxca_install_dir,
+  )
+  if xa_minor == '7'
+    xaudio2_7_dll = xa_dll
+  endif
+  xaudio2_7_series += [[xa_name, xa_dll]]
+endforeach
+
+xapofx_link_args = dxca_pe_builtin_link_args + ['-lole32']
+if host_machine.cpu_family() == 'x86'
+  xapofx_link_args += ['-Wl,--kill-at']
+endif
+
+xapofx_series = []
+foreach fx_minor : ['1', '2', '3', '4', '5']
+  fx_name = 'xapofx1_' + fx_minor
+  fx_dll = shared_library(
+    fx_name,
+    files('xapofx_dll.cpp'),
+    name_prefix: '',
+    name_suffix: 'dll',
+    vs_module_defs: files(fx_name + '.def')[0],
+    include_directories: [
+      dxca_inc,
+      include_directories('..'),
+    ],
+    dependencies: dxca_pe_builtin_deps,
+    cpp_args: dxca_pe_builtin_cpp_args,
+    link_args: xapofx_link_args,
+    link_depends: dxca_pe_builtin_link_depends,
+    install: true,
+    install_dir: winedxca_install_dir,
+  )
+  xapofx_series += [[fx_name, fx_dll]]
+endforeach
 
 if wine_builtin_dll
   custom_target(
@@ -81,6 +136,17 @@ if wine_builtin_dll
     build_by_default: true,
   )
   custom_target(
+    'xaudio2_8_builtin_postprocess',
+    input: xaudio2_8_dll,
+    output: 'xaudio2_8.dll.postproc',
+    command: [
+      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
+      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
+    ],
+    depends: xaudio2_8_dll,
+    build_by_default: true,
+  )
+  custom_target(
     'xaudio2_9_builtin_postprocess',
     input: xaudio2_9_dll,
     output: 'xaudio2_9.dll.postproc',
@@ -91,15 +157,30 @@ if wine_builtin_dll
     depends: xaudio2_9_dll,
     build_by_default: true,
   )
-  custom_target(
-    'xaudio2_7_builtin_postprocess',
-    input: xaudio2_7_dll,
-    output: 'xaudio2_7.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
-    depends: xaudio2_7_dll,
-    build_by_default: true,
-  )
+  foreach pair : xaudio2_7_series
+    custom_target(
+      pair[0] + '_builtin_postprocess',
+      input: pair[1],
+      output: pair[0] + '.dll.postproc',
+      command: [
+        'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
+        'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
+      ],
+      depends: pair[1],
+      build_by_default: true,
+    )
+  endforeach
+  foreach pair : xapofx_series
+    custom_target(
+      pair[0] + '_builtin_postprocess',
+      input: pair[1],
+      output: pair[0] + '.dll.postproc',
+      command: [
+        'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
+        'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
+      ],
+      depends: pair[1],
+      build_by_default: true,
+    )
+  endforeach
 endif

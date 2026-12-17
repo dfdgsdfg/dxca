@@ -20,7 +20,9 @@
 
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
+#include "xaudio2/dxca_xapo.hpp"
 #include "xaudio2/xaudio2_math.hpp"
+#include "xaudio2/xwma_decoder.hpp"
 
 namespace dxca::xaudio2 {
 
@@ -32,6 +34,8 @@ inline constexpr uint32_t kXaFilterIdBase = 48u;
 inline constexpr uint32_t kXaFilterIdCount = 16u;  // [48, 63] < kMaxEfxFilters(64)
 inline constexpr uint32_t kXaReverbEffectId = 62u; // < kMaxEfxEffects(64)
 inline constexpr uint32_t kXaReverbAuxSlotId = 2u; // < kMaxAuxSlots(4)
+inline constexpr uint32_t kXaFxEffectId = 61u;     // < kMaxEfxEffects(64)
+inline constexpr uint32_t kXaFxAuxSlotId = 3u;     // < kMaxAuxSlots(4)
 
 inline constexpr uint32_t kXaVParamGain = 1u << 0;
 inline constexpr uint32_t kXaVParamPitch = 1u << 1;
@@ -57,216 +61,15 @@ inline constexpr GUID kIidIXAudio2_29 = {
     0x2b02e3cf, 0x2e0b, 0x4ec3, {0xbe, 0x45, 0x1b, 0x2a, 0x3f, 0xe7, 0x21, 0x0d}};
 inline constexpr GUID kIidIXAudio2Extension = {
     0x84ac29bb, 0xd619, 0x44d2, {0xb1, 0x97, 0xe4, 0xac, 0xf7, 0xdf, 0x3e, 0xd6}};
-inline constexpr GUID kClsidAudioReverb_27 = {
-    0x6a93130e, 0x1d53, 0x41d1, {0xa9, 0xcf, 0xe7, 0x58, 0x80, 0x0b, 0xb1, 0x79}};
-inline constexpr GUID kClsidAudioVolumeMeter_27 = {
-    0xcac1105f, 0x619b, 0x4d04, {0x83, 0x1a, 0x44, 0xe1, 0xcb, 0xf1, 0x2d, 0x57}};
-inline constexpr GUID kClsidFXReverb27 = {
-    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x02}};
-inline constexpr GUID kClsidFXReverb29 = {
-    0x7d9aca56, 0xcb68, 0x4807, {0xb6, 0x32, 0xb1, 0x37, 0x35, 0x2e, 0x85, 0x96}};
-inline constexpr GUID kClsidFXEq27 = {
-    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x00}};
-inline constexpr GUID kClsidFXEq29 = {
-    0xf5e01117, 0xd6c4, 0x485a, {0xa3, 0xf5, 0x69, 0x51, 0x96, 0xf3, 0xdb, 0xfa}};
-inline constexpr GUID kClsidFXLimiter27 = {
-    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x01}};
-inline constexpr GUID kClsidFXLimiter29 = {
-    0xc4137916, 0x2be1, 0x46fd, {0x85, 0x99, 0x44, 0x15, 0x36, 0xf4, 0x98, 0x56}};
-inline constexpr GUID kClsidFXEcho27 = {
-    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x03}};
-inline constexpr GUID kClsidFXEcho29 = {
-    0x5039d740, 0xf736, 0x449a, {0x84, 0xd3, 0xa5, 0x62, 0x02, 0x55, 0x7b, 0x87}};
-inline constexpr GUID kIidIXAPO = {
-    0xa410b984, 0x9839, 0x4819, {0xa0, 0xbe, 0x28, 0x56, 0xae, 0x6b, 0x3a, 0xdb}};
-inline constexpr GUID kIidIXAPO27 = {
-    0xa90bc001, 0xe897, 0xe897, {0x55, 0xe4, 0x9e, 0x47, 0x00, 0x00, 0x00, 0x00}};
-inline constexpr GUID kIidIXAPOParameters = {
-    0x26d95c66, 0x80f2, 0x499a, {0xad, 0x54, 0x5a, 0xe7, 0xf0, 0x1c, 0x6d, 0x98}};
-inline constexpr GUID kIidIXAPO27Parameters = {
-    0xa90bc001, 0xe897, 0xe897, {0x55, 0xe4, 0x9e, 0x47, 0x00, 0x00, 0x00, 0x01}};
-inline constexpr GUID kIidDxcaXapoMarker = {
-    0x7d8a3201, 0x44c1, 0x4e99, {0x9a, 0x11, 0xde, 0xad, 0xc0, 0xde, 0x00, 0x01}};
 inline constexpr GUID kSubformatPcm = {
     0x00000001, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 inline constexpr GUID kSubformatIeeeFloat = {
     0x00000003, 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
 
-inline void copyWstrBounded(wchar_t* dst, size_t dstCap, const wchar_t* src) {
-  if (!dst || dstCap == 0u) {
-    return;
-  }
-  size_t i = 0u;
-  if (src) {
-    for (; i + 1u < dstCap && src[i] != L'\0'; ++i) {
-      dst[i] = src[i];
-    }
-  }
-  dst[i] = L'\0';
-}
-
-class EngineCore;
-
-class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
- public:
-  enum class Kind {
-    Reverb,
-    VolumeMeter,
-    Passthrough,
-  };
-
-  DxcaXapoObject(Kind kind, const GUID& clsid) : kind_(kind), clsid_(clsid) {
-    if (kind == Kind::Reverb) {
-      reverbParams_ = DxcaXAudio2FxReverbParams{};
-    }
-  }
-
-  Kind kind() const { return kind_; }
-  DxcaXAudio2FxReverbParams reverbParams() const {
-    std::lock_guard<std::mutex> lock(mu_);
-    return reverbParams_;
-  }
-  void setOwnerEngine(EngineCore* engine, uint32_t busId) {
-    std::lock_guard<std::mutex> lock(mu_);
-    ownerEngine_ = engine;
-    ownerBusId_ = busId;
-  }
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
-    if (!ppvObject) {
-      return E_POINTER;
-    }
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAPO) || IsEqualGUID(riid, kIidIXAPO27)) {
-      *ppvObject = static_cast<IXAPO*>(this);
-      AddRef();
-      return S_OK;
-    }
-    if (IsEqualGUID(riid, kIidIXAPOParameters) || IsEqualGUID(riid, kIidIXAPO27Parameters)) {
-      *ppvObject = static_cast<IXAPOParameters*>(this);
-      AddRef();
-      return S_OK;
-    }
-    if (IsEqualGUID(riid, kIidDxcaXapoMarker)) {
-      *ppvObject = this;
-      AddRef();
-      return S_OK;
-    }
-    *ppvObject = nullptr;
-    return E_NOINTERFACE;
-  }
-
-  ULONG STDMETHODCALLTYPE AddRef() override {
-    return static_cast<ULONG>(refCount_.fetch_add(1, std::memory_order_relaxed) + 1);
-  }
-
-  ULONG STDMETHODCALLTYPE Release() override {
-    const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
-    if (next == 0) {
-      delete this;
-      return 0;
-    }
-    return static_cast<ULONG>(next);
-  }
-
-  HRESULT STDMETHODCALLTYPE GetRegistrationProperties(XAPO_REGISTRATION_PROPERTIES** props) override {
-    if (!props) {
-      return E_POINTER;
-    }
-    auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(CoTaskMemAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
-    if (!p) {
-      return E_OUTOFMEMORY;
-    }
-    std::memset(p, 0, sizeof(*p));
-    p->clsid = clsid_;
-    copyWstrBounded(p->FriendlyName, 256, kind_ == Kind::Reverb ? L"dxca AudioReverb" : L"dxca XAPO");
-    copyWstrBounded(p->CopyrightInfo, 256, L"MIT Clean-Room dxca");
-    p->MajorVersion = 2;
-    p->MinorVersion = 9;
-    p->Flags = XAPO_FLAG_CHANNELS_MUST_MATCH | XAPO_FLAG_FRAMERATE_MUST_MATCH |
-               XAPO_FLAG_BITSPERSAMPLE_MUST_MATCH | XAPO_FLAG_INPLACE_SUPPORTED;
-    p->MinInputBufferCount = 1;
-    p->MaxInputBufferCount = 1;
-    p->MinOutputBufferCount = 1;
-    p->MaxOutputBufferCount = 1;
-    *props = p;
-    return S_OK;
-  }
-
-  HRESULT STDMETHODCALLTYPE IsInputFormatSupported(
-      const WAVEFORMATEX*, const WAVEFORMATEX* inputFmt, WAVEFORMATEX**) override {
-    return inputFmt ? S_OK : E_POINTER;
-  }
-
-  HRESULT STDMETHODCALLTYPE IsOutputFormatSupported(
-      const WAVEFORMATEX*, const WAVEFORMATEX* outputFmt, WAVEFORMATEX**) override {
-    return outputFmt ? S_OK : E_POINTER;
-  }
-
-  HRESULT STDMETHODCALLTYPE Initialize(const void* data, UINT32 dataLen) override {
-    if (data && dataLen > 0u) {
-      SetParameters(data, dataLen);
-    }
-    return S_OK;
-  }
-
-  void STDMETHODCALLTYPE Reset() override {}
-
-  HRESULT STDMETHODCALLTYPE LockForProcess(
-      UINT32, const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*, UINT32, const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*) override {
-    return S_OK;
-  }
-
-  void STDMETHODCALLTYPE UnlockForProcess() override {}
-
-  void STDMETHODCALLTYPE Process(
-      UINT32,
-      const XAPO_PROCESS_BUFFER_PARAMETERS* inParams,
-      UINT32,
-      XAPO_PROCESS_BUFFER_PARAMETERS* outParams,
-      WINBOOL enabled) override {
-    if (kind_ == Kind::VolumeMeter && inParams && inParams->pBuffer && inParams->ValidFrameCount > 0u && enabled) {
-      const float* f = static_cast<const float*>(inParams->pBuffer);
-      float peak = 0.0f;
-      double sumSq = 0.0;
-      const uint32_t count = inParams->ValidFrameCount;
-      for (uint32_t i = 0u; i < count; ++i) {
-        const float v = std::fabs(f[i]);
-        peak = std::max(peak, v);
-        sumSq += static_cast<double>(v) * static_cast<double>(v);
-      }
-      std::lock_guard<std::mutex> lock(mu_);
-      lastPeak_ = peak;
-      lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(count)));
-    } else if (inParams && outParams && inParams->pBuffer && outParams->pBuffer &&
-               inParams->pBuffer != outParams->pBuffer && inParams->ValidFrameCount > 0u) {
-      std::memcpy(outParams->pBuffer, inParams->pBuffer, inParams->ValidFrameCount * sizeof(float));
-      outParams->ValidFrameCount = inParams->ValidFrameCount;
-      outParams->BufferFlags = inParams->BufferFlags;
-    }
-  }
-
-  UINT32 STDMETHODCALLTYPE CalcInputFrames(UINT32 outputFrames) override { return outputFrames; }
-  UINT32 STDMETHODCALLTYPE CalcOutputFrames(UINT32 inputFrames) override { return inputFrames; }
-
-  void STDMETHODCALLTYPE SetParameters(const void* params, UINT32 paramsLen) override;
-  void STDMETHODCALLTYPE GetParameters(void* params, UINT32 paramsLen) override;
-
- private:
-  ~DxcaXapoObject() = default;
-
-  Kind kind_;
-  GUID clsid_;
-  std::atomic<LONG> refCount_{1};
-  mutable std::mutex mu_;
-  DxcaXAudio2FxReverbParams reverbParams_{};
-  float lastPeak_ = 0.0f;
-  float lastRms_ = 0.0f;
-  EngineCore* ownerEngine_ = nullptr;
-  uint32_t ownerBusId_ = 0u;
-};
-
 struct XaEffectSlot {
   DxcaXapoObject* xapo = nullptr;
+  IXAPO* customXapo = nullptr;
+  IXAPOParameters* customParams = nullptr;
   bool enabled = true;
   uint32_t outputChannels = 2u;
 };
@@ -316,9 +119,19 @@ class VoiceCore {
     }
     return false;
   }
+  bool fxEnabledLocked() const {
+    for (const auto& ef : effects_) {
+      if (ef.enabled && ef.xapo && ef.xapo->isUnixFxKind()) {
+        return true;
+      }
+    }
+    return false;
+  }
   bool hasReverb() const { return hasReverb_.load(std::memory_order_acquire); }
+  bool hasFx() const { return hasFx_.load(std::memory_order_acquire); }
 
   bool routesToReverbLocked(uint32_t depth = 0u) const;
+  bool routesToFxLocked(uint32_t depth = 0u) const;
   void pushReverbToUnixLocked();
 
   void setVolume(float vol) {
@@ -390,12 +203,27 @@ class VoiceCore {
   HRESULT setEffectParameters(uint32_t idx, const void* params, uint32_t bytes);
 
   HRESULT getEffectParameters(uint32_t idx, void* params, uint32_t bytes) const {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (idx >= effects_.size() || !effects_[idx].xapo) {
-      return kXaErrInvalidCall;
+    IXAPOParameters* customP = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (idx >= effects_.size()) {
+        return kXaErrInvalidCall;
+      }
+      if (effects_[idx].xapo) {
+        effects_[idx].xapo->GetParameters(params, bytes);
+        return S_OK;
+      }
+      customP = effects_[idx].customParams;
+      if (customP) {
+        customP->AddRef();
+      }
     }
-    effects_[idx].xapo->GetParameters(params, bytes);
-    return S_OK;
+    if (customP) {
+      customP->GetParameters(params, bytes);
+      customP->Release();
+      return S_OK;
+    }
+    return kXaErrInvalidCall;
   }
 
   void setSends(const std::vector<XaVoiceSendTarget>& sends) {
@@ -416,6 +244,12 @@ class VoiceCore {
       if (ef.xapo) {
         ef.xapo->setOwnerEngine(nullptr, 0u);
         ef.xapo->Release();
+      }
+      if (ef.customParams) {
+        ef.customParams->Release();
+      }
+      if (ef.customXapo) {
+        ef.customXapo->Release();
       }
     }
     effects_.clear();
@@ -438,6 +272,7 @@ class VoiceCore {
   std::vector<XaEffectSlot> effects_;
   std::vector<XaVoiceSendTarget> sends_;
   std::atomic<bool> hasReverb_{false};
+  std::atomic<bool> hasFx_{false};
 };
 
 class SourceVoiceCore : public VoiceCore {
@@ -475,7 +310,8 @@ class SourceVoiceCore : public VoiceCore {
       uint32_t loopBegin,
       uint32_t loopLength,
       uint32_t loopCount,
-      void* context);
+      void* context,
+      const XwmaBufferMeta* wmaMeta = nullptr);
   HRESULT flushBuffers();
   HRESULT discontinuity();
   HRESULT exitLoop();
@@ -509,8 +345,10 @@ class SourceVoiceCore : public VoiceCore {
   MsAdpcmConfig msAdpcmCfg_{};
   std::vector<std::array<int32_t, 2>> msAdpcmCoefs_;
   ImaAdpcmConfig imaAdpcmCfg_{};
+  XwmaFormatConfig xwmaCfg_{};
   bool isMsAdpcm_ = false;
   bool isImaAdpcm_ = false;
+  bool isXwma_ = false;
   uint32_t decodedDxcaFormat_ = DXCA_FMT_STEREO16;
   uint32_t decodedBytesPerFrame_ = 4u;
   float maxFreqRatio_ = 2.0f;
@@ -526,7 +364,7 @@ class SourceVoiceCore : public VoiceCore {
   std::vector<uint32_t> pendingDeletes_;
 };
 
-class EngineCore {
+class EngineCore final : public DxcaXapoHost {
  public:
   struct EngineCallbackSink {
     virtual ~EngineCallbackSink() = default;
@@ -552,6 +390,9 @@ class EngineCore {
 
   bool anyReverbActive() const { return masterReverbActive_.load(std::memory_order_acquire); }
   void setMasterReverbActive(bool active) { masterReverbActive_.store(active, std::memory_order_release); }
+  bool anyFxActive() const { return masterFxActive_.load(std::memory_order_acquire); }
+  void setMasterFxActive(bool active) { masterFxActive_.store(active, std::memory_order_release); }
+  void onXapoParametersChanged() override { refreshAllVoiceRouting(); }
   void refreshAllVoiceRouting();
 
   uint32_t masterChannels() const { return masterChannels_.load(std::memory_order_relaxed); }
@@ -584,49 +425,13 @@ class EngineCore {
   std::vector<VoiceCore*> allVoices_;
   VoiceCore* masteringVoice_ = nullptr;
   std::atomic<bool> masterReverbActive_{false};
+  std::atomic<bool> masterFxActive_{false};
   std::atomic<uint32_t> masterChannels_{2u};
   std::atomic<uint32_t> masterSampleRate_{48000u};
   std::vector<EngineCallbackSink*> engineCallbacks_;
   HANDLE stopEvent_ = nullptr;
   HANDLE watcherThread_ = nullptr;
 };
-
-inline void DxcaXapoObject::SetParameters(const void* params, UINT32 paramsLen) {
-  if (!params || paramsLen == 0u) {
-    return;
-  }
-  EngineCore* eng = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(mu_);
-    if (kind_ == Kind::Reverb) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
-      std::memcpy(&reverbParams_, params, copyBytes);
-      eng = ownerEngine_;
-    }
-  }
-  if (eng) {
-    eng->refreshAllVoiceRouting();
-  }
-}
-
-inline void DxcaXapoObject::GetParameters(void* params, UINT32 paramsLen) {
-  if (!params || paramsLen == 0u) {
-    return;
-  }
-  std::lock_guard<std::mutex> lock(mu_);
-  if (kind_ == Kind::Reverb) {
-    const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
-    std::memcpy(params, &reverbParams_, copyBytes);
-  } else {
-    const size_t clearBytes = paramsLen;
-    std::memset(params, 0, clearBytes);
-    if (kind_ == Kind::VolumeMeter && paramsLen >= sizeof(float) * 2u) {
-      auto* f = static_cast<float*>(params);
-      f[0] = lastPeak_;
-      f[1] = lastRms_;
-    }
-  }
-}
 
 inline VoiceCore::~VoiceCore() {
   clearEffectsLocked();
@@ -643,6 +448,22 @@ inline bool VoiceCore::routesToReverbLocked(uint32_t depth) const {
   for (const auto& s : sends_) {
     auto* target = static_cast<const VoiceCore*>(s.targetCore);
     if (target && target->hasReverb()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+inline bool VoiceCore::routesToFxLocked(uint32_t depth) const {
+  if (fxEnabledLocked()) {
+    return true;
+  }
+  if (depth >= 4u) {
+    return false;
+  }
+  for (const auto& s : sends_) {
+    auto* target = static_cast<const VoiceCore*>(s.targetCore);
+    if (target && target->hasFx()) {
       return true;
     }
   }
@@ -674,7 +495,18 @@ inline void VoiceCore::pushReverbToUnixLocked() {
 
       DxcaCmdEfxSlotPayload slot{kXaReverbAuxSlotId, kXaReverbEffectId, r.wetGain, 1u};
       winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
-      return;
+      break;
+    }
+  }
+  for (const auto& ef : effects_) {
+    if (ef.enabled && ef.xapo && ef.xapo->isUnixFxKind()) {
+      FxEffectEfxMapping m = ef.xapo->fxToEfxMapping();
+      m.effect.effectId = kXaFxEffectId;
+      winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &m.effect, sizeof(m.effect), 1, nullptr);
+
+      DxcaCmdEfxSlotPayload slot{kXaFxAuxSlotId, kXaFxEffectId, m.wetGain, 1u};
+      winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+      break;
     }
   }
 }
@@ -686,18 +518,33 @@ inline void VoiceCore::setEffectChain(
     clearEffectsLocked();
     for (uint32_t i = 0u; i < count; ++i) {
       DxcaXapoObject* obj = nullptr;
+      IXAPO* customXapo = nullptr;
+      IXAPOParameters* customParams = nullptr;
       if (effects && effects[i]) {
         void* markerPtr = nullptr;
         if (SUCCEEDED(effects[i]->QueryInterface(kIidDxcaXapoMarker, &markerPtr)) && markerPtr) {
           obj = static_cast<DxcaXapoObject*>(markerPtr);
           obj->setOwnerEngine(&engine_, voiceId_);
         } else {
-          obj = new DxcaXapoObject(DxcaXapoObject::Kind::Passthrough, GUID{});
-          obj->setOwnerEngine(&engine_, voiceId_);
+          if (FAILED(effects[i]->QueryInterface(kIidIXAPO, reinterpret_cast<void**>(&customXapo)))) {
+            effects[i]->QueryInterface(kIidIXAPO27, reinterpret_cast<void**>(&customXapo));
+          }
+          if (customXapo) {
+            if (FAILED(effects[i]->QueryInterface(
+                    kIidIXAPOParameters, reinterpret_cast<void**>(&customParams)))) {
+              effects[i]->QueryInterface(
+                  kIidIXAPO27Parameters, reinterpret_cast<void**>(&customParams));
+            }
+          } else {
+            obj = new DxcaXapoObject(DxcaXapoObject::Kind::Passthrough, GUID{});
+            obj->setOwnerEngine(&engine_, voiceId_);
+          }
         }
       }
       effects_.push_back({
           .xapo = obj,
+          .customXapo = customXapo,
+          .customParams = customParams,
           .enabled = initialStates ? (initialStates[i] != FALSE) : true,
           .outputChannels = outChs ? outChs[i] : inputChannels_,
       });
@@ -722,16 +569,29 @@ inline HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable) {
 
 inline HRESULT VoiceCore::setEffectParameters(uint32_t idx, const void* params, uint32_t bytes) {
   DxcaXapoObject* target = nullptr;
+  IXAPOParameters* customP = nullptr;
   {
     std::lock_guard<std::mutex> lock(mu_);
-    if (idx >= effects_.size() || !effects_[idx].xapo) {
+    if (idx >= effects_.size()) {
       return kXaErrInvalidCall;
     }
-    target = effects_[idx].xapo;
-    target->AddRef();
+    if (effects_[idx].xapo) {
+      target = effects_[idx].xapo;
+      target->AddRef();
+    } else if (effects_[idx].customParams) {
+      customP = effects_[idx].customParams;
+      customP->AddRef();
+    } else {
+      return kXaErrInvalidCall;
+    }
   }
-  target->SetParameters(params, bytes);
-  target->Release();
+  if (target) {
+    target->SetParameters(params, bytes);
+    target->Release();
+  } else if (customP) {
+    customP->SetParameters(params, bytes);
+    customP->Release();
+  }
   {
     std::lock_guard<std::mutex> lock(mu_);
     pushEffectsChangedLocked();
@@ -742,9 +602,12 @@ inline HRESULT VoiceCore::setEffectParameters(uint32_t idx, const void* params, 
 
 inline void VoiceCore::pushEffectsChangedLocked() {
   const bool rev = reverbEnabledLocked();
+  const bool fx = fxEnabledLocked();
   hasReverb_.store(rev, std::memory_order_release);
+  hasFx_.store(fx, std::memory_order_release);
   if (kind_ == Kind::Mastering) {
     engine_.setMasterReverbActive(rev);
+    engine_.setMasterFxActive(fx);
   }
   pushReverbToUnixLocked();
 }
@@ -799,6 +662,10 @@ inline SourceVoiceCore::SourceVoiceCore(
       const auto* extra = reinterpret_cast<const uint8_t*>(&wfx) + sizeof(WAVEFORMATEX);
       imaAdpcmCfg_.samplesPerBlock = static_cast<uint16_t>(extra[0] | (extra[1] << 8));
     }
+  } else if (parseXwmaWaveFormat(wfx, xwmaCfg_)) {
+    isXwma_ = true;
+    decodedDxcaFormat_ = (ch == 1u) ? DXCA_FMT_MONO16 : DXCA_FMT_STEREO16;
+    decodedBytesPerFrame_ = static_cast<uint32_t>(std::min<uint32_t>(ch, 2u)) * 2u;
   } else {
     bool isFloat = (tag == kWaveFormatIeeeFloat);
     if (tag == kWaveFormatExtensible && wfx.cbSize >= 22u) {
@@ -910,7 +777,9 @@ inline void SourceVoiceCore::pushFilterLocked() {
   DxcaCmdVoiceEfxPayload vefx{};
   vefx.directFilterId = (f.filterType != 0u) ? filterId_ : 0u;
   const bool attachReverb = routesToReverbLocked() || engine_.anyReverbActive();
+  const bool attachFx = routesToFxLocked() || engine_.anyFxActive();
   vefx.auxSlotId[0] = attachReverb ? kXaReverbAuxSlotId : 0u;
+  vefx.auxSlotId[1] = attachFx ? kXaFxAuxSlotId : 0u;
   vefx.updateMask = kXaVefxDirectFilter | kXaVefxAuxSend;
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
 }
@@ -982,7 +851,8 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     uint32_t loopBegin,
     uint32_t loopLength,
     uint32_t loopCount,
-    void* context) {
+    void* context,
+    const XwmaBufferMeta* wmaMeta) {
   if (voiceId_ == 0u || (!audioData && audioBytes > 0u)) {
     return kXaErrInvalidCall;
   }
@@ -1009,6 +879,14 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     pcmBytes = static_cast<uint32_t>(adpcmDecoded.size() * sizeof(int16_t));
     srcChannels = imaAdpcmCfg_.channels;
     srcBytesPerFrame = srcChannels * 2u;
+  } else if (isXwma_) {
+    if (!wmaMeta || !decodeXwmaToS16(rawSpan, xwmaCfg_, *wmaMeta, adpcmDecoded)) {
+      return kXaErrInvalidCall;
+    }
+    pcmPtr = reinterpret_cast<const uint8_t*>(adpcmDecoded.data());
+    pcmBytes = static_cast<uint32_t>(adpcmDecoded.size() * sizeof(int16_t));
+    srcChannels = xwmaCfg_.channels;
+    srcBytesPerFrame = srcChannels * 2u;
   } else if (srcBytesPerFrame == 0u) {
     const uint16_t bits = fmt_.wBitsPerSample > 0u ? fmt_.wBitsPerSample : 16u;
     srcBytesPerFrame = srcChannels * (bits / 8u);
@@ -1025,7 +903,8 @@ inline HRESULT SourceVoiceCore::submitBuffer(
   uint32_t uploadBytes = effPlayFrames * decodedBytesPerFrame_;
 
   const bool directCompatible = (srcChannels <= 2u) &&
-                                (isMsAdpcm_ || isImaAdpcm_ || fmt_.wFormatTag == kWaveFormatIeeeFloat ||
+                                (isMsAdpcm_ || isImaAdpcm_ || isXwma_ ||
+                                 fmt_.wFormatTag == kWaveFormatIeeeFloat ||
                                  fmt_.wBitsPerSample == 8u || fmt_.wBitsPerSample == 16u);
   if (!directCompatible && srcChannels > 2u && srcBytesPerFrame > 0u) {
     const uint16_t dstCh = 2u;
@@ -1069,6 +948,99 @@ inline HRESULT SourceVoiceCore::submitBuffer(
       uploadBytes = static_cast<uint32_t>(loopExpanded.size());
       totalQueuedFrames += static_cast<uint64_t>(boundedLoopFrames) * reps;
     }
+  }
+
+  // Apply any enabled custom (non-built-in) IXAPO processors on the voice chain before upload.
+  std::vector<IXAPO*> customChain;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& ef : effects_) {
+      if (ef.enabled && ef.customXapo) {
+        ef.customXapo->AddRef();
+        customChain.push_back(ef.customXapo);
+      }
+    }
+  }
+  std::vector<uint8_t> customProcessedVec;
+  if (!customChain.empty() && uploadBytes > 0u && decodedBytesPerFrame_ > 0u) {
+    const uint32_t procCh =
+        (decodedDxcaFormat_ == DXCA_FMT_MONO8 || decodedDxcaFormat_ == DXCA_FMT_MONO16 ||
+         decodedDxcaFormat_ == DXCA_FMT_MONO_F32)
+            ? 1u
+            : 2u;
+    const uint32_t procFrames = uploadBytes / decodedBytesPerFrame_;
+    if (procFrames > 0u) {
+      std::vector<float> fBuf(static_cast<size_t>(procFrames) * procCh, 0.0f);
+      const size_t totalSamp = fBuf.size();
+      if (decodedDxcaFormat_ == DXCA_FMT_MONO_F32 || decodedDxcaFormat_ == DXCA_FMT_STEREO_F32) {
+        std::memcpy(fBuf.data(), uploadPtr, totalSamp * sizeof(float));
+      } else if (decodedDxcaFormat_ == DXCA_FMT_MONO8 || decodedDxcaFormat_ == DXCA_FMT_STEREO8) {
+        for (size_t i = 0; i < totalSamp; ++i) {
+          fBuf[i] = (static_cast<float>(uploadPtr[i]) - 128.0f) / 128.0f;
+        }
+      } else {
+        const auto* s16 = reinterpret_cast<const int16_t*>(uploadPtr);
+        for (size_t i = 0; i < totalSamp; ++i) {
+          fBuf[i] = static_cast<float>(s16[i]) / 32768.0f;
+        }
+      }
+
+      WAVEFORMATEX wfxFloat{};
+      wfxFloat.wFormatTag = kWaveFormatIeeeFloat;
+      wfxFloat.nChannels = static_cast<WORD>(procCh);
+      wfxFloat.nSamplesPerSec = inputSampleRate_;
+      wfxFloat.wBitsPerSample = 32u;
+      wfxFloat.nBlockAlign = static_cast<WORD>(procCh * sizeof(float));
+      wfxFloat.nAvgBytesPerSec = inputSampleRate_ * wfxFloat.nBlockAlign;
+
+      for (IXAPO* xapo : customChain) {
+        XAPO_REGISTRATION_PROPERTIES* regProps = nullptr;
+        bool inPlace = true;
+        if (SUCCEEDED(xapo->GetRegistrationProperties(&regProps)) && regProps) {
+          inPlace = (regProps->Flags & (XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED)) != 0u;
+          CoTaskMemFree(regProps);
+        }
+        XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS lp{&wfxFloat, procFrames};
+        if (SUCCEEDED(xapo->LockForProcess(1u, &lp, 1u, &lp))) {
+          std::vector<float> outScratch;
+          XAPO_PROCESS_BUFFER_PARAMETERS inP{fBuf.data(), XAPO_BUFFER_VALID, procFrames};
+          XAPO_PROCESS_BUFFER_PARAMETERS outP{};
+          if (inPlace) {
+            outP = {fBuf.data(), XAPO_BUFFER_VALID, procFrames};
+          } else {
+            outScratch = fBuf;
+            outP = {outScratch.data(), XAPO_BUFFER_VALID, procFrames};
+          }
+          xapo->Process(1u, &inP, 1u, &outP, TRUE);
+          xapo->UnlockForProcess();
+          if (outP.BufferFlags == XAPO_BUFFER_SILENT) {
+            std::fill(fBuf.begin(), fBuf.end(), 0.0f);
+          } else if (!inPlace) {
+            fBuf.swap(outScratch);
+          }
+        }
+      }
+
+      customProcessedVec.resize(uploadBytes);
+      if (decodedDxcaFormat_ == DXCA_FMT_MONO_F32 || decodedDxcaFormat_ == DXCA_FMT_STEREO_F32) {
+        std::memcpy(customProcessedVec.data(), fBuf.data(), totalSamp * sizeof(float));
+      } else if (decodedDxcaFormat_ == DXCA_FMT_MONO8 || decodedDxcaFormat_ == DXCA_FMT_STEREO8) {
+        for (size_t i = 0; i < totalSamp; ++i) {
+          const long v = std::lround(std::clamp(fBuf[i], -1.0f, 1.0f) * 127.0f) + 128l;
+          customProcessedVec[i] = static_cast<uint8_t>(std::clamp(v, 0l, 255l));
+        }
+      } else {
+        auto* d16 = reinterpret_cast<int16_t*>(customProcessedVec.data());
+        for (size_t i = 0; i < totalSamp; ++i) {
+          const long v = std::lround(std::clamp(fBuf[i], -1.0f, 1.0f) * 32767.0f);
+          d16[i] = static_cast<int16_t>(std::clamp(v, -32768l, 32767l));
+        }
+      }
+      uploadPtr = customProcessedVec.data();
+    }
+  }
+  for (IXAPO* xapo : customChain) {
+    xapo->Release();
   }
 
   std::lock_guard<std::mutex> lock(mu_);

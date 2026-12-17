@@ -253,8 +253,15 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
   HRESULT STDMETHODCALLTYPE Start(UINT32, UINT32) override { return core_.start(); }
   HRESULT STDMETHODCALLTYPE Stop(UINT32 Flags, UINT32) override { return core_.stop(Flags); }
   HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(
-      const XAUDIO2_BUFFER* pBuffer, const XAUDIO2_BUFFER_WMA*) override {
+      const XAUDIO2_BUFFER* pBuffer, const XAUDIO2_BUFFER_WMA* pBufferWMA) override {
     if (!pBuffer) return E_INVALIDARG;
+    XwmaBufferMeta wmaMeta{};
+    const XwmaBufferMeta* wmaPtr = nullptr;
+    if (pBufferWMA) {
+      wmaMeta.decodedPacketCumulativeBytes = pBufferWMA->pDecodedPacketCumulativeBytes;
+      wmaMeta.packetCount = pBufferWMA->PacketCount;
+      wmaPtr = &wmaMeta;
+    }
     return core_.submitBuffer(
         pBuffer->Flags,
         pBuffer->AudioBytes,
@@ -264,7 +271,8 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
         pBuffer->LoopBegin,
         pBuffer->LoopLength,
         pBuffer->LoopCount,
-        pBuffer->pContext);
+        pBuffer->pContext,
+        wmaPtr);
   }
   HRESULT STDMETHODCALLTYPE FlushSourceBuffers() override { return core_.flushBuffers(); }
   HRESULT STDMETHODCALLTYPE Discontinuity() override { return core_.discontinuity(); }
@@ -663,24 +671,7 @@ HRESULT __stdcall CreateAudioVolumeMeter(IUnknown** out) {
 }
 
 HRESULT __cdecl CreateFX(REFCLSID clsid, IUnknown** pEffect, const void* pInitDat, UINT32 initDataByteSize) {
-  if (!pEffect) {
-    return E_INVALIDARG;
-  }
-  DxcaXapoObject* obj = nullptr;
-  if (IsEqualGUID(clsid, kClsidFXReverb29) || IsEqualGUID(clsid, kClsidFXReverb27)) {
-    obj = new DxcaXapoObject(DxcaXapoObject::Kind::Reverb, clsid);
-  } else if (IsEqualGUID(clsid, kClsidFXEq29) || IsEqualGUID(clsid, kClsidFXEq27) ||
-             IsEqualGUID(clsid, kClsidFXLimiter29) || IsEqualGUID(clsid, kClsidFXLimiter27) ||
-             IsEqualGUID(clsid, kClsidFXEcho29) || IsEqualGUID(clsid, kClsidFXEcho27)) {
-    obj = new DxcaXapoObject(DxcaXapoObject::Kind::Passthrough, clsid);
-  } else {
-    return REGDB_E_CLASSNOTREG;
-  }
-  if (pInitDat && initDataByteSize > 0u) {
-    obj->Initialize(pInitDat, initDataByteSize);
-  }
-  *pEffect = static_cast<IXAPO*>(obj);
-  return S_OK;
+  return dxca::xaudio2::createDxcaFxObject(clsid, pEffect, pInitDat, initDataByteSize);
 }
 
 HRESULT CDECL X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedOfSound, X3DAUDIO_HANDLE Instance) {

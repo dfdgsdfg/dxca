@@ -39,15 +39,20 @@ def main() -> int:
     wine_lib = args.wine_root / "lib" / "wine"
     unix_dir = wine_lib / f"{args.unix_arch}-unix"
     pe_dir = wine_lib / "i386-windows"
+    xaudio2_dlls = (
+        "xaudio2_0.dll", "xaudio2_1.dll", "xaudio2_2.dll", "xaudio2_3.dll",
+        "xaudio2_4.dll", "xaudio2_5.dll", "xaudio2_6.dll", "xaudio2_7.dll",
+        "xaudio2_8.dll", "xaudio2_9.dll", "x3daudio1_7.dll",
+        "xapofx1_1.dll", "xapofx1_2.dll", "xapofx1_3.dll", "xapofx1_4.dll",
+        "xapofx1_5.dll",
+    )
     targets = [
         unix_dir / "winedxca.so",
         pe_dir / "winedxca.dll",
         pe_dir / "openal32.dll",
         pe_dir / "dsound.dll",
         pe_dir / "mmdevapi.dll",
-        pe_dir / "xaudio2_7.dll",
-        pe_dir / "xaudio2_9.dll",
-        pe_dir / "x3daudio1_7.dll",
+        *(pe_dir / d for d in xaudio2_dlls),
     ]
     syswow64_dir = (args.prefix / "drive_c" / "windows" / "syswow64") if args.prefix else None
     system32_dir = (args.prefix / "drive_c" / "windows" / "system32") if args.prefix else None
@@ -58,9 +63,7 @@ def main() -> int:
                 extra_pe / "openal32.dll",
                 extra_pe / "dsound.dll",
                 extra_pe / "mmdevapi.dll",
-                extra_pe / "xaudio2_7.dll",
-                extra_pe / "xaudio2_9.dll",
-                extra_pe / "x3daudio1_7.dll",
+                *(extra_pe / d for d in xaudio2_dlls),
             ])
 
     if args.unstage:
@@ -103,10 +106,11 @@ def main() -> int:
     mmdevapi_src = args.wow64_pe_build_dir / "src" / "wasapi" / "mmdevapi.dll"
     if args.include_mmdevapi:
         pairs.append((mmdevapi_src, pe_dir / "mmdevapi.dll"))
-    xaudio2_dlls = ("xaudio2_7.dll", "xaudio2_9.dll", "x3daudio1_7.dll")
     if args.include_xaudio2:
         for dll in xaudio2_dlls:
-            pairs.append((args.wow64_pe_build_dir / "src" / "xaudio2" / dll, pe_dir / dll))
+            src_xa = args.wow64_pe_build_dir / "src" / "xaudio2" / dll
+            if src_xa.is_file():
+                pairs.append((src_xa, pe_dir / dll))
     if syswow64_dir is not None:
         if not syswow64_dir.is_dir():
             print(f"stage_dxca.py: missing prefix syswow64 {syswow64_dir}", file=sys.stderr)
@@ -121,7 +125,9 @@ def main() -> int:
             pairs.append((mmdevapi_src, syswow64_dir / "mmdevapi.dll"))
         if args.include_xaudio2:
             for dll in xaudio2_dlls:
-                pairs.append((args.wow64_pe_build_dir / "src" / "xaudio2" / dll, syswow64_dir / dll))
+                src_xa = args.wow64_pe_build_dir / "src" / "xaudio2" / dll
+                if src_xa.is_file():
+                    pairs.append((src_xa, syswow64_dir / dll))
 
     def append_pe_set(src_build: Path | None, dst_dir: Path | None) -> None:
         if src_build is None or dst_dir is None or not dst_dir.is_dir():

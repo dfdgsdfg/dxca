@@ -20,9 +20,22 @@ DLL_REL_PATHS = {
     "openal32.dll": Path("src/openal/openal32.dll"),
     "dsound.dll": Path("src/dsound/dsound.dll"),
     "mmdevapi.dll": Path("src/wasapi/mmdevapi.dll"),
+    "xaudio2_0.dll": Path("src/xaudio2/xaudio2_0.dll"),
+    "xaudio2_1.dll": Path("src/xaudio2/xaudio2_1.dll"),
+    "xaudio2_2.dll": Path("src/xaudio2/xaudio2_2.dll"),
+    "xaudio2_3.dll": Path("src/xaudio2/xaudio2_3.dll"),
+    "xaudio2_4.dll": Path("src/xaudio2/xaudio2_4.dll"),
+    "xaudio2_5.dll": Path("src/xaudio2/xaudio2_5.dll"),
+    "xaudio2_6.dll": Path("src/xaudio2/xaudio2_6.dll"),
     "xaudio2_7.dll": Path("src/xaudio2/xaudio2_7.dll"),
+    "xaudio2_8.dll": Path("src/xaudio2/xaudio2_8.dll"),
     "xaudio2_9.dll": Path("src/xaudio2/xaudio2_9.dll"),
     "x3daudio1_7.dll": Path("src/xaudio2/x3daudio1_7.dll"),
+    "xapofx1_1.dll": Path("src/xaudio2/xapofx1_1.dll"),
+    "xapofx1_2.dll": Path("src/xaudio2/xapofx1_2.dll"),
+    "xapofx1_3.dll": Path("src/xaudio2/xapofx1_3.dll"),
+    "xapofx1_4.dll": Path("src/xaudio2/xapofx1_4.dll"),
+    "xapofx1_5.dll": Path("src/xaudio2/xapofx1_5.dll"),
 }
 
 

@@ -169,6 +169,41 @@ int main() {
     return 1;
   }
 
+  // 3. DirectSound SetFX (all 9 DMO effects) & EAX 1.0/3.0-5.0 lowering invariants.
+  {
+    const auto eWaves = dxca::dsound::lowerDsfxWavesReverb(50u, 0.0f, -6.0f, 1200.0f, 0.5f);
+    const auto eI3dl2 = dxca::dsound::lowerDsfxI3dl2Reverb(
+        51u, -1000, -100, 0.0f, 1.49f, 0.83f, -2602, 0.007f, 200, 0.011f, 100.0f, 100.0f);
+    const auto eEcho = dxca::dsound::lowerDsfxEcho(52u, 50.0f, 40.0f, 120.0f, 240.0f, 1);
+    const auto eChorus = dxca::dsound::lowerDsfxChorus(53u, 50.0f, 25.0f, 10.0f, 1.2f, 1, 8.0f, 3);
+    const auto eFlanger = dxca::dsound::lowerDsfxFlanger(50u, 50.0f, 80.0f, -40.0f, 0.5f, 0, 2.0f, 2);
+    const auto eDist = dxca::dsound::lowerDsfxDistortion(51u, -6.0f, 50.0f, 2400.0f, 1200.0f, 5000.0f);
+    const auto ePeq = dxca::dsound::lowerDsfxParamEq(52u, 1000.0f, 12.0f, 6.0f);
+    const auto eComp = dxca::dsound::lowerDsfxCompressor(53u, 3.0f, 10.0f, 200.0f, -18.0f, 4.0f);
+    const auto eGargle = dxca::dsound::lowerDsfxGargle(50u, 35u, 1u);
+    const auto eEax10 = dxca::dsound::lowerEax10ToEfx(63u, 8u, 0.7f, 0.0f, 0.4f);
+
+    if (!check(eWaves.effectType == DXCA_EFX_EFFECT_REVERB &&
+                   eI3dl2.effectType == DXCA_EFX_EFFECT_EAXREVERB &&
+                   eEcho.effectType == DXCA_EFX_EFFECT_ECHO &&
+                   std::fabs(eEcho.reflectionsDelay - 0.12f) < 1e-5f &&
+                   std::fabs(eEcho.lateReverbDelay - 0.12f) < 1e-5f &&
+                   eChorus.effectType == DXCA_EFX_EFFECT_CHORUS &&
+                   eFlanger.effectType == DXCA_EFX_EFFECT_FLANGER &&
+                   eDist.effectType == DXCA_EFX_EFFECT_DISTORTION &&
+                   ePeq.effectType == DXCA_EFX_EFFECT_EQUALIZER &&
+                   eComp.effectType == DXCA_EFX_EFFECT_COMPRESSOR &&
+                   eComp.decayHfLimit == 1u &&
+                   eGargle.effectType == DXCA_EFX_EFFECT_RING_MODULATOR &&
+                   eGargle.decayHfLimit == 2u &&
+                   std::fabs(eGargle.decayTime - 35.0f) < 1e-5f &&
+                   eEax10.effectType == DXCA_EFX_EFFECT_EAXREVERB &&
+                   std::fabs(eEax10.decayTime - dxca::dsound::eax10PresetDecaySeconds(8u)) < 1e-5f,
+               "DSFX / EAX 1.0 lowering mismatch")) {
+      return 1;
+    }
+  }
+
   std::printf("dsound_core_spec ok: non_wrap=%llu wrap_split=%llu entire=%llu wrap_hit=%llu\n",
               static_cast<unsigned long long>(hits.count("non_wrap")),
               static_cast<unsigned long long>(hits.count("wrap_split")),

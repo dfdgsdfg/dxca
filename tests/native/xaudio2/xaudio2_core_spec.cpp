@@ -7,6 +7,7 @@
 
 #include "pbt_harness.hpp"
 #include "xaudio2/xaudio2_math.hpp"
+#include "xaudio2/xwma_decoder.hpp"
 
 namespace {
 
@@ -332,6 +333,159 @@ bool testQueueShadowFifoPbt() {
   return true;
 }
 
+bool testXwmaParsingAndDecoding() {
+  XwmaFormatConfig cfg{};
+  if (!require(parseXwmaWaveFormatRaw(kWaveFormatWmaAudio2, 2u, 44100u, 16000u, 1024u, 16u, {}, cfg) &&
+                   cfg.formatTag == kWaveFormatWmaAudio2 && cfg.channels == 2u && cfg.blockAlign == 1024u,
+               "xWMA 0x0161 format parse")) {
+    return false;
+  }
+
+  // WAVE_FORMAT_EXTENSIBLE with WMAPro (0x0162) SubFormat.
+  std::vector<uint8_t> extExtra(22u, 0u);
+  extExtra[6] = 0x62u;
+  extExtra[7] = 0x01u;
+  extExtra[12] = 0x10u;
+  extExtra[14] = 0x80u;
+  extExtra[17] = 0xaau;
+  extExtra[19] = 0x38u;
+  extExtra[20] = 0x9bu;
+  extExtra[21] = 0x71u;
+  if (!require(parseXwmaWaveFormatRaw(kWaveFormatExtensible, 2u, 48000u, 32000u, 2048u, 16u,
+                                      extExtra, cfg) &&
+                   cfg.formatTag == kWaveFormatWmaAudio3,
+               "xWMA extensible 0x0162 SubFormat parse")) {
+    return false;
+  }
+
+  // Invalid metadata rejection (null, zero packetCount, non-monotonic cumulative bytes).
+  const uint32_t badCumul[2] = {4096u, 2048u};
+  XwmaBufferMeta badMeta{badCumul, 2u};
+  uint32_t outBytes = 0u;
+  if (!require(!validateXwmaBuffer(nullptr, 1024u, 1024u, &outBytes) &&
+                   !validateXwmaBuffer(&badMeta, 2048u, 1024u, &outBytes),
+               "xWMA rejects null or non-monotonic cumulative table")) {
+    return false;
+  }
+
+  // Custom packet decoder callback + silence fallback + FIFO shadow queue progression.
+  const uint32_t cumul[2] = {4096u, 8192u};  // 2 packets * 1024 stereo frames (4096 bytes each)
+  XwmaBufferMeta meta{cumul, 2u};
+  std::vector<uint8_t> wmaBytes(4096u, 0x5Au);
+  std::vector<int16_t> pcm;
+  auto fakePktDecode = [](std::span<const uint8_t>, const XwmaFormatConfig&,
+                          std::vector<int16_t>& outS16, void* user) -> bool {
+    auto* calls = static_cast<uint32_t*>(user);
+    ++(*calls);
+    outS16.assign(2048u, static_cast<int16_t>(777 * static_cast<int>(*calls)));
+    return true;
+  };
+  uint32_t pktCalls = 0u;
+  if (!require(decodeXwmaToS16(wmaBytes, cfg, meta, pcm, fakePktDecode, &pktCalls) &&
+                   pktCalls == 2u && pcm.size() == 4096u && pcm[0] == 777 && pcm[2048] == 1554,
+               "xWMA packet decoder slices packets and matches exact sample count")) {
+    return false;
+  }
+
+  std::vector<int16_t> silenceFallback;
+  if (!require(decodeXwmaToS16(wmaBytes, cfg, meta, silenceFallback) &&
+                   silenceFallback.size() == 4096u && silenceFallback[0] == 0 && silenceFallback[4095] == 0,
+               "xWMA silence fallback produces exact cumulative byte sample count")) {
+    return false;
+  }
+
+  // Enqueue decoded xWMA frame count in XAudio2QueueShadow and verify FIFO OnBufferEnd.
+  XAudio2QueueShadow q;
+  q.reset();
+  q.setBytesPerFrame(4u);
+  q.enqueue({.context = uintptr_t{0xCAFEu},
+             .decodedFrames = silenceFallback.size() / 2u,
+             .decodedBytes = static_cast<uint32_t>(silenceFallback.size() * sizeof(int16_t)),
+             .effectiveFrames = silenceFallback.size() / 2u,
+             .endOfStream = true,
+             .loopCount = 0u});
+  std::vector<XaCallbackEvent> evs;
+  q.advanceCursor(8192u, 1u, evs);
+  bool sawEnd = false;
+  for (const auto& ev : evs) {
+    if (ev.kind == XaCallbackEvent::Kind::BufferEnd && ev.context == uintptr_t{0xCAFEu}) {
+      sawEnd = true;
+    }
+  }
+  return require(sawEnd && q.buffersQueued() == 0u, "xWMA decoded buffer retires in FIFO shadow");
+}
+
+bool testXapofxParameterMappings() {
+  DxcaFxEqParams eq{};
+  eq.frequencyCenter0 = 120.0f;
+  eq.gain0 = 2.0f;
+  eq.frequencyCenter1 = 600.0f;
+  eq.gain1 = 0.5f;
+  eq.bandwidth1 = 0.6f;
+  eq.frequencyCenter2 = 2500.0f;
+  eq.gain2 = 1.5f;
+  eq.bandwidth2 = 0.8f;
+  eq.frequencyCenter3 = 9000.0f;
+  eq.gain3 = 3.0f;
+  const FxEffectEfxMapping mEq = fxEqParamsToEfx(eq);
+  if (!require(mEq.effect.effectType == DXCA_EFX_EFFECT_EQUALIZER &&
+                   std::fabs(mEq.effect.reflectionsDelay - 120.0f) < 1e-3f &&
+                   std::fabs(mEq.effect.gainLf - 2.0f) < 1e-3f &&
+                   std::fabs(mEq.effect.gain - 0.5f) < 1e-3f &&
+                   std::fabs(mEq.effect.lateReverbGain - 1.5f) < 1e-3f &&
+                   std::fabs(mEq.effect.gainHf - 3.0f) < 1e-3f &&
+                   std::fabs(mEq.wetGain - 1.0f) < 1e-3f,
+               "fxEqParamsToEfx maps all 4 bands accurately")) {
+    return false;
+  }
+
+  DxcaFxEchoParams echo{};
+  echo.wetDryMix = 0.75f;
+  echo.feedback = 0.6f;
+  echo.delay = 400.0f;
+  const FxEffectEfxMapping mEcho = fxEchoParamsToEfx(echo);
+  if (!require(mEcho.effect.effectType == DXCA_EFX_EFFECT_ECHO &&
+                   std::fabs(mEcho.effect.reflectionsDelay - 0.25f) < 1e-3f &&
+                   std::fabs(mEcho.effect.lateReverbDelay - 0.15f) < 1e-3f &&
+                   std::fabs(mEcho.effect.reflectionsGain - 0.6f) < 1e-3f &&
+                   std::fabs(mEcho.wetGain - 0.75f) < 1e-3f,
+               "fxEchoParamsToEfx splits delay and maps feedback/wetDryMix")) {
+    return false;
+  }
+
+  DxcaFxLimiterParams lim{};
+  lim.release = 10u;
+  lim.loudness = 900u;
+  const FxEffectEfxMapping mLim = fxLimiterParamsToEfx(lim);
+  if (!require(mLim.effect.effectType == DXCA_EFX_EFFECT_COMPRESSOR &&
+                   mLim.effect.decayHfLimit == 1u &&
+                   mLim.effect.density < 0.0f &&
+                   mLim.effect.diffusion >= 10.0f,
+               "fxLimiterParamsToEfx configures hard-RT compressor in limiter mode")) {
+    return false;
+  }
+
+  DxcaFxReverbSimpleParams rev{};
+  rev.diffusion = 0.8f;
+  rev.roomSize = 0.5f;
+  const FxEffectEfxMapping mRev = fxReverbSimpleToEfx(rev);
+  if (!require(mRev.effect.effectType == DXCA_EFX_EFFECT_REVERB &&
+                   mRev.effect.decayTime > 1.0f && mRev.wetGain > 0.5f,
+               "fxReverbSimpleToEfx lowers FXREVERB diffusion/roomSize")) {
+    return false;
+  }
+
+  // Verify NaN/Inf safety on malformed inputs.
+  DxcaFxEchoParams nanEcho{};
+  nanEcho.wetDryMix = std::numeric_limits<float>::quiet_NaN();
+  nanEcho.feedback = std::numeric_limits<float>::infinity();
+  nanEcho.delay = -100.0f;
+  const FxEffectEfxMapping mNan = fxEchoParamsToEfx(nanEcho);
+  return require(std::isfinite(mNan.wetGain) && std::isfinite(mNan.effect.reflectionsDelay) &&
+                     std::isfinite(mNan.effect.reflectionsGain),
+                 "XAPOFX mappers sanitize NaN/Inf inputs");
+}
+
 }  // namespace
 
 int main() {
@@ -347,6 +501,12 @@ int main() {
   if (!testQueueShadowFifoPbt()) {
     return 1;
   }
-  std::printf("[xaudio2-core-spec] PASS (ADPCM + X3DAudio PBT + reverb/filter + queue FIFO PBT)\n");
+  if (!testXwmaParsingAndDecoding()) {
+    return 1;
+  }
+  if (!testXapofxParameterMappings()) {
+    return 1;
+  }
+  std::printf("[xaudio2-core-spec] PASS (ADPCM + xWMA + XAPOFX + X3DAudio PBT + reverb/filter + queue FIFO PBT)\n");
   return 0;
 }

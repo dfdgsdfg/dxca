@@ -1,5 +1,7 @@
 #include "dxca/runtime/audio_session.hpp"
 
+#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
+
 #include <time.h>
 
 #include <algorithm>
@@ -26,6 +28,8 @@ const char* traceCategoryName(uint16_t cat) noexcept {
       return "epoch";
     case dxca::tracing::TraceCategory::DspMix:
       return "dsp";
+    case dxca::tracing::TraceCategory::ClockSync:
+      return "clock";
     default:
       return "dxca";
   }
@@ -127,8 +131,14 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
     uint8_t* capData = reinterpret_cast<uint8_t*>(capHdr + 1);
     const uint32_t capDataBytes =
         desc.captureRingBytes - static_cast<uint32_t>(sizeof(DxcaSharedCaptureRingHeader));
+    capHdr_ = capHdr;
+    capData_ = capData;
+    capDataBytes_ = capDataBytes;
     capture_.attachRing(capHdr, capData, capDataBytes, desc.config.captureMode, forceFallbackClock);
   }
+  tapFloatScratch_.resize(2048u * 2u);
+  tapInt16Scratch_.resize(2048u * 2u);
+  loopbackBytesScratch_.resize(2048u * 8u);
 
   if (desc.tapWavPathUtf8[0] != '\0') {
     openWavTap(desc.tapWavPathUtf8);
@@ -180,6 +190,7 @@ void AudioSession::shutdown() noexcept {
   }
   capture_.stop();
   drainWavTap();
+  loopbackActive_ = false;
   closeWavTap();
   drainTraceRing();
   closeTraceFile();
@@ -190,32 +201,12 @@ void AudioSession::rtRenderTrampoline(void* userData,
                                       uint32_t frameCount,
                                       uint32_t sampleRate) noexcept {
   auto* self = static_cast<AudioSession*>(userData);
-  const uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-  self->mixer_->renderBlock(outStereo, frameCount, sampleRate, self->cursorTable_,
-                            self->cursorSlotCount_);
-  const uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0;
-  uint64_t prev = self->renderBlockNsMax_.load(std::memory_order_relaxed);
-  while (elapsed > prev &&
-         !self->renderBlockNsMax_.compare_exchange_weak(prev, elapsed, std::memory_order_relaxed)) {
+  if (!self) {
+    return;
   }
-  if (self->traceEnabled_.load(std::memory_order_relaxed)) {
-    const uint32_t elapsedClamped = static_cast<uint32_t>(std::min<uint64_t>(elapsed, 0xffffffffull));
-    const uint16_t cat = static_cast<uint16_t>(dxca::tracing::TraceCategory::AuhalCallback);
-    dxca::tracing::DxcaTraceEvent beginEv{};
-    beginEv.timestampNs = t0;
-    beginEv.arg0 = frameCount;
-    beginEv.eventId = 1u;
-    beginEv.threadId = 1u;
-    beginEv.category = cat;
-    beginEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::Begin);
-    beginEv.arg1 = elapsedClamped;
-    (void)self->rtTraceRing_.tryPush(beginEv);
-
-    dxca::tracing::DxcaTraceEvent endEv = beginEv;
-    endEv.timestampNs = t0 + elapsed;
-    endEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::End);
-    (void)self->rtTraceRing_.tryPush(endEv);
-  }
+  coreaudio::rtRenderSessionStep(self->mixer_.get(), outStereo, frameCount, sampleRate,
+                                 self->cursorTable_, self->cursorSlotCount_,
+                                 &self->renderBlockNsMax_, &self->traceEnabled_, &self->rtTraceRing_);
 }
 
 void AudioSession::onOutputDeviceChanged(void* userData) noexcept {
@@ -550,11 +541,37 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       DxcaCmdCaptureControlPayload cap{};
       std::memcpy(&cap, payload, sizeof(cap));
       if (cap.action == DXCA_CAPTURE_ACT_CONFIGURE) {
+        loopbackRate_ = cap.sampleRate != 0u ? cap.sampleRate : 48000u;
+        loopbackChannels_ = cap.channels != 0u ? cap.channels : 2u;
+        loopbackFormat_ = cap.sampleFormat != 0u ? cap.sampleFormat : DXCA_FMT_STEREO16;
         capture_.configure(cap.sampleRate, cap.channels, cap.sampleFormat);
       } else if (cap.action == DXCA_CAPTURE_ACT_START) {
+        loopbackActive_ = false;
+        if (!wavTapFile_ && mixer_) {
+          mixer_->setTapEnabled(false);
+        }
         capture_.start();
+      } else if (cap.action == DXCA_CAPTURE_ACT_START_LOOPBACK) {
+        capture_.stop();
+        loopbackActive_ = true;
+        if (capHdr_) {
+          capHdr_->sampleRate = loopbackRate_;
+          capHdr_->channels = loopbackChannels_;
+          capHdr_->sampleFormat = loopbackFormat_;
+          __atomic_store_n(&capHdr_->writeByteOffset, 0u, __ATOMIC_RELEASE);
+          __atomic_store_n(&capHdr_->readByteOffset, 0u, __ATOMIC_RELEASE);
+          __atomic_store_n(&capHdr_->overrunCount, 0u, __ATOMIC_RELEASE);
+          __atomic_store_n(&capHdr_->magic, DXCA_CAPTURE_RING_MAGIC, __ATOMIC_RELEASE);
+        }
+        if (mixer_) {
+          mixer_->setTapEnabled(true);
+        }
       } else if (cap.action == DXCA_CAPTURE_ACT_STOP) {
         capture_.stop();
+        loopbackActive_ = false;
+        if (!wavTapFile_ && mixer_) {
+          mixer_->setTapEnabled(false);
+        }
       }
       break;
     }
@@ -887,22 +904,110 @@ void AudioSession::openWavTap(const char* path) {
 }
 
 void AudioSession::drainWavTap() {
-  if (!wavTapFile_ || !mixer_ || !mixer_->tapEnabled()) {
+  if ((!wavTapFile_ && !loopbackActive_) || !mixer_ || !mixer_->tapEnabled()) {
     return;
+  }
+  if (tapFloatScratch_.size() < 2048u * 2u) {
+    tapFloatScratch_.resize(2048u * 2u);
+  }
+  if (tapInt16Scratch_.size() < 2048u * 2u) {
+    tapInt16Scratch_.resize(2048u * 2u);
+  }
+  if (loopbackBytesScratch_.size() < 2048u * 8u) {
+    loopbackBytesScratch_.resize(2048u * 8u);
   }
   for (;;) {
     const uint32_t frames = mixer_->drainTapStereo(tapFloatScratch_.data(), 2048u);
     if (frames == 0u) {
       break;
     }
-    const uint32_t sampleCount = frames * 2u;
-    for (uint32_t i = 0u; i < sampleCount; ++i) {
-      const float clamped = std::clamp(tapFloatScratch_[i], -1.0f, 1.0f);
-      const long scaled = std::lround(clamped * 32767.0f);
-      tapInt16Scratch_[i] = static_cast<int16_t>(std::clamp<long>(scaled, -32768L, 32767L));
+    if (wavTapFile_) {
+      const uint32_t sampleCount = frames * 2u;
+      for (uint32_t i = 0u; i < sampleCount; ++i) {
+        const float clamped = std::clamp(tapFloatScratch_[i], -1.0f, 1.0f);
+        const long scaled = std::lround(clamped * 32767.0f);
+        tapInt16Scratch_[i] = static_cast<int16_t>(std::clamp<long>(scaled, -32768L, 32767L));
+      }
+      std::fwrite(tapInt16Scratch_.data(), sizeof(int16_t), sampleCount, wavTapFile_);
+      wavTapDataBytes_ += sampleCount * sizeof(int16_t);
     }
-    std::fwrite(tapInt16Scratch_.data(), sizeof(int16_t), sampleCount, wavTapFile_);
-    wavTapDataBytes_ += sampleCount * sizeof(int16_t);
+    if (loopbackActive_ && capHdr_ && capData_ && capDataBytes_ > 0u) {
+      uint32_t outBytes = 0u;
+      auto toS16 = [](float v) noexcept -> int16_t {
+        const float c = std::clamp(v, -1.0f, 1.0f);
+        const long s = std::lround(c * 32767.0f);
+        return static_cast<int16_t>(std::clamp<long>(s, -32768L, 32767L));
+      };
+      auto toU8 = [](float v) noexcept -> uint8_t {
+        const float c = std::clamp(v, -1.0f, 1.0f);
+        const long s = std::lround((c + 1.0f) * 127.5f);
+        return static_cast<uint8_t>(std::clamp<long>(s, 0L, 255L));
+      };
+      switch (loopbackFormat_) {
+        case DXCA_FMT_MONO8: {
+          outBytes = frames;
+          for (uint32_t f = 0u; f < frames; ++f) {
+            const float m = 0.5f * (tapFloatScratch_[f * 2u] + tapFloatScratch_[f * 2u + 1u]);
+            loopbackBytesScratch_[f] = toU8(m);
+          }
+          break;
+        }
+        case DXCA_FMT_MONO16: {
+          outBytes = frames * 2u;
+          auto* dst = reinterpret_cast<int16_t*>(loopbackBytesScratch_.data());
+          for (uint32_t f = 0u; f < frames; ++f) {
+            const float m = 0.5f * (tapFloatScratch_[f * 2u] + tapFloatScratch_[f * 2u + 1u]);
+            dst[f] = toS16(m);
+          }
+          break;
+        }
+        case DXCA_FMT_MONO_F32: {
+          outBytes = frames * 4u;
+          auto* dst = reinterpret_cast<float*>(loopbackBytesScratch_.data());
+          for (uint32_t f = 0u; f < frames; ++f) {
+            dst[f] = 0.5f * (tapFloatScratch_[f * 2u] + tapFloatScratch_[f * 2u + 1u]);
+          }
+          break;
+        }
+        case DXCA_FMT_STEREO8: {
+          outBytes = frames * 2u;
+          for (uint32_t i = 0u; i < frames * 2u; ++i) {
+            loopbackBytesScratch_[i] = toU8(tapFloatScratch_[i]);
+          }
+          break;
+        }
+        case DXCA_FMT_STEREO_F32: {
+          outBytes = frames * 8u;
+          std::memcpy(loopbackBytesScratch_.data(), tapFloatScratch_.data(), outBytes);
+          break;
+        }
+        case DXCA_FMT_STEREO16:
+        default: {
+          outBytes = frames * 4u;
+          auto* dst = reinterpret_cast<int16_t*>(loopbackBytesScratch_.data());
+          for (uint32_t i = 0u; i < frames * 2u; ++i) {
+            dst[i] = toS16(tapFloatScratch_[i]);
+          }
+          break;
+        }
+      }
+      if (outBytes > 0u) {
+        const uint64_t writeCursor =
+            __atomic_load_n(&capHdr_->writeByteOffset, __ATOMIC_RELAXED);
+        const uint64_t readCursor =
+            __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
+        if ((writeCursor - readCursor) + outBytes > capDataBytes_) {
+          __atomic_fetch_add(&capHdr_->overrunCount, 1u, __ATOMIC_RELAXED);
+        }
+        uint32_t pos = static_cast<uint32_t>(writeCursor % capDataBytes_);
+        const uint32_t first = std::min<uint32_t>(outBytes, capDataBytes_ - pos);
+        std::memcpy(capData_ + pos, loopbackBytesScratch_.data(), first);
+        if (first < outBytes) {
+          std::memcpy(capData_, loopbackBytesScratch_.data() + first, outBytes - first);
+        }
+        __atomic_store_n(&capHdr_->writeByteOffset, writeCursor + outBytes, __ATOMIC_RELEASE);
+      }
+    }
   }
 }
 
@@ -936,8 +1041,16 @@ bool AudioSession::openTraceFile(const char* path) {
   if (!traceFile_) {
     return false;
   }
-  std::fputs("{\"traceEvents\":[", traceFile_);
-  traceFirstEvent_ = true;
+  const uint64_t uptimeNs = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  const uint64_t monotonicNs = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW);
+  std::fprintf(traceFile_,
+               "{\"traceEvents\":[{\"name\":\"dxca_clock_snapshot\",\"cat\":\"clock\",\"ph\":\"i\","
+               "\"ts\":%.3f,\"pid\":1,\"tid\":0,\"args\":{\"host_uptime_ns\":%llu,"
+               "\"host_continuous_ns\":%llu}}",
+               static_cast<double>(uptimeNs) / 1000.0,
+               static_cast<unsigned long long>(uptimeNs),
+               static_cast<unsigned long long>(monotonicNs));
+  traceFirstEvent_ = false;
   traceEnabled_.store(true, std::memory_order_release);
   return true;
 }

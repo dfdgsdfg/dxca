@@ -162,6 +162,15 @@ class AudioSession {
   std::vector<float> tapFloatScratch_{};
   std::vector<int16_t> tapInt16Scratch_{};
 
+  DxcaSharedCaptureRingHeader* capHdr_ = nullptr;
+  uint8_t* capData_ = nullptr;
+  uint32_t capDataBytes_ = 0u;
+  bool loopbackActive_ = false;
+  uint32_t loopbackFormat_ = DXCA_FMT_STEREO16;
+  uint32_t loopbackChannels_ = 2u;
+  uint32_t loopbackRate_ = 48000u;
+  std::vector<uint8_t> loopbackBytesScratch_{};
+
   dxca::tracing::RtTraceRing rtTraceRing_{};
   std::FILE* traceFile_ = nullptr;
   std::atomic<bool> traceEnabled_{false};

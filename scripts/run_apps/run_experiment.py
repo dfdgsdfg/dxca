@@ -215,7 +215,13 @@ def build_wine_env(
         if app.get("stage_mmdevapi"):
             dlls.append("mmdevapi")
         if app.get("stage_xaudio2"):
-            dlls.extend(["xaudio2_7", "xaudio2_9", "x3daudio1_7"])
+            dlls.extend([
+                "xaudio2_0", "xaudio2_1", "xaudio2_2", "xaudio2_3",
+                "xaudio2_4", "xaudio2_5", "xaudio2_6", "xaudio2_7",
+                "xaudio2_8", "xaudio2_9", "x3daudio1_7",
+                "xapofx1_1", "xapofx1_2", "xapofx1_3", "xapofx1_4",
+                "xapofx1_5",
+            ])
         dlls.append("winedxca")
         overrides = ",".join(dlls) + "=b"
         extra_ov = str(app.get("extra_dll_overrides", "")).strip()

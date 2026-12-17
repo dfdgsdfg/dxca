@@ -139,6 +139,37 @@ struct FdnReverbState {
                     float slotGain) noexcept;
 };
 
+struct AuxEffectState {
+  static constexpr uint32_t kDelayLen = 32768u;
+
+  std::array<float, kDelayLen> delayL{};
+  std::array<float, kDelayLen> delayR{};
+  uint32_t writeIdx = 0u;
+  float lfoPhase = 0.0f;
+  float lpStateL = 0.0f;
+  float lpStateR = 0.0f;
+  float bpL1 = 0.0f;
+  float bpL2 = 0.0f;
+  float bpR1 = 0.0f;
+  float bpR2 = 0.0f;
+  float env = 0.0f;
+  float pitchPhase = 0.0f;
+  std::array<float, 4u> apStateL{};
+  std::array<float, 4u> apStateR{};
+  BiquadFilter eqLow{};
+  BiquadFilter eqMid1{};
+  BiquadFilter eqMid2{};
+  BiquadFilter eqHigh{};
+
+  void reset() noexcept;
+  void processBlock(const float* inStereo,
+                    float* outStereo,
+                    uint32_t frameCount,
+                    uint32_t sampleRate,
+                    const DxcaCmdEfxEffectPayload& effect,
+                    float slotGain) noexcept;
+};
+
 struct MixerRt {
   void reset() noexcept;
 
@@ -273,6 +304,7 @@ struct MixerRt {
   std::array<FilterParams, kMaxEfxFilters> filters_{};
   std::array<AuxSlotState, kMaxAuxSlots> auxSlots_{};
   std::array<FdnReverbState, kMaxAuxSlots> reverbStates_{};
+  std::array<AuxEffectState, kMaxAuxSlots> auxEffectStates_{};
 
   alignas(64) std::atomic<uint32_t> cmdWriteIdx_{0u};
   alignas(64) std::atomic<uint32_t> cmdReadIdx_{0u};

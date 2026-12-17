@@ -802,5 +802,230 @@ int main() {
     }
   }
 
+  // 10. Non-reverb EFX effects (Echo, Chorus, Flanger, Distortion, EQ, Compressor, AutoWah, RingMod).
+  {
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    std::vector<DxcaSharedCursorSlot> cursors(4);
+    const std::vector<float> tone = dxca::test::generateSine(4096u, 440.0, kSampleRate, 0.5f);
+
+    auto runAuxEffectTest = [&](const DxcaCmdEfxEffectPayload& effPayload,
+                                uint32_t blocksToRender) -> double {
+      mixer->reset();
+      dxca::dsp::RtCommand cmd{};
+      cmd.op = dxca::dsp::RtOp::BindBuffer;
+      cmd.argU32 = 1u;
+      cmd.bufferView = {tone.data(), 4096u, 1u, kSampleRate, 4096u * 4u, 4u, 1u};
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::SetEfxEffect;
+      cmd.efxEffect = effPayload;
+      cmd.efxEffect.effectId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::SetEfxSlot;
+      cmd.efxSlot.slotId = 1u;
+      cmd.efxSlot.effectId = 1u;
+      cmd.efxSlot.gain = 1.0f;
+      cmd.efxSlot.auxSendAuto = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::SetEfxFilter;
+      cmd.efxFilter.filterId = 1u;
+      cmd.efxFilter.filterType = DXCA_EFX_FILTER_LOWPASS;
+      cmd.efxFilter.gain = 0.0f;  // mute direct dry path to isolate wet aux bus output
+      cmd.efxFilter.gainHf = 1.0f;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+      cmd.voiceId = 1u;
+      cmd.voiceParams.gain = 1.0f;
+      cmd.voiceParams.sourceRelative = 1u;
+      cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_SOURCE_REL;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+      cmd.voiceId = 1u;
+      cmd.voiceEfx.directFilterId = 1u;
+      cmd.voiceEfx.auxSlotId[0] = 1u;
+      cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_AUX_SEND;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = 1u;
+      cmd.argU32 = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoicePlay;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      const uint64_t allocBefore = dxca::rt::violationCount();
+      std::vector<float> out(512u * 2u, 0.0f);
+      double energy = 0.0;
+      {
+        dxca::rt::ScopedRtScope rtScope;
+        for (uint32_t b = 0u; b < blocksToRender; ++b) {
+          mixer->renderBlock(out.data(), 512u, kSampleRate, cursors.data(),
+                             static_cast<uint32_t>(cursors.size()));
+          for (float s : out) {
+            if (!std::isfinite(s)) {
+              return -1.0;
+            }
+            energy += static_cast<double>(s) * static_cast<double>(s);
+          }
+        }
+      }
+      if (dxca::rt::violationCount() != allocBefore) {
+        return -2.0;
+      }
+      return std::sqrt(energy / static_cast<double>(blocksToRender * 1024u));
+    };
+
+    DxcaCmdEfxEffectPayload echo{};
+    echo.effectType = DXCA_EFX_EFFECT_ECHO;
+    echo.reflectionsDelay = 0.01f;
+    echo.lateReverbDelay = 0.01f;
+    echo.decayHfRatio = 0.3f;
+    echo.reflectionsGain = 0.5f;
+    echo.diffusion = 0.5f;
+    if (!check(runAuxEffectTest(echo, 4u) > 0.01, "EFX Echo must produce RT-clean delayed output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload chorus{};
+    chorus.effectType = DXCA_EFX_EFFECT_CHORUS;
+    chorus.decayTime = 1.5f;
+    chorus.diffusion = 0.4f;
+    chorus.reflectionsGain = 0.2f;
+    chorus.reflectionsDelay = 0.004f;
+    chorus.gain = 1.0f;
+    if (!check(runAuxEffectTest(chorus, 3u) > 0.01, "EFX Chorus must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload flanger{};
+    flanger.effectType = DXCA_EFX_EFFECT_FLANGER;
+    flanger.decayTime = 0.5f;
+    flanger.diffusion = 0.8f;
+    flanger.reflectionsGain = -0.3f;
+    flanger.reflectionsDelay = 0.002f;
+    flanger.gain = 1.0f;
+    if (!check(runAuxEffectTest(flanger, 3u) > 0.01, "EFX Flanger must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload dist{};
+    dist.effectType = DXCA_EFX_EFFECT_DISTORTION;
+    dist.density = 0.6f;
+    dist.gain = 0.4f;
+    dist.gainHf = 8000.0f;
+    dist.reflectionsDelay = 2000.0f;
+    dist.diffusion = 1500.0f;
+    if (!check(runAuxEffectTest(dist, 2u) > 0.01, "EFX Distortion must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload eq{};
+    eq.effectType = DXCA_EFX_EFFECT_EQUALIZER;
+    eq.gainLf = 1.5f;
+    eq.reflectionsDelay = 250.0f;
+    eq.gain = 1.8f;
+    eq.decayTime = 440.0f;
+    eq.density = 0.5f;
+    eq.lateReverbGain = 1.0f;
+    eq.lateReverbDelay = 3000.0f;
+    eq.diffusion = 1.0f;
+    eq.gainHf = 1.2f;
+    eq.airAbsorptionGainHf = 6000.0f;
+    if (!check(runAuxEffectTest(eq, 2u) > 0.05, "EFX Equalizer must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload comp{};
+    comp.effectType = DXCA_EFX_EFFECT_COMPRESSOR;
+    comp.decayHfLimit = 1u;
+    comp.gain = 1.0f;
+    if (!check(runAuxEffectTest(comp, 2u) > 0.05, "EFX Compressor must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload wah{};
+    wah.effectType = DXCA_EFX_EFFECT_AUTOWAH;
+    wah.reflectionsDelay = 0.02f;
+    wah.lateReverbDelay = 0.05f;
+    wah.density = 20.0f;
+    wah.gain = 4.0f;
+    if (!check(runAuxEffectTest(wah, 4u) > 0.005, "EFX AutoWah must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload ring{};
+    ring.effectType = DXCA_EFX_EFFECT_RING_MODULATOR;
+    ring.decayTime = 120.0f;
+    ring.gainHf = 100.0f;
+    ring.decayHfLimit = 0u;
+    if (!check(runAuxEffectTest(ring, 2u) > 0.05,
+               "EFX RingModulator must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload fshift{};
+    fshift.effectType = DXCA_EFX_EFFECT_FREQUENCY_SHIFTER;
+    fshift.decayTime = 150.0f;
+    fshift.decayHfLimit = 0u;
+    if (!check(runAuxEffectTest(fshift, 2u) > 0.05,
+               "EFX FrequencyShifter must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload morph{};
+    morph.effectType = DXCA_EFX_EFFECT_VOCAL_MORPHER;
+    morph.density = 0.0f;
+    morph.diffusion = 10.0f;
+    morph.decayTime = 2.0f;
+    if (!check(runAuxEffectTest(morph, 2u) > 0.05,
+               "EFX VocalMorpher must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload pitch{};
+    pitch.effectType = DXCA_EFX_EFFECT_PITCH_SHIFTER;
+    pitch.density = 7.0f;
+    pitch.diffusion = 10.0f;
+    if (!check(runAuxEffectTest(pitch, 4u) > 0.05,
+               "EFX PitchShifter must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload lfe{};
+    lfe.effectType = DXCA_EFX_EFFECT_DEDICATED_LFE;
+    lfe.gain = 1.0f;
+    if (!check(runAuxEffectTest(lfe, 2u) > 0.05,
+               "EFX Dedicated LFE must produce RT-clean output")) {
+      return 1;
+    }
+
+    DxcaCmdEfxEffectPayload dlg{};
+    dlg.effectType = DXCA_EFX_EFFECT_DEDICATED_DIALOGUE;
+    dlg.gain = 1.0f;
+    if (!check(runAuxEffectTest(dlg, 2u) > 0.05,
+               "EFX Dedicated Dialogue must produce RT-clean output")) {
+      return 1;
+    }
+  }
+
   return 0;
 }

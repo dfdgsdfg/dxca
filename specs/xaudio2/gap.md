@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Wild game XAudio2 & xWMA traces | `R-XA2-3.2` | partial | `xaudio2_7.dll`, `xaudio2_9.dll`, `x3daudio1_7.dll`, ADPCM decode, XAPO reverb/meter, FIFO callbacks, zero-syscall `GetState`, `dxca-xaudio2-core-spec`, and `xaudio2_probe_x86` implemented; real commercial game capture/xWMA coverage pending. |
+| Wild game XAudio2 titles | `R-XA2-3.2` | partial | `xaudio2_0..9.dll`, `xapofx1_1..1_5.dll`, `x3daudio1_7.dll`, XAPOFX DSP, custom `IXAPO::Process`, ADPCM, and MF `CWMAudioDecoder` `xWMA` + silence fallback implemented (`dxca-xaudio2-core-spec`, `xaudio2_probe_x86`); commercial wild-game traces pending. |

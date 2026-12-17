@@ -1,0 +1,355 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+
+#include <windows.h>
+#include <objbase.h>
+#include <unknwn.h>
+#include <xapo.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+
+#include "xaudio2/xaudio2_math.hpp"
+
+namespace dxca::xaudio2 {
+
+inline constexpr GUID kClsidAudioReverb_27 = {
+    0x6a93130e, 0x1d53, 0x41d1, {0xa9, 0xcf, 0xe7, 0x58, 0x80, 0x0b, 0xb1, 0x79}};
+inline constexpr GUID kClsidAudioVolumeMeter_27 = {
+    0xcac1105f, 0x619b, 0x4d04, {0x83, 0x1a, 0x44, 0xe1, 0xcb, 0xf1, 0x2d, 0x57}};
+inline constexpr GUID kClsidFXReverb27 = {
+    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x02}};
+inline constexpr GUID kClsidFXReverb29 = {
+    0x7d9aca56, 0xcb68, 0x4807, {0xb6, 0x32, 0xb1, 0x37, 0x35, 0x2e, 0x85, 0x96}};
+inline constexpr GUID kClsidFXEq27 = {
+    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x00}};
+inline constexpr GUID kClsidFXEq29 = {
+    0xf5e01117, 0xd6c4, 0x485a, {0xa3, 0xf5, 0x69, 0x51, 0x96, 0xf3, 0xdb, 0xfa}};
+inline constexpr GUID kClsidFXLimiter27 = {
+    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x01}};
+inline constexpr GUID kClsidFXLimiter29 = {
+    0xc4137916, 0x2be1, 0x46fd, {0x85, 0x99, 0x44, 0x15, 0x36, 0xf4, 0x98, 0x56}};
+inline constexpr GUID kClsidFXEcho27 = {
+    0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x03}};
+inline constexpr GUID kClsidFXEcho29 = {
+    0x5039d740, 0xf736, 0x449a, {0x84, 0xd3, 0xa5, 0x62, 0x02, 0x55, 0x7b, 0x87}};
+
+inline constexpr GUID kIidIXAPO = {
+    0xa410b984, 0x9839, 0x4819, {0xa0, 0xbe, 0x28, 0x56, 0xae, 0x6b, 0x3a, 0xdb}};
+inline constexpr GUID kIidIXAPO27 = {
+    0xa90bc001, 0xe897, 0xe897, {0x55, 0xe4, 0x9e, 0x47, 0x00, 0x00, 0x00, 0x00}};
+inline constexpr GUID kIidIXAPOParameters = {
+    0x26d95c66, 0x80f2, 0x499a, {0xad, 0x54, 0x5a, 0xe7, 0xf0, 0x1c, 0x6d, 0x98}};
+inline constexpr GUID kIidIXAPO27Parameters = {
+    0xa90bc001, 0xe897, 0xe897, {0x55, 0xe4, 0x9e, 0x47, 0x00, 0x00, 0x00, 0x01}};
+inline constexpr GUID kIidDxcaXapoMarker = {
+    0x7d8a3201, 0x44c1, 0x4e99, {0x9a, 0x11, 0xde, 0xad, 0xc0, 0xde, 0x00, 0x01}};
+
+inline void copyWstrBounded(wchar_t* dst, size_t dstCap, const wchar_t* src) {
+  if (!dst || dstCap == 0u) {
+    return;
+  }
+  size_t i = 0u;
+  if (src) {
+    for (; i + 1u < dstCap && src[i] != L'\0'; ++i) {
+      dst[i] = src[i];
+    }
+  }
+  dst[i] = L'\0';
+}
+
+class DxcaXapoHost {
+ public:
+  virtual ~DxcaXapoHost() = default;
+  virtual void onXapoParametersChanged() = 0;
+};
+
+class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
+ public:
+  enum class Kind {
+    Reverb,
+    VolumeMeter,
+    FxReverb,
+    FxEq,
+    FxEcho,
+    FxMasteringLimiter,
+    Passthrough,
+  };
+
+  DxcaXapoObject(Kind kind, const GUID& clsid) : kind_(kind), clsid_(clsid) {
+    if (kind == Kind::Reverb) {
+      reverbParams_ = DxcaXAudio2FxReverbParams{};
+    } else if (kind == Kind::FxReverb) {
+      fxReverbParams_ = DxcaFxReverbSimpleParams{};
+    } else if (kind == Kind::FxEq) {
+      fxEqParams_ = DxcaFxEqParams{};
+    } else if (kind == Kind::FxEcho) {
+      fxEchoParams_ = DxcaFxEchoParams{};
+    } else if (kind == Kind::FxMasteringLimiter) {
+      fxLimiterParams_ = DxcaFxLimiterParams{};
+    }
+  }
+
+  Kind kind() const { return kind_; }
+  bool isUnixFxKind() const {
+    return kind_ == Kind::FxReverb || kind_ == Kind::FxEq ||
+           kind_ == Kind::FxEcho || kind_ == Kind::FxMasteringLimiter;
+  }
+  DxcaXAudio2FxReverbParams reverbParams() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return reverbParams_;
+  }
+  FxEffectEfxMapping fxToEfxMapping() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    switch (kind_) {
+      case Kind::FxReverb:
+        return fxReverbSimpleToEfx(fxReverbParams_);
+      case Kind::FxEq:
+        return fxEqParamsToEfx(fxEqParams_);
+      case Kind::FxEcho:
+        return fxEchoParamsToEfx(fxEchoParams_);
+      case Kind::FxMasteringLimiter:
+        return fxLimiterParamsToEfx(fxLimiterParams_);
+      default:
+        return FxEffectEfxMapping{};
+    }
+  }
+  void setOwnerEngine(DxcaXapoHost* host, uint32_t busId) {
+    std::lock_guard<std::mutex> lock(mu_);
+    ownerHost_ = host;
+    ownerBusId_ = busId;
+  }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+    if (!ppvObject) {
+      return E_POINTER;
+    }
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAPO) || IsEqualGUID(riid, kIidIXAPO27)) {
+      *ppvObject = static_cast<IXAPO*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidIXAPOParameters) || IsEqualGUID(riid, kIidIXAPO27Parameters)) {
+      *ppvObject = static_cast<IXAPOParameters*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidDxcaXapoMarker)) {
+      *ppvObject = this;
+      AddRef();
+      return S_OK;
+    }
+    *ppvObject = nullptr;
+    return E_NOINTERFACE;
+  }
+
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(refCount_.fetch_add(1, std::memory_order_relaxed) + 1);
+  }
+
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (next == 0) {
+      delete this;
+      return 0;
+    }
+    return static_cast<ULONG>(next);
+  }
+
+  HRESULT STDMETHODCALLTYPE GetRegistrationProperties(XAPO_REGISTRATION_PROPERTIES** props) override {
+    if (!props) {
+      return E_POINTER;
+    }
+    auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(CoTaskMemAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
+    if (!p) {
+      return E_OUTOFMEMORY;
+    }
+    std::memset(p, 0, sizeof(*p));
+    p->clsid = clsid_;
+    const wchar_t* friendly = L"dxca XAPO";
+    if (kind_ == Kind::Reverb) friendly = L"dxca AudioReverb";
+    else if (kind_ == Kind::FxReverb) friendly = L"dxca FXReverb";
+    else if (kind_ == Kind::FxEq) friendly = L"dxca FXEQ";
+    else if (kind_ == Kind::FxEcho) friendly = L"dxca FXEcho";
+    else if (kind_ == Kind::FxMasteringLimiter) friendly = L"dxca FXMasteringLimiter";
+    copyWstrBounded(p->FriendlyName, 256, friendly);
+    copyWstrBounded(p->CopyrightInfo, 256, L"LGPL-2.1-or-later Clean-Room dxca");
+    p->MajorVersion = 2;
+    p->MinorVersion = 9;
+    p->Flags = XAPO_FLAG_CHANNELS_MUST_MATCH | XAPO_FLAG_FRAMERATE_MUST_MATCH |
+               XAPO_FLAG_BITSPERSAMPLE_MUST_MATCH | XAPO_FLAG_INPLACE_SUPPORTED;
+    p->MinInputBufferCount = 1;
+    p->MaxInputBufferCount = 1;
+    p->MinOutputBufferCount = 1;
+    p->MaxOutputBufferCount = 1;
+    *props = p;
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE IsInputFormatSupported(
+      const WAVEFORMATEX*, const WAVEFORMATEX* inputFmt, WAVEFORMATEX**) override {
+    return inputFmt ? S_OK : E_POINTER;
+  }
+
+  HRESULT STDMETHODCALLTYPE IsOutputFormatSupported(
+      const WAVEFORMATEX*, const WAVEFORMATEX* outputFmt, WAVEFORMATEX**) override {
+    return outputFmt ? S_OK : E_POINTER;
+  }
+
+  HRESULT STDMETHODCALLTYPE Initialize(const void* data, UINT32 dataLen) override {
+    if (data && dataLen > 0u) {
+      SetParameters(data, dataLen);
+    }
+    return S_OK;
+  }
+
+  void STDMETHODCALLTYPE Reset() override {}
+
+  HRESULT STDMETHODCALLTYPE LockForProcess(
+      UINT32, const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*, UINT32, const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*) override {
+    return S_OK;
+  }
+
+  void STDMETHODCALLTYPE UnlockForProcess() override {}
+
+  void STDMETHODCALLTYPE Process(
+      UINT32,
+      const XAPO_PROCESS_BUFFER_PARAMETERS* inParams,
+      UINT32,
+      XAPO_PROCESS_BUFFER_PARAMETERS* outParams,
+      WINBOOL enabled) override {
+    if (kind_ == Kind::VolumeMeter && inParams && inParams->pBuffer && inParams->ValidFrameCount > 0u && enabled) {
+      const float* f = static_cast<const float*>(inParams->pBuffer);
+      float peak = 0.0f;
+      double sumSq = 0.0;
+      const uint32_t count = inParams->ValidFrameCount;
+      for (uint32_t i = 0u; i < count; ++i) {
+        const float v = std::fabs(f[i]);
+        peak = std::max(peak, v);
+        sumSq += static_cast<double>(v) * static_cast<double>(v);
+      }
+      std::lock_guard<std::mutex> lock(mu_);
+      lastPeak_ = peak;
+      lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(count)));
+    } else if (inParams && outParams && inParams->pBuffer && outParams->pBuffer &&
+               inParams->pBuffer != outParams->pBuffer && inParams->ValidFrameCount > 0u) {
+      std::memcpy(outParams->pBuffer, inParams->pBuffer, inParams->ValidFrameCount * sizeof(float));
+      outParams->ValidFrameCount = inParams->ValidFrameCount;
+      outParams->BufferFlags = inParams->BufferFlags;
+    }
+  }
+
+  UINT32 STDMETHODCALLTYPE CalcInputFrames(UINT32 outputFrames) override { return outputFrames; }
+  UINT32 STDMETHODCALLTYPE CalcOutputFrames(UINT32 inputFrames) override { return inputFrames; }
+
+  void STDMETHODCALLTYPE SetParameters(const void* params, UINT32 paramsLen) override {
+    if (!params || paramsLen == 0u) {
+      return;
+    }
+    DxcaXapoHost* host = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (kind_ == Kind::Reverb) {
+        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
+        std::memcpy(&reverbParams_, params, copyBytes);
+        host = ownerHost_;
+      } else if (kind_ == Kind::FxReverb) {
+        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxReverbSimpleParams));
+        std::memcpy(&fxReverbParams_, params, copyBytes);
+        host = ownerHost_;
+      } else if (kind_ == Kind::FxEq) {
+        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEqParams));
+        std::memcpy(&fxEqParams_, params, copyBytes);
+        host = ownerHost_;
+      } else if (kind_ == Kind::FxEcho) {
+        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEchoParams));
+        std::memcpy(&fxEchoParams_, params, copyBytes);
+        host = ownerHost_;
+      } else if (kind_ == Kind::FxMasteringLimiter) {
+        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxLimiterParams));
+        std::memcpy(&fxLimiterParams_, params, copyBytes);
+        host = ownerHost_;
+      }
+    }
+    if (host) {
+      host->onXapoParametersChanged();
+    }
+  }
+
+  void STDMETHODCALLTYPE GetParameters(void* params, UINT32 paramsLen) override {
+    if (!params || paramsLen == 0u) {
+      return;
+    }
+    std::lock_guard<std::mutex> lock(mu_);
+    if (kind_ == Kind::Reverb) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
+      std::memcpy(params, &reverbParams_, copyBytes);
+    } else if (kind_ == Kind::FxReverb) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxReverbSimpleParams));
+      std::memcpy(params, &fxReverbParams_, copyBytes);
+    } else if (kind_ == Kind::FxEq) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEqParams));
+      std::memcpy(params, &fxEqParams_, copyBytes);
+    } else if (kind_ == Kind::FxEcho) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEchoParams));
+      std::memcpy(params, &fxEchoParams_, copyBytes);
+    } else if (kind_ == Kind::FxMasteringLimiter) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxLimiterParams));
+      std::memcpy(params, &fxLimiterParams_, copyBytes);
+    } else {
+      std::memset(params, 0, paramsLen);
+      if (kind_ == Kind::VolumeMeter && paramsLen >= sizeof(float) * 2u) {
+        auto* f = static_cast<float*>(params);
+        f[0] = lastPeak_;
+        f[1] = lastRms_;
+      }
+    }
+  }
+
+ private:
+  ~DxcaXapoObject() = default;
+
+  Kind kind_;
+  GUID clsid_;
+  std::atomic<LONG> refCount_{1};
+  mutable std::mutex mu_;
+  DxcaXAudio2FxReverbParams reverbParams_{};
+  DxcaFxReverbSimpleParams fxReverbParams_{};
+  DxcaFxEqParams fxEqParams_{};
+  DxcaFxEchoParams fxEchoParams_{};
+  DxcaFxLimiterParams fxLimiterParams_{};
+  float lastPeak_ = 0.0f;
+  float lastRms_ = 0.0f;
+  DxcaXapoHost* ownerHost_ = nullptr;
+  uint32_t ownerBusId_ = 0u;
+};
+
+inline HRESULT createDxcaFxObject(
+    REFCLSID clsid, IUnknown** pEffect, const void* initDat, UINT32 initDataByteSize) {
+  if (!pEffect) {
+    return E_INVALIDARG;
+  }
+  DxcaXapoObject* obj = nullptr;
+  if (IsEqualGUID(clsid, kClsidFXReverb29) || IsEqualGUID(clsid, kClsidFXReverb27)) {
+    obj = new DxcaXapoObject(DxcaXapoObject::Kind::FxReverb, clsid);
+  } else if (IsEqualGUID(clsid, kClsidFXEq29) || IsEqualGUID(clsid, kClsidFXEq27)) {
+    obj = new DxcaXapoObject(DxcaXapoObject::Kind::FxEq, clsid);
+  } else if (IsEqualGUID(clsid, kClsidFXEcho29) || IsEqualGUID(clsid, kClsidFXEcho27)) {
+    obj = new DxcaXapoObject(DxcaXapoObject::Kind::FxEcho, clsid);
+  } else if (IsEqualGUID(clsid, kClsidFXLimiter29) || IsEqualGUID(clsid, kClsidFXLimiter27)) {
+    obj = new DxcaXapoObject(DxcaXapoObject::Kind::FxMasteringLimiter, clsid);
+  } else {
+    return REGDB_E_CLASSNOTREG;
+  }
+  if (initDat && initDataByteSize > 0u) {
+    obj->Initialize(initDat, initDataByteSize);
+  }
+  *pEffect = static_cast<IXAPO*>(obj);
+  return S_OK;
+}
+
+}  // namespace dxca::xaudio2

@@ -10,6 +10,8 @@
 #include <span>
 #include <vector>
 
+#include "dxca/shared_planes.h"
+
 namespace dxca::xaudio2 {
 
 inline constexpr uint16_t kWaveFormatPcm = 0x0001u;
@@ -846,5 +848,131 @@ class XAudio2QueueShadow {
   uint32_t totalBytesPerFrame_ = 4u;
   uint32_t processedBeforeQueueReset_ = 0u;
 };
+
+// Binary-compatible POD mirrors of Windows XAPOFX parameter structs (natural 4-byte alignment).
+struct DxcaFxEqParams {
+  float frequencyCenter0 = 100.0f;
+  float gain0 = 1.0f;
+  float bandwidth0 = 1.0f;
+  float frequencyCenter1 = 800.0f;
+  float gain1 = 1.0f;
+  float bandwidth1 = 1.0f;
+  float frequencyCenter2 = 2000.0f;
+  float gain2 = 1.0f;
+  float bandwidth2 = 1.0f;
+  float frequencyCenter3 = 10000.0f;
+  float gain3 = 1.0f;
+  float bandwidth3 = 1.0f;
+};
+static_assert(sizeof(DxcaFxEqParams) == 48u);
+
+struct DxcaFxEchoParams {
+  float wetDryMix = 0.5f;
+  float feedback = 0.5f;
+  float delay = 500.0f;
+};
+static_assert(sizeof(DxcaFxEchoParams) == 12u);
+
+struct DxcaFxLimiterParams {
+  uint32_t release = 6u;
+  uint32_t loudness = 1000u;
+};
+static_assert(sizeof(DxcaFxLimiterParams) == 8u);
+
+struct DxcaFxReverbSimpleParams {
+  float diffusion = 0.9f;
+  float roomSize = 0.6f;
+};
+static_assert(sizeof(DxcaFxReverbSimpleParams) == 8u);
+
+struct FxEffectEfxMapping {
+  DxcaCmdEfxEffectPayload effect{};
+  float wetGain = 1.0f;
+};
+
+inline float clampFiniteOr(float v, float lo, float hi, float fallback) {
+  return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+}
+
+inline FxEffectEfxMapping fxEqParamsToEfx(const DxcaFxEqParams& in) {
+  FxEffectEfxMapping out{};
+  out.effect.effectType = DXCA_EFX_EFFECT_EQUALIZER;
+  // Equalizer bands: Band0 -> low shelf, Band1 -> mid1 peak, Band2 -> mid2 peak, Band3 -> high shelf.
+  out.effect.reflectionsDelay = clampFiniteOr(in.frequencyCenter0, 50.0f, 800.0f, 100.0f);
+  out.effect.gainLf = clampFiniteOr(in.gain0, 0.126f, 7.943f, 1.0f);
+
+  out.effect.decayTime = clampFiniteOr(in.frequencyCenter1, 200.0f, 3000.0f, 800.0f);
+  out.effect.gain = clampFiniteOr(in.gain1, 0.126f, 7.943f, 1.0f);
+  out.effect.density = clampFiniteOr(in.bandwidth1, 0.1f, 1.0f, 1.0f);
+
+  out.effect.lateReverbDelay = clampFiniteOr(in.frequencyCenter2, 1000.0f, 8000.0f, 2000.0f);
+  out.effect.lateReverbGain = clampFiniteOr(in.gain2, 0.126f, 7.943f, 1.0f);
+  out.effect.diffusion = clampFiniteOr(in.bandwidth2, 0.1f, 1.0f, 1.0f);
+
+  out.effect.airAbsorptionGainHf = clampFiniteOr(in.frequencyCenter3, 4000.0f, 16000.0f, 10000.0f);
+  out.effect.gainHf = clampFiniteOr(in.gain3, 0.126f, 7.943f, 1.0f);
+  out.wetGain = 1.0f;
+  return out;
+}
+
+inline FxEffectEfxMapping fxEchoParamsToEfx(const DxcaFxEchoParams& in) {
+  FxEffectEfxMapping out{};
+  out.effect.effectType = DXCA_EFX_EFFECT_ECHO;
+  const float totalDelaySec = clampFiniteOr(in.delay, 1.0f, 2000.0f, 500.0f) * 0.001f;
+  out.effect.reflectionsDelay = std::min(totalDelaySec, 0.25f);
+  out.effect.lateReverbDelay = std::clamp(totalDelaySec - out.effect.reflectionsDelay, 0.0f, 0.35f);
+  out.effect.reflectionsGain = clampFiniteOr(in.feedback, 0.0f, 0.98f, 0.5f);
+  out.effect.decayHfRatio = 0.15f;
+  out.effect.diffusion = 0.15f;
+  out.wetGain = clampFiniteOr(in.wetDryMix, 0.0f, 1.0f, 0.5f);
+  return out;
+}
+
+inline FxEffectEfxMapping fxLimiterParamsToEfx(const DxcaFxLimiterParams& in) {
+  FxEffectEfxMapping out{};
+  out.effect.effectType = DXCA_EFX_EFFECT_COMPRESSOR;
+  out.effect.decayHfLimit = 1u;
+  out.effect.reflectionsDelay = 0.001f;
+  const uint32_t relMs = std::clamp(in.release, 1u, 20u);
+  out.effect.lateReverbDelay = std::clamp(static_cast<float>(relMs) * 0.001f, 0.01f, 0.2f);
+  const float loudNorm = static_cast<float>(std::clamp(in.loudness, 1u, 1800u)) / 1800.0f;
+  out.effect.density = -std::clamp(loudNorm * 24.0f, 0.5f, 24.0f);
+  out.effect.diffusion = 20.0f;
+  out.effect.gain = std::clamp(1.0f + loudNorm * 0.5f, 1.0f, 1.5f);
+  out.wetGain = 1.0f;
+  return out;
+}
+
+inline FxEffectEfxMapping fxReverbSimpleToEfx(const DxcaFxReverbSimpleParams& in) {
+  DxcaXAudio2FxReverbParams p{};
+  const float diff = clampFiniteOr(in.diffusion, 0.0f, 1.0f, 0.9f);
+  const float room = clampFiniteOr(in.roomSize, 0.0001f, 1.0f, 0.6f);
+  const uint8_t diffVal = static_cast<uint8_t>(std::clamp(std::lround(diff * 15.0f), 0l, 15l));
+  p.earlyDiffusion = diffVal;
+  p.lateDiffusion = diffVal;
+  p.density = std::clamp(room * 100.0f, 0.01f, 100.0f);
+  p.roomSize = p.density;
+  p.decayTime = std::clamp(0.3f + room * 2.7f, 0.1f, 20.0f);
+  p.wetDryMix = std::clamp(40.0f + diff * 40.0f, 0.0f, 100.0f);
+  const EfxReverbScalarParams r = reverbParamsToEfx(p);
+  FxEffectEfxMapping out{};
+  out.effect.effectType = DXCA_EFX_EFFECT_REVERB;
+  out.effect.density = r.density;
+  out.effect.diffusion = r.diffusion;
+  out.effect.gain = r.gain;
+  out.effect.gainHf = r.gainHf;
+  out.effect.gainLf = 1.0f;
+  out.effect.decayTime = r.decayTime;
+  out.effect.decayHfRatio = r.decayHfRatio;
+  out.effect.reflectionsGain = r.reflectionsGain;
+  out.effect.reflectionsDelay = r.reflectionsDelay;
+  out.effect.lateReverbGain = r.lateReverbGain;
+  out.effect.lateReverbDelay = r.lateReverbDelay;
+  out.effect.airAbsorptionGainHf = 0.994f;
+  out.effect.roomRolloffFactor = 0.0f;
+  out.effect.decayHfLimit = 1u;
+  out.wetGain = r.wetGain;
+  return out;
+}
 
 }  // namespace dxca::xaudio2

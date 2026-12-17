@@ -3,6 +3,7 @@
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -190,6 +191,99 @@ inline void computeStereoGainPan(const float* chVols,
     outPan = 0.0f;
   } else {
     outPan = std::clamp((r - l) / lrMax, -1.0f, 1.0f);
+  }
+}
+
+inline constexpr float kEndpointMinDb = -65.25f;
+inline constexpr float kEndpointMaxDb = 0.0f;
+inline constexpr float kEndpointStepDb = 1.0f;
+inline constexpr uint32_t kEndpointStepCount = 65u;
+inline constexpr uint32_t kAudClntStreamFlagsLoopback = 0x00020000u;
+
+inline float scalarToDb(float scalar) noexcept {
+  const float s = std::clamp(scalar, 0.0f, 1.0f);
+  if (s <= 0.0f) {
+    return kEndpointMinDb;
+  }
+  if (s >= 1.0f) {
+    return kEndpointMaxDb;
+  }
+  return kEndpointMinDb * (1.0f - std::pow(s, 0.25f));
+}
+
+inline float dbToScalar(float db) noexcept {
+  const float clamped = std::clamp(db, kEndpointMinDb, kEndpointMaxDb);
+  if (clamped <= kEndpointMinDb) {
+    return 0.0f;
+  }
+  if (clamped >= kEndpointMaxDb) {
+    return 1.0f;
+  }
+  const float t = std::clamp(1.0f - (clamped / kEndpointMinDb), 0.0f, 1.0f);
+  return std::clamp(t * t * t * t, 0.0f, 1.0f);
+}
+
+inline float volumeStepToScalar(uint32_t step, uint32_t stepCount) noexcept {
+  if (stepCount <= 1u) {
+    return 1.0f;
+  }
+  const uint32_t clamped = std::min(step, stepCount - 1u);
+  return static_cast<float>(clamped) / static_cast<float>(stepCount - 1u);
+}
+
+inline uint32_t scalarToVolumeStep(float scalar, uint32_t stepCount) noexcept {
+  if (stepCount <= 1u) {
+    return 0u;
+  }
+  const float s = std::clamp(scalar, 0.0f, 1.0f);
+  const long idx = std::lround(s * static_cast<float>(stepCount - 1u));
+  return static_cast<uint32_t>(std::clamp<long>(idx, 0L, static_cast<long>(stepCount - 1u)));
+}
+
+inline bool isValidLoopbackRequest(bool isRenderEndpoint, uint32_t streamFlags) noexcept {
+  return isRenderEndpoint && (streamFlags & kAudClntStreamFlagsLoopback) != 0u;
+}
+
+inline float computeSampleRatePitchRatio(float targetRate, uint32_t baseRate) noexcept {
+  if (targetRate < 100.0f || targetRate > 200000.0f || baseRate == 0u) {
+    return 0.0f;
+  }
+  return std::clamp(targetRate / static_cast<float>(baseRate), 0.0625f, 16.0f);
+}
+
+inline void spatialObjectTypeToPosition(uint32_t objTypeMask,
+                                        float& outX,
+                                        float& outY,
+                                        float& outZ) noexcept {
+  // AudioObjectType bit masks mapped to canonical right-handed OpenAL/WASAPI speaker directions.
+  switch (objTypeMask) {
+    case 0x2u:     // FrontLeft
+      outX = -0.7071f; outY = 0.0f; outZ = -0.7071f; return;
+    case 0x4u:     // FrontRight
+      outX = 0.7071f; outY = 0.0f; outZ = -0.7071f; return;
+    case 0x8u:     // FrontCenter
+    case 0x10u:    // LowFrequency
+      outX = 0.0f; outY = 0.0f; outZ = -1.0f; return;
+    case 0x20u:    // SideLeft
+      outX = -1.0f; outY = 0.0f; outZ = 0.0f; return;
+    case 0x40u:    // SideRight
+      outX = 1.0f; outY = 0.0f; outZ = 0.0f; return;
+    case 0x80u:    // BackLeft
+      outX = -0.7071f; outY = 0.0f; outZ = 0.7071f; return;
+    case 0x100u:   // BackRight
+      outX = 0.7071f; outY = 0.0f; outZ = 0.7071f; return;
+    case 0x200u:   // TopFrontLeft
+      outX = -0.577f; outY = 0.577f; outZ = -0.577f; return;
+    case 0x400u:   // TopFrontRight
+      outX = 0.577f; outY = 0.577f; outZ = -0.577f; return;
+    case 0x800u:   // TopBackLeft
+      outX = -0.577f; outY = 0.577f; outZ = 0.577f; return;
+    case 0x1000u:  // TopBackRight
+      outX = 0.577f; outY = 0.577f; outZ = 0.577f; return;
+    case 0x20000u: // BackCenter
+      outX = 0.0f; outY = 0.0f; outZ = 1.0f; return;
+    default:
+      outX = 0.0f; outY = 0.0f; outZ = -1.0f; return;
   }
 }
 

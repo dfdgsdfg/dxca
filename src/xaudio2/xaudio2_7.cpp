@@ -71,6 +71,11 @@ struct XAUDIO27_BUFFER {
   void* pContext;
 };
 
+struct XAUDIO27_BUFFER_WMA {
+  const UINT32* pDecodedPacketCumulativeBytes;
+  UINT32 PacketCount;
+};
+
 struct XAUDIO27_VOICE_STATE {
   void* pCurrentBufferContext;
   UINT32 BuffersQueued;
@@ -418,8 +423,16 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
 
   HRESULT STDMETHODCALLTYPE Start(UINT32, UINT32) override { return core_.start(); }
   HRESULT STDMETHODCALLTYPE Stop(UINT32 flags, UINT32) override { return core_.stop(flags); }
-  HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const XAUDIO27_BUFFER* b, const void*) override {
+  HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const XAUDIO27_BUFFER* b, const void* pBufferWMA) override {
     if (!b) return E_INVALIDARG;
+    XwmaBufferMeta wmaMeta{};
+    const XwmaBufferMeta* wmaPtr = nullptr;
+    if (pBufferWMA) {
+      const auto* rawWma = static_cast<const XAUDIO27_BUFFER_WMA*>(pBufferWMA);
+      wmaMeta.decodedPacketCumulativeBytes = rawWma->pDecodedPacketCumulativeBytes;
+      wmaMeta.packetCount = rawWma->PacketCount;
+      wmaPtr = &wmaMeta;
+    }
     return core_.submitBuffer(
         b->Flags,
         b->AudioBytes,
@@ -429,7 +442,8 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
         b->LoopBegin,
         b->LoopLength,
         b->LoopCount,
-        b->pContext);
+        b->pContext,
+        wmaPtr);
   }
   HRESULT STDMETHODCALLTYPE FlushSourceBuffers() override { return core_.flushBuffers(); }
   HRESULT STDMETHODCALLTYPE Discontinuity() override { return core_.discontinuity(); }
@@ -849,13 +863,34 @@ void formatGuidBracesW(const GUID& g, wchar_t* out, size_t cap) {
   out[cap - 1u] = L'\0';
 }
 
+#ifndef DXCA_XAUDIO2_MINOR_VER
+#define DXCA_XAUDIO2_MINOR_VER 7
+#endif
+
+constexpr GUID selectVersionedXAudio2Clsid() noexcept {
+  switch (DXCA_XAUDIO2_MINOR_VER) {
+    case 0: return {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xaau}};
+    case 1: return {0xe21a7345u, 0xeb21u, 0x468eu, {0xbeu, 0x50u, 0x80u, 0x4du, 0xb9u, 0x7cu, 0xf7u, 0x08u}};
+    case 2: return {0xb802058au, 0x464au, 0x42dbu, {0xbcu, 0x10u, 0xb6u, 0x50u, 0xd6u, 0xf2u, 0x58u, 0x6au}};
+    case 3: return {0x4c5e637au, 0x16c7u, 0x4de3u, {0x9cu, 0x46u, 0x5eu, 0xd2u, 0x21u, 0x81u, 0x96u, 0x2du}};
+    case 4: return {0x03219e78u, 0x5bc3u, 0x44d1u, {0xb9u, 0x2eu, 0xf6u, 0x3du, 0x89u, 0xccu, 0x65u, 0x26u}};
+    case 5: return {0x4c9b6ddeu, 0x6809u, 0x46e6u, {0xa2u, 0x78u, 0x9bu, 0x6au, 0x97u, 0x58u, 0x86u, 0x70u}};
+    case 6: return {0x3eda9b49u, 0x2085u, 0x498bu, {0x9bu, 0xb2u, 0x39u, 0xa6u, 0x77u, 0x84u, 0x93u, 0xdeu}};
+    case 7:
+    default:
+      return kClsidXAudio2_27;
+  }
+}
+
+constexpr GUID kClsidXAudio2_Active = selectVersionedXAudio2Clsid();
+
 struct Xa7ComEntry {
   const GUID* clsid;
   const wchar_t* label;
 };
 
 constexpr Xa7ComEntry kComEntries[] = {
-    {&kClsidXAudio2_27, L"XAudio2"},
+    {&kClsidXAudio2_Active, L"XAudio2"},
     {&kClsidXAudio2Debug_27, L"XAudio2Debug"},
     {&kClsidAudioReverb_27, L"AudioReverb"},
     {&kClsidAudioVolumeMeter_27, L"AudioVolumeMeter"},
@@ -900,7 +935,8 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
   if (!ppv) return E_POINTER;
   *ppv = nullptr;
   CoclassKind kind = CoclassKind::XAudio2;
-  if (IsEqualGUID(rclsid, kClsidXAudio2_27) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27)) {
+  if (IsEqualGUID(rclsid, kClsidXAudio2_Active) || IsEqualGUID(rclsid, kClsidXAudio2_27) ||
+      IsEqualGUID(rclsid, kClsidXAudio2Debug_27)) {
     kind = CoclassKind::XAudio2;
   } else if (IsEqualGUID(rclsid, kClsidAudioReverb_27)) {
     kind = CoclassKind::AudioReverb;

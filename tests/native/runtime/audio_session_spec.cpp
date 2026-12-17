@@ -468,5 +468,78 @@ int main() {
     }
   }
 
+  // 11. WASAPI render-tap loopback capture (non-zero tone routed into SharedCaptureRing).
+  {
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memset(capHdr, 0, sizeof(*capHdr));
+    std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+    std::fill(captureRingMem.begin() + sizeof(*capHdr), captureRingMem.end(), 0u);
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+    capHdr->magic = DXCA_CAPTURE_RING_MAGIC;
+    capHdr->capacityBytes = kCaptureCap;
+
+    DxcaSessionCreateDesc lbDesc = desc;
+    lbDesc.tapWavPathUtf8[0] = '\0';
+    auto lbSess = dxca::runtime::AudioSession::create(
+        lbDesc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), true,
+        captureRingMem.data());
+    if (!check(lbSess != nullptr, "loopback AudioSession::create failed")) {
+      return 1;
+    }
+
+    // Stage a constant +16000 PCM mono slab at poolOffset 0.
+    constexpr uint32_t kToneFrames = 1024u;
+    auto* tone = reinterpret_cast<int16_t*>(pcmPool.data());
+    std::fill_n(tone, kToneFrames, int16_t{16000});
+
+    uint32_t seq = 1u;
+    DxcaCmdBufferDataPayload bd{1u, DXCA_FMT_MONO16, 48000u, 0u, kToneFrames * 2u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DATA, 0u, seq++, &bd, sizeof(bd));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, seq++, nullptr, 0u);
+    DxcaCmdVoiceBufferPayload vb{1u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_BUFFER, 1u, seq++, &vb, sizeof(vb));
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.gain = 1.0f;
+    vp.pitch = 1.0f;
+    vp.looping = 1u;
+    vp.sourceRelative = 1u;
+    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
+                   DXCA_VPARAM_SOURCE_REL;
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_PARAMS, 1u, seq++, &vp, sizeof(vp));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, seq++, nullptr, 0u);
+
+    DxcaCmdCaptureControlPayload capCfg{DXCA_CAPTURE_ACT_CONFIGURE, 48000u, 2u, DXCA_FMT_STEREO16};
+    emitPacket(hdr, ringData, DXCA_CMD_CAPTURE_CONTROL, 0u, seq++, &capCfg, sizeof(capCfg));
+    DxcaCmdCaptureControlPayload capLb{DXCA_CAPTURE_ACT_START_LOOPBACK, 0u, 0u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_CAPTURE_CONTROL, 0u, seq++, &capLb, sizeof(capLb));
+
+    lbSess->stepControlOnce();
+    std::vector<float> lbRenderOut(256u * 2u, 0.0f);
+    lbSess->stepRenderBlock(lbRenderOut.data(), 256u, 48000u);
+    lbSess->stepControlOnce();
+
+    const uint64_t written = __atomic_load_n(&capHdr->writeByteOffset, __ATOMIC_ACQUIRE);
+    const auto* capS16 = reinterpret_cast<const int16_t*>(captureRingMem.data() + sizeof(*capHdr));
+    bool nonZeroCap = false;
+    const uint32_t checkSamples = static_cast<uint32_t>(
+        std::min<uint64_t>(written / sizeof(int16_t), kCaptureCap / sizeof(int16_t)));
+    for (uint32_t i = 0u; i < checkSamples; ++i) {
+      if (capS16[i] != 0) {
+        nonZeroCap = true;
+        break;
+      }
+    }
+    if (!check(written >= 256u * 4u && nonZeroCap,
+               "loopback render-tap did not write non-zero PCM into SharedCaptureRing")) {
+      return 1;
+    }
+
+    DxcaCmdCaptureControlPayload capStop{DXCA_CAPTURE_ACT_STOP, 0u, 0u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_CAPTURE_CONTROL, 0u, seq++, &capStop, sizeof(capStop));
+    lbSess->stepControlOnce();
+  }
+
   return 0;
 }
