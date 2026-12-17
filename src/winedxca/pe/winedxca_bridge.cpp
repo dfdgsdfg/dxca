@@ -644,6 +644,18 @@ int32_t winedxca_midi_command(uint32_t action,
   return 1;
 }
 
+int32_t winedxca_set_thread_qos(uint32_t qosClass, int32_t relativePriority, uint32_t periodUs) {
+  if (!gState.bridgeReady) {
+    return 0;
+  }
+  DxcaArgsSetThreadQos args{};
+  args.desc.qosClass = qosClass;
+  args.desc.relativePriority = relativePriority;
+  args.desc.periodUs = periodUs;
+  const NTSTATUS status = callUnix(DXCA_OP_SET_THREAD_QOS, &args);
+  return (status == DXCA_STATUS_SUCCESS && args.result == 0) ? 1 : 0;
+}
+
 }  // extern "C"
 
 extern "C" uint8_t* winedxca_pcm_pool_base(void) {

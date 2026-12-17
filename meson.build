@@ -357,6 +357,7 @@ if host_machine.system() == 'darwin'
   endif
 elif host_machine.system() == 'windows'
   subdir('src/winedxca/pe')
+  subdir('src/avrt')
   subdir('src/openal')
   subdir('src/dsound')
   subdir('src/wasapi')

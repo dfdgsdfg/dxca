@@ -194,6 +194,21 @@ test(
   suite: ['xaudio2', 'cpu'],
 )
 
+avrt_policy_exe = executable(
+  'dxca-avrt-policy-spec',
+  files('avrt/avrt_policy_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-avrt-policy-spec',
+  avrt_policy_exe,
+  suite: ['avrt', 'cpu'],
+)
+
 config_parser_exe = executable(
   'dxca-config-parser-spec',
   files('config/config_parser_spec.cpp'),

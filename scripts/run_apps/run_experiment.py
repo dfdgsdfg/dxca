@@ -211,7 +211,7 @@ def build_wine_env(
         env.pop(key, None)
 
     if leg == "dxca":
-        dlls = ["openal32", "dsound", "dsdmo"]
+        dlls = ["avrt", "openal32", "dsound", "dsdmo"]
         if app.get("stage_mmdevapi"):
             dlls.append("mmdevapi")
         if app.get("stage_xaudio2"):

@@ -56,6 +56,19 @@ evidence = ["tests/native/xaudio2/xaudio2_core_spec.cpp"]
 next = ["Qualify against real Windows XAudio2 2.7/2.9 games."]
 
 [[harness]]
+id = "native-avrt"
+name = "Native avrt.dll MMCSS task-to-macOS-QoS mapping and monotonic priority tests"
+path = "tests/native/avrt"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-BRG-1.2", "R-WASAPI-2.2"]
+meson_targets = ["dxca-avrt-policy-spec"]
+evidence = ["tests/native/avrt/avrt_policy_spec.cpp"]
+next = ["Verify live MMCSS game threads under wild Rosetta/ARM64EC sessions."]
+
+[[harness]]
 id = "native-config"
 name = "Native dxca.conf INI parser, per-app profile precedence, and value clamping tests"
 path = "tests/native/config"

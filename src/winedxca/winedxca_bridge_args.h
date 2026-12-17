@@ -74,6 +74,12 @@ typedef struct DxcaArgsMidiCommand {
   uint32_t reserved;
 } DxcaArgsMidiCommand;
 
+typedef struct DxcaArgsSetThreadQos {
+  DxcaThreadQosDesc desc;
+  DxcaResult result;
+  uint32_t reserved;
+} DxcaArgsSetThreadQos;
+
 #ifdef __cplusplus
 }
 #endif

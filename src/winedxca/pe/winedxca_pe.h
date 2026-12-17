@@ -47,6 +47,7 @@ int32_t winedxca_midi_command(uint32_t action,
                               const void* data,
                               uint32_t dataBytes,
                               uint32_t* outValue);
+int32_t winedxca_set_thread_qos(uint32_t qosClass, int32_t relativePriority, uint32_t periodUs);
 
 #ifdef __cplusplus
 }

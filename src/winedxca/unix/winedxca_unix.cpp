@@ -9,12 +9,20 @@
 #include "dxca_bridge_ops.generated.h"
 #include "winedxca_bridge_args.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+#include <pthread/qos.h>
+#endif
 
 namespace {
 
@@ -281,6 +289,62 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
   return DXCA_STATUS_SUCCESS;
 }
 
+NTSTATUS unixSetThreadQos(void* rawArgs) {
+  auto* args = static_cast<DxcaArgsSetThreadQos*>(rawArgs);
+  if (!args) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+#ifdef __APPLE__
+  qos_class_t qos = QOS_CLASS_DEFAULT;
+  switch (args->desc.qosClass) {
+    case DXCA_THREAD_QOS_UTILITY:
+      qos = QOS_CLASS_UTILITY;
+      break;
+    case DXCA_THREAD_QOS_USER_INITIATED:
+      qos = QOS_CLASS_USER_INITIATED;
+      break;
+    case DXCA_THREAD_QOS_USER_INTERACTIVE:
+    case DXCA_THREAD_QOS_REALTIME_AUDIO:
+      qos = QOS_CLASS_USER_INTERACTIVE;
+      break;
+    case DXCA_THREAD_QOS_DEFAULT:
+    default:
+      qos = QOS_CLASS_DEFAULT;
+      break;
+  }
+  const int relPrio = std::clamp<int>(args->desc.relativePriority, -15, 0);
+  const mach_port_t selfPort = mach_thread_self();
+  if (selfPort != MACH_PORT_NULL) {
+    if (args->desc.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO && args->desc.periodUs > 0u) {
+      mach_timebase_info_data_t tb{};
+      if (mach_timebase_info(&tb) == KERN_SUCCESS && tb.numer > 0u) {
+        const uint32_t periodUs = std::clamp<uint32_t>(args->desc.periodUs, 1000u, 50000u);
+        const uint64_t periodNs = static_cast<uint64_t>(periodUs) * 1000ull;
+        const uint32_t periodTicks =
+            static_cast<uint32_t>(std::max<uint64_t>(1ull, (periodNs * tb.denom) / tb.numer));
+        thread_time_constraint_policy_data_t rtPolicy{};
+        rtPolicy.period = periodTicks;
+        rtPolicy.computation = std::max<uint32_t>(1u, periodTicks / 4u);
+        rtPolicy.constraint = std::max<uint32_t>(1u, periodTicks / 2u);
+        rtPolicy.preemptible = 1;
+        (void)thread_policy_set(selfPort, THREAD_TIME_CONSTRAINT_POLICY,
+                                reinterpret_cast<thread_policy_t>(&rtPolicy),
+                                THREAD_TIME_CONSTRAINT_POLICY_COUNT);
+      }
+    } else {
+      thread_standard_policy_data_t stdPolicy{};
+      (void)thread_policy_set(selfPort, THREAD_STANDARD_POLICY,
+                              reinterpret_cast<thread_policy_t>(&stdPolicy),
+                              THREAD_STANDARD_POLICY_COUNT);
+    }
+    mach_port_deallocate(mach_task_self(), selfPort);
+  }
+  (void)pthread_set_qos_class_self_np(qos, relPrio);
+#endif
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
 }  // namespace
 
 static_assert(DXCA_OP_HANDSHAKE == 0u);
@@ -293,7 +357,8 @@ static_assert(DXCA_OP_DEVICE_ENUMERATE == 6u);
 static_assert(DXCA_OP_BUFFER_UPLOAD_SYNC == 7u);
 static_assert(DXCA_OP_SESSION_GET_METRICS == 8u);
 static_assert(DXCA_OP_MIDI_COMMAND == 9u);
-static_assert(DXCA_BRIDGE_OP_COUNT == 10u);
+static_assert(DXCA_OP_SET_THREAD_QOS == 10u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 11u);
 
 extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
     &unixHandshake,
@@ -306,6 +371,7 @@ extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
     &unixBufferUploadSync,
     &unixSessionGetMetrics,
     &unixMidiCommand,
+    &unixSetThreadQos,
 };
 
 extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] = {
@@ -319,6 +385,7 @@ extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] 
     &unixBufferUploadSync,
     &unixSessionGetMetrics,
     &unixMidiCommand,
+    &unixSetThreadQos,
 };
 
 static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) ==

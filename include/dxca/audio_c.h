@@ -86,6 +86,21 @@ typedef struct DxcaMidiCommandDesc {
   uint32_t outValue;
 } DxcaMidiCommandDesc;
 
+enum DxcaThreadQosClass {
+  DXCA_THREAD_QOS_DEFAULT = 0u,
+  DXCA_THREAD_QOS_UTILITY = 1u,
+  DXCA_THREAD_QOS_USER_INITIATED = 2u,
+  DXCA_THREAD_QOS_USER_INTERACTIVE = 3u,
+  DXCA_THREAD_QOS_REALTIME_AUDIO = 4u,
+};
+
+typedef struct DxcaThreadQosDesc {
+  uint32_t qosClass;
+  int32_t relativePriority;
+  uint32_t periodUs;
+  uint32_t reserved;
+} DxcaThreadQosDesc;
+
 DxcaResult dxcac_handshake(const DxcaHandshakeInfo* clientInfo, DxcaHandshakeInfo* outServerInfo);
 DxcaResult dxcac_session_create(const DxcaSessionCreateDesc* desc, DxcaSessionHandle* outSession);
 DxcaResult dxcac_session_destroy(DxcaSessionHandle session);
@@ -96,6 +111,7 @@ DxcaResult dxcac_device_enumerate(uint32_t isCapture, uint32_t index, DxcaDevice
 DxcaResult dxcac_buffer_upload_sync(const DxcaBufferUploadDesc* desc);
 DxcaResult dxcac_session_get_metrics(DxcaSessionMetricsDesc* inOutMetrics);
 DxcaResult dxcac_midi_command(DxcaMidiCommandDesc* inOutCmd);
+DxcaResult dxcac_set_thread_qos(const DxcaThreadQosDesc* desc);
 
 #ifdef __cplusplus
 }
