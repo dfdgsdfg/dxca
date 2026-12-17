@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -29,7 +30,7 @@ int main() {
   mixer->reset();
   std::array<DxcaSharedCursorSlot, 8> cursors{};
 
-  // 1. Offline PCM oracle verification on mono 1500 Hz sine wave.
+  // 1. Offline PCM oracle verification on mono 1500 Hz sine wave inside RT alloc guard.
   const auto sine = dxca::test::generateSine(kFrames, kFreqHz, kSampleRate, 0.5f);
   {
     dxca::dsp::RtCommand cmd{};
@@ -147,7 +148,7 @@ int main() {
     return 1;
   }
 
-  // 3. Streaming queue check: 4 buffers of 256 frames each, rendered across 5 blocks of 256 frames.
+  // 3. Streaming queue check: 4 buffers of 256 frames each, rendered across 5 blocks.
   mixer->reset();
   cursors = {};
   const auto chunkSine = dxca::test::generateSine(256u, 1500.0, kSampleRate, 0.25f);
@@ -178,7 +179,6 @@ int main() {
     cmd.sequenceId = 2u;
     mixer->tryPushCommand(cmd);
   }
-
   std::vector<float> block(256u * 2u, 0.0f);
   for (uint32_t step = 0u; step < 5u; ++step) {
     mixer->renderBlock(block.data(), 256u, kSampleRate, cursors.data(),
@@ -189,6 +189,486 @@ int main() {
   }
   if (!check(cursors[3].voiceState == DXCA_VOICE_STOPPED, "expected stopped state after drain")) {
     return 1;
+  }
+
+  // 4. Decoder coverage: uint8, int24, int32, 5.1/7.1 downmix <= 1.0 peak, NaN sanitization.
+  {
+    uint32_t outCh = 0u;
+    uint32_t outFrames = 0u;
+    uint32_t outBpf = 0u;
+    const uint8_t pcm8[4] = {0u, 128u, 255u, 128u};
+    float decoded8[4] = {};
+    if (!check(dxca::dsp::computeDecodedLayout(DXCA_FMT_MONO8, sizeof(pcm8), &outCh, &outFrames,
+                                               &outBpf) &&
+                   outCh == 1u && outFrames == 4u &&
+                   dxca::dsp::decodePcmToFloat(pcm8, sizeof(pcm8), DXCA_FMT_MONO8, decoded8, 4u) &&
+                   std::fabs(decoded8[1]) < 1e-6f && decoded8[0] < -0.99f && decoded8[2] > 0.98f,
+               "uint8 decode check failed")) {
+      return 1;
+    }
+
+    // 24-bit signed little-endian: +0x7FFFFF (~+1.0) and -0x800000 (-1.0)
+    const uint8_t pcm24[6] = {0xffu, 0xffu, 0x7fu, 0x00u, 0x00u, 0x80u};
+    float decoded24[2] = {};
+    if (!check(dxca::dsp::decodePcmToFloat(pcm24, sizeof(pcm24), DXCA_FMT_MONO24, decoded24, 2u) &&
+                   decoded24[0] > 0.999f && decoded24[1] <= -0.999f,
+               "int24 decode check failed")) {
+      return 1;
+    }
+
+    // 32-bit signed int
+    const int32_t pcm32[2] = {1073741824, -1073741824};
+    float decoded32[2] = {};
+    if (!check(dxca::dsp::decodePcmToFloat(pcm32, sizeof(pcm32), DXCA_FMT_MONO32, decoded32, 2u) &&
+                   std::fabs(decoded32[0] - 0.5f) < 1e-5f &&
+                   std::fabs(decoded32[1] + 0.5f) < 1e-5f,
+               "int32 decode check failed")) {
+      return 1;
+    }
+
+    // 7.1 full-scale float32 downmix must stay <= 1.0f peak.
+    const std::array<float, 8> ch71 = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    float decoded71[2] = {};
+    if (!check(dxca::dsp::decodePcmToFloat(ch71.data(), sizeof(ch71), DXCA_FMT_71CHN_F32,
+                                           decoded71, 2u) &&
+                   decoded71[0] > 0.5f && decoded71[0] <= 1.0001f &&
+                   decoded71[1] <= 1.0001f,
+               "7.1 downmix normalization check failed")) {
+      return 1;
+    }
+
+    // NaN / Inf sanitization.
+    const float badF32[2] = {std::numeric_limits<float>::quiet_NaN(),
+                             std::numeric_limits<float>::infinity()};
+    float sanitized[2] = {1.0f, 1.0f};
+    if (!check(dxca::dsp::decodePcmToFloat(badF32, sizeof(badF32), DXCA_FMT_MONO_F32, sanitized,
+                                           2u) &&
+                   sanitized[0] == 0.0f && sanitized[1] == 0.0f,
+               "NaN/Inf sanitization failed")) {
+      return 1;
+    }
+  }
+
+  // 5. Linear, cubic, and windowed sinc resampler continuity & SNR checks (1000 Hz -> 48k).
+  const auto resampSrc = dxca::test::generateSine(2048u, 1000.0, 24000u, 0.5f);
+  for (uint32_t mode : {DXCA_RESAMPLER_LINEAR, DXCA_RESAMPLER_CUBIC, DXCA_RESAMPLER_SINC}) {
+    mixer->reset();
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::SetGlobalModel;
+    cmd.globalModel.distanceModel = DXCA_DIST_INVERSE_CLAMPED;
+    cmd.globalModel.dopplerFactor = 1.0f;
+    cmd.globalModel.dopplerVelocity = 1.0f;
+    cmd.globalModel.speedOfSound = 343.3f;
+    cmd.globalModel.resamplerMode = mode;
+    cmd.globalModel.eaxEnabled = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {resampSrc.data(), 2048u, 1u, 24000u,
+                      static_cast<uint32_t>(resampSrc.size() * sizeof(float)), 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    cmd.sequenceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    cmd.sequenceId = 2u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    cmd.sequenceId = 3u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> st(1024u * 2u, 0.0f);
+    {
+      dxca::rt::ScopedRtScope rtScope;
+      mixer->renderBlock(st.data(), 512u, kSampleRate, cursors.data(), 4u);
+      mixer->renderBlock(st.data() + 512u * 2u, 512u, kSampleRate, cursors.data(), 4u);
+    }
+    std::vector<float> mono(1024u);
+    for (uint32_t i = 0u; i < 1024u; ++i) {
+      mono[i] = st[i * 2u];
+    }
+    const double f = dxca::test::estimateDominantFreqHz(mono, kSampleRate);
+    if (!check(std::fabs(f - 1000.0) < 50.0, "resampler output dominant freq mismatch")) {
+      return 1;
+    }
+    const uint32_t clicks = dxca::test::countDiscontinuities(mono, 0.25f);
+    if (!check(clicks == 0u, "resampler cross-block discontinuity detected")) {
+      return 1;
+    }
+  }
+
+  // 6. All 7 OpenAL distance models + directional cones + Doppler pitch shift.
+  auto measureDistanceAmp = [&](uint32_t model, float dist) -> float {
+    mixer->reset();
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::SetGlobalModel;
+    cmd.globalModel.distanceModel = model;
+    cmd.globalModel.dopplerFactor = 1.0f;
+    cmd.globalModel.dopplerVelocity = 1.0f;
+    cmd.globalModel.speedOfSound = 343.3f;
+    cmd.globalModel.resamplerMode = DXCA_RESAMPLER_LINEAR;
+    cmd.globalModel.eaxEnabled = 0u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {sine.data(), kFrames, 1u, kSampleRate, kFrames * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 1u;
+    cmd.voiceParams.refDist = 2.0f;
+    cmd.voiceParams.maxDist = 10.0f;
+    cmd.voiceParams.rolloff = 1.0f;
+    cmd.voiceParams.pos[2] = -dist;
+    cmd.voiceParams.paramMask =
+        DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> out(256u * 2u, 0.0f);
+    mixer->renderBlock(out.data(), 256u, kSampleRate, cursors.data(), 4u);
+    std::vector<float> chL(256u);
+    for (uint32_t i = 0u; i < 256u; ++i) chL[i] = out[i * 2u];
+    return dxca::test::analyzeMono(chL).peak;
+  };
+
+  if (!check(std::fabs(measureDistanceAmp(DXCA_DIST_NONE, 100.0f) - 0.5f) < 0.02f,
+             "DIST_NONE must not attenuate")) {
+    return 1;
+  }
+  if (!check(measureDistanceAmp(DXCA_DIST_LINEAR_CLAMPED, 10.0f) < 0.01f,
+             "DIST_LINEAR_CLAMPED at maxDist should be 0")) {
+    return 1;
+  }
+  if (!check(measureDistanceAmp(DXCA_DIST_INVERSE_CLAMPED, 4.0f) <
+                 measureDistanceAmp(DXCA_DIST_INVERSE, 2.0f) &&
+                 measureDistanceAmp(DXCA_DIST_EXPONENT_CLAMPED, 4.0f) <
+                     measureDistanceAmp(DXCA_DIST_EXPONENT, 2.0f) &&
+                 measureDistanceAmp(DXCA_DIST_LINEAR, 6.0f) < 0.3f,
+             "distance models attenuation mismatch")) {
+    return 1;
+  }
+
+  // Cone attenuation: outer cone (facing away) must be quieter than on-axis.
+  auto measureConeRms = [&](float dirZ, float outerGain) -> float {
+    mixer->reset();
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {sine.data(), kFrames, 1u, kSampleRate, kFrames * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 1u;
+    cmd.voiceParams.pos[2] = -2.0f;
+    cmd.voiceParams.paramMask = DXCA_VPARAM_POSITION;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+    cmd.voiceId = 1u;
+    cmd.voiceEfx.direction[2] = dirZ;
+    cmd.voiceEfx.coneInnerCos = std::cos(15.0f * 3.14159265f / 180.0f);
+    cmd.voiceEfx.coneOuterCos = std::cos(30.0f * 3.14159265f / 180.0f);
+    cmd.voiceEfx.coneOuterGain = outerGain;
+    cmd.voiceEfx.coneOuterGainHf = 1.0f;
+    cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECTION | DXCA_VEFX_CONE;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> out(256u * 2u, 0.0f);
+    mixer->renderBlock(out.data(), 256u, kSampleRate, cursors.data(), 4u);
+    std::vector<float> chL(256u);
+    for (uint32_t i = 0u; i < 256u; ++i) chL[i] = out[i * 2u];
+    return dxca::test::analyzeMono(chL).rms;
+  };
+  if (!check(measureConeRms(1.0f, 0.1f) > measureConeRms(-1.0f, 0.1f) * 5.0f,
+             "directional cone outer gain mismatch")) {
+    return 1;
+  }
+
+  // Doppler shift check: approaching source should raise dominant pitch.
+  {
+    mixer->reset();
+    const auto longSine = dxca::test::generateSine(4096u, 1000.0, kSampleRate, 0.5f);
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {longSine.data(), 4096u, 1u, kSampleRate, 4096u * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 1u;
+    cmd.voiceParams.pos[2] = -2.0f;
+    cmd.voiceParams.vel[2] = 60.0f;  // Moving rapidly toward listener at origin.
+    cmd.voiceParams.paramMask = DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> out(1024u * 2u, 0.0f);
+    mixer->renderBlock(out.data(), 1024u, kSampleRate, cursors.data(), 4u);
+    std::vector<float> chL(1024u);
+    for (uint32_t i = 0u; i < 1024u; ++i) chL[i] = out[i * 2u];
+    const double dopFreq = dxca::test::estimateDominantFreqHz(chL, kSampleRate);
+    if (!check(dopFreq > 1150.0, "approaching Doppler expected frequency shift up")) {
+      return 1;
+    }
+  }
+
+  // 7. EFX reverb tail energy & decay + biquad LPF attenuation + soft limiter & stop fade.
+  {
+    mixer->reset();
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {chunkSine.data(), 256u, 1u, kSampleRate, 256u * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::SetEfxEffect;
+    cmd.efxEffect.effectId = 1u;
+    cmd.efxEffect.effectType = DXCA_EFX_EFFECT_EAXREVERB;
+    cmd.efxEffect.density = 1.0f;
+    cmd.efxEffect.diffusion = 1.0f;
+    cmd.efxEffect.gain = 0.8f;
+    cmd.efxEffect.gainHf = 0.9f;
+    cmd.efxEffect.decayTime = 1.8f;
+    cmd.efxEffect.decayHfRatio = 0.8f;
+    cmd.efxEffect.reflectionsGain = 0.4f;
+    cmd.efxEffect.reflectionsDelay = 0.002f;
+    cmd.efxEffect.lateReverbGain = 1.5f;
+    cmd.efxEffect.lateReverbDelay = 0.004f;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::SetEfxSlot;
+    cmd.efxSlot.slotId = 1u;
+    cmd.efxSlot.effectId = 1u;
+    cmd.efxSlot.gain = 1.0f;
+    cmd.efxSlot.auxSendAuto = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+    cmd.voiceId = 1u;
+    cmd.voiceEfx.auxSlotId[0] = 1u;
+    cmd.voiceEfx.updateMask = DXCA_VEFX_AUX_SEND;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> dryBlock(256u * 2u, 0.0f);
+    std::vector<float> tail1(2048u * 2u, 0.0f);
+    std::vector<float> tail2(2048u * 2u, 0.0f);
+    {
+      dxca::rt::ScopedRtScope rtScope;
+      // Play the 256-frame voice, then stop and inspect wet reverb tail energy over subsequent blocks.
+      mixer->renderBlock(dryBlock.data(), 256u, kSampleRate, cursors.data(), 4u);
+      mixer->renderBlock(tail1.data(), 2048u, kSampleRate, cursors.data(), 4u);
+      for (int s = 0; s < 16; ++s) {
+        mixer->renderBlock(tail2.data(), 2048u, kSampleRate, cursors.data(), 4u);
+      }
+    }
+    auto rmsStereo = [](const std::vector<float>& buf) -> double {
+      double acc = 0.0;
+      for (float x : buf) acc += static_cast<double>(x) * x;
+      return std::sqrt(acc / static_cast<double>(buf.size()));
+    };
+    const double e1 = rmsStereo(tail1);
+    const double e2 = rmsStereo(tail2);
+    if (!check(e1 > 1.0e-3 && e2 < e1, "expected audible decaying EFX reverb tail")) {
+      return 1;
+    }
+
+    // Check biquad LPF attenuates high-frequency (12 kHz) signal cleanly.
+    const auto hiSine = dxca::test::generateSine(1024u, 12000.0, kSampleRate, 0.5f);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 2u;
+    cmd.bufferView = {hiSine.data(), 1024u, 1u, kSampleRate, 1024u * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::SetEfxFilter;
+    cmd.efxFilter.filterId = 1u;
+    cmd.efxFilter.filterType = DXCA_EFX_FILTER_LOWPASS;
+    cmd.efxFilter.gain = 1.0f;
+    cmd.efxFilter.gainHf = 0.05f;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 2u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+    cmd.voiceId = 2u;
+    cmd.voiceEfx.directFilterId = 1u;
+    cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 2u;
+    cmd.argU32 = 2u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 2u;
+    mixer->tryPushCommand(cmd);
+
+    mixer->reset();
+    // Re-push clean LPF test without reverb tail from previous test.
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 2u;
+    cmd.bufferView = {hiSine.data(), 1024u, 1u, kSampleRate, 1024u * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::SetEfxFilter;
+    cmd.efxFilter.filterId = 1u;
+    cmd.efxFilter.filterType = DXCA_EFX_FILTER_LOWPASS;
+    cmd.efxFilter.gain = 1.0f;
+    cmd.efxFilter.gainHf = 0.05f;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 2u;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+    cmd.voiceId = 2u;
+    cmd.voiceEfx.directFilterId = 1u;
+    cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 2u;
+    cmd.argU32 = 2u;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 2u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> lpOut(1024u * 2u, 0.0f);
+    mixer->renderBlock(lpOut.data(), 1024u, kSampleRate, cursors.data(), 4u);
+    std::vector<float> lpL(512u);
+    for (uint32_t i = 0u; i < 512u; ++i) lpL[i] = lpOut[(512u + i) * 2u];
+    if (!check(dxca::test::analyzeMono(lpL).rms < 0.05f,
+               "lowpass filter failed to attenuate 12 kHz tone")) {
+      return 1;
+    }
+
+    // Soft limiter: 4 hot voices summed (> 3.0f) must stay bounded <= 1.0f.
+    mixer->reset();
+    const std::vector<float> hotBuf(256u, 0.9f);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {hotBuf.data(), 256u, 1u, kSampleRate, 256u * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+    for (uint32_t v = 1u; v <= 4u; ++v) {
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = v;
+      mixer->tryPushCommand(cmd);
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = v;
+      cmd.argU32 = 1u;
+      mixer->tryPushCommand(cmd);
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoicePlay;
+      cmd.voiceId = v;
+      mixer->tryPushCommand(cmd);
+    }
+    std::vector<float> limOut(256u * 2u, 0.0f);
+    mixer->renderBlock(limOut.data(), 256u, kSampleRate, cursors.data(), 8u);
+    for (float s : limOut) {
+      if (!check(std::isfinite(s) && std::fabs(s) <= 1.0001f,
+                 "soft limiter failed to bound hot mix")) {
+        return 1;
+      }
+    }
   }
 
   return 0;

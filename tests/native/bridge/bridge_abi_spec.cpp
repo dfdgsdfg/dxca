@@ -42,6 +42,35 @@ static_assert(std::is_trivially_copyable_v<DxcaCmdFlushSyncPayload>);
 static_assert(sizeof(DxcaCmdFlushSyncPayload) == 8u);
 static_assert(offsetof(DxcaCmdFlushSyncPayload, syncSeq) == 0u);
 
+static_assert(std::is_trivially_copyable_v<DxcaCmdGlobalModelPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdGlobalModelPayload>);
+static_assert(sizeof(DxcaCmdGlobalModelPayload) == 24u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceSeekPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdVoiceSeekPayload>);
+static_assert(sizeof(DxcaCmdVoiceSeekPayload) == 16u);
+static_assert(offsetof(DxcaCmdVoiceSeekPayload, frameOffset) == 0u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdEfxEffectPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdEfxEffectPayload>);
+static_assert(sizeof(DxcaCmdEfxEffectPayload) == 64u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdEfxFilterPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdEfxFilterPayload>);
+static_assert(sizeof(DxcaCmdEfxFilterPayload) == 24u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdEfxSlotPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdEfxSlotPayload>);
+static_assert(sizeof(DxcaCmdEfxSlotPayload) == 16u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceEfxPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdVoiceEfxPayload>);
+static_assert(sizeof(DxcaCmdVoiceEfxPayload) == 80u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdCaptureControlPayload>);
+static_assert(std::is_standard_layout_v<DxcaCmdCaptureControlPayload>);
+static_assert(sizeof(DxcaCmdCaptureControlPayload) == 16u);
+
 static_assert(std::is_trivially_copyable_v<DxcaSharedCursorSlot>);
 static_assert(std::is_standard_layout_v<DxcaSharedCursorSlot>);
 static_assert(sizeof(DxcaSharedCursorSlot) == 64u);

@@ -13,3 +13,6 @@ EXPORTS
   winedxca_inc_coalesced
   winedxca_report_metrics
   winedxca_enumerate_device
+  winedxca_get_capture_ring_hdr
+  winedxca_get_capture_ring_data
+  winedxca_get_pe_unix_call_count

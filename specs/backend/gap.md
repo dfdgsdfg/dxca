@@ -11,7 +11,5 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| CoreAudio `AUHAL` & hot-switch | `R-BACK-1.1`–`1.3` | partial | `AuhalOutput` (`kAudioUnitSubType_DefaultOutput` Float32 stereo) verified in `openal_probe_x86.exe` & CoP; default-device hot-switch listener and hardware enumeration pending. |
-| RT isolation & epoch GC | `R-BACK-2.1`–`2.2` | partial | `dxca_dsp_rt` passes `dxca-rt-symbols-audit` and `dxca-mixer-rt-spec`; `completedRenderEpoch` slab reaping verified (`8,665` slabs in CoP, `0` underruns); RCU filter snapshot pending. |
-| Unified `renderBlock()` DSP | `R-BACK-3.1`–`3.5` | partial | PCM8/16/F32->F32 decode, linear resampler, OpenAL Inverse Distance Clamped + stereo pan, and limiter verified (`dxca-mixer-rt-spec`); sinc/cubic, EFX reverb, cones, Doppler, mcformat pending. |
-| CoreAudio capture & silent mode | `R-BACK-4.1`–`4.2` | partial | Software fallback clock verified in `dxca-audio-session-spec`; CoreAudio input `AUHAL` stream and `SharedCaptureRing` silent/TCC fallback pending. |
+| Physical hot-switch & optional HRTF | `R-BACK-1.2`, `R-BACK-3.3` | partial | `HALOutput`, hardware enumeration, CoreAudio property listeners, simulated hot-switch (`dxca-audio-session-spec`), and full stereo/3D/EFX DSP (`dxca-mixer-rt-spec`, `dxca-bench`) verified; physical Bluetooth/USB route switch and `Q-BACK-1` HRTF pending. |
+| CoreAudio live input capture | `R-BACK-4.1`–`4.2` | partial | `SharedCaptureRing` drop-oldest overrun handling and silence fallback verified (`dxca-audio-session-spec`, `openal_probe_x86.exe`); live hardware mic under `DXCA_CAPTURE=auto` & TCC denial test pending. |

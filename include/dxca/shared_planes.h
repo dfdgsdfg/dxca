@@ -41,6 +41,62 @@ enum DxcaPcmFormat {
   DXCA_FMT_STEREO16 = 4u,
   DXCA_FMT_MONO_F32 = 5u,
   DXCA_FMT_STEREO_F32 = 6u,
+  DXCA_FMT_MONO24 = 7u,
+  DXCA_FMT_STEREO24 = 8u,
+  DXCA_FMT_MONO32 = 9u,
+  DXCA_FMT_STEREO32 = 10u,
+  DXCA_FMT_QUAD8 = 11u,
+  DXCA_FMT_QUAD16 = 12u,
+  DXCA_FMT_QUAD_F32 = 13u,
+  DXCA_FMT_REAR8 = 14u,
+  DXCA_FMT_REAR16 = 15u,
+  DXCA_FMT_REAR_F32 = 16u,
+  DXCA_FMT_51CHN8 = 17u,
+  DXCA_FMT_51CHN16 = 18u,
+  DXCA_FMT_51CHN_F32 = 19u,
+  DXCA_FMT_61CHN8 = 20u,
+  DXCA_FMT_61CHN16 = 21u,
+  DXCA_FMT_61CHN_F32 = 22u,
+  DXCA_FMT_71CHN8 = 23u,
+  DXCA_FMT_71CHN16 = 24u,
+  DXCA_FMT_71CHN_F32 = 25u,
+};
+
+enum DxcaDistanceModel {
+  DXCA_DIST_NONE = 0u,
+  DXCA_DIST_INVERSE = 1u,
+  DXCA_DIST_INVERSE_CLAMPED = 2u,
+  DXCA_DIST_LINEAR = 3u,
+  DXCA_DIST_LINEAR_CLAMPED = 4u,
+  DXCA_DIST_EXPONENT = 5u,
+  DXCA_DIST_EXPONENT_CLAMPED = 6u,
+};
+
+enum DxcaEfxEffectType {
+  DXCA_EFX_EFFECT_NULL = 0u,
+  DXCA_EFX_EFFECT_REVERB = 1u,
+  DXCA_EFX_EFFECT_EAXREVERB = 2u,
+};
+
+enum DxcaEfxFilterType {
+  DXCA_EFX_FILTER_NULL = 0u,
+  DXCA_EFX_FILTER_LOWPASS = 1u,
+  DXCA_EFX_FILTER_HIGHPASS = 2u,
+  DXCA_EFX_FILTER_BANDPASS = 3u,
+};
+
+enum DxcaCaptureAction {
+  DXCA_CAPTURE_ACT_CONFIGURE = 1u,
+  DXCA_CAPTURE_ACT_START = 2u,
+  DXCA_CAPTURE_ACT_STOP = 3u,
+};
+
+enum DxcaVoiceEfxMask {
+  DXCA_VEFX_DIRECT_FILTER = 1u << 0,
+  DXCA_VEFX_AUX_SEND = 1u << 1,
+  DXCA_VEFX_CONE = 1u << 2,
+  DXCA_VEFX_DIRECTION = 1u << 3,
+  DXCA_VEFX_AIR_ROOM = 1u << 4,
 };
 
 enum DxcaControlOpcode {
@@ -58,6 +114,13 @@ enum DxcaControlOpcode {
   DXCA_CMD_VOICE_PAUSE = 11u,
   DXCA_CMD_VOICE_REWIND = 12u,
   DXCA_CMD_FLUSH_SYNC = 13u,
+  DXCA_CMD_SET_GLOBAL_MODEL = 14u,
+  DXCA_CMD_VOICE_SEEK = 15u,
+  DXCA_CMD_EFX_EFFECT_SET = 16u,
+  DXCA_CMD_EFX_FILTER_SET = 17u,
+  DXCA_CMD_EFX_SLOT_SET = 18u,
+  DXCA_CMD_VOICE_SET_EFX = 19u,
+  DXCA_CMD_CAPTURE_CONTROL = 20u,
 };
 
 enum DxcaVoiceParamMask {
@@ -143,6 +206,78 @@ typedef struct DxcaCmdVoiceBufferPayload {
 typedef struct DxcaCmdFlushSyncPayload {
   uint64_t syncSeq;
 } DxcaCmdFlushSyncPayload;
+
+typedef struct DxcaCmdGlobalModelPayload {
+  uint32_t distanceModel;
+  float dopplerFactor;
+  float dopplerVelocity;
+  float speedOfSound;
+  uint32_t resamplerMode;
+  uint32_t eaxEnabled;
+} DxcaCmdGlobalModelPayload;
+
+typedef struct DxcaCmdVoiceSeekPayload {
+  uint64_t frameOffset;
+  uint32_t reserved0;
+  uint32_t reserved1;
+} DxcaCmdVoiceSeekPayload;
+
+typedef struct DxcaCmdEfxEffectPayload {
+  uint32_t effectId;
+  uint32_t effectType;
+  float density;
+  float diffusion;
+  float gain;
+  float gainHf;
+  float gainLf;
+  float decayTime;
+  float decayHfRatio;
+  float reflectionsGain;
+  float reflectionsDelay;
+  float lateReverbGain;
+  float lateReverbDelay;
+  float airAbsorptionGainHf;
+  float roomRolloffFactor;
+  uint32_t decayHfLimit;
+} DxcaCmdEfxEffectPayload;
+
+typedef struct DxcaCmdEfxFilterPayload {
+  uint32_t filterId;
+  uint32_t filterType;
+  float gain;
+  float gainHf;
+  float gainLf;
+  uint32_t reserved;
+} DxcaCmdEfxFilterPayload;
+
+typedef struct DxcaCmdEfxSlotPayload {
+  uint32_t slotId;
+  uint32_t effectId;
+  float gain;
+  uint32_t auxSendAuto;
+} DxcaCmdEfxSlotPayload;
+
+typedef struct DxcaCmdVoiceEfxPayload {
+  uint32_t directFilterId;
+  uint32_t auxSlotId[4];
+  uint32_t auxFilterId[4];
+  float direction[3];
+  float coneInnerCos;
+  float coneOuterCos;
+  float coneOuterGain;
+  float coneOuterGainHf;
+  float airAbsorptionFactor;
+  float roomRolloffFactor;
+  uint32_t updateMask;
+  uint32_t reserved;
+} DxcaCmdVoiceEfxPayload;
+
+typedef struct DxcaCmdCaptureControlPayload {
+  uint32_t action;
+  uint32_t sampleRate;
+  uint32_t channels;
+  uint32_t sampleFormat;
+} DxcaCmdCaptureControlPayload;
 
 typedef struct DxcaSharedCursorSlot {
   uint64_t completedRenderEpoch;

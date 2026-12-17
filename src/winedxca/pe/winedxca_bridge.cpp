@@ -29,6 +29,7 @@ using NtQueryVirtualMemoryFn = NTSTATUS(WINAPI*)(HANDLE process,
 
 constexpr ULONG kMemoryWineLoadUnixLib = 1000u;
 constexpr uint32_t kControlRingCapBytes = 256u * 1024u;
+constexpr uint32_t kCaptureRingCapBytes = 65536u;
 constexpr uint32_t kPcmPoolBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kCursorSlotCount = 256u;
 
@@ -52,6 +53,8 @@ struct PeBridgeState {
   uint8_t* ringData = nullptr;
   uint8_t* pcmPool = nullptr;
   DxcaSharedCursorSlot* cursorTable = nullptr;
+  DxcaSharedCaptureRingHeader* captureRingHdr = nullptr;
+  uint8_t* captureRingData = nullptr;
 
   uint32_t pcmPoolCursor = 0u;
   uint32_t nextPacketSeq = 1u;
@@ -118,11 +121,29 @@ void initConfigFromEnv() {
   const uint32_t rawRate = parseEnvU32("DXCA_SAMPLE_RATE", 0u, 0u, 192000u);
   gState.config.sampleRate = (rawRate != 0u && rawRate < 44100u) ? 48000u : rawRate;
   gState.config.resamplerMode = DXCA_RESAMPLER_LINEAR;
+  if (const char* resamp = std::getenv("DXCA_RESAMPLER"); resamp && *resamp) {
+    if (std::strcmp(resamp, "cubic") == 0) {
+      gState.config.resamplerMode = DXCA_RESAMPLER_CUBIC;
+    } else if (std::strcmp(resamp, "sinc") == 0) {
+      gState.config.resamplerMode = DXCA_RESAMPLER_SINC;
+    } else if (std::strcmp(resamp, "linear") != 0) {
+      bridgeLog("invalid DXCA_RESAMPLER='%s'; using linear", resamp);
+    }
+  }
   gState.config.hrtfMode = 0u;
   gState.config.maxVoices = parseEnvU32("DXCA_MAX_VOICES", 128u, 16u, 256u);
   gState.config.eaxEnabled = parseEnvBool("DXCA_EAX", 1u);
   gState.config.forceStereo = parseEnvBool("DXCA_FORCE_STEREO", 0u);
   gState.config.captureMode = DXCA_CAPTURE_SILENCE;
+  if (const char* cap = std::getenv("DXCA_CAPTURE"); cap && *cap) {
+    if (std::strcmp(cap, "auto") == 0) {
+      gState.config.captureMode = DXCA_CAPTURE_AUTO;
+    } else if (std::strcmp(cap, "off") == 0) {
+      gState.config.captureMode = DXCA_CAPTURE_OFF;
+    } else if (std::strcmp(cap, "silence") != 0) {
+      bridgeLog("invalid DXCA_CAPTURE='%s'; using silence", cap);
+    }
+  }
   gState.config.midiSynthEnabled = parseEnvBool("DXCA_MIDI_SYNTH", 1u);
   gState.config.logLevel = 1u;
   gState.config.metricsEnabled = parseEnvBool("DXCA_METRICS", 0u);
@@ -264,6 +285,8 @@ void cleanupSessionResourcesLocked() {
     gState.ringData = nullptr;
     gState.pcmPool = nullptr;
     gState.cursorTable = nullptr;
+    gState.captureRingHdr = nullptr;
+    gState.captureRingData = nullptr;
   }
 }
 
@@ -359,7 +382,8 @@ int32_t winedxca_session_open(void) {
 
   const SIZE_T ringBytes = sizeof(DxcaSharedControlRingHeader) + kControlRingCapBytes;
   const SIZE_T cursorBytes = kCursorSlotCount * sizeof(DxcaSharedCursorSlot);
-  const SIZE_T totalBytes = ringBytes + cursorBytes + kPcmPoolBytes;
+  const SIZE_T captureBytes = sizeof(DxcaSharedCaptureRingHeader) + kCaptureRingCapBytes;
+  const SIZE_T totalBytes = ringBytes + cursorBytes + captureBytes + kPcmPoolBytes;
 
   auto* region = static_cast<uint8_t*>(
       VirtualAlloc(nullptr, totalBytes, MEM_COMMIT | MEM_RESERVE | MEM_TOP_DOWN, PAGE_READWRITE));
@@ -378,7 +402,11 @@ int32_t winedxca_session_open(void) {
   gState.ringHdr = reinterpret_cast<DxcaSharedControlRingHeader*>(region);
   gState.ringData = region + sizeof(DxcaSharedControlRingHeader);
   gState.cursorTable = reinterpret_cast<DxcaSharedCursorSlot*>(region + ringBytes);
-  gState.pcmPool = region + ringBytes + cursorBytes;
+  gState.captureRingHdr =
+      reinterpret_cast<DxcaSharedCaptureRingHeader*>(region + ringBytes + cursorBytes);
+  gState.captureRingData =
+      region + ringBytes + cursorBytes + sizeof(DxcaSharedCaptureRingHeader);
+  gState.pcmPool = region + ringBytes + cursorBytes + captureBytes;
   gState.pcmPoolCursor = 0u;
   gState.nextPacketSeq = 1u;
   gState.nextSyncSeq = 1u;
@@ -388,6 +416,12 @@ int32_t winedxca_session_open(void) {
   gState.ringHdr->capacityBytes = kControlRingCapBytes;
   gState.ringHdr->doorbellState = DXCA_DOORBELL_AWAKE;
 
+  gState.captureRingHdr->magic = DXCA_CAPTURE_RING_MAGIC;
+  gState.captureRingHdr->capacityBytes = kCaptureRingCapBytes;
+  gState.captureRingHdr->sampleRate = 48000u;
+  gState.captureRingHdr->channels = 1u;
+  gState.captureRingHdr->sampleFormat = DXCA_FMT_MONO16;
+
   DxcaArgsSessionCreate args{};
   args.desc.config = gState.config;
   args.desc.controlRingAddr =
@@ -395,11 +429,12 @@ int32_t winedxca_session_open(void) {
   args.desc.pcmPoolAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.pcmPool));
   args.desc.cursorTableAddr =
       static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.cursorTable));
-  args.desc.captureRingAddr = 0u;
+  args.desc.captureRingAddr =
+      static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.captureRingHdr));
   args.desc.controlRingBytes = static_cast<uint32_t>(ringBytes);
   args.desc.pcmPoolBytes = kPcmPoolBytes;
   args.desc.cursorSlotCount = kCursorSlotCount;
-  args.desc.captureRingBytes = 0u;
+  args.desc.captureRingBytes = static_cast<uint32_t>(captureBytes);
   std::memcpy(args.desc.tapWavPathUtf8, gState.tapWavPath, sizeof(args.desc.tapWavPathUtf8));
 
   const NTSTATUS status = callUnix(DXCA_OP_SESSION_CREATE, &args);
@@ -571,6 +606,18 @@ int32_t winedxca_enumerate_device(uint32_t isCapture, uint32_t index, char* outN
   }
   std::snprintf(outName, cap, "%s", args.outInfo.nameUtf8);
   return 1;
+}
+
+DxcaSharedCaptureRingHeader* winedxca_get_capture_ring_hdr(void) {
+  return gState.sessionOpen ? gState.captureRingHdr : nullptr;
+}
+
+const uint8_t* winedxca_get_capture_ring_data(void) {
+  return gState.sessionOpen ? gState.captureRingData : nullptr;
+}
+
+uint64_t winedxca_get_pe_unix_call_count(void) {
+  return gState.unixCalls.load(std::memory_order_acquire);
 }
 
 }  // extern "C"

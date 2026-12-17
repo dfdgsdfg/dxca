@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dxca/audio_c.h"
+#include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
 
@@ -22,7 +23,8 @@ class AudioSession {
                                               void* controlRingPtr,
                                               void* pcmPoolPtr,
                                               void* cursorTablePtr,
-                                              bool forceFallbackClock = false);
+                                              bool forceFallbackClock = false,
+                                              void* captureRingPtr = nullptr);
   ~AudioSession();
 
   AudioSession(const AudioSession&) = delete;
@@ -40,6 +42,8 @@ class AudioSession {
     return reclaimedSlabs_.load(std::memory_order_acquire);
   }
   uint32_t sampleRate() const noexcept { return auhal_.sampleRate(); }
+  uint64_t reconfigureCount() const noexcept { return auhal_.reconfigureCount(); }
+  void simulateHotSwitch(uint32_t newSampleRate) noexcept;
 
  private:
   struct BufferSlab {
@@ -48,6 +52,7 @@ class AudioSession {
     uint32_t frameCount = 0u;
     uint32_t sampleRate = 0u;
     uint32_t byteSize = 0u;
+    uint32_t bytesPerFrame = 0u;
     uint64_t retireEpoch = 0u;
   };
 
@@ -63,13 +68,15 @@ class AudioSession {
             void* controlRingPtr,
             void* pcmPoolPtr,
             void* cursorTablePtr,
-            bool forceFallbackClock);
+            bool forceFallbackClock,
+            void* captureRingPtr);
   void shutdown() noexcept;
 
   static void rtRenderTrampoline(void* userData,
                                  float* outStereo,
                                  uint32_t frameCount,
                                  uint32_t sampleRate) noexcept;
+  static void onOutputDeviceChanged(void* userData) noexcept;
 
   void controlThreadLoop();
   void drainControlRing();
@@ -99,10 +106,12 @@ class AudioSession {
 
   std::unique_ptr<dsp::MixerRt> mixer_{};
   coreaudio::AuhalOutput auhal_{};
+  coreaudio::AuhalCapture capture_{};
 
   std::array<std::unique_ptr<BufferSlab>, dsp::kMaxBuffers> activeSlabs_{};
   std::vector<std::unique_ptr<BufferSlab>> retiredSlabs_{};
   std::atomic<uint64_t> reclaimedSlabs_{0u};
+  std::atomic<uint64_t> renderBlockNsMax_{0u};
 
   std::mutex wakeMu_{};
   std::condition_variable wakeCv_{};

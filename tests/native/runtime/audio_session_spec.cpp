@@ -56,10 +56,12 @@ bool emitPacket(DxcaSharedControlRingHeader* hdr,
 
 int main() {
   constexpr uint32_t kRingCap = 65536u;
+  constexpr uint32_t kCaptureCap = 4096u;
   constexpr uint32_t kPoolBytes = 1024u * 1024u;
   constexpr uint32_t kCursors = 16u;
 
   std::vector<uint8_t> controlRingMem(sizeof(DxcaSharedControlRingHeader) + kRingCap, 0u);
+  std::vector<uint8_t> captureRingMem(sizeof(DxcaSharedCaptureRingHeader) + kCaptureCap, 0u);
   std::vector<uint8_t> pcmPool(kPoolBytes, 0u);
   std::vector<DxcaSharedCursorSlot> cursorTable(kCursors);
 
@@ -68,6 +70,10 @@ int main() {
   hdr->abiVersion = DXCA_ABI_VERSION;
   hdr->capacityBytes = kRingCap;
   uint8_t* ringData = reinterpret_cast<uint8_t*>(hdr + 1);
+
+  auto* capHdr = reinterpret_cast<DxcaSharedCaptureRingHeader*>(captureRingMem.data());
+  capHdr->magic = DXCA_CAPTURE_RING_MAGIC;
+  capHdr->capacityBytes = kCaptureCap;
 
   const std::filesystem::path tapPath =
       std::filesystem::temp_directory_path() / "dxca_audio_session_spec.wav";
@@ -78,23 +84,46 @@ int main() {
   desc.config.periodFrames = 256u;
   desc.config.sampleRate = 48000u;
   desc.config.maxVoices = 64u;
+  desc.config.eaxEnabled = 1u;
+  desc.config.captureMode = DXCA_CAPTURE_SILENCE;
   desc.config.asyncSubmitEnabled = 1u;
   desc.controlRingBytes = static_cast<uint32_t>(controlRingMem.size());
   desc.pcmPoolBytes = kPoolBytes;
   desc.cursorSlotCount = kCursors;
+  desc.captureRingBytes = static_cast<uint32_t>(captureRingMem.size());
   std::snprintf(desc.tapWavPathUtf8, sizeof(desc.tapWavPathUtf8), "%s", tapPath.c_str());
 
   // Use deterministic software fallback clock so unit test runs cleanly in headless CI as well.
-  auto session = dxca::runtime::AudioSession::create(desc, controlRingMem.data(), pcmPool.data(),
-                                                     cursorTable.data(), true);
+  auto session = dxca::runtime::AudioSession::create(
+      desc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), true, captureRingMem.data());
   if (!check(session != nullptr, "AudioSession::create failed")) {
     return 1;
   }
 
-  // Generate 4 x 256-frame 1500 Hz mono PCM16 buffers in SharedPcmPool and queue on voice 1.
+  // 1. EFX packets + 4 x 256-frame 1500 Hz mono PCM16 buffers in SharedPcmPool.
   constexpr uint32_t kChunkFrames = 256u;
   constexpr uint32_t kChunkBytes = kChunkFrames * sizeof(int16_t);
   uint32_t seq = 1u;
+  {
+    DxcaCmdEfxEffectPayload eff{};
+    eff.effectId = 1u;
+    eff.effectType = DXCA_EFX_EFFECT_EAXREVERB;
+    eff.density = 1.0f;
+    eff.diffusion = 1.0f;
+    eff.gain = 0.5f;
+    eff.gainHf = 0.89f;
+    eff.gainLf = 1.0f;
+    eff.decayTime = 1.5f;
+    eff.decayHfRatio = 0.8f;
+    eff.reflectionsGain = 0.2f;
+    eff.reflectionsDelay = 0.005f;
+    eff.lateReverbGain = 1.2f;
+    eff.lateReverbDelay = 0.01f;
+    emitPacket(hdr, ringData, DXCA_CMD_EFX_EFFECT_SET, 0u, seq++, &eff, sizeof(eff));
+
+    DxcaCmdEfxSlotPayload slot{1u, 1u, 1.0f, 1u};
+    emitPacket(hdr, ringData, DXCA_CMD_EFX_SLOT_SET, 0u, seq++, &slot, sizeof(slot));
+  }
   for (uint32_t b = 1u; b <= 4u; ++b) {
     const uint32_t poolOffset = (b - 1u) * kChunkBytes;
     auto* dst = reinterpret_cast<int16_t*>(pcmPool.data() + poolOffset);
@@ -112,6 +141,12 @@ int main() {
   }
 
   emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, seq++, nullptr, 0u);
+  {
+    DxcaCmdVoiceEfxPayload vefx{};
+    vefx.auxSlotId[0] = 1u;
+    vefx.updateMask = DXCA_VEFX_AUX_SEND;
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_EFX, 1u, seq++, &vefx, sizeof(vefx));
+  }
   for (uint32_t b = 1u; b <= 4u; ++b) {
     DxcaCmdVoiceBufferPayload q{};
     q.bufferId = b;
@@ -140,7 +175,7 @@ int main() {
     return 1;
   }
 
-  // Test epoch retirement & reclamation by replacing buffer 1 and waiting for epoch >= retireEpoch.
+  // 2. Test epoch retirement & reclamation by replacing buffer 1 and waiting for epoch >= retireEpoch.
   {
     DxcaCmdBufferDataPayload replacePayload{};
     replacePayload.bufferId = 1u;
@@ -160,7 +195,50 @@ int main() {
     return 1;
   }
 
-  // Verify 8-byte contigToEnd boundary wrap does not stall readOffset or drop packets.
+  // 3. Hot-switch simulation (48000 -> 44100 Hz) recovers without dropping cursor epoch progress.
+  {
+    const uint64_t epochBefore =
+        __atomic_load_n(&cursorTable[0].completedRenderEpoch, __ATOMIC_ACQUIRE);
+    session->simulateHotSwitch(44100u);
+    const auto hsDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < hsDeadline &&
+           (session->reconfigureCount() == 0u ||
+            __atomic_load_n(&cursorTable[0].completedRenderEpoch, __ATOMIC_ACQUIRE) <=
+                epochBefore)) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    if (!check(session->reconfigureCount() >= 1u && session->sampleRate() == 44100u,
+               "hot-switch failed to reconfigure sample rate")) {
+      return 1;
+    }
+  }
+
+  // 4. SharedCaptureRing silence mode & drop-oldest overrun handling.
+  {
+    DxcaCmdCaptureControlPayload capCfg{DXCA_CAPTURE_ACT_CONFIGURE, 48000u, 1u, DXCA_FMT_MONO16};
+    emitPacket(hdr, ringData, DXCA_CMD_CAPTURE_CONTROL, 0u, seq++, &capCfg, sizeof(capCfg));
+    DxcaCmdCaptureControlPayload capStart{DXCA_CAPTURE_ACT_START, 48000u, 1u, DXCA_FMT_MONO16};
+    emitPacket(hdr, ringData, DXCA_CMD_CAPTURE_CONTROL, 0u, seq++, &capStart, sizeof(capStart));
+    session->ringDoorbell(1u);
+
+    const auto capDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < capDeadline &&
+           __atomic_load_n(&capHdr->overrunCount, __ATOMIC_ACQUIRE) == 0u) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    DxcaCmdCaptureControlPayload capStop{DXCA_CAPTURE_ACT_STOP, 0u, 0u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_CAPTURE_CONTROL, 0u, seq++, &capStop, sizeof(capStop));
+    session->ringDoorbell(1u);
+
+    const uint64_t capW = __atomic_load_n(&capHdr->writeByteOffset, __ATOMIC_ACQUIRE);
+    const uint64_t capOverruns = __atomic_load_n(&capHdr->overrunCount, __ATOMIC_ACQUIRE);
+    if (!check(capW > kCaptureCap && capOverruns >= 1u,
+               "expected capture silence producer to advance and record overrun when unread")) {
+      return 1;
+    }
+  }
+
+  // 5. Verify 8-byte contigToEnd boundary wrap does not stall readOffset or drop packets.
   {
     const uint32_t mask = kRingCap - 1u;
     uint64_t syncSeq = 1u;
@@ -178,7 +256,6 @@ int main() {
       session->ringDoorbell(1u);
     }
     DxcaCmdFlushSyncPayload preWrap{syncSeq++};
-    // Keep ring at exact (kRingCap - 8) before emitting wrapped packet.
     const uint64_t beforeWrapW = __atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED);
     if ((beforeWrapW & mask) != kRingCap - 8u) {
       return 1;
@@ -212,10 +289,16 @@ int main() {
     }
   }
 
-  // Also test synchronous upload fallback path.
+  // 6. Test synchronous upload & metrics check.
   int16_t syncSamples[128] = {};
   if (!check(session->uploadBufferSync(10u, DXCA_FMT_MONO16, 48000u, syncSamples, sizeof(syncSamples)),
              "sync upload failed")) {
+    return 1;
+  }
+  DxcaMetricsCounters metrics{};
+  session->getMetrics(&metrics);
+  if (!check(metrics.render_block_ns_max > 0u && metrics.rt_underruns == 0u,
+             "expected non-zero render_block_ns_max and zero underruns")) {
     return 1;
   }
 
@@ -228,6 +311,20 @@ int main() {
   std::filesystem::remove(tapPath);
   if (!check(tapBytes > 44u, "expected non-empty WAV tap frames")) {
     return 1;
+  }
+
+  // 7. Multi-session teardown stress (3 create/destroy cycles cleanly).
+  desc.tapWavPathUtf8[0] = '\0';
+  for (int iter = 0; iter < 3; ++iter) {
+    std::memset(hdr, 0, sizeof(*hdr));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+    auto s = dxca::runtime::AudioSession::create(desc, controlRingMem.data(), pcmPool.data(),
+                                                 cursorTable.data(), true, nullptr);
+    if (!check(s != nullptr, "multi-session create failed")) {
+      return 1;
+    }
   }
 
   return 0;

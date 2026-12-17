@@ -1,10 +1,14 @@
 #include "dxca/dsp/mixer_rt.hpp"
 
 #include <cmath>
+#include <cstring>
 
 namespace dxca::dsp {
 
 namespace {
+
+inline constexpr float kPi = 3.14159265358979323846f;
+inline constexpr float kInvSqrt2 = 0.70710678118654752440f;
 
 float clampFloat(float v, float lo, float hi) noexcept {
   if (v < lo) {
@@ -16,11 +20,135 @@ float clampFloat(float v, float lo, float hi) noexcept {
   return v;
 }
 
+float flushDenormal(float x) noexcept {
+  return (std::fabs(x) < 1.0e-20f) ? 0.0f : x;
+}
+
+float sanitizeFloat(float x) noexcept {
+  return std::isfinite(x) ? x : 0.0f;
+}
+
 float softClip(float x) noexcept {
-  if (x <= 1.0f && x >= -1.0f) {
+  const float ax = std::fabs(x);
+  if (ax <= 0.95f) {
     return x;
   }
-  return clampFloat(x, -1.0f, 1.0f);
+  const float excess = (ax - 0.95f) * 20.0f;
+  const float limited = 0.95f + 0.05f * std::tanh(excess);
+  return x >= 0.0f ? limited : -limited;
+}
+
+uint16_t readU16Le(const uint8_t* p) noexcept {
+  return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8u);
+}
+
+int16_t readI16Le(const uint8_t* p) noexcept {
+  return static_cast<int16_t>(readU16Le(p));
+}
+
+int32_t readI24Le(const uint8_t* p) noexcept {
+  uint32_t u = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8u) |
+               (static_cast<uint32_t>(p[2]) << 16u);
+  if ((u & 0x00800000u) != 0u) {
+    u |= 0xFF000000u;
+  }
+  return static_cast<int32_t>(u);
+}
+
+int32_t readI32Le(const uint8_t* p) noexcept {
+  const uint32_t u = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8u) |
+                     (static_cast<uint32_t>(p[2]) << 16u) |
+                     (static_cast<uint32_t>(p[3]) << 24u);
+  return static_cast<int32_t>(u);
+}
+
+float readF32Le(const uint8_t* p) noexcept {
+  float value = 0.0f;
+  std::memcpy(&value, p, sizeof(float));
+  return sanitizeFloat(value);
+}
+
+float decodeSample(const uint8_t* ptr, uint32_t sampleBits, bool isFloat) noexcept {
+  if (isFloat) {
+    return readF32Le(ptr);
+  }
+  switch (sampleBits) {
+    case 8u:
+      return (static_cast<float>(ptr[0]) - 128.0f) * (1.0f / 128.0f);
+    case 16u:
+      return static_cast<float>(readI16Le(ptr)) * (1.0f / 32768.0f);
+    case 24u:
+      return static_cast<float>(readI24Le(ptr)) * (1.0f / 8388608.0f);
+    case 32u:
+      return static_cast<float>(readI32Le(ptr)) * (1.0f / 2147483648.0f);
+    default:
+      return 0.0f;
+  }
+}
+
+struct FormatSpec {
+  uint32_t inChannels = 0u;
+  uint32_t outChannels = 0u;
+  uint32_t sampleBits = 0u;
+  bool isFloat = false;
+  bool valid = false;
+};
+
+FormatSpec inspectFormat(uint32_t format) noexcept {
+  switch (format) {
+    case DXCA_FMT_MONO8:
+      return {1u, 1u, 8u, false, true};
+    case DXCA_FMT_MONO16:
+      return {1u, 1u, 16u, false, true};
+    case DXCA_FMT_MONO24:
+      return {1u, 1u, 24u, false, true};
+    case DXCA_FMT_MONO32:
+      return {1u, 1u, 32u, false, true};
+    case DXCA_FMT_MONO_F32:
+      return {1u, 1u, 32u, true, true};
+    case DXCA_FMT_STEREO8:
+      return {2u, 2u, 8u, false, true};
+    case DXCA_FMT_STEREO16:
+      return {2u, 2u, 16u, false, true};
+    case DXCA_FMT_STEREO24:
+      return {2u, 2u, 24u, false, true};
+    case DXCA_FMT_STEREO32:
+      return {2u, 2u, 32u, false, true};
+    case DXCA_FMT_STEREO_F32:
+      return {2u, 2u, 32u, true, true};
+    case DXCA_FMT_QUAD8:
+      return {4u, 2u, 8u, false, true};
+    case DXCA_FMT_QUAD16:
+      return {4u, 2u, 16u, false, true};
+    case DXCA_FMT_QUAD_F32:
+      return {4u, 2u, 32u, true, true};
+    case DXCA_FMT_REAR8:
+      return {2u, 2u, 8u, false, true};
+    case DXCA_FMT_REAR16:
+      return {2u, 2u, 16u, false, true};
+    case DXCA_FMT_REAR_F32:
+      return {2u, 2u, 32u, true, true};
+    case DXCA_FMT_51CHN8:
+      return {6u, 2u, 8u, false, true};
+    case DXCA_FMT_51CHN16:
+      return {6u, 2u, 16u, false, true};
+    case DXCA_FMT_51CHN_F32:
+      return {6u, 2u, 32u, true, true};
+    case DXCA_FMT_61CHN8:
+      return {7u, 2u, 8u, false, true};
+    case DXCA_FMT_61CHN16:
+      return {7u, 2u, 16u, false, true};
+    case DXCA_FMT_61CHN_F32:
+      return {7u, 2u, 32u, true, true};
+    case DXCA_FMT_71CHN8:
+      return {8u, 2u, 8u, false, true};
+    case DXCA_FMT_71CHN16:
+      return {8u, 2u, 16u, false, true};
+    case DXCA_FMT_71CHN_F32:
+      return {8u, 2u, 32u, true, true};
+    default:
+      return {};
+  }
 }
 
 void computeListenerRight(const float* at, const float* up, float* outRight) noexcept {
@@ -56,15 +184,370 @@ void atomicPublishCursor(DxcaSharedCursorSlot* slot,
   __atomic_store_n(&slot->completedRenderEpoch, epoch, __ATOMIC_RELEASE);
 }
 
+float processAllPass(float* buf, uint32_t len, uint32_t& idx, float g, float input) noexcept {
+  const float delayed = buf[idx];
+  const float v = flushDenormal(input + g * delayed);
+  buf[idx] = v;
+  idx = (idx + 1u) % len;
+  return flushDenormal(delayed - g * v);
+}
+
 }  // namespace
+
+bool computeDecodedLayout(uint32_t format,
+                          uint32_t byteLength,
+                          uint32_t* outChannels,
+                          uint32_t* outFrames,
+                          uint32_t* outBytesPerFrame) noexcept {
+  const FormatSpec spec = inspectFormat(format);
+  if (!spec.valid) {
+    return false;
+  }
+  const uint32_t bytesPerSample = spec.sampleBits / 8u;
+  const uint32_t inBpf = spec.inChannels * bytesPerSample;
+  if (inBpf == 0u) {
+    return false;
+  }
+  if (outChannels) {
+    *outChannels = spec.outChannels;
+  }
+  if (outFrames) {
+    *outFrames = byteLength / inBpf;
+  }
+  if (outBytesPerFrame) {
+    *outBytesPerFrame = inBpf;
+  }
+  return true;
+}
+
+bool decodePcmToFloat(const void* srcBytes,
+                      uint32_t byteLength,
+                      uint32_t format,
+                      float* outFloat,
+                      uint32_t outFloatCap) noexcept {
+  if (!srcBytes || !outFloat || byteLength == 0u) {
+    return false;
+  }
+  const FormatSpec spec = inspectFormat(format);
+  if (!spec.valid) {
+    return false;
+  }
+  const uint32_t bps = spec.sampleBits / 8u;
+  const uint32_t inBpf = spec.inChannels * bps;
+  const uint32_t frames = byteLength / inBpf;
+  if (outFloatCap < frames * spec.outChannels) {
+    return false;
+  }
+  const auto* src = static_cast<const uint8_t*>(srcBytes);
+
+  if (spec.inChannels == 1u) {
+    for (uint32_t f = 0u; f < frames; ++f) {
+      outFloat[f] = decodeSample(src + f * inBpf, spec.sampleBits, spec.isFloat);
+    }
+    return true;
+  }
+
+  if (spec.inChannels == 2u) {
+    const bool isRear = (format == DXCA_FMT_REAR8 || format == DXCA_FMT_REAR16 ||
+                         format == DXCA_FMT_REAR_F32);
+    const float scale = isRear ? kInvSqrt2 : 1.0f;
+    for (uint32_t f = 0u; f < frames; ++f) {
+      const uint8_t* p = src + f * inBpf;
+      outFloat[f * 2u] = decodeSample(p, spec.sampleBits, spec.isFloat) * scale;
+      outFloat[f * 2u + 1u] = decodeSample(p + bps, spec.sampleBits, spec.isFloat) * scale;
+    }
+    return true;
+  }
+
+  // ITU-R multichannel downmix normalized so all-channel 1.0 peaks stay <= 1.0f.
+  for (uint32_t f = 0u; f < frames; ++f) {
+    const uint8_t* p = src + f * inBpf;
+    float ch[8] = {};
+    for (uint32_t c = 0u; c < spec.inChannels; ++c) {
+      ch[c] = decodeSample(p + c * bps, spec.sampleBits, spec.isFloat);
+    }
+    float outL = 0.0f;
+    float outR = 0.0f;
+    if (spec.inChannels == 4u) {
+      // Quad: FL, FR, RL, RR
+      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2);
+      outL = (ch[0] + kInvSqrt2 * ch[2]) * kNorm;
+      outR = (ch[1] + kInvSqrt2 * ch[3]) * kNorm;
+    } else if (spec.inChannels == 6u) {
+      // 5.1: FL, FR, C, LFE, RL, RR
+      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + kInvSqrt2);
+      const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3];
+      outL = (ch[0] + shared + kInvSqrt2 * ch[4]) * kNorm;
+      outR = (ch[1] + shared + kInvSqrt2 * ch[5]) * kNorm;
+    } else if (spec.inChannels == 7u) {
+      // 6.1: FL, FR, C, LFE, BC, SL, SR
+      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + 0.5f + 0.5f);
+      const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3] + 0.5f * ch[4];
+      outL = (ch[0] + shared + 0.5f * ch[5]) * kNorm;
+      outR = (ch[1] + shared + 0.5f * ch[6]) * kNorm;
+    } else {
+      // 7.1: FL, FR, C, LFE, RL, RR, SL, SR
+      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + kInvSqrt2 + 0.5f);
+      const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3];
+      outL = (ch[0] + shared + kInvSqrt2 * ch[4] + 0.5f * ch[6]) * kNorm;
+      outR = (ch[1] + shared + kInvSqrt2 * ch[5] + 0.5f * ch[7]) * kNorm;
+    }
+    outFloat[f * 2u] = clampFloat(outL, -1.0f, 1.0f);
+    outFloat[f * 2u + 1u] = clampFloat(outR, -1.0f, 1.0f);
+  }
+  return true;
+}
+
+void BiquadFilter::resetState() noexcept {
+  z1L = 0.0f;
+  z2L = 0.0f;
+  z1R = 0.0f;
+  z2R = 0.0f;
+}
+
+void BiquadFilter::configure(uint32_t filterType,
+                             float gain,
+                             float gainHf,
+                             float gainLf,
+                             float sampleRate) noexcept {
+  const float g = clampFloat(gain, 0.0f, 1.0f);
+  const float ghf = clampFloat(gainHf, 0.001f, 1.0f);
+  const float glf = clampFloat(gainLf, 0.001f, 1.0f);
+  const float sr = sampleRate >= 8000.0f ? sampleRate : 48000.0f;
+
+  if (filterType == DXCA_EFX_FILTER_NULL ||
+      (filterType == DXCA_EFX_FILTER_LOWPASS && g >= 0.999f && ghf >= 0.999f) ||
+      (filterType == DXCA_EFX_FILTER_HIGHPASS && g >= 0.999f && glf >= 0.999f)) {
+    active = false;
+    b0 = 1.0f;
+    b1 = 0.0f;
+    b2 = 0.0f;
+    a1 = 0.0f;
+    a2 = 0.0f;
+    return;
+  }
+
+  active = true;
+  if (filterType == DXCA_EFX_FILTER_LOWPASS && ghf >= 0.999f) {
+    b0 = g;
+    b1 = 0.0f;
+    b2 = 0.0f;
+    a1 = 0.0f;
+    a2 = 0.0f;
+    return;
+  }
+  if (filterType == DXCA_EFX_FILTER_HIGHPASS && glf >= 0.999f) {
+    b0 = g;
+    b1 = 0.0f;
+    b2 = 0.0f;
+    a1 = 0.0f;
+    a2 = 0.0f;
+    return;
+  }
+
+  float fc = 2400.0f;
+  float q = kInvSqrt2;
+  if (filterType == DXCA_EFX_FILTER_LOWPASS) {
+    fc = clampFloat(250.0f + 14000.0f * (ghf * ghf), 150.0f, sr * 0.42f);
+  } else if (filterType == DXCA_EFX_FILTER_HIGHPASS) {
+    fc = clampFloat(180.0f + 6000.0f * (1.0f - glf), 80.0f, sr * 0.42f);
+  } else if (filterType == DXCA_EFX_FILTER_BANDPASS) {
+    fc = clampFloat(800.0f + 1600.0f * (1.0f - glf + ghf) * 0.5f, 200.0f, sr * 0.35f);
+    q = clampFloat(1.2f / clampFloat(ghf + glf, 0.25f, 2.0f), 0.5f, 4.0f);
+  }
+
+  const float w0 = 2.0f * kPi * (fc / sr);
+  const float cosW0 = std::cos(w0);
+  const float sinW0 = std::sin(w0);
+  const float alpha = sinW0 / (2.0f * q);
+  const float a0Inv = 1.0f / (1.0f + alpha);
+
+  if (filterType == DXCA_EFX_FILTER_LOWPASS) {
+    const float oneMinusCos = 1.0f - cosW0;
+    b0 = g * (oneMinusCos * 0.5f) * a0Inv;
+    b1 = g * oneMinusCos * a0Inv;
+    b2 = b0;
+  } else if (filterType == DXCA_EFX_FILTER_HIGHPASS) {
+    const float onePlusCos = 1.0f + cosW0;
+    b0 = g * (onePlusCos * 0.5f) * a0Inv;
+    b1 = -g * onePlusCos * a0Inv;
+    b2 = b0;
+  } else {
+    b0 = g * alpha * a0Inv;
+    b1 = 0.0f;
+    b2 = -b0;
+  }
+  a1 = (-2.0f * cosW0) * a0Inv;
+  a2 = (1.0f - alpha) * a0Inv;
+}
+
+void FdnReverbState::reset() noexcept {
+  preDelayL.fill(0.0f);
+  preDelayR.fill(0.0f);
+  ap1L.fill(0.0f);
+  ap2L.fill(0.0f);
+  ap3R.fill(0.0f);
+  ap4R.fill(0.0f);
+  line0.fill(0.0f);
+  line1.fill(0.0f);
+  line2.fill(0.0f);
+  line3.fill(0.0f);
+  dampState.fill(0.0f);
+  preDelayIdx = 0u;
+  ap1Idx = 0u;
+  ap2Idx = 0u;
+  ap3Idx = 0u;
+  ap4Idx = 0u;
+  lineIdx.fill(0u);
+}
+
+void FdnReverbState::processBlock(const float* inStereo,
+                                  float* outStereo,
+                                  uint32_t frameCount,
+                                  uint32_t sampleRate,
+                                  const DxcaCmdEfxEffectPayload& effect,
+                                  float slotGain) noexcept {
+  const float effGain = clampFloat(effect.gain * slotGain, 0.0f, 1.0f);
+  if (effGain <= 1.0e-5f || sampleRate == 0u) {
+    return;
+  }
+
+  const float sr = static_cast<float>(sampleRate);
+  const float decayTime = clampFloat(effect.decayTime, 0.1f, 20.0f);
+  const float decayHfRatio = clampFloat(effect.decayHfRatio, 0.1f, 2.0f);
+  const float diffusion = clampFloat(effect.diffusion, 0.0f, 1.0f);
+  const float apCoeff = 0.35f + 0.35f * diffusion;
+  const float lateGain = clampFloat(effect.lateReverbGain, 0.0f, 4.0f) * effGain * 0.45f;
+  const float earlyGain = clampFloat(effect.reflectionsGain, 0.0f, 3.0f) * effGain * 0.30f;
+
+  uint32_t delaySamples = static_cast<uint32_t>(
+      clampFloat(effect.reflectionsDelay + effect.lateReverbDelay * 0.5f, 0.0f, 0.04f) * sr);
+  if (delaySamples < 1u) {
+    delaySamples = 1u;
+  }
+  if (delaySamples >= kPreDelayLen) {
+    delaySamples = kPreDelayLen - 1u;
+  }
+
+  float g[4] = {};
+  for (uint32_t i = 0u; i < 4u; ++i) {
+    const float delaySec = static_cast<float>(kDelayLens[i]) / sr;
+    const float lin = std::pow(10.0f, (-3.0f * delaySec) / decayTime);
+    g[i] = clampFloat(lin, 0.0f, 0.992f);
+  }
+  const float damp = clampFloat(0.65f * (1.0f - clampFloat(decayHfRatio * 0.5f, 0.05f, 0.95f)),
+                                0.02f, 0.75f);
+  const float oneMinusDamp = 1.0f - damp;
+
+  float* lines[4] = {line0.data(), line1.data(), line2.data(), line3.data()};
+
+  for (uint32_t i = 0u; i < frameCount; ++i) {
+    const float inL = inStereo[i * 2u];
+    const float inR = inStereo[i * 2u + 1u];
+
+    const uint32_t pdRead = (preDelayIdx + kPreDelayLen - delaySamples) % kPreDelayLen;
+    const float pdL = preDelayL[pdRead];
+    const float pdR = preDelayR[pdRead];
+    preDelayL[preDelayIdx] = flushDenormal(inL);
+    preDelayR[preDelayIdx] = flushDenormal(inR);
+    preDelayIdx = (preDelayIdx + 1u) % kPreDelayLen;
+
+    const float diffL = processAllPass(
+        ap2L.data(), kAp2Len, ap2Idx, apCoeff,
+        processAllPass(ap1L.data(), kAp1Len, ap1Idx, apCoeff, pdL));
+    const float diffR = processAllPass(
+        ap4R.data(), kAp4Len, ap4Idx, apCoeff,
+        processAllPass(ap3R.data(), kAp3Len, ap3Idx, apCoeff, pdR));
+
+    float taps[4] = {};
+    for (uint32_t k = 0u; k < 4u; ++k) {
+      const float raw = lines[k][lineIdx[k]];
+      dampState[k] = flushDenormal(raw * oneMinusDamp + dampState[k] * damp);
+      taps[k] = dampState[k];
+    }
+
+    // Orthogonal 4x4 Hadamard feedback matrix (scale 0.5 preserves unit norm).
+    const float h0 = 0.5f * (taps[0] + taps[1] + taps[2] + taps[3]);
+    const float h1 = 0.5f * (taps[0] - taps[1] + taps[2] - taps[3]);
+    const float h2 = 0.5f * (taps[0] + taps[1] - taps[2] - taps[3]);
+    const float h3 = 0.5f * (taps[0] - taps[1] - taps[2] + taps[3]);
+
+    const float fb[4] = {
+        flushDenormal(diffL * 0.5f + h0 * g[0]),
+        flushDenormal(diffR * 0.5f + h1 * g[1]),
+        flushDenormal(diffL * 0.5f + h2 * g[2]),
+        flushDenormal(diffR * 0.5f + h3 * g[3]),
+    };
+
+    for (uint32_t k = 0u; k < 4u; ++k) {
+      lines[k][lineIdx[k]] = fb[k];
+      lineIdx[k] = (lineIdx[k] + 1u) % kDelayLens[k];
+    }
+
+    const float wetL = pdL * earlyGain + (taps[0] + taps[2]) * 0.5f * lateGain;
+    const float wetR = pdR * earlyGain + (taps[1] + taps[3]) * 0.5f * lateGain;
+    outStereo[i * 2u] += wetL;
+    outStereo[i * 2u + 1u] += wetR;
+  }
+}
+
+void MixerRt::buildSincLut() noexcept {
+  for (uint32_t p = 0u; p < kSincPhases; ++p) {
+    const double frac = static_cast<double>(p) / static_cast<double>(kSincPhases);
+    double sum = 0.0;
+    for (uint32_t t = 0u; t < kSincTaps; ++t) {
+      const double x = static_cast<double>(static_cast<int32_t>(t) - 3) - frac;
+      double sinc = 1.0;
+      if (std::fabs(x) > 1.0e-7) {
+        const double px = static_cast<double>(kPi) * x;
+        sinc = std::sin(px) / px;
+      }
+      const double win = 0.5 * (1.0 + std::cos(static_cast<double>(kPi) * x / 4.0));
+      const double w = sinc * win;
+      sincLut_[p][t] = static_cast<float>(w);
+      sum += w;
+    }
+    if (sum > 1.0e-7) {
+      const float invSum = static_cast<float>(1.0 / sum);
+      for (uint32_t t = 0u; t < kSincTaps; ++t) {
+        sincLut_[p][t] *= invSum;
+      }
+    }
+  }
+  sincLutReady_ = true;
+}
 
 void MixerRt::reset() noexcept {
   listener_ = ListenerState{};
+  distanceModel_ = DXCA_DIST_INVERSE_CLAMPED;
+  dopplerFactor_ = 1.0f;
+  dopplerVelocity_ = 1.0f;
+  speedOfSound_ = 343.3f;
+  resamplerMode_ = DXCA_RESAMPLER_LINEAR;
+  eaxEnabled_ = 1u;
+  lastSampleRate_ = 48000u;
+  dcEstL_ = 0.0f;
+  dcEstR_ = 0.0f;
+
+  buildSincLut();
+
   for (auto& buf : buffers_) {
     buf = RtBufferView{};
   }
   for (auto& voice : voices_) {
     voice = VoiceSlot{};
+  }
+  for (auto& eff : effects_) {
+    eff = DxcaCmdEfxEffectPayload{};
+  }
+  for (auto& flt : filters_) {
+    flt = FilterParams{};
+  }
+  for (auto& slot : auxSlots_) {
+    slot = AuxSlotState{};
+  }
+  for (auto& rev : reverbStates_) {
+    rev.reset();
   }
   cmdWriteIdx_.store(0u, std::memory_order_relaxed);
   cmdReadIdx_.store(0u, std::memory_order_relaxed);
@@ -142,7 +625,34 @@ void MixerRt::writeTapStereo(const float* stereo, uint32_t frameCount) noexcept 
   tapWriteFrame_.store(w + toWrite, std::memory_order_release);
 }
 
-void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
+void MixerRt::updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) noexcept {
+  const float sr = static_cast<float>(sampleRate > 0u ? sampleRate : 48000u);
+  if (voice.directFilterId > 0u && voice.directFilterId < kMaxEfxFilters) {
+    const FilterParams& fp = filters_[voice.directFilterId];
+    voice.directBiquad.configure(fp.type, fp.gain, fp.gainHf, fp.gainLf, sr);
+  } else {
+    voice.directBiquad.configure(DXCA_EFX_FILTER_NULL, 1.0f, 1.0f, 1.0f, sr);
+  }
+  for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+    const uint32_t fid = voice.auxFilterIds[s];
+    if (fid > 0u && fid < kMaxEfxFilters) {
+      const FilterParams& fp = filters_[fid];
+      voice.auxBiquads[s].configure(fp.type, fp.gain, fp.gainHf, fp.gainLf, sr);
+    } else {
+      voice.auxBiquads[s].configure(DXCA_EFX_FILTER_NULL, 1.0f, 1.0f, 1.0f, sr);
+    }
+  }
+}
+
+void MixerRt::refreshAllVoiceFilterConfigs(uint32_t sampleRate) noexcept {
+  for (uint32_t v = 1u; v < kMaxVoices; ++v) {
+    if (voices_[v].allocated) {
+      updateVoiceFilterConfigs(voices_[v], sampleRate);
+    }
+  }
+}
+
+void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
   if (cmd.op == RtOp::SetListener) {
     for (uint32_t i = 0u; i < 3u; ++i) {
       listener_.pos[i] = cmd.listener.pos[i];
@@ -151,6 +661,61 @@ void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
       listener_.up[i] = cmd.listener.up[i];
     }
     listener_.gain = cmd.listener.gain >= 0.0f ? cmd.listener.gain : 0.0f;
+    return;
+  }
+
+  if (cmd.op == RtOp::SetGlobalModel) {
+    if (cmd.globalModel.distanceModel <= DXCA_DIST_EXPONENT_CLAMPED) {
+      distanceModel_ = cmd.globalModel.distanceModel;
+    }
+    if (cmd.globalModel.dopplerFactor >= 0.0f) {
+      dopplerFactor_ = cmd.globalModel.dopplerFactor;
+    }
+    if (cmd.globalModel.dopplerVelocity > 0.0f) {
+      dopplerVelocity_ = cmd.globalModel.dopplerVelocity;
+    }
+    if (cmd.globalModel.speedOfSound > 0.0f) {
+      speedOfSound_ = cmd.globalModel.speedOfSound;
+    }
+    if (cmd.globalModel.resamplerMode <= DXCA_RESAMPLER_SINC) {
+      resamplerMode_ = cmd.globalModel.resamplerMode;
+    }
+    eaxEnabled_ = cmd.globalModel.eaxEnabled ? 1u : 0u;
+    return;
+  }
+
+  if (cmd.op == RtOp::SetEfxEffect) {
+    const uint32_t eid = cmd.efxEffect.effectId;
+    if (eid > 0u && eid < kMaxEfxEffects) {
+      effects_[eid] = cmd.efxEffect;
+    }
+    return;
+  }
+
+  if (cmd.op == RtOp::SetEfxFilter) {
+    const uint32_t fid = cmd.efxFilter.filterId;
+    if (fid > 0u && fid < kMaxEfxFilters) {
+      filters_[fid].type = cmd.efxFilter.filterType;
+      filters_[fid].gain = cmd.efxFilter.gain;
+      filters_[fid].gainHf = cmd.efxFilter.gainHf;
+      filters_[fid].gainLf = cmd.efxFilter.gainLf;
+      refreshAllVoiceFilterConfigs(sampleRate);
+    }
+    return;
+  }
+
+  if (cmd.op == RtOp::SetEfxSlot) {
+    const uint32_t sid = cmd.efxSlot.slotId;
+    if (sid > 0u && sid <= kMaxAuxSlots) {
+      AuxSlotState& slot = auxSlots_[sid - 1u];
+      const uint32_t prevEffect = slot.effectId;
+      slot.effectId = cmd.efxSlot.effectId;
+      slot.gain = clampFloat(cmd.efxSlot.gain, 0.0f, 1.0f);
+      slot.auxSendAuto = cmd.efxSlot.auxSendAuto;
+      if (prevEffect != slot.effectId && slot.effectId == 0u) {
+        reverbStates_[sid - 1u].reset();
+      }
+    }
     return;
   }
 
@@ -168,7 +733,7 @@ void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
     return;
   }
 
-  if (cmd.voiceId >= kMaxVoices) {
+  if (cmd.voiceId == 0u || cmd.voiceId >= kMaxVoices) {
     return;
   }
 
@@ -226,12 +791,42 @@ void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
       }
       break;
     }
+    case RtOp::VoiceSetEfx: {
+      const auto& e = cmd.voiceEfx;
+      if ((e.updateMask & DXCA_VEFX_DIRECT_FILTER) != 0u) {
+        voice.directFilterId = e.directFilterId;
+      }
+      if ((e.updateMask & DXCA_VEFX_AUX_SEND) != 0u) {
+        for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+          voice.auxSlotIds[s] = e.auxSlotId[s];
+          voice.auxFilterIds[s] = e.auxFilterId[s];
+        }
+      }
+      if ((e.updateMask & DXCA_VEFX_DIRECTION) != 0u) {
+        for (uint32_t i = 0u; i < 3u; ++i) {
+          voice.direction[i] = e.direction[i];
+        }
+      }
+      if ((e.updateMask & DXCA_VEFX_CONE) != 0u) {
+        voice.coneInnerCos = e.coneInnerCos;
+        voice.coneOuterCos = e.coneOuterCos;
+        voice.coneOuterGain = clampFloat(e.coneOuterGain, 0.0f, 1.0f);
+        voice.coneOuterGainHf = clampFloat(e.coneOuterGainHf, 0.0f, 1.0f);
+      }
+      if ((e.updateMask & DXCA_VEFX_AIR_ROOM) != 0u) {
+        voice.airAbsorptionFactor = clampFloat(e.airAbsorptionFactor, 0.0f, 10.0f);
+        voice.roomRolloffFactor = clampFloat(e.roomRolloffFactor, 0.0f, 10.0f);
+      }
+      updateVoiceFilterConfigs(voice, sampleRate);
+      break;
+    }
     case RtOp::VoiceSetStaticBuffer: {
       voice.queueMode = false;
       voice.staticBufferId = cmd.argU32;
       voice.queueHead = 0u;
       voice.queueCount = 0u;
       voice.frameCursor = 0.0;
+      voice.fadeRemaining = 0u;
       voice.lastLifecycleSeq = cmd.sequenceId;
       break;
     }
@@ -245,9 +840,25 @@ void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
       }
       break;
     }
+    case RtOp::VoiceSeek: {
+      voice.lastLifecycleSeq = cmd.sequenceId;
+      const uint32_t activeBuf = voice.queueMode
+                                     ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+                                     : voice.staticBufferId;
+      double targetFrame = static_cast<double>(cmd.argU64);
+      if (activeBuf > 0u && activeBuf < kMaxBuffers && buffers_[activeBuf].valid != 0u) {
+        const double maxF = static_cast<double>(buffers_[activeBuf].frameCount);
+        if (targetFrame >= maxF) {
+          targetFrame = maxF > 0.0 ? (maxF - 1.0) : 0.0;
+        }
+      }
+      voice.frameCursor = targetFrame;
+      break;
+    }
     case RtOp::VoicePlay: {
       voice.allocated = true;
       voice.lastLifecycleSeq = cmd.sequenceId;
+      voice.fadeRemaining = 0u;
       if (voice.state == DXCA_VOICE_STOPPED) {
         voice.frameCursor = 0.0;
       }
@@ -267,6 +878,10 @@ void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
       break;
     }
     case RtOp::VoiceStop: {
+      if (voice.state == DXCA_VOICE_PLAYING &&
+          (std::fabs(voice.lastSampleL) > 1.0e-5f || std::fabs(voice.lastSampleR) > 1.0e-5f)) {
+        voice.fadeRemaining = kFadeOutSamples;
+      }
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.frameCursor = 0.0;
       voice.state = DXCA_VOICE_STOPPED;
@@ -290,52 +905,347 @@ void MixerRt::applyCommand(const RtCommand& cmd) noexcept {
     case RtOp::VoiceRewind: {
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.frameCursor = 0.0;
+      voice.fadeRemaining = 0u;
       voice.state = DXCA_VOICE_INITIAL;
       break;
     }
     case RtOp::SetListener:
+    case RtOp::SetGlobalModel:
+    case RtOp::SetEfxEffect:
+    case RtOp::SetEfxFilter:
+    case RtOp::SetEfxSlot:
     case RtOp::BindBuffer:
     case RtOp::UnbindBuffer:
       break;
   }
 }
 
-void MixerRt::mixVoice(VoiceSlot& voice,
-                       uint32_t frameCount,
-                       uint32_t outputSampleRate,
-                       const float* listenerRight,
-                       float* outStereo) noexcept {
-  if (!voice.allocated || voice.state != DXCA_VOICE_PLAYING || outputSampleRate == 0u) {
+float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept {
+  if (distanceModel_ == DXCA_DIST_NONE || voice.rolloff <= 0.0f) {
+    return 1.0f;
+  }
+  const float ref = voice.refDist > 0.0f ? voice.refDist : 1.0e-4f;
+  const float maxD = voice.maxDist >= ref ? voice.maxDist : ref;
+
+  switch (distanceModel_) {
+    case DXCA_DIST_INVERSE: {
+      const float denom = ref + voice.rolloff * (dist - ref);
+      return denom > 1.0e-6f ? (ref / denom) : 1.0f;
+    }
+    case DXCA_DIST_INVERSE_CLAMPED: {
+      const float d = clampFloat(dist, ref, maxD);
+      const float denom = ref + voice.rolloff * (d - ref);
+      return denom > 1.0e-6f ? (ref / denom) : 1.0f;
+    }
+    case DXCA_DIST_LINEAR: {
+      if (maxD <= ref) {
+        return 1.0f;
+      }
+      const float d = dist < maxD ? dist : maxD;
+      return clampFloat(1.0f - voice.rolloff * (d - ref) / (maxD - ref), 0.0f, 1.0f);
+    }
+    case DXCA_DIST_LINEAR_CLAMPED: {
+      if (maxD <= ref) {
+        return 1.0f;
+      }
+      const float d = clampFloat(dist, ref, maxD);
+      return clampFloat(1.0f - voice.rolloff * (d - ref) / (maxD - ref), 0.0f, 1.0f);
+    }
+    case DXCA_DIST_EXPONENT: {
+      const float d = dist > 1.0e-4f ? dist : 1.0e-4f;
+      return std::pow(d / ref, -voice.rolloff);
+    }
+    case DXCA_DIST_EXPONENT_CLAMPED: {
+      const float d = clampFloat(dist, ref, maxD);
+      return std::pow(d / ref, -voice.rolloff);
+    }
+    default:
+      return 1.0f;
+  }
+}
+
+float MixerRt::computeDopplerPitch(const VoiceSlot& voice) const noexcept {
+  if (dopplerFactor_ <= 0.0f || speedOfSound_ <= 1.0f) {
+    return 1.0f;
+  }
+  const float lPosX = voice.sourceRelative != 0u ? 0.0f : listener_.pos[0];
+  const float lPosY = voice.sourceRelative != 0u ? 0.0f : listener_.pos[1];
+  const float lPosZ = voice.sourceRelative != 0u ? 0.0f : listener_.pos[2];
+
+  const float slX = lPosX - voice.pos[0];
+  const float slY = lPosY - voice.pos[1];
+  const float slZ = lPosZ - voice.pos[2];
+  const float magSq = slX * slX + slY * slY + slZ * slZ;
+  if (magSq <= 1.0e-8f) {
+    return 1.0f;
+  }
+  const float invMag = 1.0f / std::sqrt(magSq);
+  const float nx = slX * invMag;
+  const float ny = slY * invMag;
+  const float nz = slZ * invMag;
+
+  const float vL = nx * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[0]) +
+                   ny * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[1]) +
+                   nz * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[2]);
+  const float vS = nx * voice.vel[0] + ny * voice.vel[1] + nz * voice.vel[2];
+  const float maxV = (speedOfSound_ / (dopplerFactor_ > 0.01f ? dopplerFactor_ : 0.01f)) * 0.95f;
+  const float clampedL = clampFloat(vL, -maxV, maxV);
+  const float clampedS = clampFloat(vS, -maxV, maxV);
+  const float num = speedOfSound_ - dopplerFactor_ * clampedL;
+  const float den = speedOfSound_ - dopplerFactor_ * clampedS;
+  if (den <= 1.0e-3f) {
+    return 4.0f;
+  }
+  return clampFloat(num / den, 0.125f, 4.0f);
+}
+
+void MixerRt::sampleVoice(const RtBufferView* buf,
+                          double cursor,
+                          bool wrapLoop,
+                          float* outL,
+                          float* outR) const noexcept {
+  const uint32_t fc = buf->frameCount;
+  const uint32_t i0 = static_cast<uint32_t>(cursor);
+  const float frac = static_cast<float>(cursor - static_cast<double>(i0));
+
+  auto wrapIdx = [fc, wrapLoop](int32_t idx) noexcept -> uint32_t {
+    if (idx < 0) {
+      return wrapLoop ? static_cast<uint32_t>((idx % static_cast<int32_t>(fc) +
+                                               static_cast<int32_t>(fc)) %
+                                              static_cast<int32_t>(fc))
+                      : 0u;
+    }
+    const uint32_t uidx = static_cast<uint32_t>(idx);
+    if (uidx >= fc) {
+      return wrapLoop ? (uidx % fc) : (fc - 1u);
+    }
+    return uidx;
+  };
+
+  if (resamplerMode_ == DXCA_RESAMPLER_LINEAR) {
+    const uint32_t i1 = wrapIdx(static_cast<int32_t>(i0) + 1);
+    if (buf->channels == 1u) {
+      const float s0 = buf->interleavedSamples[i0];
+      const float s1 = buf->interleavedSamples[i1];
+      *outL = s0 + (s1 - s0) * frac;
+      *outR = *outL;
+    } else {
+      const float s0L = buf->interleavedSamples[i0 * 2u];
+      const float s0R = buf->interleavedSamples[i0 * 2u + 1u];
+      const float s1L = buf->interleavedSamples[i1 * 2u];
+      const float s1R = buf->interleavedSamples[i1 * 2u + 1u];
+      *outL = s0L + (s1L - s0L) * frac;
+      *outR = s0R + (s1R - s0R) * frac;
+    }
     return;
   }
 
-  float dx = voice.pos[0] - (voice.sourceRelative != 0u ? 0.0f : listener_.pos[0]);
-  float dy = voice.pos[1] - (voice.sourceRelative != 0u ? 0.0f : listener_.pos[1]);
-  float dz = voice.pos[2] - (voice.sourceRelative != 0u ? 0.0f : listener_.pos[2]);
+  if (resamplerMode_ == DXCA_RESAMPLER_CUBIC) {
+    const int32_t base = static_cast<int32_t>(i0);
+    const uint32_t im1 = wrapIdx(base - 1);
+    const uint32_t i1 = wrapIdx(base + 1);
+    const uint32_t i2 = wrapIdx(base + 2);
+    const float t = frac;
+    const float t2 = t * t;
+    const float t3 = t2 * t;
+    auto catmull = [t, t2, t3](float y0, float y1, float y2, float y3) noexcept -> float {
+      const float c0 = y1;
+      const float c1 = 0.5f * (y2 - y0);
+      const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+      const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+      return ((c3 * t3) + (c2 * t2) + (c1 * t) + c0);
+    };
+    if (buf->channels == 1u) {
+      const float m = catmull(buf->interleavedSamples[im1], buf->interleavedSamples[i0],
+                              buf->interleavedSamples[i1], buf->interleavedSamples[i2]);
+      *outL = m;
+      *outR = m;
+    } else {
+      *outL = catmull(buf->interleavedSamples[im1 * 2u], buf->interleavedSamples[i0 * 2u],
+                      buf->interleavedSamples[i1 * 2u], buf->interleavedSamples[i2 * 2u]);
+      *outR =
+          catmull(buf->interleavedSamples[im1 * 2u + 1u], buf->interleavedSamples[i0 * 2u + 1u],
+                  buf->interleavedSamples[i1 * 2u + 1u], buf->interleavedSamples[i2 * 2u + 1u]);
+    }
+    return;
+  }
+
+  // 8-tap windowed sinc resampler using precomputed 64-phase LUT.
+  uint32_t phase = static_cast<uint32_t>(frac * static_cast<float>(kSincPhases) + 0.5f);
+  if (phase >= kSincPhases) {
+    phase = kSincPhases - 1u;
+  }
+  const auto& coeffs = sincLut_[phase];
+  const int32_t base = static_cast<int32_t>(i0);
+  if (buf->channels == 1u) {
+    float acc = 0.0f;
+    for (uint32_t k = 0u; k < kSincTaps; ++k) {
+      acc += buf->interleavedSamples[wrapIdx(base + static_cast<int32_t>(k) - 3)] * coeffs[k];
+    }
+    *outL = acc;
+    *outR = acc;
+  } else {
+    float accL = 0.0f;
+    float accR = 0.0f;
+    for (uint32_t k = 0u; k < kSincTaps; ++k) {
+      const uint32_t sIdx = wrapIdx(base + static_cast<int32_t>(k) - 3);
+      accL += buf->interleavedSamples[sIdx * 2u] * coeffs[k];
+      accR += buf->interleavedSamples[sIdx * 2u + 1u] * coeffs[k];
+    }
+    *outL = accL;
+    *outR = accR;
+  }
+}
+
+void MixerRt::mixVoiceChunk(VoiceSlot& voice,
+                            uint32_t chunkFrames,
+                            uint32_t outputSampleRate,
+                            const float* listenerRight,
+                            float* dryStereo,
+                            std::array<float*, kMaxAuxSlots>& auxPtrs,
+                            const std::array<bool, kMaxAuxSlots>& auxActive) noexcept {
+  if (!voice.allocated || outputSampleRate == 0u) {
+    return;
+  }
+
+  if (voice.state != DXCA_VOICE_PLAYING) {
+    if (voice.fadeRemaining > 0u) {
+      const uint32_t fadeCount =
+          chunkFrames < voice.fadeRemaining ? chunkFrames : voice.fadeRemaining;
+      for (uint32_t i = 0u; i < fadeCount; ++i) {
+        const float ratio = static_cast<float>(voice.fadeRemaining) /
+                            static_cast<float>(kFadeOutSamples);
+        dryStereo[i * 2u] += voice.lastSampleL * ratio;
+        dryStereo[i * 2u + 1u] += voice.lastSampleR * ratio;
+        --voice.fadeRemaining;
+      }
+      if (voice.fadeRemaining == 0u) {
+        voice.lastSampleL = 0.0f;
+        voice.lastSampleR = 0.0f;
+      }
+    }
+    return;
+  }
+
+  const float dx = voice.pos[0] - (voice.sourceRelative != 0u ? 0.0f : listener_.pos[0]);
+  const float dy = voice.pos[1] - (voice.sourceRelative != 0u ? 0.0f : listener_.pos[1]);
+  const float dz = voice.pos[2] - (voice.sourceRelative != 0u ? 0.0f : listener_.pos[2]);
   const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
 
-  // OpenAL 1.1 Inverse Distance Clamped attenuation.
-  float atten = 1.0f;
-  if (voice.rolloff > 0.0f && voice.refDist > 0.0f) {
-    const float clampedDist = clampFloat(dist, voice.refDist, voice.maxDist >= voice.refDist ? voice.maxDist : voice.refDist);
-    const float denom = voice.refDist + voice.rolloff * (clampedDist - voice.refDist);
-    if (denom > 1.0e-6f) {
-      atten = voice.refDist / denom;
+  float coneGain = 1.0f;
+  const float dirSq = voice.direction[0] * voice.direction[0] +
+                      voice.direction[1] * voice.direction[1] +
+                      voice.direction[2] * voice.direction[2];
+  if (dist > 1.0e-5f && dirSq > 1.0e-6f &&
+      (voice.coneInnerCos > -0.9999f || voice.coneOuterCos > -0.9999f)) {
+    const float invDist = 1.0f / dist;
+    const float invDir = 1.0f / std::sqrt(dirSq);
+    // Direction vector is source -> listener opposite vector: (-dx, -dy, -dz) normalized.
+    const float dotVal = clampFloat(
+        (-dx * voice.direction[0] - dy * voice.direction[1] - dz * voice.direction[2]) *
+            (invDist * invDir),
+        -1.0f, 1.0f);
+    if (dotVal >= voice.coneInnerCos) {
+      coneGain = 1.0f;
+    } else if (dotVal <= voice.coneOuterCos) {
+      coneGain = voice.coneOuterGain;
+    } else {
+      const float angle = std::acos(dotVal);
+      const float innerAng = std::acos(clampFloat(voice.coneInnerCos, -1.0f, 1.0f));
+      const float outerAng = std::acos(clampFloat(voice.coneOuterCos, -1.0f, 1.0f));
+      const float span = outerAng - innerAng;
+      const float t = span > 1.0e-5f ? clampFloat((angle - innerAng) / span, 0.0f, 1.0f) : 1.0f;
+      coneGain = 1.0f + (voice.coneOuterGain - 1.0f) * t;
     }
   }
-  const float totalGain = clampFloat(voice.gain * atten, voice.minGain, voice.maxGain >= voice.minGain ? voice.maxGain : voice.minGain);
+
+  const float atten = computeDistanceGain(voice, dist);
+  const float maxGain = voice.maxGain >= voice.minGain ? voice.maxGain : voice.minGain;
+  const float totalGain = clampFloat(voice.gain * atten * coneGain, voice.minGain, maxGain);
 
   float pan = 0.0f;
   if (dist > 1.0e-5f) {
     const float invDist = 1.0f / dist;
-    pan = clampFloat((dx * listenerRight[0] + dy * listenerRight[1] + dz * listenerRight[2]) * invDist, -1.0f, 1.0f);
+    pan = clampFloat(
+        (dx * listenerRight[0] + dy * listenerRight[1] + dz * listenerRight[2]) * invDist,
+        -1.0f, 1.0f);
   }
-  const float gainL = totalGain * (pan <= 0.0f ? 1.0f : (1.0f - 0.7f * pan));
-  const float gainR = totalGain * (pan >= 0.0f ? 1.0f : (1.0f + 0.7f * pan));
+  const float gainL = totalGain * (pan <= 0.0f ? 1.0f : std::cos(pan * (kPi * 0.5f)));
+  const float gainR = totalGain * (pan >= 0.0f ? 1.0f : std::cos((-pan) * (kPi * 0.5f)));
+  const float effPitch = voice.pitch * computeDopplerPitch(voice);
 
-  for (uint32_t outIdx = 0u; outIdx < frameCount; ++outIdx) {
-    uint32_t activeBufId = voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
-                                           : voice.staticBufferId;
+  const bool directActive = voice.directBiquad.active;
+  bool anyAuxActive = false;
+  uint32_t sendSlotIdx[kMaxVoiceAuxSends] = {};
+  bool sendEnabled[kMaxVoiceAuxSends] = {};
+  if (eaxEnabled_ != 0u) {
+    for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+      const uint32_t sid = voice.auxSlotIds[s];
+      if (sid > 0u && sid <= kMaxAuxSlots && auxActive[sid - 1u] && auxPtrs[sid - 1u] != nullptr) {
+        sendSlotIdx[s] = sid - 1u;
+        sendEnabled[s] = true;
+        anyAuxActive = true;
+      }
+    }
+  }
+
+  // Fast inner path when linear resampler, no filters/aux, and buffer fits the whole chunk.
+  uint32_t initBufId = voice.queueMode
+                           ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+                           : voice.staticBufferId;
+  if (resamplerMode_ == DXCA_RESAMPLER_LINEAR && !directActive && !anyAuxActive &&
+      initBufId > 0u && initBufId < kMaxBuffers) {
+    const RtBufferView* buf = &buffers_[initBufId];
+    if (buf->valid != 0u && buf->interleavedSamples != nullptr && buf->frameCount > 1u &&
+        (buf->channels == 1u || buf->channels == 2u)) {
+      const double step =
+          (static_cast<double>(buf->sampleRate) * static_cast<double>(effPitch)) /
+          static_cast<double>(outputSampleRate);
+      if (voice.frameCursor >= 0.0 &&
+          voice.frameCursor + static_cast<double>(chunkFrames) * step + 1.0 <
+              static_cast<double>(buf->frameCount)) {
+        double cur = voice.frameCursor;
+        const float* samples = buf->interleavedSamples;
+        float lastL = 0.0f;
+        float lastR = 0.0f;
+        if (buf->channels == 1u) {
+          for (uint32_t i = 0u; i < chunkFrames; ++i) {
+            const uint32_t i0 = static_cast<uint32_t>(cur);
+            const float frac = static_cast<float>(cur - static_cast<double>(i0));
+            const float s0 = samples[i0];
+            const float mono = s0 + (samples[i0 + 1u] - s0) * frac;
+            lastL = mono * gainL;
+            lastR = mono * gainR;
+            dryStereo[i * 2u] += lastL;
+            dryStereo[i * 2u + 1u] += lastR;
+            cur += step;
+          }
+        } else {
+          for (uint32_t i = 0u; i < chunkFrames; ++i) {
+            const uint32_t i0 = static_cast<uint32_t>(cur);
+            const float frac = static_cast<float>(cur - static_cast<double>(i0));
+            const uint32_t idx0 = i0 * 2u;
+            const float s0L = samples[idx0];
+            const float s0R = samples[idx0 + 1u];
+            lastL = (s0L + (samples[idx0 + 2u] - s0L) * frac) * totalGain;
+            lastR = (s0R + (samples[idx0 + 3u] - s0R) * frac) * totalGain;
+            dryStereo[i * 2u] += lastL;
+            dryStereo[i * 2u + 1u] += lastR;
+            cur += step;
+          }
+        }
+        voice.frameCursor = cur;
+        voice.lastSampleL = lastL;
+        voice.lastSampleR = lastR;
+        return;
+      }
+    }
+  }
+
+  for (uint32_t outIdx = 0u; outIdx < chunkFrames; ++outIdx) {
+    uint32_t activeBufId = voice.queueMode
+                               ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+                               : voice.staticBufferId;
     if (activeBufId == 0u || activeBufId >= kMaxBuffers) {
       voice.state = DXCA_VOICE_STOPPED;
       break;
@@ -380,36 +1290,68 @@ void MixerRt::mixVoice(VoiceSlot& voice,
       }
     }
 
-    const uint32_t i0 = static_cast<uint32_t>(voice.frameCursor);
-    const float frac = static_cast<float>(voice.frameCursor - static_cast<double>(i0));
-    uint32_t i1 = i0 + 1u;
-    if (i1 >= buf->frameCount) {
-      i1 = (!voice.queueMode && voice.looping != 0u) ? 0u : (buf->frameCount - 1u);
+    float rawL = 0.0f;
+    float rawR = 0.0f;
+    sampleVoice(buf, voice.frameCursor, (!voice.queueMode && voice.looping != 0u), &rawL, &rawR);
+
+    float dryL = rawL * (buf->channels == 1u ? gainL : totalGain);
+    float dryR = rawR * (buf->channels == 1u ? gainR : totalGain);
+
+    if (directActive) {
+      BiquadFilter& f = voice.directBiquad;
+      const float xL = dryL;
+      const float yL = flushDenormal(f.b0 * xL + f.z1L);
+      f.z1L = flushDenormal(f.b1 * xL - f.a1 * yL + f.z2L);
+      f.z2L = flushDenormal(f.b2 * xL - f.a2 * yL);
+      dryL = yL;
+
+      const float xR = dryR;
+      const float yR = flushDenormal(f.b0 * xR + f.z1R);
+      f.z1R = flushDenormal(f.b1 * xR - f.a1 * yR + f.z2R);
+      f.z2R = flushDenormal(f.b2 * xR - f.a2 * yR);
+      dryR = yR;
     }
 
-    float sampleL = 0.0f;
-    float sampleR = 0.0f;
-    if (buf->channels == 1u) {
-      const float s0 = buf->interleavedSamples[i0];
-      const float s1 = buf->interleavedSamples[i1];
-      const float mono = s0 + (s1 - s0) * frac;
-      sampleL = mono * gainL;
-      sampleR = mono * gainR;
-    } else {
-      const float s0L = buf->interleavedSamples[i0 * 2u];
-      const float s0R = buf->interleavedSamples[i0 * 2u + 1u];
-      const float s1L = buf->interleavedSamples[i1 * 2u];
-      const float s1R = buf->interleavedSamples[i1 * 2u + 1u];
-      sampleL = (s0L + (s1L - s0L) * frac) * totalGain;
-      sampleR = (s0R + (s1R - s0R) * frac) * totalGain;
+    dryStereo[outIdx * 2u] += dryL;
+    dryStereo[outIdx * 2u + 1u] += dryR;
+    voice.lastSampleL = dryL;
+    voice.lastSampleR = dryR;
+
+    if (anyAuxActive) {
+      for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+        if (!sendEnabled[s]) {
+          continue;
+        }
+        float sendL = rawL * (buf->channels == 1u ? gainL : totalGain);
+        float sendR = rawR * (buf->channels == 1u ? gainR : totalGain);
+        BiquadFilter& sf = voice.auxBiquads[s];
+        if (sf.active) {
+          const float xL = sendL;
+          const float yL = flushDenormal(sf.b0 * xL + sf.z1L);
+          sf.z1L = flushDenormal(sf.b1 * xL - sf.a1 * yL + sf.z2L);
+          sf.z2L = flushDenormal(sf.b2 * xL - sf.a2 * yL);
+          sendL = yL;
+
+          const float xR = sendR;
+          const float yR = flushDenormal(sf.b0 * xR + sf.z1R);
+          sf.z1R = flushDenormal(sf.b1 * xR - sf.a1 * yR + sf.z2R);
+          sf.z2R = flushDenormal(sf.b2 * xR - sf.a2 * yR);
+          sendR = yR;
+        }
+        float* auxDst = auxPtrs[sendSlotIdx[s]];
+        auxDst[outIdx * 2u] += sendL;
+        auxDst[outIdx * 2u + 1u] += sendR;
+      }
     }
 
-    outStereo[outIdx * 2u] += sampleL;
-    outStereo[outIdx * 2u + 1u] += sampleR;
-
-    const double step = (static_cast<double>(buf->sampleRate) * static_cast<double>(voice.pitch)) /
+    const double step = (static_cast<double>(buf->sampleRate) * static_cast<double>(effPitch)) /
                         static_cast<double>(outputSampleRate);
     voice.frameCursor += step;
+  }
+
+  if (voice.state != DXCA_VOICE_PLAYING &&
+      (std::fabs(voice.lastSampleL) > 1.0e-5f || std::fabs(voice.lastSampleR) > 1.0e-5f)) {
+    voice.fadeRemaining = kFadeOutSamples;
   }
 }
 
@@ -421,15 +1363,18 @@ void MixerRt::renderBlock(float* outStereo,
   if (!outStereo || frameCount == 0u) {
     return;
   }
-
-  for (uint32_t i = 0u; i < frameCount * 2u; ++i) {
-    outStereo[i] = 0.0f;
+  if (!sincLutReady_) {
+    buildSincLut();
+  }
+  if (outputSampleRate > 0u && outputSampleRate != lastSampleRate_) {
+    lastSampleRate_ = outputSampleRate;
+    refreshAllVoiceFilterConfigs(outputSampleRate);
   }
 
   uint32_t r = cmdReadIdx_.load(std::memory_order_relaxed);
   const uint32_t w = cmdWriteIdx_.load(std::memory_order_acquire);
   while (r != w) {
-    applyCommand(cmdRing_[r]);
+    applyCommand(cmdRing_[r], outputSampleRate);
     r = (r + 1u) & (kRtCmdCapacity - 1u);
   }
   cmdReadIdx_.store(r, std::memory_order_release);
@@ -437,15 +1382,94 @@ void MixerRt::renderBlock(float* outStereo,
   float listenerRight[3] = {1.0f, 0.0f, 0.0f};
   computeListenerRight(listener_.at, listener_.up, listenerRight);
 
-  for (uint32_t v = 1u; v < kMaxVoices; ++v) {
-    if (voices_[v].allocated && voices_[v].state == DXCA_VOICE_PLAYING) {
-      mixVoice(voices_[v], frameCount, outputSampleRate, listenerRight, outStereo);
+  std::array<bool, kMaxAuxSlots> auxActive{};
+  if (eaxEnabled_ != 0u) {
+    for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+      const uint32_t eid = auxSlots_[s].effectId;
+      if (eid > 0u && eid < kMaxEfxEffects &&
+          effects_[eid].effectType != DXCA_EFX_EFFECT_NULL && auxSlots_[s].gain > 1.0e-5f) {
+        auxActive[s] = true;
+      }
     }
   }
 
-  const float masterGain = listener_.gain;
-  for (uint32_t i = 0u; i < frameCount * 2u; ++i) {
-    outStereo[i] = softClip(outStereo[i] * masterGain);
+  float auxStorage[kMaxAuxSlots][kMixChunkFrames * 2u] = {};
+  std::array<float*, kMaxAuxSlots> auxPtrs{};
+  for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+    auxPtrs[s] = auxActive[s] ? auxStorage[s] : nullptr;
+  }
+
+  uint32_t frameOffset = 0u;
+  while (frameOffset < frameCount) {
+    const uint32_t chunkFrames =
+        (frameCount - frameOffset) < kMixChunkFrames ? (frameCount - frameOffset) : kMixChunkFrames;
+    float* dryChunk = outStereo + frameOffset * 2u;
+    for (uint32_t i = 0u; i < chunkFrames * 2u; ++i) {
+      dryChunk[i] = 0.0f;
+    }
+    for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+      if (auxActive[s]) {
+        for (uint32_t i = 0u; i < chunkFrames * 2u; ++i) {
+          auxStorage[s][i] = 0.0f;
+        }
+      }
+    }
+
+    for (uint32_t v = 1u; v < kMaxVoices; ++v) {
+      if (voices_[v].allocated &&
+          (voices_[v].state == DXCA_VOICE_PLAYING || voices_[v].fadeRemaining > 0u)) {
+        mixVoiceChunk(voices_[v], chunkFrames, outputSampleRate, listenerRight, dryChunk, auxPtrs,
+                      auxActive);
+      }
+    }
+
+    if (eaxEnabled_ != 0u) {
+      for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+        if (!auxActive[s]) {
+          continue;
+        }
+        const uint32_t eid = auxSlots_[s].effectId;
+        reverbStates_[s].processBlock(auxStorage[s], dryChunk, chunkFrames, outputSampleRate,
+                                      effects_[eid], auxSlots_[s].gain);
+      }
+    }
+
+    const float masterGain = listener_.gain;
+    float sumL = 0.0f;
+    float sumR = 0.0f;
+    for (uint32_t i = 0u; i < chunkFrames; ++i) {
+      sumL += dryChunk[i * 2u] * masterGain;
+      sumR += dryChunk[i * 2u + 1u] * masterGain;
+    }
+    const float invFrames = 1.0f / static_cast<float>(chunkFrames);
+    const float prevDcL = dcEstL_;
+    const float prevDcR = dcEstR_;
+    const float meanL = sumL * invFrames;
+    const float meanR = sumR * invFrames;
+    // Clamp sub-Hz drift so pure AC waveforms never accumulate bias while real DC steps are tracked.
+    constexpr float kDcAlpha = 0.04f;
+    dcEstL_ = flushDenormal(prevDcL + kDcAlpha * (meanL - prevDcL));
+    dcEstR_ = flushDenormal(prevDcR + kDcAlpha * (meanR - prevDcR));
+    if (std::fabs(dcEstL_) < 1.0e-5f) {
+      dcEstL_ = 0.0f;
+    }
+    if (std::fabs(dcEstR_) < 1.0e-5f) {
+      dcEstR_ = 0.0f;
+    }
+    const float stepDcL = (dcEstL_ - prevDcL) * invFrames;
+    const float stepDcR = (dcEstR_ - prevDcR) * invFrames;
+    float curDcL = prevDcL;
+    float curDcR = prevDcR;
+    for (uint32_t i = 0u; i < chunkFrames; ++i) {
+      curDcL += stepDcL;
+      curDcR += stepDcR;
+      const float valL = dryChunk[i * 2u] * masterGain - curDcL;
+      const float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
+      dryChunk[i * 2u] = softClip(valL);
+      dryChunk[i * 2u + 1u] = softClip(valR);
+    }
+
+    frameOffset += chunkFrames;
   }
 
   writeTapStereo(outStereo, frameCount);
@@ -463,9 +1487,9 @@ void MixerRt::renderBlock(float* outStereo,
         continue;
       }
       uint64_t playBytes = 0u;
-      const uint32_t activeBuf = voice.queueMode
-                                     ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
-                                     : voice.staticBufferId;
+      const uint32_t activeBuf =
+          voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+                          : voice.staticBufferId;
       if (activeBuf > 0u && activeBuf < kMaxBuffers && buffers_[activeBuf].valid != 0u) {
         const auto curFrame = static_cast<uint64_t>(voice.frameCursor);
         playBytes = curFrame * buffers_[activeBuf].bytesPerFrame;

@@ -1,6 +1,7 @@
 #if defined(WINE_UNIX_LIB)
 
 #include "dxca/audio_c.h"
+#include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
@@ -82,8 +83,10 @@ NTSTATUS unixSessionCreate(void* rawArgs) {
   void* ringPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.controlRingAddr));
   void* poolPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.pcmPoolAddr));
   void* cursorPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.cursorTableAddr));
+  void* capturePtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.captureRingAddr));
 
-  auto session = dxca::runtime::AudioSession::create(args->desc, ringPtr, poolPtr, cursorPtr);
+  auto session =
+      dxca::runtime::AudioSession::create(args->desc, ringPtr, poolPtr, cursorPtr, false, capturePtr);
   if (!session) {
     args->outSession = 0u;
     args->result = -2;
@@ -159,7 +162,8 @@ NTSTATUS unixDeviceEnumerate(void* rawArgs) {
   }
   auto* args = static_cast<DxcaArgsDeviceEnumerate*>(rawArgs);
   if (args->isCapture != 0u) {
-    args->result = -1;
+    args->result =
+        dxca::coreaudio::AuhalCapture::enumerateCaptureDevice(args->index, &args->outInfo) ? 0 : -1;
     return DXCA_STATUS_SUCCESS;
   }
   args->result =

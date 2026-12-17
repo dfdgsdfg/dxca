@@ -123,7 +123,11 @@ if host_machine.system() == 'darwin'
 
   dxca_runtime_lib = static_library(
     'dxca_runtime',
-    files('src/dxca/coreaudio/auhal_output.cpp', 'src/dxca/runtime/audio_session.cpp'),
+    files(
+      'src/dxca/coreaudio/auhal_output.cpp',
+      'src/dxca/coreaudio/auhal_capture.cpp',
+      'src/dxca/runtime/audio_session.cpp',
+    ),
     include_directories: [dxca_inc, include_directories('src')],
     link_with: [dxca_dsp_rt_lib],
     dependencies: [dxca_apple_audio_dep],

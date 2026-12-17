@@ -111,3 +111,26 @@ test(
   audio_session_exe,
   suite: ['runtime', 'cpu'],
 )
+
+dxca_bench_exe = executable(
+  'dxca-bench',
+  files('bench/dxca_bench.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+benchmark(
+  'dxca-bench',
+  dxca_bench_exe,
+  suite: ['bench', 'dsp'],
+)
+
+test(
+  'dxca-bench-gate',
+  dxca_bench_exe,
+  args: ['--iters', '300'],
+  suite: ['bench', 'dsp'],
+)

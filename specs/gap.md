@@ -14,9 +14,9 @@ Project-level gap index. Detailed rows live in each topic's `gap.md`; accepted d
 | Domain | Status | Current gap | Log | Scope |
 |---|---|---|---|---|
 | Architecture | not started | [architecture/gap](architecture/gap.md) | [architecture/log](architecture/log.md) | 4-binary PE/Unix split, unified DSP IR, 3-plane shared transport, WoW64/ARM64 readiness. |
-| Bridge | partial | [bridge/gap](bridge/gap.md) | [bridge/log](bridge/log.md) | Code-generated `wine_unix_call` dispatch, ABI hash lockstep, `SharedControlRing`/`SharedPcmPool`/`SharedCursorTable`. |
-| Backend | partial | [backend/gap](backend/gap.md) | [backend/log](backend/log.md) | CoreAudio `AUHAL` output/capture, hot-switch, hard-RT mixer/resampler/3D/EFX, epoch reclamation. |
-| OpenAL | partial | [openal/gap](openal/gap.md) | [openal/log](openal/log.md) | `openal32.dll` OpenAL 1.1 + `ALC_EXT_EFX` + capture + Phase 1 CoP qualification. |
+| Bridge | partial | [bridge/gap](bridge/gap.md) | [bridge/log](bridge/log.md) | Code-generated `wine_unix_call`, ABI hash lockstep, control/PCM/cursor/capture planes (`x86_64`/`arm64ec` pending). |
+| Backend | partial | [backend/gap](backend/gap.md) | [backend/log](backend/log.md) | `HALOutput` hot-switch, full DSP pipeline (`dxca-bench` `<5.4%`), capture ring (live mic/`HRTF` pending). |
+| OpenAL | partial | [openal/gap](openal/gap.md) | [openal/log](openal/log.md) | Phase 1 `openal32.dll` + `ALC_EXT_EFX` + `alcCapture*` + TLC (`snd_efx on` CoP lane pending). |
 | DirectSound | not started | [dsound/gap](dsound/gap.md) | [dsound/log](dsound/log.md) | `dsound.dll` COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, EAX 1–5, capture. |
 | WASAPI | not started | [wasapi/gap](wasapi/gap.md) | [wasapi/log](wasapi/log.md) | `mmdevapi.dll` shared-mode ring, rate conversion, atomic `IAudioClock`, hot-switch (Phase 3). |
 | XAudio2 | not started | [xaudio2/gap](xaudio2/gap.md) | [xaudio2/log](xaudio2/log.md) | `xaudio2_7`/`2_9` & `x3daudio1_7` voice graph, callbacks, XAPO reverb (Phase 4). |
@@ -26,7 +26,7 @@ Project-level gap index. Detailed rows live in each topic's `gap.md`; accepted d
 | Tests | partial | [tests/gap](tests/gap.md) | [tests/log](tests/log.md) | Native PCM oracle, PBT/Ephyra, cost-guided hunt, Wine `dsound` oracle, wild runs. |
 | Tracing | partial | [tracing/gap](tracing/gap.md) | [tracing/log](tracing/log.md) | RT bounded trace ring, non-RT JSON/Perfetto export, clock brackets. |
 | Verification | partial | [verification/gap](verification/gap.md) | [verification/log](verification/log.md) | 10-config TLA+ suite, TLA↔C++ counterexample replay, RT alloc/symbol audits. |
-| Benchmarks | partial | [benchmarks/gap](benchmarks/gap.md) | [benchmarks/log](benchmarks/log.md) | `dxca-bench` DSP CPU budget, zero-syscall polling budget, CoP A/B gates. |
+| Benchmarks | partial | [benchmarks/gap](benchmarks/gap.md) | [benchmarks/log](benchmarks/log.md) | `dxca-bench` (`5.37%` @ 128 voices), zero-syscall polls, CoP A/B (`FEX_DISKCACHE=1`/`snd_efx on` pending). |
 
 ## Update Rule
 

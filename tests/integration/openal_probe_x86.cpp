@@ -4,67 +4,109 @@
 #include "al_types.h"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-extern "C" {
-ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename);
-ALCboolean __cdecl alcCloseDevice(ALCdevice* device);
-ALCcontext* __cdecl alcCreateContext(ALCdevice* device, const ALCint* attrlist);
-ALCboolean __cdecl alcMakeContextCurrent(ALCcontext* context);
-void __cdecl alcDestroyContext(ALCcontext* context);
-ALCboolean __cdecl alcIsExtensionPresent(ALCdevice* device, const ALCchar* extname);
-const ALCchar* __cdecl alcGetString(ALCdevice* device, ALCenum param);
-void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALCint* values);
-ALCenum __cdecl alcGetError(ALCdevice* device);
+namespace {
 
-ALenum __cdecl alGetError(void);
-void __cdecl alGenBuffers(ALsizei n, ALuint* buffers);
-void __cdecl alDeleteBuffers(ALsizei n, const ALuint* buffers);
-void __cdecl alBufferData(ALuint buffer, ALenum format, const ALvoid* data, ALsizei size, ALsizei freq);
-void __cdecl alGenSources(ALsizei n, ALuint* sources);
-void __cdecl alDeleteSources(ALsizei n, const ALuint* sources);
-void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffers);
-void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers);
-void __cdecl alSourcePlay(ALuint source);
-void __cdecl alSourceStop(ALuint source);
-void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value);
+bool check(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[openal-probe] FAIL: %s\n", msg);
+    return false;
+  }
+  return true;
 }
 
+uint64_t queryPeUnixCallCount() {
+  HMODULE mod = GetModuleHandleA("winedxca.dll");
+  if (!mod) {
+    return 0u;
+  }
+  using Fn = uint64_t(__cdecl*)(void);
+  auto fn = reinterpret_cast<Fn>(GetProcAddress(mod, "winedxca_get_pe_unix_call_count"));
+  return fn ? fn() : 0u;
+}
+
+}  // namespace
+
 int main() {
-  if (!alcIsExtensionPresent(nullptr, "ALC_ENUMERATION_EXT")) {
-    std::fprintf(stderr, "[openal-probe] FAIL: missing ALC_ENUMERATION_EXT\n");
+  if (!check(alcIsExtensionPresent(nullptr, "ALC_ENUMERATION_EXT") == ALC_TRUE,
+             "missing ALC_ENUMERATION_EXT")) {
     return 1;
   }
+  if (!check(alcIsExtensionPresent(nullptr, "ALC_ENUMERATE_ALL_EXT") == ALC_TRUE,
+             "missing ALC_ENUMERATE_ALL_EXT")) {
+    return 1;
+  }
+  if (!check(alcIsExtensionPresent(nullptr, "ALC_EXT_CAPTURE") == ALC_TRUE,
+             "missing ALC_EXT_CAPTURE")) {
+    return 1;
+  }
+  if (!check(alcIsExtensionPresent(nullptr, "ALC_EXT_THREAD_LOCAL_CONTEXT") == ALC_TRUE,
+             "missing ALC_EXT_THREAD_LOCAL_CONTEXT")) {
+    return 1;
+  }
+
   const char* defName = alcGetString(nullptr, ALC_DEFAULT_DEVICE_SPECIFIER);
-  if (!defName || std::strcmp(defName, "dxca CoreAudio") != 0) {
-    std::fprintf(stderr, "[openal-probe] FAIL: unexpected default device '%s'\n",
-                 defName ? defName : "(null)");
+  if (!check(defName && defName[0] != '\0', "empty default device specifier")) {
     return 1;
   }
 
   ALCdevice* dev = alcOpenDevice(defName);
-  if (!dev) {
-    std::fprintf(stderr, "[openal-probe] FAIL: alcOpenDevice failed err=0x%x\n",
-                 alcGetError(nullptr));
+  if (!check(dev != nullptr, "alcOpenDevice failed")) {
     return 1;
   }
 
   ALCint majorVer = 0;
   ALCint minorVer = 0;
+  ALCint maxSends = -1;
   alcGetIntegerv(dev, ALC_MAJOR_VERSION, 1, &majorVer);
   alcGetIntegerv(dev, ALC_MINOR_VERSION, 1, &minorVer);
-  if (majorVer != 1 || minorVer != 1) {
-    std::fprintf(stderr, "[openal-probe] FAIL: unexpected ALC version %d.%d\n", majorVer, minorVer);
+  alcGetIntegerv(dev, ALC_MAX_AUXILIARY_SENDS, 1, &maxSends);
+  if (!check(majorVer == 1 && minorVer == 1, "unexpected ALC version")) {
+    alcCloseDevice(dev);
+    return 1;
+  }
+  if (!check(alcIsExtensionPresent(dev, "ALC_EXT_EFX") == ALC_TRUE && maxSends == 4,
+             "expected ALC_EXT_EFX and 4 auxiliary sends")) {
     alcCloseDevice(dev);
     return 1;
   }
 
   ALCcontext* ctx = alcCreateContext(dev, nullptr);
-  if (!ctx || !alcMakeContextCurrent(ctx)) {
-    std::fprintf(stderr, "[openal-probe] FAIL: context creation/make current failed\n");
+  if (!check(ctx && alcMakeContextCurrent(ctx) == ALC_TRUE, "context creation failed")) {
     alcCloseDevice(dev);
+    return 1;
+  }
+
+  // Test ALC_EXT_THREAD_LOCAL_CONTEXT & core extensions.
+  if (!check(alcSetThreadContext(ctx) == ALC_TRUE && alcGetThreadContext() == ctx &&
+                 alcGetCurrentContext() == ctx,
+             "ALC_EXT_THREAD_LOCAL_CONTEXT failed")) {
+    return 1;
+  }
+  if (!check(alcSetThreadContext(nullptr) == ALC_TRUE && alcGetThreadContext() == nullptr &&
+                 alcGetCurrentContext() == ctx,
+             "ALC_EXT_THREAD_LOCAL_CONTEXT clear failed")) {
+    return 1;
+  }
+  if (!check(alIsExtensionPresent("AL_EXT_FLOAT32") == AL_TRUE &&
+                 alIsExtensionPresent("ALC_EXT_EFX") == AL_TRUE &&
+                 alIsExtensionPresent("AL_EXT_MCFORMATS") == ALC_TRUE &&
+                 alIsExtensionPresent("AL_EXT_STATIC_BUFFER") == ALC_TRUE &&
+                 alIsExtensionPresent("AL_EXT_LINEAR_DISTANCE") == ALC_TRUE,
+             "missing required AL extensions")) {
+    return 1;
+  }
+
+  // Verify first-error latching semantics.
+  (void)alGetError();
+  alSourcePlay(999999u);  // AL_INVALID_NAME
+  alBufferData(0u, AL_FORMAT_MONO16, nullptr, -1, 0);  // must NOT overwrite first error
+  if (!check(alGetError() == AL_INVALID_NAME && alGetError() == AL_NO_ERROR,
+             "alGetError first-error latch/clear failed")) {
     return 1;
   }
 
@@ -76,6 +118,29 @@ int main() {
     sine[i] = static_cast<int16_t>(std::sin(phase) * 16000.0);
   }
 
+  // Verify EFX effect, filter, and auxiliary effect slot lifecycle + alGetProcAddress.
+  auto pAlGenEffects = reinterpret_cast<void(__cdecl*)(ALsizei, ALuint*)>(
+      alGetProcAddress("alGenEffects"));
+  if (!check(pAlGenEffects != nullptr, "alGetProcAddress('alGenEffects') returned null")) {
+    return 1;
+  }
+
+  ALuint eff = 0u;
+  ALuint flt = 0u;
+  ALuint slot = 0u;
+  pAlGenEffects(1, &eff);
+  alEffecti(eff, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB);
+  alEffectf(eff, AL_EAXREVERB_DECAY_TIME, 1.8f);
+  alEffectf(eff, AL_EAXREVERB_GAIN, 0.45f);
+  alGenFilters(1, &flt);
+  alFilteri(flt, AL_FILTER_TYPE, AL_FILTER_LOWPASS);
+  alFilterf(flt, AL_LOWPASS_GAINHF, 0.7f);
+  alGenAuxiliaryEffectSlots(1, &slot);
+  alAuxiliaryEffectSloti(slot, AL_EFFECTSLOT_EFFECT, static_cast<ALint>(eff));
+  if (!check(alGetError() == AL_NO_ERROR, "EFX setup failed")) {
+    return 1;
+  }
+
   ALuint bufs[4] = {};
   alGenBuffers(4, bufs);
   for (ALuint b : bufs) {
@@ -85,10 +150,38 @@ int main() {
 
   ALuint src = 0u;
   alGenSources(1, &src);
+  alSource3i(src, AL_AUXILIARY_SEND_FILTER, static_cast<ALint>(slot), 0, static_cast<ALint>(flt));
   alSourceQueueBuffers(src, 4, bufs);
+
+  // Active-buffer guard: mutating or deleting attached buffer must raise AL_INVALID_OPERATION.
+  alBufferData(bufs[0], AL_FORMAT_MONO16, sine.data(),
+               static_cast<ALsizei>(sine.size() * sizeof(int16_t)), kRate);
+  if (!check(alGetError() == AL_INVALID_OPERATION,
+             "expected AL_INVALID_OPERATION when overwriting attached buffer")) {
+    return 1;
+  }
+  alDeleteBuffers(1, &bufs[0]);
+  if (!check(alGetError() == AL_INVALID_OPERATION && alIsBuffer(bufs[0]) == AL_TRUE,
+             "expected AL_INVALID_OPERATION when deleting attached buffer")) {
+    return 1;
+  }
+
   alSourcePlay(src);
-  if (alGetError() != AL_NO_ERROR) {
-    std::fprintf(stderr, "[openal-probe] FAIL: OpenAL error during setup/play\n");
+  if (!check(alGetError() == AL_NO_ERROR, "OpenAL error during play")) {
+    return 1;
+  }
+
+  // Zero-syscall steady-state cursor polling verification.
+  const uint64_t callsBeforePoll = queryPeUnixCallCount();
+  for (int poll = 0; poll < 200; ++poll) {
+    ALint statePoll = 0;
+    ALfloat secPoll = 0.0f;
+    alGetSourcei(src, AL_SOURCE_STATE, &statePoll);
+    alGetSourcef(src, AL_SEC_OFFSET, &secPoll);
+  }
+  const uint64_t callsAfterPoll = queryPeUnixCallCount();
+  if (!check(callsBeforePoll > 0u && callsAfterPoll == callsBeforePoll,
+             "alGetSourcei/alGetSourcef issued unexpected unix syscall during poll")) {
     return 1;
   }
 
@@ -110,19 +203,58 @@ int main() {
     Sleep(5);
   }
 
-  if (alGetError() != AL_NO_ERROR || unqueuedCount != 4u || finalState != AL_STOPPED) {
-    std::fprintf(stderr, "[openal-probe] FAIL: unqueued=%u finalState=0x%x err=0x%x\n",
-                 unqueuedCount, finalState, alGetError());
+  if (!check(alGetError() == AL_NO_ERROR && unqueuedCount == 4u && finalState == AL_STOPPED,
+             "streaming queue did not drain cleanly")) {
     return 1;
   }
 
+  // Verify alcCapture* silence lifecycle and zero-syscall ALC_CAPTURE_SAMPLES polling.
+  {
+    const char* capDef = alcGetString(nullptr, ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER);
+    ALCdevice* capDev = alcCaptureOpenDevice(capDef, 48000u, AL_FORMAT_MONO16, 4096);
+    if (!check(capDev != nullptr, "alcCaptureOpenDevice failed")) {
+      return 1;
+    }
+    alcCaptureStart(capDev);
+    Sleep(60);
+
+    ALCint availSamples = 0;
+    const uint64_t unixBeforeCapPoll = queryPeUnixCallCount();
+    for (int i = 0; i < 50; ++i) {
+      alcGetIntegerv(capDev, ALC_CAPTURE_SAMPLES, 1, &availSamples);
+      if (availSamples >= 480) {
+        break;
+      }
+      Sleep(5);
+    }
+    const uint64_t unixAfterCapPoll = queryPeUnixCallCount();
+    if (!check(unixAfterCapPoll == unixBeforeCapPoll,
+               "ALC_CAPTURE_SAMPLES issued unexpected unix syscall")) {
+      return 1;
+    }
+    if (!check(availSamples >= 480, "expected >= 480 captured samples")) {
+      return 1;
+    }
+    std::vector<int16_t> capBuf(480, 123);
+    alcCaptureSamples(capDev, capBuf.data(), 480);
+    if (!check(alcGetError(capDev) == ALC_NO_ERROR, "alcCaptureSamples failed")) {
+      return 1;
+    }
+    alcCaptureStop(capDev);
+    alcCaptureCloseDevice(capDev);
+  }
+
+  alSource3i(src, AL_AUXILIARY_SEND_FILTER, 0, 0, 0);
   alSourceStop(src);
   alDeleteSources(1, &src);
   alDeleteBuffers(4, bufs);
+  alDeleteAuxiliaryEffectSlots(1, &slot);
+  alDeleteFilters(1, &flt);
+  alDeleteEffects(1, &eff);
   alcMakeContextCurrent(nullptr);
   alcDestroyContext(ctx);
   alcCloseDevice(dev);
 
-  std::printf("[openal-probe] PASS (4 buffers / 400 ms played, zero errors)\n");
+  std::printf("[openal-probe] PASS (EFX + TLC + guard + capture + zero-syscall polling)\n");
   return 0;
 }
