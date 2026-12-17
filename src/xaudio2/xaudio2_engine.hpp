@@ -132,6 +132,9 @@ class VoiceCore {
 
   bool routesToReverbLocked(uint32_t depth = 0u) const;
   bool routesToFxLocked(uint32_t depth = 0u) const;
+  void collectCustomXapos(std::vector<IXAPO*>& out,
+                          std::vector<const VoiceCore*>& visited,
+                          uint32_t depth = 0u) const;
   void pushReverbToUnixLocked();
 
   void setVolume(float vol) {
@@ -397,6 +400,10 @@ class EngineCore final : public DxcaXapoHost {
 
   uint32_t masterChannels() const { return masterChannels_.load(std::memory_order_relaxed); }
   uint32_t masterSampleRate() const { return masterSampleRate_.load(std::memory_order_relaxed); }
+  VoiceCore* masteringVoice() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return masteringVoice_;
+  }
 
   void registerEngineCallback(EngineCallbackSink* cb) {
     std::lock_guard<std::mutex> lock(mu_);
@@ -468,6 +475,39 @@ inline bool VoiceCore::routesToFxLocked(uint32_t depth) const {
     }
   }
   return false;
+}
+
+inline void VoiceCore::collectCustomXapos(std::vector<IXAPO*>& out,
+                                          std::vector<const VoiceCore*>& visited,
+                                          uint32_t depth) const {
+  if (depth >= 4u || std::find(visited.begin(), visited.end(), this) != visited.end()) {
+    return;
+  }
+  visited.push_back(this);
+  std::vector<const VoiceCore*> downstream;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& ef : effects_) {
+      if (ef.enabled && ef.customXapo) {
+        ef.customXapo->AddRef();
+        out.push_back(ef.customXapo);
+      }
+    }
+    downstream.reserve(sends_.size());
+    for (const auto& s : sends_) {
+      if (s.targetCore) {
+        downstream.push_back(static_cast<const VoiceCore*>(s.targetCore));
+      }
+    }
+  }
+  for (const VoiceCore* next : downstream) {
+    next->collectCustomXapos(out, visited, depth + 1u);
+  }
+  if (depth == 0u) {
+    if (VoiceCore* master = engine_.masteringVoice()) {
+      master->collectCustomXapos(out, visited, depth + 1u);
+    }
+  }
 }
 
 inline void VoiceCore::pushReverbToUnixLocked() {
@@ -950,16 +990,11 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     }
   }
 
-  // Apply any enabled custom (non-built-in) IXAPO processors on the voice chain before upload.
+  // Apply any enabled custom (non-built-in) IXAPO processors on the voice, submix, and master chain.
   std::vector<IXAPO*> customChain;
   {
-    std::lock_guard<std::mutex> lock(mu_);
-    for (const auto& ef : effects_) {
-      if (ef.enabled && ef.customXapo) {
-        ef.customXapo->AddRef();
-        customChain.push_back(ef.customXapo);
-      }
-    }
+    std::vector<const VoiceCore*> visited;
+    collectCustomXapos(customChain, visited);
   }
   std::vector<uint8_t> customProcessedVec;
   if (!customChain.empty() && uploadBytes > 0u && decodedBytesPerFrame_ > 0u) {

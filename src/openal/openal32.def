@@ -9,6 +9,12 @@ EXPORTS
   alAuxiliaryEffectSlotiv
   alBufferData
   alBufferDataStatic
+  alBufferf
+  alBuffer3f
+  alBufferfv
+  alBufferi
+  alBuffer3i
+  alBufferiv
   alDeleteAuxiliaryEffectSlots
   alDeleteBuffers
   alDeleteEffects
@@ -39,7 +45,11 @@ EXPORTS
   alGetBoolean
   alGetBooleanv
   alGetBufferf
+  alGetBuffer3f
+  alGetBufferfv
   alGetBufferi
+  alGetBuffer3i
+  alGetBufferiv
   alGetDouble
   alGetDoublev
   alGetEffectf
@@ -64,10 +74,16 @@ EXPORTS
   alGetListeneriv
   alGetProcAddress
   alGetSource3f
+  alGetSource3dSOFT
   alGetSource3i
+  alGetSource3i64SOFT
+  alGetSourcedSOFT
+  alGetSourcedvSOFT
   alGetSourcef
   alGetSourcefv
   alGetSourcei
+  alGetSourcei64SOFT
+  alGetSourcei64vSOFT
   alGetSourceiv
   alGetString
   alGetStringiSOFT
@@ -109,6 +125,8 @@ EXPORTS
   alcCloseDevice
   alcCreateContext
   alcDestroyContext
+  alcDevicePauseSOFT
+  alcDeviceResumeSOFT
   alcGetContextsDevice
   alcGetCurrentContext
   alcGetEnumValue
@@ -119,9 +137,12 @@ EXPORTS
   alcGetStringiSOFT
   alcGetThreadContext
   alcIsExtensionPresent
+  alcIsRenderFormatSupportedSOFT
+  alcLoopbackOpenDeviceSOFT
   alcMakeContextCurrent
   alcOpenDevice
   alcProcessContext
+  alcRenderSamplesSOFT
   alcResetDeviceSOFT
   alcSetThreadContext
   alcSuspendContext

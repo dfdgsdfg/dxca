@@ -42,15 +42,18 @@ def main() -> int:
     xaudio2_dlls = (
         "xaudio2_0.dll", "xaudio2_1.dll", "xaudio2_2.dll", "xaudio2_3.dll",
         "xaudio2_4.dll", "xaudio2_5.dll", "xaudio2_6.dll", "xaudio2_7.dll",
-        "xaudio2_8.dll", "xaudio2_9.dll", "x3daudio1_7.dll",
-        "xapofx1_1.dll", "xapofx1_2.dll", "xapofx1_3.dll", "xapofx1_4.dll",
-        "xapofx1_5.dll",
+        "xaudio2_8.dll", "xaudio2_9.dll",
+        "x3daudio1_0.dll", "x3daudio1_1.dll", "x3daudio1_2.dll", "x3daudio1_3.dll",
+        "x3daudio1_4.dll", "x3daudio1_5.dll", "x3daudio1_6.dll", "x3daudio1_7.dll",
+        "xapofx1_0.dll", "xapofx1_1.dll", "xapofx1_2.dll", "xapofx1_3.dll",
+        "xapofx1_4.dll", "xapofx1_5.dll",
     )
     targets = [
         unix_dir / "winedxca.so",
         pe_dir / "winedxca.dll",
         pe_dir / "openal32.dll",
         pe_dir / "dsound.dll",
+        pe_dir / "dsdmo.dll",
         pe_dir / "mmdevapi.dll",
         *(pe_dir / d for d in xaudio2_dlls),
     ]
@@ -62,6 +65,7 @@ def main() -> int:
                 extra_pe / "winedxca.dll",
                 extra_pe / "openal32.dll",
                 extra_pe / "dsound.dll",
+                extra_pe / "dsdmo.dll",
                 extra_pe / "mmdevapi.dll",
                 *(extra_pe / d for d in xaudio2_dlls),
             ])
@@ -103,6 +107,9 @@ def main() -> int:
     dsound_src = args.wow64_pe_build_dir / "src" / "dsound" / "dsound.dll"
     if dsound_src.is_file():
         pairs.append((dsound_src, pe_dir / "dsound.dll"))
+    dsdmo_src = args.wow64_pe_build_dir / "src" / "dsound" / "dsdmo.dll"
+    if dsdmo_src.is_file():
+        pairs.append((dsdmo_src, pe_dir / "dsdmo.dll"))
     mmdevapi_src = args.wow64_pe_build_dir / "src" / "wasapi" / "mmdevapi.dll"
     if args.include_mmdevapi:
         pairs.append((mmdevapi_src, pe_dir / "mmdevapi.dll"))
@@ -121,6 +128,8 @@ def main() -> int:
         ])
         if dsound_src.is_file():
             pairs.append((dsound_src, syswow64_dir / "dsound.dll"))
+        if dsdmo_src.is_file():
+            pairs.append((dsdmo_src, syswow64_dir / "dsdmo.dll"))
         if args.include_mmdevapi:
             pairs.append((mmdevapi_src, syswow64_dir / "mmdevapi.dll"))
         if args.include_xaudio2:
@@ -137,6 +146,9 @@ def main() -> int:
         ds = src_build / "src" / "dsound" / "dsound.dll"
         if ds.is_file():
             pairs.append((ds, dst_dir / "dsound.dll"))
+        dmo = src_build / "src" / "dsound" / "dsdmo.dll"
+        if dmo.is_file():
+            pairs.append((dmo, dst_dir / "dsdmo.dll"))
         mm = src_build / "src" / "wasapi" / "mmdevapi.dll"
         if args.include_mmdevapi and mm.is_file():
             pairs.append((mm, dst_dir / "mmdevapi.dll"))

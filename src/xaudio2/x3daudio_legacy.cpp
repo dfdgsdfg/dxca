@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#include <windows.h>
+extern "C" {
+#include <x3daudio.h>
+}
+
+#include "xaudio2/x3daudio_bridge.hpp"
+
+extern "C" {
+
+HRESULT WINAPI LEGACY_X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedOfSound, X3DAUDIO_HANDLE Instance) {
+  return dxca::xaudio2::x3dAudioInitializeImpl(SpeakerChannelMask, SpeedOfSound, Instance);
+}
+
+void WINAPI LEGACY_X3DAudioCalculate(
+    const X3DAUDIO_HANDLE Instance,
+    const X3DAUDIO_LISTENER* pListener,
+    const X3DAUDIO_EMITTER* pEmitter,
+    UINT32 Flags,
+    X3DAUDIO_DSP_SETTINGS* pDSPSettings) {
+  dxca::xaudio2::x3dAudioCalculateImpl(Instance, pListener, pEmitter, Flags, pDSPSettings);
+}
+
+BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {
+  (void)reason;
+  return TRUE;
+}
+
+}  // extern "C"

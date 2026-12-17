@@ -18,6 +18,8 @@ typedef int32_t ALsizei;
 typedef int32_t ALenum;
 typedef float ALfloat;
 typedef double ALdouble;
+typedef int64_t ALint64SOFT;
+typedef uint64_t ALuint64SOFT;
 typedef void ALvoid;
 
 typedef struct ALCdevice_struct ALCdevice;
@@ -200,6 +202,35 @@ typedef void ALCvoid;
 #define AL_PITCH_SHIFTER_COARSE_TUNE 0x0001
 #define AL_PITCH_SHIFTER_FINE_TUNE 0x0002
 #define AL_DEDICATED_GAIN 0x0001
+
+#define AL_SAMPLE_OFFSET_LATENCY_SOFT 0x1200
+#define AL_SEC_OFFSET_LATENCY_SOFT 0x1201
+
+#define AL_FORMAT_MONO_IMA4 0x1300
+#define AL_FORMAT_STEREO_IMA4 0x1301
+#define AL_FORMAT_MONO_MSADPCM_SOFT 0x1302
+#define AL_FORMAT_STEREO_MSADPCM_SOFT 0x1303
+
+#define AL_UNPACK_BLOCK_ALIGNMENT_SOFT 0x200C
+#define AL_PACK_BLOCK_ALIGNMENT_SOFT 0x200D
+#define AL_LOOP_POINTS_SOFT 0x2015
+
+#define ALC_FREQUENCY 0x1007
+#define ALC_FORMAT_CHANNELS_SOFT 0x1990
+#define ALC_FORMAT_TYPE_SOFT 0x1991
+#define ALC_BYTE_SOFT 0x1400
+#define ALC_UNSIGNED_BYTE_SOFT 0x1401
+#define ALC_SHORT_SOFT 0x1402
+#define ALC_UNSIGNED_SHORT_SOFT 0x1403
+#define ALC_INT_SOFT 0x1404
+#define ALC_UNSIGNED_INT_SOFT 0x1405
+#define ALC_FLOAT_SOFT 0x1406
+#define ALC_MONO_SOFT 0x1500
+#define ALC_STEREO_SOFT 0x1501
+#define ALC_QUAD_SOFT 0x1503
+#define ALC_5POINT1_SOFT 0x1504
+#define ALC_6POINT1_SOFT 0x1505
+#define ALC_7POINT1_SOFT 0x1506
 
 #define AL_DIRECT_CHANNELS_SOFT 0x1033
 #define AL_SOURCE_SPATIALIZE_SOFT 0x1214
@@ -457,6 +488,30 @@ ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint sourc
 const ALchar* __cdecl alGetStringiSOFT(ALenum pname, ALsizei index);
 const ALCchar* __cdecl alcGetStringiSOFT(ALCdevice* device, ALCenum paramName, ALCsizei index);
 ALCboolean __cdecl alcResetDeviceSOFT(ALCdevice* device, const ALCint* attrList);
+
+void __cdecl alBufferf(ALuint buffer, ALenum param, ALfloat value);
+void __cdecl alBuffer3f(ALuint buffer, ALenum param, ALfloat v1, ALfloat v2, ALfloat v3);
+void __cdecl alBufferfv(ALuint buffer, ALenum param, const ALfloat* values);
+void __cdecl alBufferi(ALuint buffer, ALenum param, ALint value);
+void __cdecl alBuffer3i(ALuint buffer, ALenum param, ALint v1, ALint v2, ALint v3);
+void __cdecl alBufferiv(ALuint buffer, ALenum param, const ALint* values);
+void __cdecl alGetBuffer3f(ALuint buffer, ALenum param, ALfloat* v1, ALfloat* v2, ALfloat* v3);
+void __cdecl alGetBufferfv(ALuint buffer, ALenum param, ALfloat* values);
+void __cdecl alGetBuffer3i(ALuint buffer, ALenum param, ALint* v1, ALint* v2, ALint* v3);
+void __cdecl alGetBufferiv(ALuint buffer, ALenum param, ALint* values);
+
+void __cdecl alGetSourcei64SOFT(ALuint source, ALenum param, ALint64SOFT* value);
+void __cdecl alGetSource3i64SOFT(ALuint source, ALenum param, ALint64SOFT* v1, ALint64SOFT* v2, ALint64SOFT* v3);
+void __cdecl alGetSourcei64vSOFT(ALuint source, ALenum param, ALint64SOFT* values);
+void __cdecl alGetSourcedSOFT(ALuint source, ALenum param, ALdouble* value);
+void __cdecl alGetSource3dSOFT(ALuint source, ALenum param, ALdouble* v1, ALdouble* v2, ALdouble* v3);
+void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values);
+
+void __cdecl alcDevicePauseSOFT(ALCdevice* device);
+void __cdecl alcDeviceResumeSOFT(ALCdevice* device);
+ALCdevice* __cdecl alcLoopbackOpenDeviceSOFT(const ALCchar* deviceName);
+ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(ALCdevice* device, ALCsizei freq, ALCenum channels, ALCenum type);
+void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei samples);
 
 #ifdef __cplusplus
 }

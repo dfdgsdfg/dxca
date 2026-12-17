@@ -2,9 +2,11 @@
 #define INITGUID
 
 #include <windows.h>
+#include <objbase.h>
 #include <mmsystem.h>
 #include <mmreg.h>
 #include <ksmedia.h>
+#include <mediaobj.h>
 #include <dsound.h>
 
 #include "dsound_math.hpp"
@@ -443,6 +445,7 @@ class DxcaFxNode {
   virtual uint32_t auxSlot() const noexcept = 0;
   virtual void setAuxSlot(uint32_t slot) noexcept = 0;
   virtual void pushToUnix() = 0;
+  virtual void processInPlace(uint8_t*, uint32_t, uint64_t) {}
   virtual void detachOwner() noexcept = 0;
 };
 
@@ -1795,8 +1798,30 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1,
     }
   }
   LeaveCriticalSection(&cs_);
+  std::vector<DxcaFxNode*> fxSnapshot;
+  EnterCriticalSection(&cs_);
+  for (DxcaFxNode* node : fxChain_) {
+    if (node) {
+      node->AddRefFx();
+      fxSnapshot.push_back(node);
+    }
+  }
+  LeaveCriticalSection(&cs_);
   if (!found) {
+    for (DxcaFxNode* n : fxSnapshot) {
+      n->ReleaseFx();
+    }
     return DSERR_INVALIDPARAM;
+  }
+
+  for (DxcaFxNode* n : fxSnapshot) {
+    if (pvAudioPtr1 && dwAudioBytes1 > 0u) {
+      n->processInPlace(static_cast<uint8_t*>(pvAudioPtr1), dwAudioBytes1, matched.off1);
+    }
+    if (pvAudioPtr2 && dwAudioBytes2 > 0u) {
+      n->processInPlace(static_cast<uint8_t*>(pvAudioPtr2), dwAudioBytes2, matched.off2);
+    }
+    n->ReleaseFx();
   }
 
   EnterCriticalSection(&slab_->cs);
@@ -2416,7 +2441,183 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
   DSFXI3DL2Reverb params_{-1000, -100, 0.0f, 1.49f, 0.83f, -2602, 0.007f, 200, 0.011f, 100.0f, 100.0f, 5000.0f};
 };
 
-DxcaFxNode* createDsfxNode(REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_t auxSlot) {
+class DxcaMemMediaBuffer final : public IMediaBuffer {
+ public:
+  DxcaMemMediaBuffer(BYTE* ptr, DWORD len, DWORD cap) : ptr_(ptr), len_(len), cap_(cap) {}
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IMediaBuffer)) {
+      *ppv = static_cast<IMediaBuffer*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&ref_)); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&ref_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE SetLength(DWORD cbLen) override {
+    if (cbLen > cap_) return E_INVALIDARG;
+    len_ = cbLen;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetMaxLength(DWORD* pcbMax) override {
+    if (!pcbMax) return E_POINTER;
+    *pcbMax = cap_;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetBufferAndLength(BYTE** ppBuf, DWORD* pcbLen) override {
+    if (ppBuf) *ppBuf = ptr_;
+    if (pcbLen) *pcbLen = len_;
+    return S_OK;
+  }
+
+ private:
+  LONG ref_ = 1;
+  BYTE* ptr_;
+  DWORD len_;
+  DWORD cap_;
+};
+
+class DxcaFxCustomDmo final : public DxcaFxNode {
+ public:
+  static DxcaFxCustomDmo* create(REFCLSID clsid,
+                                 DxcaDirectSoundBuffer* owner,
+                                 uint32_t auxSlot,
+                                 const WAVEFORMATEX* wfx) {
+    IMediaObjectInPlace* inPlace = nullptr;
+    IMediaObject* dmo = nullptr;
+    if (FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_IMediaObjectInPlace,
+                                reinterpret_cast<void**>(&inPlace)))) {
+      inPlace = nullptr;
+      if (FAILED(CoCreateInstance(clsid, nullptr, CLSCTX_INPROC_SERVER, IID_IMediaObject,
+                                  reinterpret_cast<void**>(&dmo)))) {
+        return nullptr;
+      }
+    }
+    if (!dmo && inPlace) {
+      inPlace->QueryInterface(IID_IMediaObject, reinterpret_cast<void**>(&dmo));
+    }
+    if (dmo && wfx) {
+      static constexpr GUID kMtAudio = {
+          0x73647561u, 0x0000u, 0x0010u, {0x80u, 0x00u, 0x00u, 0xAAu, 0x00u, 0x38u, 0x9Bu, 0x71u}};
+      static constexpr GUID kStPcm = {
+          0x00000001u, 0x0000u, 0x0010u, {0x80u, 0x00u, 0x00u, 0xAAu, 0x00u, 0x38u, 0x9Bu, 0x71u}};
+      static constexpr GUID kStFloat = {
+          0x00000003u, 0x0000u, 0x0010u, {0x80u, 0x00u, 0x00u, 0xAAu, 0x00u, 0x38u, 0x9Bu, 0x71u}};
+      static constexpr GUID kFmtWfx = {
+          0x05589F81u, 0xC356u, 0x11CEu, {0xBFu, 0x01u, 0x00u, 0xAAu, 0x00u, 0x55u, 0x59u, 0x5Au}};
+      WAVEFORMATEX copyWfx = *wfx;
+      copyWfx.cbSize = 0u;
+      DMO_MEDIA_TYPE mt{};
+      mt.majortype = kMtAudio;
+      mt.subtype = (copyWfx.wFormatTag == WAVE_FORMAT_IEEE_FLOAT) ? kStFloat : kStPcm;
+      mt.bFixedSizeSamples = TRUE;
+      mt.lSampleSize = std::max<ULONG>(copyWfx.nBlockAlign, 1u);
+      mt.formattype = kFmtWfx;
+      mt.cbFormat = sizeof(WAVEFORMATEX);
+      mt.pbFormat = reinterpret_cast<BYTE*>(&copyWfx);
+      const HRESULT hrIn = dmo->SetInputType(0u, &mt, 0u);
+      const HRESULT hrOut = dmo->SetOutputType(0u, &mt, 0u);
+      if (FAILED(hrIn) || FAILED(hrOut)) {
+        dmo->Release();
+        if (inPlace) inPlace->Release();
+        return nullptr;
+      }
+      dmo->AllocateStreamingResources();
+    }
+    const DWORD avgBps = (wfx && wfx->nAvgBytesPerSec > 0u) ? wfx->nAvgBytesPerSec : 176400u;
+    return new (std::nothrow) DxcaFxCustomDmo(clsid, owner, auxSlot, inPlace, dmo, avgBps);
+  }
+
+  ~DxcaFxCustomDmo() override {
+    if (dmo_) dmo_->Release();
+    if (inPlace_) inPlace_->Release();
+  }
+
+  HRESULT QueryFxInterface(REFIID riid, void** ppv) override {
+    if (dmo_) {
+      return dmo_->QueryInterface(riid, ppv);
+    }
+    if (inPlace_) {
+      return inPlace_->QueryInterface(riid, ppv);
+    }
+    return E_NOINTERFACE;
+  }
+  ULONG AddRefFx() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG ReleaseFx() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) {
+      delete this;
+      return 0u;
+    }
+    return static_cast<ULONG>(next);
+  }
+  REFCLSID clsid() const noexcept override { return clsid_; }
+  uint32_t auxSlot() const noexcept override { return auxSlot_; }
+  void setAuxSlot(uint32_t slot) noexcept override { auxSlot_ = slot; }
+  void detachOwner() noexcept override { owner_ = nullptr; }
+  void pushToUnix() override {}
+
+  void processInPlace(uint8_t* data, uint32_t bytes, uint64_t startByteOffset) override {
+    if (!data || bytes == 0u) return;
+    const REFERENCE_TIME refTs = static_cast<REFERENCE_TIME>(
+        (startByteOffset * 10000000ull) / std::max<uint32_t>(1u, avgBytesPerSec_));
+    if (inPlace_) {
+      inPlace_->Process(bytes, data, refTs, DMO_INPLACE_NORMAL);
+      return;
+    }
+    if (dmo_) {
+      std::vector<uint8_t> outVec(bytes, 0u);
+      auto* inBuf = new (std::nothrow) DxcaMemMediaBuffer(data, bytes, bytes);
+      auto* outBuf = new (std::nothrow) DxcaMemMediaBuffer(outVec.data(), 0u, bytes);
+      if (inBuf && outBuf) {
+        if (SUCCEEDED(dmo_->ProcessInput(0u, inBuf, 0u, refTs, 0))) {
+          DMO_OUTPUT_DATA_BUFFER odb{outBuf, 0u, 0, 0};
+          DWORD status = 0u;
+          if (SUCCEEDED(dmo_->ProcessOutput(0u, 1u, &odb, &status))) {
+            BYTE* outPtr = nullptr;
+            DWORD outLen = 0u;
+            if (SUCCEEDED(outBuf->GetBufferAndLength(&outPtr, &outLen)) && outPtr && outLen > 0u) {
+              std::memcpy(data, outPtr, std::min<DWORD>(bytes, outLen));
+            }
+          }
+        }
+      }
+      if (inBuf) inBuf->Release();
+      if (outBuf) outBuf->Release();
+    }
+  }
+
+ private:
+  DxcaFxCustomDmo(REFCLSID clsid,
+                  DxcaDirectSoundBuffer* owner,
+                  uint32_t auxSlot,
+                  IMediaObjectInPlace* inPlace,
+                  IMediaObject* dmo,
+                  DWORD avgBps)
+      : clsid_(clsid),
+        owner_(owner),
+        auxSlot_(auxSlot),
+        inPlace_(inPlace),
+        dmo_(dmo),
+        avgBytesPerSec_(avgBps) {}
+
+  LONG refCount_ = 1;
+  GUID clsid_{};
+  DxcaDirectSoundBuffer* owner_ = nullptr;
+  uint32_t auxSlot_ = 0u;
+  IMediaObjectInPlace* inPlace_ = nullptr;
+  IMediaObject* dmo_ = nullptr;
+  DWORD avgBytesPerSec_ = 176400u;
+};
+
+DxcaFxNode* createDsfxNode(
+    REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_t auxSlot, const WAVEFORMATEX* wfx) {
   if (IsEqualGUID(clsid, GUID_DSFX_STANDARD_GARGLE))
     return new (std::nothrow) DxcaFxGargle(owner, auxSlot);
   if (IsEqualGUID(clsid, GUID_DSFX_STANDARD_CHORUS))
@@ -2435,7 +2636,7 @@ DxcaFxNode* createDsfxNode(REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_
     return new (std::nothrow) DxcaFxWavesReverb(owner, auxSlot);
   if (IsEqualGUID(clsid, GUID_DSFX_STANDARD_I3DL2REVERB))
     return new (std::nothrow) DxcaFxI3dl2Reverb(owner, auxSlot);
-  return nullptr;
+  return DxcaFxCustomDmo::create(clsid, owner, auxSlot, wfx);
 }
 
 void DxcaDirectSoundBuffer::clearFxChain() {
@@ -2481,7 +2682,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
       continue;
     }
     const uint32_t auxSlot = (i < 4u) ? (i + 1u) : 0u;
-    DxcaFxNode* node = createDsfxNode(pDSFXDesc[i].guidDSFXClass, this, auxSlot);
+    DxcaFxNode* node = createDsfxNode(
+        pDSFXDesc[i].guidDSFXClass, this, auxSlot, slab_ ? &slab_->fmt.Format : nullptr);
     if (!node) {
       if (pdwResultCodes) pdwResultCodes[i] = DSFXR_UNKNOWN;
       anyFail = true;

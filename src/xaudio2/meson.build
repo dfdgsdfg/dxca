@@ -25,6 +25,52 @@ x3daudio1_7_dll = shared_library(
   install_dir: winedxca_install_dir,
 )
 
+x3daudio_series = [['x3daudio1_7', x3daudio1_7_dll]]
+foreach x3d_minor : ['0', '1', '2']
+  x3d_name = 'x3daudio1_' + x3d_minor
+  x3d_def = host_machine.cpu_family() == 'x86' ? files(x3d_name + '_i386.def')[0] : files(x3d_name + '.def')[0]
+  x3d_dll = shared_library(
+    x3d_name,
+    files('x3daudio_legacy.cpp'),
+    name_prefix: '',
+    name_suffix: 'dll',
+    vs_module_defs: x3d_def,
+    include_directories: [
+      dxca_inc,
+      include_directories('..'),
+    ],
+    dependencies: dxca_pe_builtin_deps,
+    cpp_args: dxca_pe_builtin_cpp_args,
+    link_args: dxca_pe_builtin_link_args,
+    link_depends: dxca_pe_builtin_link_depends,
+    install: true,
+    install_dir: winedxca_install_dir,
+  )
+  x3daudio_series += [[x3d_name, x3d_dll]]
+endforeach
+
+foreach x3d_minor : ['3', '4', '5', '6']
+  x3d_name = 'x3daudio1_' + x3d_minor
+  x3d_dll = shared_library(
+    x3d_name,
+    files('x3daudio1_7.cpp'),
+    name_prefix: '',
+    name_suffix: 'dll',
+    vs_module_defs: files(x3d_name + '.def')[0],
+    include_directories: [
+      dxca_inc,
+      include_directories('..'),
+    ],
+    dependencies: dxca_pe_builtin_deps,
+    cpp_args: dxca_pe_builtin_cpp_args,
+    link_args: x3daudio_link_args,
+    link_depends: dxca_pe_builtin_link_depends,
+    install: true,
+    install_dir: winedxca_install_dir,
+  )
+  x3daudio_series += [[x3d_name, x3d_dll]]
+endforeach
+
 xaudio2_link_args = dxca_pe_builtin_link_args + ['-lole32', '-ladvapi32']
 if host_machine.cpu_family() == 'x86'
   xaudio2_link_args += ['-Wl,--kill-at']
@@ -101,7 +147,7 @@ if host_machine.cpu_family() == 'x86'
 endif
 
 xapofx_series = []
-foreach fx_minor : ['1', '2', '3', '4', '5']
+foreach fx_minor : ['0', '1', '2', '3', '4', '5']
   fx_name = 'xapofx1_' + fx_minor
   fx_dll = shared_library(
     fx_name,
@@ -124,17 +170,19 @@ foreach fx_minor : ['1', '2', '3', '4', '5']
 endforeach
 
 if wine_builtin_dll
-  custom_target(
-    'x3daudio1_7_builtin_postprocess',
-    input: x3daudio1_7_dll,
-    output: 'x3daudio1_7.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
-    depends: x3daudio1_7_dll,
-    build_by_default: true,
-  )
+  foreach pair : x3daudio_series
+    custom_target(
+      pair[0] + '_builtin_postprocess',
+      input: pair[1],
+      output: pair[0] + '.dll.postproc',
+      command: [
+        'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
+        'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
+      ],
+      depends: pair[1],
+      build_by_default: true,
+    )
+  endforeach
   custom_target(
     'xaudio2_8_builtin_postprocess',
     input: xaudio2_8_dll,

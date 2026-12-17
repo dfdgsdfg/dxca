@@ -4,22 +4,30 @@
 #include "al_types.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
+#include "xaudio2/xaudio2_math.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 struct ALCdevice_struct {
   bool open = false;
   bool isCapture = false;
+  bool isLoopback = false;
+  bool paused = false;
   ALCenum lastError = ALC_NO_ERROR;
   uint32_t captureSampleRate = 48000u;
   uint32_t captureDxcaFmt = DXCA_FMT_MONO16;
   uint32_t captureChannels = 1u;
   uint32_t captureBytesPerFrame = 2u;
   bool captureRunning = false;
+  uint32_t loopbackFreq = 44100u;
+  ALCenum loopbackChannels = ALC_STEREO_SOFT;
+  ALCenum loopbackType = ALC_SHORT_SOFT;
+  std::array<bool, 256u> pausedOnSuspend{};
   char name[128] = "dxca CoreAudio";
 };
 
@@ -95,6 +103,11 @@ struct BufferMeta {
   uint32_t frameCount = 0u;
   uint32_t bytesPerFrame = 0u;
   uint32_t attachedCount = 0u;
+  ALint loopStart = 0;
+  ALint loopEnd = 0;
+  ALint unpackBlockAlign = 0;
+  ALint packBlockAlign = 0;
+  std::vector<float> loopbackPcm{};
 };
 
 struct SourceMeta {
@@ -136,6 +149,7 @@ struct SourceMeta {
   ALint expectedState = AL_INITIAL;
   bool optimisticStop = false;
   uint32_t optimisticStopSeq = 0u;
+  double loopbackFramePos = 0.0;
   Eax20BufferProps eaxCommitted{};
   Eax20BufferProps eaxDeferred{};
 };
@@ -263,6 +277,7 @@ DWORD gTlsCtxSlot = TLS_OUT_OF_INDEXES;
 
 ALCdevice_struct gDevice{};
 ALCdevice_struct gCaptureDevice{};
+ALCdevice_struct gLoopbackDevice{};
 std::array<ALCcontext_struct, kMaxContexts> gContexts{};
 ALCcontext* gCurrentContext = nullptr;
 ALCenum gAlcGlobalError = ALC_NO_ERROR;
@@ -292,18 +307,65 @@ char gDefaultCaptureName[128] = "dxca Silence Capture";
 
 const char kAlExtensionsWithEax[] =
     "AL_EXT_FLOAT32 AL_EXT_MCFORMATS AL_EXT_STATIC_BUFFER AL_EXT_OFFSET "
-    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_SOFT_direct_channels "
-    "AL_SOFT_source_spatialize AL_SOFT_source_resampler EAX2.0";
+    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_EXT_IMA4 "
+    "AL_SOFT_direct_channels AL_SOFT_source_spatialize AL_SOFT_source_resampler "
+    "AL_SOFT_loop_points AL_SOFT_source_latency AL_SOFT_block_alignment AL_SOFT_MSADPCM EAX2.0";
 const char kAlExtensionsNoEax[] =
     "AL_EXT_FLOAT32 AL_EXT_MCFORMATS AL_EXT_STATIC_BUFFER AL_EXT_OFFSET "
-    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_SOFT_direct_channels "
-    "AL_SOFT_source_spatialize AL_SOFT_source_resampler";
+    "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_EXT_IMA4 "
+    "AL_SOFT_direct_channels AL_SOFT_source_spatialize AL_SOFT_source_resampler "
+    "AL_SOFT_loop_points AL_SOFT_source_latency AL_SOFT_block_alignment AL_SOFT_MSADPCM";
 const char kAlcExtensionsWithEfx[] =
     "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE "
-    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_EXT_EFX";
+    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback ALC_EXT_EFX";
 const char kAlcExtensionsNoEfx[] =
     "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE "
-    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF";
+    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback";
+
+bool isOutputDeviceOpen(const ALCdevice* dev) {
+  return (dev == &gDevice || dev == &gLoopbackDevice) && dev->open;
+}
+
+ALCcontext* activeContext();
+
+bool isCurrentContextLoopback() {
+  ALCcontext* ctx = activeContext();
+  return ctx && ctx->active && ctx->device == &gLoopbackDevice;
+}
+
+uint32_t loopbackChannelCount(ALCenum channels) {
+  switch (channels) {
+    case ALC_MONO_SOFT: return 1u;
+    case ALC_STEREO_SOFT: return 2u;
+    case ALC_QUAD_SOFT: return 4u;
+    case ALC_5POINT1_SOFT: return 6u;
+    case ALC_6POINT1_SOFT: return 7u;
+    case ALC_7POINT1_SOFT: return 8u;
+    default: return 0u;
+  }
+}
+
+bool isValidLoopbackType(ALCenum type) {
+  switch (type) {
+    case ALC_BYTE_SOFT:
+    case ALC_UNSIGNED_BYTE_SOFT:
+    case ALC_SHORT_SOFT:
+    case ALC_UNSIGNED_SHORT_SOFT:
+    case ALC_INT_SOFT:
+    case ALC_UNSIGNED_INT_SOFT:
+    case ALC_FLOAT_SOFT:
+      return true;
+    default:
+      return false;
+  }
+}
+
+uint64_t computeOutputLatencyNs() {
+  const DxcaRuntimeConfig* cfg = winedxca_get_config();
+  const uint64_t sr = (cfg && cfg->sampleRate > 0u) ? cfg->sampleRate : 48000u;
+  const uint64_t per = (cfg && cfg->periodFrames > 0u) ? cfg->periodFrames : 512u;
+  return (per * 1000000000ull) / sr;
+}
 
 void ensureOalLockReady() {
   if (!gOalCsReady) {
@@ -1179,6 +1241,41 @@ void uploadBufferDataLocked(ALuint buffer,
   gBuffers[buffer].bits = bits;
   gBuffers[buffer].bytesPerFrame = bpf;
   gBuffers[buffer].frameCount = (bpf > 0u) ? (static_cast<uint32_t>(size) / bpf) : 0u;
+  gBuffers[buffer].loopStart = 0;
+  gBuffers[buffer].loopEnd = 0;
+
+  if (gLoopbackDevice.open) {
+    const uint32_t frames = gBuffers[buffer].frameCount;
+    const uint32_t dstCh = std::min<uint32_t>(std::max<uint32_t>(ch, 1u), 2u);
+    gBuffers[buffer].loopbackPcm.assign(static_cast<size_t>(frames) * dstCh, 0.0f);
+    if (data && size > 0 && frames > 0u) {
+      const auto* raw = static_cast<const uint8_t*>(data);
+      for (uint32_t f = 0u; f < frames; ++f) {
+        const uint8_t* framePtr = raw + static_cast<size_t>(f) * bpf;
+        for (uint32_t c = 0u; c < dstCh; ++c) {
+          const uint32_t sc = std::min(c, std::max<uint32_t>(1u, ch) - 1u);
+          float v = 0.0f;
+          if (bits == 32u &&
+              (dxcaFmt == DXCA_FMT_MONO_F32 || dxcaFmt == DXCA_FMT_STEREO_F32 ||
+               dxcaFmt == DXCA_FMT_QUAD_F32 || dxcaFmt == DXCA_FMT_51CHN_F32 ||
+               dxcaFmt == DXCA_FMT_61CHN_F32 || dxcaFmt == DXCA_FMT_71CHN_F32)) {
+            v = reinterpret_cast<const float*>(framePtr)[sc];
+          } else if (bits == 8u) {
+            v = (static_cast<float>(framePtr[sc]) - 128.0f) / 128.0f;
+          } else if (bits == 16u) {
+            v = static_cast<float>(reinterpret_cast<const int16_t*>(framePtr)[sc]) / 32768.0f;
+          }
+          gBuffers[buffer].loopbackPcm[static_cast<size_t>(f) * dstCh + c] = v;
+        }
+      }
+    }
+  } else {
+    gBuffers[buffer].loopbackPcm.clear();
+  }
+
+  if (isCurrentContextLoopback()) {
+    return;
+  }
 
   if (size == 0) {
     DxcaCmdBufferDataPayload p{buffer, dxcaFmt, static_cast<uint32_t>(freq), 0u, 0u, 0u};
@@ -1255,12 +1352,13 @@ ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename) {
 }
 
 ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
-  if (device != &gDevice || !gDevice.open) {
+  if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return ALC_FALSE;
   }
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
+  const bool wasLoopback = (device == &gLoopbackDevice);
   for (auto& c : gContexts) {
     if (c.active && c.device == device) {
       if (gCurrentContext == &c) {
@@ -1276,25 +1374,50 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
       TlsSetValue(gTlsCtxSlot, nullptr);
     }
   }
-  gDevice.open = false;
-  gBuffers.fill(BufferMeta{});
-  gSources.fill(SourceMeta{});
-  gEffects.fill(EffectMeta{});
-  gFilters.fill(FilterMeta{});
-  gAuxSlots.fill(AuxSlotMeta{});
-  gEaxCommitted = Eax20ListenerProps{};
-  gEaxDeferred = Eax20ListenerProps{};
-  gEaxActive = false;
-  winedxca_session_close();
+  device->open = false;
+  device->paused = false;
+  if (!wasLoopback) {
+    gBuffers.fill(BufferMeta{});
+    gSources.fill(SourceMeta{});
+    gEffects.fill(EffectMeta{});
+    gFilters.fill(FilterMeta{});
+    gAuxSlots.fill(AuxSlotMeta{});
+    gEaxCommitted = Eax20ListenerProps{};
+    gEaxDeferred = Eax20ListenerProps{};
+    gEaxActive = false;
+    winedxca_session_close();
+  } else {
+    for (auto& b : gBuffers) {
+      b.loopbackPcm.clear();
+    }
+  }
   LeaveCriticalSection(&gOalCs);
   return ALC_TRUE;
 }
 
 ALCcontext* __cdecl alcCreateContext(ALCdevice* device, const ALCint* attrlist) {
-  (void)attrlist;
-  if (device != &gDevice || !gDevice.open) {
+  if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return nullptr;
+  }
+  if (device == &gLoopbackDevice && attrlist) {
+    ALCsizei freq = static_cast<ALCsizei>(gLoopbackDevice.loopbackFreq);
+    ALCenum ch = gLoopbackDevice.loopbackChannels;
+    ALCenum ty = gLoopbackDevice.loopbackType;
+    for (size_t i = 0; attrlist[i] != 0 && i < 64u; i += 2u) {
+      const ALCint key = attrlist[i];
+      const ALCint val = attrlist[i + 1u];
+      if (key == ALC_FREQUENCY) freq = val;
+      else if (key == ALC_FORMAT_CHANNELS_SOFT) ch = val;
+      else if (key == ALC_FORMAT_TYPE_SOFT) ty = val;
+    }
+    if (!alcIsRenderFormatSupportedSOFT(device, freq, ch, ty)) {
+      setAlcError(device, ALC_INVALID_VALUE);
+      return nullptr;
+    }
+    gLoopbackDevice.loopbackFreq = static_cast<uint32_t>(freq);
+    gLoopbackDevice.loopbackChannels = ch;
+    gLoopbackDevice.loopbackType = ty;
   }
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
@@ -1383,7 +1506,7 @@ ALCdevice* __cdecl alcGetContextsDevice(ALCcontext* context) {
 }
 
 ALCenum __cdecl alcGetError(ALCdevice* device) {
-  if (device == &gDevice || device == &gCaptureDevice) {
+  if (device == &gDevice || device == &gCaptureDevice || device == &gLoopbackDevice) {
     const ALCenum err = device->lastError;
     device->lastError = ALC_NO_ERROR;
     return err;
@@ -1402,7 +1525,9 @@ ALCboolean __cdecl alcIsExtensionPresent(ALCdevice* device, const ALCchar* extna
       std::strcmp(extname, "ALC_ENUMERATE_ALL_EXT") == 0 ||
       std::strcmp(extname, "ALC_EXT_CAPTURE") == 0 ||
       std::strcmp(extname, "ALC_EXT_THREAD_LOCAL_CONTEXT") == 0 ||
-      std::strcmp(extname, "ALC_SOFT_HRTF") == 0) {
+      std::strcmp(extname, "ALC_SOFT_HRTF") == 0 ||
+      std::strcmp(extname, "ALC_SOFT_pause_device") == 0 ||
+      std::strcmp(extname, "ALC_SOFT_loopback") == 0) {
     return ALC_TRUE;
   }
   if (std::strcmp(extname, "ALC_EXT_EFX") == 0) {
@@ -1445,6 +1570,11 @@ void* __cdecl alcGetProcAddress(ALCdevice* device, const ALCchar* funcname) {
       {"alcCaptureSamples", reinterpret_cast<void*>(&alcCaptureSamples)},
       {"alcGetStringiSOFT", reinterpret_cast<void*>(&alcGetStringiSOFT)},
       {"alcResetDeviceSOFT", reinterpret_cast<void*>(&alcResetDeviceSOFT)},
+      {"alcDevicePauseSOFT", reinterpret_cast<void*>(&alcDevicePauseSOFT)},
+      {"alcDeviceResumeSOFT", reinterpret_cast<void*>(&alcDeviceResumeSOFT)},
+      {"alcLoopbackOpenDeviceSOFT", reinterpret_cast<void*>(&alcLoopbackOpenDeviceSOFT)},
+      {"alcIsRenderFormatSupportedSOFT", reinterpret_cast<void*>(&alcIsRenderFormatSupportedSOFT)},
+      {"alcRenderSamplesSOFT", reinterpret_cast<void*>(&alcRenderSamplesSOFT)},
   };
   for (const auto& e : kTable) {
     if (std::strcmp(funcname, e.name) == 0) {
@@ -1771,6 +1901,11 @@ ALboolean __cdecl alIsExtensionPresent(const ALchar* extname) {
       "AL_SOFT_direct_channels",
       "AL_SOFT_source_spatialize",
       "AL_SOFT_source_resampler",
+      "AL_SOFT_loop_points",
+      "AL_SOFT_source_latency",
+      "AL_SOFT_block_alignment",
+      "AL_SOFT_MSADPCM",
+      "AL_EXT_IMA4",
   };
   for (const char* name : kSupported) {
     if (std::strcmp(extname, name) == 0) {
@@ -1798,8 +1933,18 @@ void* __cdecl alGetProcAddress(const ALchar* fname) {
       {"alIsBuffer", reinterpret_cast<void*>(&alIsBuffer)},
       {"alBufferData", reinterpret_cast<void*>(&alBufferData)},
       {"alBufferDataStatic", reinterpret_cast<void*>(&alBufferDataStatic)},
+      {"alBufferf", reinterpret_cast<void*>(&alBufferf)},
+      {"alBuffer3f", reinterpret_cast<void*>(&alBuffer3f)},
+      {"alBufferfv", reinterpret_cast<void*>(&alBufferfv)},
+      {"alBufferi", reinterpret_cast<void*>(&alBufferi)},
+      {"alBuffer3i", reinterpret_cast<void*>(&alBuffer3i)},
+      {"alBufferiv", reinterpret_cast<void*>(&alBufferiv)},
       {"alGetBufferi", reinterpret_cast<void*>(&alGetBufferi)},
       {"alGetBufferf", reinterpret_cast<void*>(&alGetBufferf)},
+      {"alGetBuffer3f", reinterpret_cast<void*>(&alGetBuffer3f)},
+      {"alGetBufferfv", reinterpret_cast<void*>(&alGetBufferfv)},
+      {"alGetBuffer3i", reinterpret_cast<void*>(&alGetBuffer3i)},
+      {"alGetBufferiv", reinterpret_cast<void*>(&alGetBufferiv)},
       {"alGenSources", reinterpret_cast<void*>(&alGenSources)},
       {"alDeleteSources", reinterpret_cast<void*>(&alDeleteSources)},
       {"alIsSource", reinterpret_cast<void*>(&alIsSource)},
@@ -1815,6 +1960,12 @@ void* __cdecl alGetProcAddress(const ALchar* fname) {
       {"alGetSourcef", reinterpret_cast<void*>(&alGetSourcef)},
       {"alGetSource3f", reinterpret_cast<void*>(&alGetSource3f)},
       {"alGetSourcefv", reinterpret_cast<void*>(&alGetSourcefv)},
+      {"alGetSourcei64SOFT", reinterpret_cast<void*>(&alGetSourcei64SOFT)},
+      {"alGetSource3i64SOFT", reinterpret_cast<void*>(&alGetSource3i64SOFT)},
+      {"alGetSourcei64vSOFT", reinterpret_cast<void*>(&alGetSourcei64vSOFT)},
+      {"alGetSourcedSOFT", reinterpret_cast<void*>(&alGetSourcedSOFT)},
+      {"alGetSource3dSOFT", reinterpret_cast<void*>(&alGetSource3dSOFT)},
+      {"alGetSourcedvSOFT", reinterpret_cast<void*>(&alGetSourcedvSOFT)},
       {"alSourcePlay", reinterpret_cast<void*>(&alSourcePlay)},
       {"alSourceStop", reinterpret_cast<void*>(&alSourceStop)},
       {"alSourcePause", reinterpret_cast<void*>(&alSourcePause)},
@@ -1967,6 +2118,15 @@ ALenum __cdecl alGetEnumValue(const ALchar* ename) {
       {"AL_DEFAULT_RESAMPLER_SOFT", AL_DEFAULT_RESAMPLER_SOFT},
       {"AL_SOURCE_RESAMPLER_SOFT", AL_SOURCE_RESAMPLER_SOFT},
       {"AL_RESAMPLER_NAME_SOFT", AL_RESAMPLER_NAME_SOFT},
+      {"AL_LOOP_POINTS_SOFT", AL_LOOP_POINTS_SOFT},
+      {"AL_UNPACK_BLOCK_ALIGNMENT_SOFT", AL_UNPACK_BLOCK_ALIGNMENT_SOFT},
+      {"AL_PACK_BLOCK_ALIGNMENT_SOFT", AL_PACK_BLOCK_ALIGNMENT_SOFT},
+      {"AL_SAMPLE_OFFSET_LATENCY_SOFT", AL_SAMPLE_OFFSET_LATENCY_SOFT},
+      {"AL_SEC_OFFSET_LATENCY_SOFT", AL_SEC_OFFSET_LATENCY_SOFT},
+      {"AL_FORMAT_MONO_IMA4", AL_FORMAT_MONO_IMA4},
+      {"AL_FORMAT_STEREO_IMA4", AL_FORMAT_STEREO_IMA4},
+      {"AL_FORMAT_MONO_MSADPCM_SOFT", AL_FORMAT_MONO_MSADPCM_SOFT},
+      {"AL_FORMAT_STEREO_MSADPCM_SOFT", AL_FORMAT_STEREO_MSADPCM_SOFT},
       {"AL_FILTER_LOWPASS", AL_FILTER_LOWPASS},
       {"AL_FILTER_HIGHPASS", AL_FILTER_HIGHPASS},
       {"AL_FILTER_BANDPASS", AL_FILTER_BANDPASS},
@@ -2020,7 +2180,7 @@ const ALchar* __cdecl alGetStringiSOFT(ALenum pname, ALsizei index) {
 }
 
 const ALCchar* __cdecl alcGetStringiSOFT(ALCdevice* device, ALCenum paramName, ALCsizei index) {
-  if (!device || device != &gDevice || !gDevice.open) {
+  if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return nullptr;
   }
@@ -2037,11 +2197,221 @@ const ALCchar* __cdecl alcGetStringiSOFT(ALCdevice* device, ALCenum paramName, A
 
 ALCboolean __cdecl alcResetDeviceSOFT(ALCdevice* device, const ALCint* attrList) {
   (void)attrList;
-  if (!device || device != &gDevice || !gDevice.open) {
+  if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return ALC_FALSE;
   }
   return ALC_TRUE;
+}
+
+void __cdecl alcDevicePauseSOFT(ALCdevice* device) {
+  if (!isOutputDeviceOpen(device)) {
+    setAlcError(device, ALC_INVALID_DEVICE);
+    return;
+  }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  device->paused = true;
+  device->pausedOnSuspend.fill(false);
+  for (ALuint i = 1u; i < kMaxPeSources; ++i) {
+    if (gSources[i].allocated && gSources[i].expectedState == AL_PLAYING) {
+      device->pausedOnSuspend[i] = true;
+      gSources[i].expectedState = AL_PAUSED;
+      if (device == &gDevice) {
+        uint32_t seq = 0u;
+        winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, i, nullptr, 0u, 1, &seq);
+        gSources[i].lastLifecycleSeq = seq;
+      }
+    }
+  }
+  LeaveCriticalSection(&gOalCs);
+}
+
+void __cdecl alcDeviceResumeSOFT(ALCdevice* device) {
+  if (!isOutputDeviceOpen(device)) {
+    setAlcError(device, ALC_INVALID_DEVICE);
+    return;
+  }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  device->paused = false;
+  for (ALuint i = 1u; i < kMaxPeSources; ++i) {
+    if (device->pausedOnSuspend[i] && gSources[i].allocated && gSources[i].expectedState == AL_PAUSED) {
+      gSources[i].expectedState = AL_PLAYING;
+      if (device == &gDevice) {
+        uint32_t seq = 0u;
+        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, i, nullptr, 0u, 1, &seq);
+        gSources[i].lastLifecycleSeq = seq;
+      }
+    }
+    device->pausedOnSuspend[i] = false;
+  }
+  LeaveCriticalSection(&gOalCs);
+}
+
+ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(
+    ALCdevice* device, ALCsizei freq, ALCenum channels, ALCenum type) {
+  (void)device;
+  return (freq > 0 && loopbackChannelCount(channels) > 0u && isValidLoopbackType(type))
+             ? ALC_TRUE
+             : ALC_FALSE;
+}
+
+ALCdevice* __cdecl alcLoopbackOpenDeviceSOFT(const ALCchar* deviceName) {
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  gLoopbackDevice = ALCdevice_struct{};
+  gLoopbackDevice.open = true;
+  gLoopbackDevice.isLoopback = true;
+  std::snprintf(gLoopbackDevice.name, sizeof(gLoopbackDevice.name), "%s",
+                (deviceName && *deviceName) ? deviceName : "dxca Loopback");
+  LeaveCriticalSection(&gOalCs);
+  return &gLoopbackDevice;
+}
+
+void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei samples) {
+  if (!device || device != &gLoopbackDevice || !gLoopbackDevice.open) {
+    setAlcError(device, ALC_INVALID_DEVICE);
+    return;
+  }
+  if (!buffer || samples < 0) {
+    setAlcError(device, ALC_INVALID_VALUE);
+    return;
+  }
+  if (samples == 0) {
+    return;
+  }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  const uint32_t dstCh = loopbackChannelCount(gLoopbackDevice.loopbackChannels);
+  const double dstSr = static_cast<double>(std::max<uint32_t>(1u, gLoopbackDevice.loopbackFreq));
+  std::vector<float> mix(static_cast<size_t>(samples) * dstCh, 0.0f);
+
+  if (!gLoopbackDevice.paused) {
+    for (ALuint sid = 1u; sid < kMaxPeSources; ++sid) {
+      SourceMeta& s = gSources[sid];
+      if (!s.allocated || s.expectedState != AL_PLAYING) {
+        continue;
+      }
+      const ALuint bid = currentSourceBufferIdLocked(s);
+      if (bid == 0u || bid >= kMaxPeBuffers || !gBuffers[bid].allocated) {
+        continue;
+      }
+      const BufferMeta& buf = gBuffers[bid];
+      if (buf.frameCount == 0u || buf.loopbackPcm.empty()) {
+        s.expectedState = AL_STOPPED;
+        continue;
+      }
+      const uint32_t srcCh = std::min<uint32_t>(std::max<uint32_t>(1u, buf.channels), 2u);
+      const uint32_t loopStart = (buf.loopEnd > buf.loopStart &&
+                                  static_cast<uint32_t>(buf.loopEnd) <= buf.frameCount)
+                                     ? static_cast<uint32_t>(buf.loopStart)
+                                     : 0u;
+      const uint32_t loopEnd = (buf.loopEnd > buf.loopStart &&
+                                static_cast<uint32_t>(buf.loopEnd) <= buf.frameCount)
+                                   ? static_cast<uint32_t>(buf.loopEnd)
+                                   : buf.frameCount;
+      const uint32_t loopSpan = loopEnd > loopStart ? (loopEnd - loopStart) : buf.frameCount;
+      const double step = std::max(0.01, static_cast<double>(s.pitch) *
+                                             (static_cast<double>(buf.sampleRate) / dstSr));
+      const float gain = std::clamp(s.gain * gListener.gain, s.minGain, s.maxGain);
+      const float pan = std::clamp(s.pos[0], -1.0f, 1.0f);
+      const float panL = dstCh >= 2u ? std::sqrt(std::max(0.0f, 0.5f * (1.0f - pan))) : 1.0f;
+      const float panR = dstCh >= 2u ? std::sqrt(std::max(0.0f, 0.5f * (1.0f + pan))) : 1.0f;
+
+      for (ALCsizei f = 0; f < samples; ++f) {
+        if (s.loopbackFramePos >= static_cast<double>(buf.frameCount)) {
+          if (s.looping != 0u && loopSpan > 0u) {
+            while (s.loopbackFramePos >= static_cast<double>(loopEnd)) {
+              s.loopbackFramePos -= static_cast<double>(loopSpan);
+            }
+          } else {
+            s.expectedState = AL_STOPPED;
+            s.loopbackFramePos = 0.0;
+            break;
+          }
+        }
+        const uint32_t idx0 = std::min<uint32_t>(static_cast<uint32_t>(s.loopbackFramePos), buf.frameCount - 1u);
+        const uint32_t idx1 = (idx0 + 1u < buf.frameCount) ? (idx0 + 1u) : idx0;
+        const float frac = static_cast<float>(s.loopbackFramePos - static_cast<double>(idx0));
+        const float* p0 = buf.loopbackPcm.data() + static_cast<size_t>(idx0) * srcCh;
+        const float* p1 = buf.loopbackPcm.data() + static_cast<size_t>(idx1) * srcCh;
+        const float sampL = p0[0] + (p1[0] - p0[0]) * frac;
+        const float sampR = (srcCh > 1u) ? (p0[1] + (p1[1] - p0[1]) * frac) : sampL;
+        if (dstCh == 1u) {
+          mix[static_cast<size_t>(f)] += 0.5f * (sampL + sampR) * gain;
+        } else {
+          mix[static_cast<size_t>(f) * dstCh + 0u] += sampL * gain * panL;
+          mix[static_cast<size_t>(f) * dstCh + 1u] += sampR * gain * panR;
+        }
+        s.loopbackFramePos += step;
+        if (s.looping != 0u && loopSpan > 0u && s.loopbackFramePos >= static_cast<double>(loopEnd)) {
+          while (s.loopbackFramePos >= static_cast<double>(loopEnd)) {
+            s.loopbackFramePos -= static_cast<double>(loopSpan);
+          }
+        }
+      }
+    }
+  }
+
+  const size_t total = mix.size();
+  switch (gLoopbackDevice.loopbackType) {
+    case ALC_FLOAT_SOFT:
+      std::memcpy(buffer, mix.data(), total * sizeof(float));
+      break;
+    case ALC_SHORT_SOFT: {
+      auto* out = static_cast<int16_t*>(buffer);
+      for (size_t i = 0; i < total; ++i) {
+        const long v = std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f);
+        out[i] = static_cast<int16_t>(std::clamp(v, -32768l, 32767l));
+      }
+      break;
+    }
+    case ALC_UNSIGNED_SHORT_SOFT: {
+      auto* out = static_cast<uint16_t*>(buffer);
+      for (size_t i = 0; i < total; ++i) {
+        const long v = std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 32767.0f) + 32768l;
+        out[i] = static_cast<uint16_t>(std::clamp(v, 0l, 65535l));
+      }
+      break;
+    }
+    case ALC_BYTE_SOFT: {
+      auto* out = static_cast<int8_t*>(buffer);
+      for (size_t i = 0; i < total; ++i) {
+        const long v = std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 127.0f);
+        out[i] = static_cast<int8_t>(std::clamp(v, -128l, 127l));
+      }
+      break;
+    }
+    case ALC_UNSIGNED_BYTE_SOFT: {
+      auto* out = static_cast<uint8_t*>(buffer);
+      for (size_t i = 0; i < total; ++i) {
+        const long v = std::lround(std::clamp(mix[i], -1.0f, 1.0f) * 127.0f) + 128l;
+        out[i] = static_cast<uint8_t>(std::clamp(v, 0l, 255l));
+      }
+      break;
+    }
+    case ALC_INT_SOFT: {
+      auto* out = static_cast<int32_t*>(buffer);
+      for (size_t i = 0; i < total; ++i) {
+        const double v = static_cast<double>(std::clamp(mix[i], -1.0f, 1.0f)) * 2147483647.0;
+        out[i] = static_cast<int32_t>(std::llround(v));
+      }
+      break;
+    }
+    case ALC_UNSIGNED_INT_SOFT: {
+      auto* out = static_cast<uint32_t*>(buffer);
+      for (size_t i = 0; i < total; ++i) {
+        const double v =
+            static_cast<double>(std::clamp(mix[i], -1.0f, 1.0f)) * 2147483647.0 + 2147483648.0;
+        out[i] = static_cast<uint32_t>(std::clamp(std::llround(v), 0ll, 4294967295ll));
+      }
+      break;
+    }
+    default:
+      break;
+  }
+  LeaveCriticalSection(&gOalCs);
 }
 ALfloat __cdecl alGetFloat(ALenum param) {
   if (param == AL_DOPPLER_FACTOR) return gDopplerFactor;
@@ -2389,7 +2759,47 @@ void __cdecl alBufferData(ALuint buffer,
   uint32_t ch = 0u;
   uint32_t bits = 0u;
   uint32_t bpf = 0u;
-  if (!mapAlFormat(format, &dxcaFmt, &ch, &bits, &bpf)) {
+  std::vector<int16_t> adpcmPcm;
+  const ALvoid* uploadPtr = data;
+  ALsizei uploadSize = size;
+
+  if (format == AL_FORMAT_MONO_IMA4 || format == AL_FORMAT_STEREO_IMA4) {
+    ch = (format == AL_FORMAT_STEREO_IMA4) ? 2u : 1u;
+    const uint32_t spb =
+        (gBuffers[buffer].unpackBlockAlign >= 2) ? static_cast<uint32_t>(gBuffers[buffer].unpackBlockAlign) : 65u;
+    const uint32_t blkAlign = ch * (4u + ((spb - 1u) / 2u));
+    dxca::xaudio2::ImaAdpcmConfig cfg{static_cast<uint16_t>(ch), static_cast<uint16_t>(blkAlign),
+                                      static_cast<uint16_t>(spb)};
+    if (size > 0 && !dxca::xaudio2::decodeImaAdpcmToS16(
+                         std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
+                         cfg, adpcmPcm)) {
+      setAlError(AL_INVALID_VALUE);
+      return;
+    }
+    dxcaFmt = (ch == 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
+    bits = 16u;
+    bpf = ch * 2u;
+    uploadPtr = adpcmPcm.data();
+    uploadSize = static_cast<ALsizei>(adpcmPcm.size() * sizeof(int16_t));
+  } else if (format == AL_FORMAT_MONO_MSADPCM_SOFT || format == AL_FORMAT_STEREO_MSADPCM_SOFT) {
+    ch = (format == AL_FORMAT_STEREO_MSADPCM_SOFT) ? 2u : 1u;
+    const uint32_t spb =
+        (gBuffers[buffer].unpackBlockAlign >= 2) ? static_cast<uint32_t>(gBuffers[buffer].unpackBlockAlign) : 64u;
+    const uint32_t blkAlign = ch * (7u + ((spb - 2u) / 2u));
+    dxca::xaudio2::MsAdpcmConfig cfg{static_cast<uint16_t>(ch), static_cast<uint16_t>(blkAlign),
+                                     static_cast<uint16_t>(spb), {}};
+    if (size > 0 && !dxca::xaudio2::decodeMsAdpcmToS16(
+                         std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
+                         cfg, adpcmPcm)) {
+      setAlError(AL_INVALID_VALUE);
+      return;
+    }
+    dxcaFmt = (ch == 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
+    bits = 16u;
+    bpf = ch * 2u;
+    uploadPtr = adpcmPcm.data();
+    uploadSize = static_cast<ALsizei>(adpcmPcm.size() * sizeof(int16_t));
+  } else if (!mapAlFormat(format, &dxcaFmt, &ch, &bits, &bpf)) {
     setAlError(AL_INVALID_ENUM);
     return;
   }
@@ -2401,7 +2811,7 @@ void __cdecl alBufferData(ALuint buffer,
     LeaveCriticalSection(&gOalCs);
     return;
   }
-  uploadBufferDataLocked(buffer, dxcaFmt, ch, bits, bpf, data, size, freq);
+  uploadBufferDataLocked(buffer, dxcaFmt, ch, bits, bpf, uploadPtr, uploadSize, freq);
   LeaveCriticalSection(&gOalCs);
 }
 
@@ -2436,17 +2846,156 @@ void __cdecl alGetBufferi(ALuint buffer, ALenum param, ALint* value) {
     case AL_SIZE:
       *value = static_cast<ALint>(meta.byteSize);
       break;
+    case AL_UNPACK_BLOCK_ALIGNMENT_SOFT:
+      *value = meta.unpackBlockAlign;
+      break;
+    case AL_PACK_BLOCK_ALIGNMENT_SOFT:
+      *value = meta.packBlockAlign;
+      break;
     default:
       setAlError(AL_INVALID_ENUM);
       break;
   }
 }
 
+void __cdecl alBufferf(ALuint buffer, ALenum param, ALfloat value) {
+  (void)value;
+  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  (void)param;
+  setAlError(AL_INVALID_ENUM);
+}
+void __cdecl alBuffer3f(ALuint buffer, ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
+  (void)v1;
+  (void)v2;
+  (void)v3;
+  alBufferf(buffer, param, 0.0f);
+}
+void __cdecl alBufferfv(ALuint buffer, ALenum param, const ALfloat* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  alBufferf(buffer, param, values[0]);
+}
+
+void __cdecl alBufferi(ALuint buffer, ALenum param, ALint value) {
+  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  BufferMeta& meta = gBuffers[buffer];
+  if (param == AL_UNPACK_BLOCK_ALIGNMENT_SOFT) {
+    if (value < 0) setAlError(AL_INVALID_VALUE);
+    else meta.unpackBlockAlign = value;
+  } else if (param == AL_PACK_BLOCK_ALIGNMENT_SOFT) {
+    if (value < 0) setAlError(AL_INVALID_VALUE);
+    else meta.packBlockAlign = value;
+  } else {
+    setAlError(AL_INVALID_ENUM);
+  }
+  LeaveCriticalSection(&gOalCs);
+}
+
+void __cdecl alBuffer3i(ALuint buffer, ALenum param, ALint v1, ALint v2, ALint v3) {
+  (void)v1;
+  (void)v2;
+  (void)v3;
+  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  (void)param;
+  setAlError(AL_INVALID_ENUM);
+}
+
+void __cdecl alBufferiv(ALuint buffer, ALenum param, const ALint* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  BufferMeta& meta = gBuffers[buffer];
+  if (param == AL_LOOP_POINTS_SOFT) {
+    if (meta.attachedCount > 0u) {
+      setAlError(AL_INVALID_OPERATION);
+    } else if (values[0] < 0 || values[1] <= values[0] ||
+               static_cast<uint32_t>(values[1]) > meta.frameCount) {
+      setAlError(AL_INVALID_VALUE);
+    } else {
+      meta.loopStart = values[0];
+      meta.loopEnd = values[1];
+    }
+  } else {
+    LeaveCriticalSection(&gOalCs);
+    alBufferi(buffer, param, values[0]);
+    return;
+  }
+  LeaveCriticalSection(&gOalCs);
+}
+
 void __cdecl alGetBufferf(ALuint buffer, ALenum param, ALfloat* value) {
   (void)buffer;
   (void)param;
-  (void)value;
+  if (!value) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   setAlError(AL_INVALID_ENUM);
+}
+void __cdecl alGetBuffer3f(ALuint buffer, ALenum param, ALfloat* v1, ALfloat* v2, ALfloat* v3) {
+  (void)buffer;
+  (void)param;
+  if (!v1 || !v2 || !v3) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  setAlError(AL_INVALID_ENUM);
+}
+void __cdecl alGetBufferfv(ALuint buffer, ALenum param, ALfloat* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  alGetBufferf(buffer, param, values);
+}
+void __cdecl alGetBuffer3i(ALuint buffer, ALenum param, ALint* v1, ALint* v2, ALint* v3) {
+  (void)buffer;
+  (void)param;
+  if (!v1 || !v2 || !v3) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  setAlError(AL_INVALID_ENUM);
+}
+void __cdecl alGetBufferiv(ALuint buffer, ALenum param, ALint* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  if (param == AL_LOOP_POINTS_SOFT) {
+    ensureOalLockReady();
+    EnterCriticalSection(&gOalCs);
+    const BufferMeta& meta = gBuffers[buffer];
+    values[0] = meta.loopStart;
+    values[1] = (meta.loopEnd > 0) ? meta.loopEnd : static_cast<ALint>(meta.frameCount);
+    LeaveCriticalSection(&gOalCs);
+    return;
+  }
+  alGetBufferi(buffer, param, values);
 }
 
 void __cdecl alGenSources(ALsizei n, ALuint* sources) {
@@ -2932,7 +3481,7 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
   const SourceMeta& s = gSources[source];
   switch (param) {
     case AL_SOURCE_STATE:
-      *value = querySourceStateLocked(source, s);
+      *value = isCurrentContextLoopback() ? s.expectedState : querySourceStateLocked(source, s);
       break;
     case AL_BUFFERS_QUEUED:
       *value = static_cast<ALint>(s.fifoCount);
@@ -3122,6 +3671,128 @@ void __cdecl alGetSourcefv(ALuint source, ALenum param, ALfloat* values) {
   }
 }
 
+void __cdecl alGetSourcei64SOFT(ALuint source, ALenum param, ALint64SOFT* value) {
+  if (!value) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  ALint tmp = 0;
+  alGetSourcei(source, param, &tmp);
+  *value = static_cast<ALint64SOFT>(tmp);
+}
+
+void __cdecl alGetSource3i64SOFT(
+    ALuint source, ALenum param, ALint64SOFT* v1, ALint64SOFT* v2, ALint64SOFT* v3) {
+  if (!v1 || !v2 || !v3) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  ALint t1 = 0, t2 = 0, t3 = 0;
+  alGetSource3i(source, param, &t1, &t2, &t3);
+  *v1 = t1;
+  *v2 = t2;
+  *v3 = t3;
+}
+
+void __cdecl alGetSourcei64vSOFT(ALuint source, ALenum param, ALint64SOFT* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  if (param == AL_SAMPLE_OFFSET_LATENCY_SOFT) {
+    ensureOalLockReady();
+    EnterCriticalSection(&gOalCs);
+    const SourceMeta& s = gSources[source];
+    double frames = 0.0;
+    if (isCurrentContextLoopback()) {
+      frames = s.loopbackFramePos;
+    } else {
+      const uint64_t bytes = querySourcePlayBytesLocked(source, s);
+      const ALuint bid = currentSourceBufferIdLocked(s);
+      const uint32_t bpf =
+          (bid > 0u && bid < kMaxPeBuffers && gBuffers[bid].bytesPerFrame > 0u)
+              ? gBuffers[bid].bytesPerFrame
+              : 2u;
+      frames = static_cast<double>(bytes) / static_cast<double>(bpf);
+    }
+    const double whole = std::floor(std::max(0.0, frames));
+    const double frac = std::clamp(frames - whole, 0.0, 0.999999999);
+    const int64_t fixed32 = (static_cast<int64_t>(whole) << 32) |
+                            static_cast<int64_t>(frac * 4294967296.0);
+    values[0] = fixed32;
+    values[1] = isCurrentContextLoopback() ? 0ll : static_cast<ALint64SOFT>(computeOutputLatencyNs());
+    LeaveCriticalSection(&gOalCs);
+    return;
+  }
+  alGetSourcei64SOFT(source, param, values);
+}
+
+void __cdecl alGetSourcedSOFT(ALuint source, ALenum param, ALdouble* value) {
+  if (!value) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  ALfloat f = 0.0f;
+  alGetSourcef(source, param, &f);
+  *value = static_cast<ALdouble>(f);
+}
+
+void __cdecl alGetSource3dSOFT(
+    ALuint source, ALenum param, ALdouble* v1, ALdouble* v2, ALdouble* v3) {
+  if (!v1 || !v2 || !v3) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  ALfloat f1 = 0.0f, f2 = 0.0f, f3 = 0.0f;
+  alGetSource3f(source, param, &f1, &f2, &f3);
+  *v1 = f1;
+  *v2 = f2;
+  *v3 = f3;
+}
+
+void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  if (param == AL_SEC_OFFSET_LATENCY_SOFT) {
+    ensureOalLockReady();
+    EnterCriticalSection(&gOalCs);
+    const SourceMeta& s = gSources[source];
+    const ALuint bid = currentSourceBufferIdLocked(s);
+    const uint32_t bpf =
+        (bid > 0u && bid < kMaxPeBuffers && gBuffers[bid].bytesPerFrame > 0u)
+            ? gBuffers[bid].bytesPerFrame
+            : 2u;
+    const uint32_t sr =
+        (bid > 0u && bid < kMaxPeBuffers && gBuffers[bid].sampleRate > 0u)
+            ? gBuffers[bid].sampleRate
+            : 48000u;
+    const double frames = isCurrentContextLoopback()
+                              ? s.loopbackFramePos
+                              : static_cast<double>(querySourcePlayBytesLocked(source, s)) / bpf;
+    values[0] = frames / static_cast<double>(sr);
+    values[1] = isCurrentContextLoopback()
+                    ? 0.0
+                    : static_cast<double>(computeOutputLatencyNs()) / 1.0e9;
+    LeaveCriticalSection(&gOalCs);
+    return;
+  }
+  if (param == AL_POSITION || param == AL_VELOCITY || param == AL_DIRECTION) {
+    alGetSource3dSOFT(source, param, values, values + 1, values + 2);
+  } else {
+    alGetSourcedSOFT(source, param, values);
+  }
+}
+
 void __cdecl alSourcePlay(ALuint source) {
   if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
@@ -3131,9 +3802,14 @@ void __cdecl alSourcePlay(ALuint source) {
   EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
   s.optimisticStop = false;
-  uint32_t seq = 0u;
-  winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
-  s.lastLifecycleSeq = seq;
+  if (s.expectedState == AL_INITIAL || s.expectedState == AL_STOPPED) {
+    s.loopbackFramePos = 0.0;
+  }
+  if (!isCurrentContextLoopback()) {
+    uint32_t seq = 0u;
+    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
+    s.lastLifecycleSeq = seq;
+  }
   s.expectedState = AL_PLAYING;
   LeaveCriticalSection(&gOalCs);
 }
@@ -3146,9 +3822,12 @@ void __cdecl alSourceStop(ALuint source) {
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
-  uint32_t seq = 0u;
-  winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, &seq);
-  s.lastLifecycleSeq = seq;
+  if (!isCurrentContextLoopback()) {
+    uint32_t seq = 0u;
+    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, &seq);
+    s.lastLifecycleSeq = seq;
+  }
+  s.loopbackFramePos = 0.0;
   s.expectedState = AL_STOPPED;
   if (s.queueMode) {
     s.optimisticStop = true;
@@ -3165,9 +3844,11 @@ void __cdecl alSourcePause(ALuint source) {
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
-  uint32_t seq = 0u;
-  winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, source, nullptr, 0u, 1, &seq);
-  s.lastLifecycleSeq = seq;
+  if (!isCurrentContextLoopback()) {
+    uint32_t seq = 0u;
+    winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, source, nullptr, 0u, 1, &seq);
+    s.lastLifecycleSeq = seq;
+  }
   s.expectedState = AL_PAUSED;
   LeaveCriticalSection(&gOalCs);
 }
@@ -3181,9 +3862,12 @@ void __cdecl alSourceRewind(ALuint source) {
   EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
   s.optimisticStop = false;
-  uint32_t seq = 0u;
-  winedxca_submit_packet(DXCA_CMD_VOICE_REWIND, source, nullptr, 0u, 1, &seq);
-  s.lastLifecycleSeq = seq;
+  s.loopbackFramePos = 0.0;
+  if (!isCurrentContextLoopback()) {
+    uint32_t seq = 0u;
+    winedxca_submit_packet(DXCA_CMD_VOICE_REWIND, source, nullptr, 0u, 1, &seq);
+    s.lastLifecycleSeq = seq;
+  }
   s.expectedState = AL_INITIAL;
   LeaveCriticalSection(&gOalCs);
 }

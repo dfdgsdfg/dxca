@@ -1,0 +1,4 @@
+LIBRARY x3daudio1_1.dll
+EXPORTS
+  _X3DAudioInitialize@12 = LEGACY_X3DAudioInitialize@12
+  _X3DAudioCalculate@20 = LEGACY_X3DAudioCalculate@20

@@ -211,16 +211,18 @@ def build_wine_env(
         env.pop(key, None)
 
     if leg == "dxca":
-        dlls = ["openal32", "dsound"]
+        dlls = ["openal32", "dsound", "dsdmo"]
         if app.get("stage_mmdevapi"):
             dlls.append("mmdevapi")
         if app.get("stage_xaudio2"):
             dlls.extend([
                 "xaudio2_0", "xaudio2_1", "xaudio2_2", "xaudio2_3",
                 "xaudio2_4", "xaudio2_5", "xaudio2_6", "xaudio2_7",
-                "xaudio2_8", "xaudio2_9", "x3daudio1_7",
-                "xapofx1_1", "xapofx1_2", "xapofx1_3", "xapofx1_4",
-                "xapofx1_5",
+                "xaudio2_8", "xaudio2_9",
+                "x3daudio1_0", "x3daudio1_1", "x3daudio1_2", "x3daudio1_3",
+                "x3daudio1_4", "x3daudio1_5", "x3daudio1_6", "x3daudio1_7",
+                "xapofx1_0", "xapofx1_1", "xapofx1_2", "xapofx1_3",
+                "xapofx1_4", "xapofx1_5",
             ])
         dlls.append("winedxca")
         overrides = ",".join(dlls) + "=b"

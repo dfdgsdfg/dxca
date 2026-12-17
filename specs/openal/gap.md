@@ -12,4 +12,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
 
-No active gaps: Phase 1 OpenAL 1.1, full `ALC_EXT_EFX` (Reverb/EAXReverb + all 13 non-reverb EFX effects), `AL_SOFT_{direct_channels,source_spatialize,source_resampler}`, `ALC_SOFT_HRTF`, `EAX2.0` (`EAXSet`/`EAXGet`), `alcCapture*`, `openal_probe_x86`, `openal_efx_bench_x86`, and CoP `snd_targets=32` `snd_efx on` are verified.
+No active gaps: Phase 1 OpenAL 1.1, full `ALC_EXT_EFX` (13 effects), `AL_SOFT_{direct_channels,source_spatialize,source_resampler,loop_points,source_latency,block_alignment,MSADPCM}`, `AL_EXT_IMA4`, `ALC_SOFT_{HRTF,pause_device,loopback}`, `EAX2.0`, `alcCapture*`, `openal_probe_x86`, `openal_efx_bench_x86`, and CoP `snd_efx on` are verified.

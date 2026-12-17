@@ -27,6 +27,115 @@ IAudioMeterInformation : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE QueryHardwareSupport(DWORD* pdwHardwareSupportMask) = 0;
 };
 #endif
+#ifndef __IPolicyConfig_INTERFACE_DEFINED__
+#define __IPolicyConfig_INTERFACE_DEFINED__
+DEFINE_GUID(CLSID_CPolicyConfigClient,
+            0x870af99c, 0x171d, 0x4f9e, 0xaf, 0x0d, 0xe6, 0x3d, 0xf4, 0x0c, 0x2b, 0xc9);
+DEFINE_GUID(IID_IPolicyConfig,
+            0xf8679f50, 0x850a, 0x41cf, 0x9c, 0x72, 0x43, 0x0f, 0x29, 0x02, 0x90, 0xc8);
+DEFINE_GUID(IID_IPolicyConfigVista,
+            0x568b9108, 0x44bf, 0x40b4, 0x90, 0x06, 0x86, 0xaf, 0xe5, 0xb5, 0xa6, 0x20);
+typedef struct _DeviceShareMode {
+  UINT32 value;
+} DeviceShareMode;
+MIDL_INTERFACE("f8679f50-850a-41cf-9c72-430f290290c8")
+IPolicyConfig : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDeviceFormat(PCWSTR, INT, WAVEFORMATEX**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ResetDeviceFormat(PCWSTR) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDeviceFormat(PCWSTR, WAVEFORMATEX*, WAVEFORMATEX*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR, INT, INT64*, INT64*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetProcessingPeriod(PCWSTR, INT64*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetShareMode(PCWSTR, DeviceShareMode*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, DeviceShareMode*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDefaultEndpoint(PCWSTR, ERole) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEndpointVisibility(PCWSTR, INT) = 0;
+};
+MIDL_INTERFACE("568b9108-44bf-40b4-9006-86afe5b5a620")
+IPolicyConfigVista : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDeviceFormat(PCWSTR, INT, WAVEFORMATEX**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDeviceFormat(PCWSTR, WAVEFORMATEX*, WAVEFORMATEX*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR, INT, INT64*, INT64*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetProcessingPeriod(PCWSTR, INT64*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetShareMode(PCWSTR, DeviceShareMode*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, DeviceShareMode*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDefaultEndpoint(PCWSTR, ERole) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEndpointVisibility(PCWSTR, INT) = 0;
+};
+#endif
+
+#ifndef __ISpatialAudioMetadataClient_INTERFACE_DEFINED__
+#define __ISpatialAudioMetadataClient_INTERFACE_DEFINED__
+DEFINE_GUID(IID_ISpatialAudioMetadataItems,
+            0xbcd7c78f, 0x3098, 0x422c, 0xb5, 0x47, 0xa2, 0xf2, 0x5a, 0x38, 0x12, 0x69);
+DEFINE_GUID(IID_ISpatialAudioMetadataWriter,
+            0x1b17ca01, 0x2955, 0x444d, 0xa4, 0x30, 0x53, 0x7d, 0xc5, 0x89, 0xa8, 0x44);
+DEFINE_GUID(IID_ISpatialAudioMetadataReader,
+            0xb78e86a2, 0x31d9, 0x4c32, 0x94, 0xd2, 0x7d, 0xf4, 0x0f, 0xc7, 0xeb, 0xec);
+DEFINE_GUID(IID_ISpatialAudioMetadataClient,
+            0x777d4a3b, 0xf6ff, 0x4a26, 0x85, 0xdc, 0x68, 0xd7, 0xcd, 0xed, 0xa1, 0xd4);
+typedef enum SpatialAudioMetadataWriterOverflowMode {
+  SpatialAudioMetadataWriterOverflow_Fail = 0,
+  SpatialAudioMetadataWriterOverflow_MergeWithNew = 1,
+  SpatialAudioMetadataWriterOverflow_MergeWithLast = 2,
+} SpatialAudioMetadataWriterOverflowMode;
+typedef struct SpatialAudioMetadataItemsInfo {
+  UINT16 FrameCount;
+  UINT16 ItemCount;
+  UINT16 MaxItemCount;
+  UINT32 MaxValueBufferLength;
+} SpatialAudioMetadataItemsInfo;
+MIDL_INTERFACE("bcd7c78f-3098-422c-b547-a2f25a381269")
+ISpatialAudioMetadataItems : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetFrameCount(UINT16* frameCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetItemCount(UINT16* itemCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetMaxItemCount(UINT16* maxItemCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetMaxValueBufferLength(UINT32* maxValueBufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetInfo(SpatialAudioMetadataItemsInfo* info) = 0;
+};
+MIDL_INTERFACE("1b17ca01-2955-444d-a430-537dc589a844")
+ISpatialAudioMetadataWriter : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) = 0;
+  virtual HRESULT STDMETHODCALLTYPE WriteNextItem(UINT16 frameOffset) = 0;
+  virtual HRESULT STDMETHODCALLTYPE WriteNextItemCommand(BYTE commandID,
+                                                         const void* valueBuffer,
+                                                         UINT32 valueBufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+};
+MIDL_INTERFACE("b78e86a2-31d9-4c32-94d2-7df40fc7ebec")
+ISpatialAudioMetadataReader : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ReadNextItem(UINT8* commandCount, UINT16* frameOffset) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ReadNextItemCommand(BYTE* commandID,
+                                                        void* valueBuffer,
+                                                        UINT32 maxValueBufferLength,
+                                                        UINT32* valueBufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+};
+MIDL_INTERFACE("777d4a3b-f6ff-4a26-85dc-68d7cdeda1d4")
+ISpatialAudioMetadataClient : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataItems(
+      UINT16 maxItemCount,
+      UINT16 frameCount,
+      ISpatialAudioMetadataItems** metadataItems,
+      ISpatialAudioMetadataWriter** metadataWriter,
+      ISpatialAudioMetadataReader** metadataReader) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSpatialAudioMetadataItemsBufferLength(
+      UINT16 maxItemCount,
+      UINT32* bufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataWriter(
+      SpatialAudioMetadataWriterOverflowMode overflowMode,
+      ISpatialAudioMetadataWriter** metadataWriter) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataReader(
+      ISpatialAudioMetadataReader** metadataReader) = 0;
+};
+#endif
+
 #include <functiondiscoverykeys_devpkey.h>
 
 #include "dxca/audio_c.h"
@@ -769,8 +878,8 @@ class DxcaAudioClient final : public IAudioClient3 {
     if (!pFormat) {
       return E_POINTER;
     }
-    if (ShareMode != AUDCLNT_SHAREMODE_SHARED) {
-      return AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED;
+    if (ShareMode != AUDCLNT_SHAREMODE_SHARED && ShareMode != AUDCLNT_SHAREMODE_EXCLUSIVE) {
+      return E_INVALIDARG;
     }
 
     WAVEFORMATEXTENSIBLE parsedFmt{};
@@ -796,8 +905,10 @@ class DxcaAudioClient final : public IAudioClient3 {
 
     const uint32_t sampleRate = parsedFmt.Format.nSamplesPerSec;
     const uint32_t blockAlign = parsedFmt.Format.nBlockAlign;
+    const REFERENCE_TIME basePerHns =
+        (ShareMode == AUDCLNT_SHAREMODE_EXCLUSIVE) ? kMinimumPeriodHns : kDefaultPeriodHns;
     const uint32_t defaultPer =
-        std::max<uint32_t>(dxca::wasapi::hnsToFrames(kDefaultPeriodHns, sampleRate), 64u);
+        std::max<uint32_t>(dxca::wasapi::hnsToFrames(basePerHns, sampleRate), 64u);
     const uint32_t requestedPer =
         (hnsPeriodicity > 0) ? dxca::wasapi::hnsToFrames(hnsPeriodicity, sampleRate) : defaultPer;
     const uint32_t effPeriodFrames = std::max<uint32_t>(requestedPer, 64u);
@@ -805,7 +916,7 @@ class DxcaAudioClient final : public IAudioClient3 {
     uint32_t bufFrames =
         (hnsBufferDuration > 0)
             ? dxca::wasapi::hnsToFrames(hnsBufferDuration, sampleRate)
-            : (effPeriodFrames * 4u);
+            : (ShareMode == AUDCLNT_SHAREMODE_EXCLUSIVE ? effPeriodFrames * 2u : effPeriodFrames * 4u);
     bufFrames = std::max<uint32_t>(bufFrames, std::max<uint32_t>(effPeriodFrames * 2u, 512u));
     const uint32_t maxReasonableFrames = sampleRate * 2u;
     if (bufFrames > maxReasonableFrames) {
@@ -938,15 +1049,15 @@ class DxcaAudioClient final : public IAudioClient3 {
     if (!pFormat) {
       return E_POINTER;
     }
-    if (ShareMode != AUDCLNT_SHAREMODE_SHARED) {
-      return AUDCLNT_E_UNSUPPORTED_FORMAT;
+    if (ShareMode != AUDCLNT_SHAREMODE_SHARED && ShareMode != AUDCLNT_SHAREMODE_EXCLUSIVE) {
+      return E_INVALIDARG;
     }
     WAVEFORMATEXTENSIBLE ext{};
     uint32_t dxcaFmt = 0u;
     if (parseClientWaveFormat(pFormat, &ext, &dxcaFmt)) {
       return S_OK;
     }
-    if (ppClosestMatch) {
+    if (ShareMode == AUDCLNT_SHAREMODE_SHARED && ppClosestMatch) {
       *ppClosestMatch = allocMixFormatCoTask();
       return *ppClosestMatch ? S_FALSE : E_OUTOFMEMORY;
     }
@@ -3012,6 +3123,407 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
   std::vector<DxcaSpatialAudioObject*> objects_{};
 };
 
+class DxcaSpatialAudioMetadataItems final : public ISpatialAudioMetadataItems {
+ public:
+  struct Command {
+    BYTE id = 0u;
+    std::vector<uint8_t> data{};
+  };
+  struct Item {
+    UINT16 frameOffset = 0u;
+    std::vector<Command> commands{};
+  };
+
+  DxcaSpatialAudioMetadataItems(UINT16 maxItemCount, UINT16 frameCount, UINT32 maxValBytes)
+      : maxItemCount_(maxItemCount), frameCount_(frameCount), maxValueBytes_(maxValBytes) {
+    InitializeCriticalSection(&cs_);
+    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
+  }
+  ~DxcaSpatialAudioMetadataItems() {
+    DeleteCriticalSection(&cs_);
+    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
+  }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_ISpatialAudioMetadataItems)) {
+      *ppv = static_cast<ISpatialAudioMetadataItems*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE GetFrameCount(UINT16* fc) override {
+    if (!fc) return E_POINTER;
+    *fc = frameCount_;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetItemCount(UINT16* ic) override {
+    if (!ic) return E_POINTER;
+    EnterCriticalSection(&cs_);
+    *ic = static_cast<UINT16>(std::min<size_t>(items_.size(), 0xFFFFu));
+    LeaveCriticalSection(&cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetMaxItemCount(UINT16* mic) override {
+    if (!mic) return E_POINTER;
+    *mic = maxItemCount_;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetMaxValueBufferLength(UINT32* mvb) override {
+    if (!mvb) return E_POINTER;
+    *mvb = maxValueBytes_;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetInfo(SpatialAudioMetadataItemsInfo* info) override {
+    if (!info) return E_POINTER;
+    EnterCriticalSection(&cs_);
+    info->FrameCount = frameCount_;
+    info->ItemCount = static_cast<UINT16>(std::min<size_t>(items_.size(), 0xFFFFu));
+    info->MaxItemCount = maxItemCount_;
+    info->MaxValueBufferLength = maxValueBytes_;
+    LeaveCriticalSection(&cs_);
+    return S_OK;
+  }
+
+  CRITICAL_SECTION cs_{};
+  std::vector<Item> items_{};
+  UINT16 maxItemCount_ = 0u;
+  UINT16 frameCount_ = 0u;
+  UINT32 maxValueBytes_ = 64u;
+  LONG refCount_ = 1;
+};
+
+class DxcaSpatialAudioMetadataWriter final : public ISpatialAudioMetadataWriter {
+ public:
+  explicit DxcaSpatialAudioMetadataWriter(SpatialAudioMetadataWriterOverflowMode mode)
+      : overflowMode_(mode) {
+    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
+  }
+  ~DxcaSpatialAudioMetadataWriter() {
+    if (items_) items_->Release();
+    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
+  }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_ISpatialAudioMetadataWriter)) {
+      *ppv = static_cast<ISpatialAudioMetadataWriter*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) override {
+    if (!metadataItems) return E_POINTER;
+    if (items_) items_->Release();
+    items_ = static_cast<DxcaSpatialAudioMetadataItems*>(metadataItems);
+    items_->AddRef();
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE WriteNextItem(UINT16 frameOffset) override {
+    if (!items_) return E_UNEXPECTED;
+    EnterCriticalSection(&items_->cs_);
+    if (items_->items_.size() >= items_->maxItemCount_) {
+      if (overflowMode_ == SpatialAudioMetadataWriterOverflow_Fail || items_->items_.empty()) {
+        LeaveCriticalSection(&items_->cs_);
+        return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+      }
+      items_->items_.back().frameOffset = frameOffset;
+      LeaveCriticalSection(&items_->cs_);
+      return S_OK;
+    }
+    items_->items_.push_back({frameOffset, {}});
+    LeaveCriticalSection(&items_->cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE WriteNextItemCommand(BYTE commandID,
+                                                 const void* valueBuffer,
+                                                 UINT32 valueBufferLength) override {
+    if (!items_) return E_UNEXPECTED;
+    EnterCriticalSection(&items_->cs_);
+    if (items_->items_.empty()) {
+      LeaveCriticalSection(&items_->cs_);
+      return E_UNEXPECTED;
+    }
+    DxcaSpatialAudioMetadataItems::Command cmd{};
+    cmd.id = commandID;
+    if (valueBuffer && valueBufferLength > 0u) {
+      const auto* b = static_cast<const uint8_t*>(valueBuffer);
+      const size_t n = std::min<size_t>(valueBufferLength, items_->maxValueBytes_);
+      cmd.data.assign(b, b + n);
+    }
+    items_->items_.back().commands.push_back(std::move(cmd));
+    LeaveCriticalSection(&items_->cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Close() override {
+    if (items_) {
+      items_->Release();
+      items_ = nullptr;
+    }
+    return S_OK;
+  }
+
+ private:
+  SpatialAudioMetadataWriterOverflowMode overflowMode_;
+  DxcaSpatialAudioMetadataItems* items_ = nullptr;
+  LONG refCount_ = 1;
+};
+
+class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader {
+ public:
+  DxcaSpatialAudioMetadataReader() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaSpatialAudioMetadataReader() {
+    if (items_) items_->Release();
+    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
+  }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_ISpatialAudioMetadataReader)) {
+      *ppv = static_cast<ISpatialAudioMetadataReader*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) override {
+    if (!metadataItems) return E_POINTER;
+    if (items_) items_->Release();
+    items_ = static_cast<DxcaSpatialAudioMetadataItems*>(metadataItems);
+    items_->AddRef();
+    itemIdx_ = 0u;
+    cmdIdx_ = 0u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE ReadNextItem(UINT8* commandCount, UINT16* frameOffset) override {
+    if (!items_) return E_UNEXPECTED;
+    if (!commandCount || !frameOffset) return E_POINTER;
+    EnterCriticalSection(&items_->cs_);
+    if (itemIdx_ >= items_->items_.size()) {
+      LeaveCriticalSection(&items_->cs_);
+      return S_FALSE;
+    }
+    const auto& it = items_->items_[itemIdx_++];
+    cmdIdx_ = 0u;
+    *commandCount = static_cast<UINT8>(std::min<size_t>(it.commands.size(), 255u));
+    *frameOffset = it.frameOffset;
+    LeaveCriticalSection(&items_->cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE ReadNextItemCommand(BYTE* commandID,
+                                                void* valueBuffer,
+                                                UINT32 maxValueBufferLength,
+                                                UINT32* valueBufferLength) override {
+    if (!items_) return E_UNEXPECTED;
+    if (!commandID || !valueBufferLength) return E_POINTER;
+    EnterCriticalSection(&items_->cs_);
+    if (itemIdx_ == 0u || itemIdx_ > items_->items_.size()) {
+      LeaveCriticalSection(&items_->cs_);
+      return E_UNEXPECTED;
+    }
+    const auto& cmds = items_->items_[itemIdx_ - 1u].commands;
+    if (cmdIdx_ >= cmds.size()) {
+      LeaveCriticalSection(&items_->cs_);
+      return S_FALSE;
+    }
+    const auto& cmd = cmds[cmdIdx_++];
+    *commandID = cmd.id;
+    *valueBufferLength = static_cast<UINT32>(cmd.data.size());
+    if (valueBuffer && maxValueBufferLength > 0u && !cmd.data.empty()) {
+      std::memcpy(valueBuffer, cmd.data.data(),
+                  std::min<size_t>(maxValueBufferLength, cmd.data.size()));
+    }
+    LeaveCriticalSection(&items_->cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Close() override {
+    if (items_) {
+      items_->Release();
+      items_ = nullptr;
+    }
+    return S_OK;
+  }
+
+ private:
+  DxcaSpatialAudioMetadataItems* items_ = nullptr;
+  size_t itemIdx_ = 0u;
+  size_t cmdIdx_ = 0u;
+  LONG refCount_ = 1;
+};
+
+class DxcaSpatialAudioMetadataClient final : public ISpatialAudioMetadataClient {
+ public:
+  DxcaSpatialAudioMetadataClient() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaSpatialAudioMetadataClient() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_ISpatialAudioMetadataClient)) {
+      *ppv = static_cast<ISpatialAudioMetadataClient*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataItems(
+      UINT16 maxItemCount,
+      UINT16 frameCount,
+      ISpatialAudioMetadataItems** metadataItems,
+      ISpatialAudioMetadataWriter** metadataWriter,
+      ISpatialAudioMetadataReader** metadataReader) override {
+    auto* items = new (std::nothrow) DxcaSpatialAudioMetadataItems(maxItemCount, frameCount, 64u);
+    if (!items) return E_OUTOFMEMORY;
+    if (metadataItems) {
+      items->AddRef();
+      *metadataItems = items;
+    }
+    if (metadataWriter) {
+      auto* w = new (std::nothrow) DxcaSpatialAudioMetadataWriter(SpatialAudioMetadataWriterOverflow_Fail);
+      if (w) w->Open(items);
+      *metadataWriter = w;
+    }
+    if (metadataReader) {
+      auto* r = new (std::nothrow) DxcaSpatialAudioMetadataReader();
+      if (r) r->Open(items);
+      *metadataReader = r;
+    }
+    items->Release();
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetSpatialAudioMetadataItemsBufferLength(
+      UINT16 maxItemCount,
+      UINT32* bufferLength) override {
+    if (!bufferLength) return E_POINTER;
+    *bufferLength = static_cast<UINT32>(maxItemCount) * 80u + 64u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataWriter(
+      SpatialAudioMetadataWriterOverflowMode overflowMode,
+      ISpatialAudioMetadataWriter** metadataWriter) override {
+    if (!metadataWriter) return E_POINTER;
+    *metadataWriter = new (std::nothrow) DxcaSpatialAudioMetadataWriter(overflowMode);
+    return *metadataWriter ? S_OK : E_OUTOFMEMORY;
+  }
+  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataReader(
+      ISpatialAudioMetadataReader** metadataReader) override {
+    if (!metadataReader) return E_POINTER;
+    *metadataReader = new (std::nothrow) DxcaSpatialAudioMetadataReader();
+    return *metadataReader ? S_OK : E_OUTOFMEMORY;
+  }
+
+ private:
+  LONG refCount_ = 1;
+};
+
+class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
+ public:
+  DxcaPolicyConfig() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaPolicyConfig() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IPolicyConfig)) {
+      *ppv = static_cast<IPolicyConfig*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, IID_IPolicyConfigVista)) {
+      *ppv = static_cast<IPolicyConfigVista*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX** ppFormat) override {
+    if (!ppFormat) return E_POINTER;
+    *ppFormat = allocMixFormatCoTask();
+    return *ppFormat ? S_OK : E_OUTOFMEMORY;
+  }
+  HRESULT STDMETHODCALLTYPE GetDeviceFormat(PCWSTR, INT, WAVEFORMATEX** ppFormat) override {
+    return GetMixFormat(nullptr, ppFormat);
+  }
+  HRESULT STDMETHODCALLTYPE ResetDeviceFormat(PCWSTR) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetDeviceFormat(PCWSTR, WAVEFORMATEX* fmt, WAVEFORMATEX*) override {
+    return fmt ? S_OK : E_POINTER;
+  }
+  HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR,
+                                                INT,
+                                                INT64* defPeriod,
+                                                INT64* minPeriod) override {
+    if (defPeriod) *defPeriod = kDefaultPeriodHns;
+    if (minPeriod) *minPeriod = kMinimumPeriodHns;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetProcessingPeriod(PCWSTR, INT64* period) override {
+    return period ? S_OK : E_POINTER;
+  }
+  HRESULT STDMETHODCALLTYPE GetShareMode(PCWSTR, DeviceShareMode* mode) override {
+    if (!mode) return E_POINTER;
+    mode->value = 0u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, DeviceShareMode* mode) override {
+    return mode ? S_OK : E_POINTER;
+  }
+  HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR,
+                                             BOOL,
+                                             const PROPERTYKEY*,
+                                             PROPVARIANT* value) override {
+    if (!value) return E_POINTER;
+    PropVariantInit(value);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) override {
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDefaultEndpoint(PCWSTR deviceId, ERole) override {
+    return deviceId ? S_OK : E_POINTER;
+  }
+  HRESULT STDMETHODCALLTYPE SetEndpointVisibility(PCWSTR deviceId, INT) override {
+    return deviceId ? S_OK : E_POINTER;
+  }
+
+ private:
+  LONG refCount_ = 1;
+};
+
 class DxcaSpatialAudioClient final : public ISpatialAudioClient {
  public:
   DxcaSpatialAudioClient() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
@@ -3205,6 +3717,18 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       }
       const HRESULT hr = sp->QueryInterface(iid, ppv);
       sp->Release();
+      return hr;
+    }
+    if (IsEqualGUID(iid, IID_ISpatialAudioMetadataClient)) {
+      if (desc_.flow != eRender) {
+        return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
+      }
+      auto* md = new (std::nothrow) DxcaSpatialAudioMetadataClient();
+      if (!md) {
+        return E_OUTOFMEMORY;
+      }
+      const HRESULT hr = md->QueryInterface(iid, ppv);
+      md->Release();
       return hr;
     }
     return E_NOINTERFACE;
@@ -3421,7 +3945,7 @@ class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
 
 class DxcaClassFactory final : public IClassFactory {
  public:
-  DxcaClassFactory() {
+  explicit DxcaClassFactory(bool policyConfig = false) : policyConfig_(policyConfig) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
   ~DxcaClassFactory() {
@@ -3455,6 +3979,13 @@ class DxcaClassFactory final : public IClassFactory {
     if (!ppvObject) return E_POINTER;
     *ppvObject = nullptr;
     if (pUnkOuter) return CLASS_E_NOAGGREGATION;
+    if (policyConfig_) {
+      auto* pc = new (std::nothrow) DxcaPolicyConfig();
+      if (!pc) return E_OUTOFMEMORY;
+      const HRESULT hr = pc->QueryInterface(riid, ppvObject);
+      pc->Release();
+      return hr;
+    }
     auto* enumerator = new (std::nothrow) DxcaDeviceEnumerator();
     if (!enumerator) return E_OUTOFMEMORY;
     const HRESULT hr = enumerator->QueryInterface(riid, ppvObject);
@@ -3465,6 +3996,7 @@ class DxcaClassFactory final : public IClassFactory {
   HRESULT STDMETHODCALLTYPE LockServer(WINBOOL) override { return S_OK; }
 
  private:
+  bool policyConfig_ = false;
   LONG refCount_ = 1;
 };
 
@@ -3541,10 +4073,12 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppv) {
     return E_POINTER;
   }
   *ppv = nullptr;
-  if (!IsEqualGUID(rclsid, CLSID_MMDeviceEnumerator)) {
+  const bool isMmdev = IsEqualGUID(rclsid, CLSID_MMDeviceEnumerator);
+  const bool isPolicy = IsEqualGUID(rclsid, CLSID_CPolicyConfigClient);
+  if (!isMmdev && !isPolicy) {
     return CLASS_E_CLASSNOTAVAILABLE;
   }
-  auto* factory = new (std::nothrow) DxcaClassFactory();
+  auto* factory = new (std::nothrow) DxcaClassFactory(isPolicy);
   if (!factory) {
     return E_OUTOFMEMORY;
   }
@@ -3561,38 +4095,30 @@ HRESULT WINAPI DllCanUnloadNow(void) {
   return (gState.activeComObjects.load(std::memory_order_acquire) <= cached) ? S_OK : S_FALSE;
 }
 
-HRESULT WINAPI DllRegisterServer(void) {
-  static constexpr wchar_t kClsidSubkey[] = L"CLSID\\{BCDE0395-E52F-467C-8E3D-C4579291692E}";
-  static constexpr wchar_t kInprocSubkey[] =
-      L"CLSID\\{BCDE0395-E52F-467C-8E3D-C4579291692E}\\InprocServer32";
-  static constexpr wchar_t kClassDesc[] = L"MMDeviceEnumerator class";
+static HRESULT registerComInprocClass(const wchar_t* clsidStr,
+                                      const wchar_t* classDesc,
+                                      const wchar_t* modPath) {
+  wchar_t clsidSubkey[96]{};
+  wchar_t inprocSubkey[128]{};
+  _snwprintf(clsidSubkey, 95u, L"CLSID\\%ls", clsidStr);
+  _snwprintf(inprocSubkey, 127u, L"CLSID\\%ls\\InprocServer32", clsidStr);
   static constexpr wchar_t kThreadingModel[] = L"Both";
 
-  wchar_t modPath[MAX_PATH] = L"C:\\windows\\system32\\mmdevapi.dll";
-  if (gDllModule) {
-    wchar_t queried[MAX_PATH]{};
-    const DWORD len = GetModuleFileNameW(gDllModule, queried, MAX_PATH);
-    if (len > 0u && len < MAX_PATH) {
-      wcsncpy(modPath, queried, MAX_PATH - 1u);
-      modPath[MAX_PATH - 1u] = L'\0';
-    }
-  }
-
   HKEY clsidKey = nullptr;
-  LONG rc = RegCreateKeyExW(HKEY_CLASSES_ROOT, kClsidSubkey, 0u, nullptr, 0u, KEY_WRITE, nullptr,
+  LONG rc = RegCreateKeyExW(HKEY_CLASSES_ROOT, clsidSubkey, 0u, nullptr, 0u, KEY_WRITE, nullptr,
                             &clsidKey, nullptr);
   if (rc != ERROR_SUCCESS) {
     return HRESULT_FROM_WIN32(static_cast<DWORD>(rc));
   }
-  rc = RegSetValueExW(clsidKey, nullptr, 0u, REG_SZ, reinterpret_cast<const BYTE*>(kClassDesc),
-                      static_cast<DWORD>((std::wcslen(kClassDesc) + 1u) * sizeof(wchar_t)));
+  rc = RegSetValueExW(clsidKey, nullptr, 0u, REG_SZ, reinterpret_cast<const BYTE*>(classDesc),
+                      static_cast<DWORD>((std::wcslen(classDesc) + 1u) * sizeof(wchar_t)));
   RegCloseKey(clsidKey);
   if (rc != ERROR_SUCCESS) {
     return HRESULT_FROM_WIN32(static_cast<DWORD>(rc));
   }
 
   HKEY inprocKey = nullptr;
-  rc = RegCreateKeyExW(HKEY_CLASSES_ROOT, kInprocSubkey, 0u, nullptr, 0u, KEY_WRITE, nullptr,
+  rc = RegCreateKeyExW(HKEY_CLASSES_ROOT, inprocSubkey, 0u, nullptr, 0u, KEY_WRITE, nullptr,
                        &inprocKey, nullptr);
   if (rc != ERROR_SUCCESS) {
     return HRESULT_FROM_WIN32(static_cast<DWORD>(rc));
@@ -3608,10 +4134,32 @@ HRESULT WINAPI DllRegisterServer(void) {
   return (rc == ERROR_SUCCESS) ? S_OK : HRESULT_FROM_WIN32(static_cast<DWORD>(rc));
 }
 
+HRESULT WINAPI DllRegisterServer(void) {
+  wchar_t modPath[MAX_PATH] = L"C:\\windows\\system32\\mmdevapi.dll";
+  if (gDllModule) {
+    wchar_t queried[MAX_PATH]{};
+    const DWORD len = GetModuleFileNameW(gDllModule, queried, MAX_PATH);
+    if (len > 0u && len < MAX_PATH) {
+      wcsncpy(modPath, queried, MAX_PATH - 1u);
+      modPath[MAX_PATH - 1u] = L'\0';
+    }
+  }
+  const HRESULT hr = registerComInprocClass(
+      L"{BCDE0395-E52F-467C-8E3D-C4579291692E}", L"MMDeviceEnumerator class", modPath);
+  if (FAILED(hr)) {
+    return hr;
+  }
+  return registerComInprocClass(
+      L"{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}", L"CPolicyConfigClient class", modPath);
+}
+
 HRESULT WINAPI DllUnregisterServer(void) {
   RegDeleteKeyW(HKEY_CLASSES_ROOT,
                 L"CLSID\\{BCDE0395-E52F-467C-8E3D-C4579291692E}\\InprocServer32");
   RegDeleteKeyW(HKEY_CLASSES_ROOT, L"CLSID\\{BCDE0395-E52F-467C-8E3D-C4579291692E}");
+  RegDeleteKeyW(HKEY_CLASSES_ROOT,
+                L"CLSID\\{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}\\InprocServer32");
+  RegDeleteKeyW(HKEY_CLASSES_ROOT, L"CLSID\\{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}");
   return S_OK;
 }
 
@@ -3720,7 +4268,8 @@ DWORD WINAPI modMessage(UINT uDeviceID,
     return midiEnabled ? 1u : 0u;
   }
   if (uMsg == MODM_INIT || uMsg == MODM_INIT_EX || uMsg == DRVM_EXIT ||
-      uMsg == DRVM_ENABLE || uMsg == DRVM_DISABLE) {
+      uMsg == DRVM_ENABLE || uMsg == DRVM_DISABLE ||
+      uMsg == MODM_CACHEPATCHES || uMsg == MODM_CACHEDRUMPATCHES) {
     return MMSYSERR_NOERROR;
   }
   if (!midiEnabled) {
