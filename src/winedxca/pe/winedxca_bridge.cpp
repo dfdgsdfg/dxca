@@ -29,7 +29,7 @@ using NtQueryVirtualMemoryFn = NTSTATUS(WINAPI*)(HANDLE process,
 
 constexpr ULONG kMemoryWineLoadUnixLib = 1000u;
 constexpr uint32_t kControlRingCapBytes = 256u * 1024u;
-constexpr uint32_t kPcmPoolBytes = 8u * 1024u * 1024u;
+constexpr uint32_t kPcmPoolBytes = 16u * 1024u * 1024u;
 constexpr uint32_t kCursorSlotCount = 256u;
 
 struct PeBridgeState {

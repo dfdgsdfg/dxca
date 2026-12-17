@@ -137,8 +137,11 @@ void AudioSession::rtRenderTrampoline(void* userData,
 
 void AudioSession::ringDoorbell(uint32_t wakeReason) noexcept {
   (void)wakeReason;
-  if (ringHdr_) {
-    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+  {
+    std::lock_guard<std::mutex> lock(wakeMu_);
+    if (ringHdr_) {
+      __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+    }
   }
   wakeCv_.notify_all();
 }
@@ -262,10 +265,22 @@ void AudioSession::drainControlRing() {
     const uint32_t ringPos = static_cast<uint32_t>(r & mask);
     const uint32_t contigToEnd = ringDataCap_ - ringPos;
 
-    if (avail < sizeof(DxcaControlPacketHeader) ||
-        contigToEnd < sizeof(DxcaControlPacketHeader)) {
+    if (contigToEnd < sizeof(DxcaControlPacketHeader)) {
+      if (avail < contigToEnd) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        r = w;
+        __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
+        break;
+      }
+      r += contigToEnd;
+      __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
+      continue;
+    }
+
+    if (avail < sizeof(DxcaControlPacketHeader)) {
       __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
       r = w;
+      __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
       break;
     }
 

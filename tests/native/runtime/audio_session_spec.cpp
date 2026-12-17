@@ -160,6 +160,58 @@ int main() {
     return 1;
   }
 
+  // Verify 8-byte contigToEnd boundary wrap does not stall readOffset or drop packets.
+  {
+    const uint32_t mask = kRingCap - 1u;
+    uint64_t syncSeq = 1u;
+    if ((__atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED) & 15u) == 0u) {
+      DxcaCmdFlushSyncPayload alignFlush{syncSeq++};
+      emitPacket(hdr, ringData, DXCA_CMD_FLUSH_SYNC, 0u, seq++, &alignFlush, sizeof(alignFlush));
+    }
+    while ((kRingCap - static_cast<uint32_t>(__atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED) &
+                                            mask)) > 8u) {
+      const uint32_t rem =
+          kRingCap - static_cast<uint32_t>(__atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED) & mask);
+      const uint32_t maxPad = rem - 24u;
+      const uint32_t padPayload = maxPad >= 256u ? 256u : maxPad;
+      emitPacket(hdr, ringData, DXCA_CMD_NOP, 0u, seq++, nullptr, padPayload);
+      session->ringDoorbell(1u);
+    }
+    DxcaCmdFlushSyncPayload preWrap{syncSeq++};
+    // Keep ring at exact (kRingCap - 8) before emitting wrapped packet.
+    const uint64_t beforeWrapW = __atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED);
+    if ((beforeWrapW & mask) != kRingCap - 8u) {
+      return 1;
+    }
+    const auto padDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < padDeadline &&
+           __atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE) < beforeWrapW) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    if (!check(__atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE) == beforeWrapW,
+               "expected readOffset to drain to kRingCap - 8 boundary")) {
+      return 1;
+    }
+
+    const uint64_t targetSync = preWrap.syncSeq;
+    emitPacket(hdr, ringData, DXCA_CMD_FLUSH_SYNC, 0u, seq++, &preWrap, sizeof(preWrap));
+    session->ringDoorbell(1u);
+
+    const auto wrapDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (std::chrono::steady_clock::now() < wrapDeadline &&
+           __atomic_load_n(&hdr->completedSyncSeq, __ATOMIC_ACQUIRE) < targetSync) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    if (!check(__atomic_load_n(&hdr->completedSyncSeq, __ATOMIC_ACQUIRE) == targetSync,
+               "expected wrapped FLUSH_SYNC after 8-byte contig tail to complete")) {
+      return 1;
+    }
+    if (!check(__atomic_load_n(&hdr->droppedPackets, __ATOMIC_ACQUIRE) == 0u,
+               "expected zero droppedPackets across 8-byte ring wrap")) {
+      return 1;
+    }
+  }
+
   // Also test synchronous upload fallback path.
   int16_t syncSamples[128] = {};
   if (!check(session->uploadBufferSync(10u, DXCA_FMT_MONO16, 48000u, syncSamples, sizeof(syncSamples)),
