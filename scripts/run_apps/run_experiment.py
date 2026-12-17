@@ -9,6 +9,7 @@ import json
 import os
 import re
 import resource
+import struct
 import subprocess
 import sys
 import time
@@ -91,6 +92,8 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: stage_mmdevapi must be boolean")
         if "stage_xaudio2" in app and not isinstance(app.get("stage_xaudio2"), bool):
             errors.append(f"{name}: stage_xaudio2 must be boolean")
+        if "extra_dll_overrides" in app and not isinstance(app.get("extra_dll_overrides"), str):
+            errors.append(f"{name}: extra_dll_overrides must be string")
         timeout = app.get("timeout_sec")
         if not isinstance(timeout, (int, float)) or timeout <= 0:
             errors.append(f"{name}: timeout_sec must be positive number")
@@ -215,9 +218,9 @@ def build_wine_env(
             dlls.extend(["xaudio2_7", "xaudio2_9", "x3daudio1_7"])
         dlls.append("winedxca")
         overrides = ",".join(dlls) + "=b"
-        if app.get("baseline_dll_overrides"):
-            # App-specific overrides can stay secondary while dxca builtins stay active.
-            pass
+        extra_ov = str(app.get("extra_dll_overrides", "")).strip()
+        if extra_ov:
+            overrides = f"{overrides};{extra_ov}"
         env["WINEDLLOVERRIDES"] = overrides
         env["DXCA_METRICS"] = "1" if metrics else "0"
         if tap_wav is not None:
@@ -225,10 +228,11 @@ def build_wine_env(
         if trace_json is not None:
             env["DXCA_TRACE_PATH"] = str(trace_json)
     else:
-        if app.get("baseline_dll_overrides"):
-            env["WINEDLLOVERRIDES"] = str(app["baseline_dll_overrides"])
-        else:
-            env["WINEDLLOVERRIDES"] = "openal32=n,b"
+        overrides = str(app.get("baseline_dll_overrides") or "openal32=n,b")
+        extra_ov = str(app.get("extra_dll_overrides", "")).strip()
+        if extra_ov:
+            overrides = f"{overrides};{extra_ov}"
+        env["WINEDLLOVERRIDES"] = overrides
     return env
 
 
@@ -289,6 +293,25 @@ def _stage_cmd(
             str(pe_build_dir),
         ])
     return cmd
+
+
+def _finalize_truncated_wav(wav_path: Path) -> None:
+    if not wav_path.is_file():
+        return
+    size = wav_path.stat().st_size
+    if size <= 44:
+        return
+    with wav_path.open("r+b") as f:
+        hdr = f.read(44)
+        if len(hdr) < 44 or hdr[:4] != b"RIFF" or hdr[8:12] != b"WAVE":
+            return
+        riff_sz = struct.unpack("<I", hdr[4:8])[0]
+        data_sz = struct.unpack("<I", hdr[40:44])[0]
+        if riff_sz == 0 and data_sz == 0:
+            f.seek(4)
+            f.write(struct.pack("<I", size - 8))
+            f.seek(40)
+            f.write(struct.pack("<I", size - 44))
 
 
 def _export_xctrace(trace_bundle: Path, xml_out: Path) -> None:
@@ -439,6 +462,16 @@ def run_leg(
             except subprocess.TimeoutExpired:
                 timed_out = True
                 exit_code = 124
+                if requires_wine and wine_root is not None:
+                    wineserver_bin = wine_root / "bin" / "wineserver"
+                    if wineserver_bin.is_file():
+                        subprocess.run(
+                            [str(wineserver_bin), "-k"],
+                            env=env,
+                            check=False,
+                            capture_output=True,
+                            text=True,
+                        )
     finally:
         if staged and not keep_staged and requires_wine:
             assert wine_root is not None
@@ -469,15 +502,23 @@ def run_leg(
 
     artifacts: dict[str, Any] = {}
     if tap_path is not None and tap_path.is_file():
+        if timed_out:
+            _finalize_truncated_wav(tap_path)
         sys.path.insert(0, str(AUDIOTRACE_DIR))
         import analyze_audiotrace as atr  # noqa: PLC0415
 
-        artifacts["wav"] = atr.analyze_wav(tap_path)
+        try:
+            artifacts["wav"] = atr.analyze_wav(tap_path)
+        except Exception as exc:  # noqa: BLE001
+            artifacts["wav_error"] = str(exc)
     if trace_path is not None and trace_path.is_file():
         sys.path.insert(0, str(AUDIOTRACE_DIR))
         import analyze_audiotrace as atr  # noqa: PLC0415
 
-        artifacts["perfetto"] = atr.analyze_perfetto(trace_path)
+        try:
+            artifacts["perfetto"] = atr.analyze_perfetto(trace_path)
+        except Exception as exc:  # noqa: BLE001
+            artifacts["perfetto_error"] = str(exc)
     if xctrace_xml.is_file():
         sys.path.insert(0, str(AUDIOTRACE_DIR))
         import analyze_audiotrace as atr  # noqa: PLC0415

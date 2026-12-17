@@ -147,13 +147,14 @@ license_scope = "external-not-vendored"
 external_env = "DXCA_COP_APP_DIR"
 default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-stkcop-bench"
 binary_rel = "app/bin_test/xrEngine.exe"
-args = ["-benchmark", "day", "-no_intro", "-noprefetch"]
+args = ["-ltx", "test.ltx", "-silent_error_mode", "-openautomate", "dayBenchmark.test", "-max-threads", "2", "-nojit"]
 requires_wine = true
 supports_ab = true
 status = "exploratory"
-timeout_sec = 240
+timeout_sec = 300
 features = ["commercial-benchmark", "openal", "eax2", "efx", "xray-engine"]
 baseline_dll_overrides = "openal32=n,b"
+extra_dll_overrides = "d3dcompiler_42=n,b;d3dx9_24,d3dx9_25,d3dx9_26,d3dx9_27,d3dx9_28,d3dx9_29,d3dx9_30,d3dx9_31,d3dx9_32,d3dx9_33,d3dx9_34,d3dx9_35,d3dx9_36,d3dx9_37,d3dx9_38,d3dx9_39,d3dx9_40,d3dx9_41,d3dx9_42,d3dx9_43=n,b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
 
 [[app]]
@@ -170,4 +171,22 @@ stage_xaudio2 = true
 status = "passing"
 timeout_sec = 45
 features = ["xaudio2_7", "xaudio2_9", "x3daudio1_7", "reverb", "probe", "wow64"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-dsound-sfiv-bench"
+source = "Capcom Street Fighter IV Benchmark (CRI ADX / DirectSound 8)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_SFIV_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-sfiv-benchmark"
+binary_rel = "CAPCOM/STREETFIGHTERIV_BENCHMARK/StreetFighterIV_Benchmark.exe"
+args = ["-nojit", "-benchmark"]
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 45
+features = ["commercial-benchmark", "dsound", "cri-adx", "mt-framework"]
+baseline_dll_overrides = "dsound=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }

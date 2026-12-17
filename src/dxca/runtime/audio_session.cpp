@@ -879,6 +879,7 @@ void AudioSession::openWavTap(const char* path) {
   writeU16Le(header + 34, 16u);
   std::memcpy(header + 36, "data", 4u);
   std::fwrite(header, 1u, sizeof(header), wavTapFile_);
+  std::fflush(wavTapFile_);
   wavTapDataBytes_ = 0u;
   tapFloatScratch_.resize(2048u * 2u);
   tapInt16Scratch_.resize(2048u * 2u);

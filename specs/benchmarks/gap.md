@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| CoP `FEX_DISKCACHE=1` startup parity | `R-BENCH-3.1` | partial | `dxca-bench`, zero-syscall polls, `openal_efx_bench_x86` (`3.1x–3.6x` CPU reduction), and CoP `snd_efx on` (`eax[2] efx[yes]`, `0` underruns/stalls) pass; CoP `Shader 'portal'` startup sensitivity under `FEX_DISKCACHE=1` when `OpenAL32.dll` changes remains to be isolated. |
+| CoP `FEX_DISKCACHE=1` startup parity | `R-BENCH-3.1` | partial | `dxca-bench`, `openal_efx_bench_x86`, SFIV 45s `dsound` A/B (`42.77s` WAV, AUHAL `p99=12.42us`), and CoP `snd_efx on` pass. CoP hit `Shader 'portal'` under `FEX_DISKCACHE=1` on both `OpenAL Soft` (`9.3s`) and `dxca` (`8.3s`) plus `2/2` `d:\app` runs, while `Z:` `FEX_DISKCACHE=0` passed it (AUHAL `p99=12.88us`); `FEX_DISKCACHE=1` full-scene parity remains open. |
