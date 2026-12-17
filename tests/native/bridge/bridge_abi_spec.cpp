@@ -32,6 +32,9 @@ static_assert(sizeof(DxcaCmdBufferDataPayload) == 24u);
 static_assert(std::is_trivially_copyable_v<DxcaCmdBufferDeletePayload>);
 static_assert(sizeof(DxcaCmdBufferDeletePayload) == 8u);
 
+static_assert(std::is_trivially_copyable_v<DxcaCmdBufferPatchPayload>);
+static_assert(sizeof(DxcaCmdBufferPatchPayload) == 24u);
+
 static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceParamsPayload>);
 static_assert(sizeof(DxcaCmdVoiceParamsPayload) == 72u);
 

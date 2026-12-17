@@ -35,12 +35,14 @@ def main() -> int:
         unix_dir / "winedxca.so",
         pe_dir / "winedxca.dll",
         pe_dir / "openal32.dll",
+        pe_dir / "dsound.dll",
     ]
     syswow64_dir = (args.prefix / "drive_c" / "windows" / "syswow64") if args.prefix else None
     if syswow64_dir is not None:
         targets.extend([
             syswow64_dir / "winedxca.dll",
             syswow64_dir / "openal32.dll",
+            syswow64_dir / "dsound.dll",
         ])
 
     if args.unstage:
@@ -65,6 +67,9 @@ def main() -> int:
         (args.wow64_pe_build_dir / "src" / "winedxca" / "pe" / "winedxca.dll", pe_dir / "winedxca.dll"),
         (args.wow64_pe_build_dir / "src" / "openal" / "openal32.dll", pe_dir / "openal32.dll"),
     ]
+    dsound_src = args.wow64_pe_build_dir / "src" / "dsound" / "dsound.dll"
+    if dsound_src.is_file():
+        pairs.append((dsound_src, pe_dir / "dsound.dll"))
     if syswow64_dir is not None:
         if not syswow64_dir.is_dir():
             print(f"stage_dxca.py: missing prefix syswow64 {syswow64_dir}", file=sys.stderr)
@@ -73,6 +78,8 @@ def main() -> int:
             (args.wow64_pe_build_dir / "src" / "winedxca" / "pe" / "winedxca.dll", syswow64_dir / "winedxca.dll"),
             (args.wow64_pe_build_dir / "src" / "openal" / "openal32.dll", syswow64_dir / "openal32.dll"),
         ])
+        if dsound_src.is_file():
+            pairs.append((dsound_src, syswow64_dir / "dsound.dll"))
 
     for src, dst in pairs:
         if not src.is_file():

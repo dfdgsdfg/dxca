@@ -292,6 +292,7 @@ if host_machine.system() == 'darwin'
 elif host_machine.system() == 'windows'
   subdir('src/winedxca/pe')
   subdir('src/openal')
+  subdir('src/dsound')
   if get_option('build_tests')
     subdir('tests/integration')
   endif

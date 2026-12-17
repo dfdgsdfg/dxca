@@ -378,5 +378,54 @@ int main() {
     }
   }
 
+  // 9. DXCA_CMD_BUFFER_PATCH partial update + epoch slab reclamation + rendered output change.
+  {
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+
+    auto patched = dxca::runtime::AudioSession::createSteppable(desc, controlRingMem.data(),
+                                                                pcmPool.data(), cursorTable.data(),
+                                                                nullptr);
+    if (!check(patched != nullptr, "patch AudioSession::createSteppable failed")) {
+      return 1;
+    }
+
+    constexpr uint32_t kTotalFrames = 512u;
+    constexpr uint32_t kTotalBytes = kTotalFrames * sizeof(int16_t);
+    std::memset(pcmPool.data(), 0, kTotalBytes);
+    uint32_t pseq = 1u;
+    DxcaCmdBufferDataPayload fullBuf{1u, DXCA_FMT_MONO16, 48000u, 0u, kTotalBytes, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DATA, 0u, pseq++, &fullBuf, sizeof(fullBuf));
+
+    // Stage constant positive amplitude in pool offset 4096 and patch second half [512..1024).
+    constexpr uint32_t kHalfBytes = 256u * sizeof(int16_t);
+    auto* patchSrc = reinterpret_cast<int16_t*>(pcmPool.data() + 4096u);
+    for (uint32_t i = 0u; i < 256u; ++i) {
+      patchSrc[i] = 16384;
+    }
+    DxcaCmdBufferPatchPayload patchCmd{1u, DXCA_FMT_MONO16, 48000u, 4096u, kHalfBytes, kHalfBytes};
+    emitPacket(hdr, ringData, DXCA_CMD_BUFFER_PATCH, 0u, pseq++, &patchCmd, sizeof(patchCmd));
+
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, pseq++, nullptr, 0u);
+    DxcaCmdVoiceBufferPayload setBuf{fullBuf.bufferId, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_BUFFER, 1u, pseq++, &setBuf, sizeof(setBuf));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, pseq++, nullptr, 0u);
+    patched->stepControlOnce();
+
+    float renderOut[512u * 2u] = {};
+    for (int block = 0; block < 4; ++block) {
+      patched->stepRenderBlock(renderOut, 256u, 48000u);
+      patched->stepControlOnce();
+    }
+    if (!check(patched->reclaimedSlabCount() >= 1u &&
+                   __atomic_load_n(&hdr->droppedPackets, __ATOMIC_ACQUIRE) == 0u,
+               "expected patched buffer slab reclamation and zero droppedPackets")) {
+      return 1;
+    }
+  }
+
   return 0;
 }

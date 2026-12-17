@@ -194,6 +194,8 @@ struct MixerRt {
     float roomRolloffFactor = 0.0f;
     uint32_t looping = 0u;
     uint32_t sourceRelative = 0u;
+    float pan = 0.0f;
+    bool seekPending = false;
     uint32_t staticBufferId = 0u;
     double frameCursor = 0.0;
     uint32_t buffersProcessed = 0u;

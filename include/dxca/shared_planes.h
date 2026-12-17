@@ -121,6 +121,7 @@ enum DxcaControlOpcode {
   DXCA_CMD_EFX_SLOT_SET = 18u,
   DXCA_CMD_VOICE_SET_EFX = 19u,
   DXCA_CMD_CAPTURE_CONTROL = 20u,
+  DXCA_CMD_BUFFER_PATCH = 21u,
 };
 
 enum DxcaVoiceParamMask {
@@ -135,6 +136,7 @@ enum DxcaVoiceParamMask {
   DXCA_VPARAM_VELOCITY = 1u << 8,
   DXCA_VPARAM_LOOPING = 1u << 9,
   DXCA_VPARAM_SOURCE_REL = 1u << 10,
+  DXCA_VPARAM_PAN = 1u << 11,
 };
 
 typedef struct DxcaSharedControlRingHeader {
@@ -181,6 +183,15 @@ typedef struct DxcaCmdBufferDeletePayload {
   uint32_t reserved;
 } DxcaCmdBufferDeletePayload;
 
+typedef struct DxcaCmdBufferPatchPayload {
+  uint32_t bufferId;
+  uint32_t format;
+  uint32_t sampleRate;
+  uint32_t poolOffset;
+  uint32_t dstByteOffset;
+  uint32_t byteLength;
+} DxcaCmdBufferPatchPayload;
+
 typedef struct DxcaCmdVoiceParamsPayload {
   float gain;
   float pitch;
@@ -194,7 +205,7 @@ typedef struct DxcaCmdVoiceParamsPayload {
   uint32_t looping;
   uint32_t sourceRelative;
   uint32_t paramMask;
-  uint32_t reserved;
+  float pan;
   uint32_t reserved2;
 } DxcaCmdVoiceParamsPayload;
 

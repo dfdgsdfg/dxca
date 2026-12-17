@@ -23,6 +23,20 @@ features = ["openal", "capture", "efx", "x86-wow64", "self-validated"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
 
 [[app]]
+name = "probe-dsound-x86"
+source = "repo-local"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/dsound_probe_x86.exe"
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 30
+features = ["dsound", "ds3d", "notify", "eax2", "capture", "x86-wow64", "self-validated"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
 name = "bench-openal-efx-32"
 source = "repo-local"
 source_kind = "project-authored"

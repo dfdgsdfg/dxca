@@ -204,7 +204,7 @@ def build_wine_env(
         env.pop(key, None)
 
     if leg == "dxca":
-        overrides = "openal32,winedxca=b"
+        overrides = "openal32,dsound,winedxca=b"
         if app.get("baseline_dll_overrides"):
             # App-specific overrides can stay secondary while openal32/winedxca stay builtin.
             pass

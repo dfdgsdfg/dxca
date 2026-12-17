@@ -671,5 +671,73 @@ int main() {
     }
   }
 
+  // 8. DirectSound 2D balance pan, writeSafeByteOffset, and VoiceSeek + VoicePlay from stopped.
+  {
+    mixer->reset();
+    cursors = {};
+    constexpr uint32_t kBufFrames = 1024u;
+    std::vector<float> stBuf(kBufFrames * 2u, 0.0f);
+    for (uint32_t i = 0u; i < kBufFrames; ++i) {
+      const float val = (i < 512u) ? 0.2f : 0.6f;
+      stBuf[i * 2u] = val;
+      stBuf[i * 2u + 1u] = val;
+    }
+
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {stBuf.data(), kBufFrames, 2u, kSampleRate, kBufFrames * 4u, 4u, 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    cmd.sequenceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    cmd.sequenceId = 2u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 1u;
+    cmd.voiceParams.pan = -1.0f;  // Hard left: right channel attenuated to 0.
+    cmd.voiceParams.looping = 1u;
+    cmd.voiceParams.paramMask = DXCA_VPARAM_PAN | DXCA_VPARAM_LOOPING;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSeek;
+    cmd.voiceId = 1u;
+    cmd.argU64 = 512u;
+    cmd.sequenceId = 3u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    cmd.sequenceId = 4u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> out(256u * 2u, 0.0f);
+    mixer->renderBlock(out.data(), 256u, kSampleRate, cursors.data(),
+                       static_cast<uint32_t>(cursors.size()));
+    if (!check(std::fabs(out[200u * 2u] - 0.6f) < 0.08f &&
+                   std::fabs(out[200u * 2u + 1u]) < 0.02f,
+               "DirectSound pan/seek mismatch")) {
+      return 1;
+    }
+    if (!check(cursors[1].playByteOffset > 512u * 4u &&
+                   cursors[1].writeSafeByteOffset != cursors[1].playByteOffset &&
+                   cursors[1].writeSafeByteOffset < kBufFrames * 4u,
+               "expected writeSafeByteOffset to lead playByteOffset modulo byteSize")) {
+      return 1;
+    }
+  }
+
   return 0;
 }

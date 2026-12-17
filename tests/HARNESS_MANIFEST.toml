@@ -4,6 +4,19 @@
 schema = 1
 
 [[harness]]
+id = "native-dsound"
+name = "Native DirectSound mB curve, circular Lock/Unlock, and notify-crossing PBT"
+path = "tests/native/dsound"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-DS-2.1", "R-DS-2.2", "R-DS-3.2"]
+meson_targets = ["dxca-dsound-core-spec"]
+evidence = ["tests/native/dsound/dsound_core_spec.cpp"]
+next = ["Add Phase 2 Wine dlls/dsound/tests conformance manifest."]
+
+[[harness]]
 id = "native-dsp"
 name = "Native DSP, offline PCM oracle, and adversarial EFX PBT"
 path = "tests/native/dsp"
@@ -186,11 +199,13 @@ meson_targets = [
   "openal_probe_x86",
   "openal_efx_bench_x86",
   "cop_xrsound_pbt_x86",
+  "dsound_probe_x86",
 ]
 evidence = [
   "tests/integration/openal_probe_x86.cpp",
   "tests/integration/openal_efx_bench_x86.cpp",
   "tests/integration/cop_xrsound_pbt_x86.cpp",
+  "tests/integration/dsound_probe_x86.cpp",
 ]
 next = ["Add Phase 2 dsound Wine conformance manifest and PE test executables."]
 

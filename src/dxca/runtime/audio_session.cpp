@@ -586,6 +586,58 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       break;
     }
 
+    case DXCA_CMD_BUFFER_PATCH: {
+      if (pkt.payloadBytes != sizeof(DxcaCmdBufferPatchPayload)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        return;
+      }
+      DxcaCmdBufferPatchPayload patch{};
+      std::memcpy(&patch, payload, sizeof(patch));
+      if (patch.bufferId == 0u || patch.bufferId >= dsp::kMaxBuffers || !pcmPool_ ||
+          patch.byteLength == 0u || patch.sampleRate == 0u ||
+          static_cast<uint64_t>(patch.poolOffset) + static_cast<uint64_t>(patch.byteLength) >
+              pcmPoolBytes_) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        return;
+      }
+      const auto& existing = activeSlabs_[patch.bufferId];
+      if (!existing ||
+          static_cast<uint64_t>(patch.dstByteOffset) + static_cast<uint64_t>(patch.byteLength) >
+              existing->byteSize) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        return;
+      }
+      uint32_t patchCh = 0u;
+      uint32_t patchFrames = 0u;
+      uint32_t patchBpf = 0u;
+      if (!dsp::computeDecodedLayout(patch.format, patch.byteLength, &patchCh, &patchFrames,
+                                     &patchBpf) ||
+          patchCh != existing->channels || patchBpf != existing->bytesPerFrame ||
+          (patch.dstByteOffset % patchBpf) != 0u) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        return;
+      }
+
+      auto slab = std::make_unique<BufferSlab>();
+      slab->channels = existing->channels;
+      slab->frameCount = existing->frameCount;
+      slab->sampleRate = existing->sampleRate;
+      slab->byteSize = existing->byteSize;
+      slab->bytesPerFrame = existing->bytesPerFrame;
+      slab->samples = existing->samples;
+      const size_t dstSampleIdx =
+          static_cast<size_t>(patch.dstByteOffset / patchBpf) * slab->channels;
+      if (patchFrames == 0u ||
+          dstSampleIdx + static_cast<size_t>(patchFrames) * patchCh > slab->samples.size() ||
+          !dsp::decodePcmToFloat(pcmPool_ + patch.poolOffset, patch.byteLength, patch.format,
+                                 slab->samples.data() + dstSampleIdx, patchFrames * patchCh)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        return;
+      }
+      bindDecodedSlab(patch.bufferId, std::move(slab));
+      break;
+    }
+
     case DXCA_CMD_BUFFER_DELETE: {
       if (pkt.payloadBytes != sizeof(DxcaCmdBufferDeletePayload)) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);

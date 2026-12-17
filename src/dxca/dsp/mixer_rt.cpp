@@ -175,11 +175,13 @@ void computeListenerRight(const float* at, const float* up, float* outRight) noe
 void atomicPublishCursor(DxcaSharedCursorSlot* slot,
                          uint64_t epoch,
                          uint64_t playBytes,
+                         uint64_t writeSafeBytes,
                          uint32_t processed,
                          uint32_t voiceState,
                          uint32_t lifecycleSeq,
                          uint32_t underruns) noexcept {
   __atomic_store_n(&slot->playByteOffset, playBytes, __ATOMIC_RELAXED);
+  __atomic_store_n(&slot->writeSafeByteOffset, writeSafeBytes, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->buffersProcessed, processed, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->voiceState, voiceState, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->notifyEpoch, lifecycleSeq, __ATOMIC_RELAXED);
@@ -792,6 +794,9 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       if ((p.paramMask & DXCA_VPARAM_SOURCE_REL) != 0u) {
         voice.sourceRelative = p.sourceRelative;
       }
+      if ((p.paramMask & DXCA_VPARAM_PAN) != 0u && std::isfinite(p.pan)) {
+        voice.pan = clampFloat(p.pan, -1.0f, 1.0f);
+      }
       break;
     }
     case RtOp::VoiceSetEfx: {
@@ -830,6 +835,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       voice.queueCount = 0u;
       voice.frameCursor = 0.0;
       voice.fadeRemaining = 0u;
+      voice.seekPending = false;
       voice.state = DXCA_VOICE_INITIAL;
       voice.lastLifecycleSeq = cmd.sequenceId;
       break;
@@ -846,6 +852,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
     }
     case RtOp::VoiceSeek: {
       voice.lastLifecycleSeq = cmd.sequenceId;
+      voice.seekPending = true;
       const uint32_t activeBuf = voice.queueMode
                                      ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
                                      : voice.staticBufferId;
@@ -863,9 +870,10 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       voice.allocated = true;
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.fadeRemaining = 0u;
-      if (voice.state == DXCA_VOICE_STOPPED) {
+      if (voice.state == DXCA_VOICE_STOPPED && !voice.seekPending) {
         voice.frameCursor = 0.0;
       }
+      voice.seekPending = false;
       if (voice.queueMode) {
         if (voice.queueCount > 0u) {
           voice.state = DXCA_VOICE_PLAYING;
@@ -888,6 +896,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       }
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.frameCursor = 0.0;
+      voice.seekPending = false;
       voice.state = DXCA_VOICE_STOPPED;
       if (voice.queueMode && voice.queueCount > 0u) {
         const uint32_t lastIdx = (voice.queueHead + voice.queueCount - 1u) % kMaxVoiceQueue;
@@ -910,6 +919,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.frameCursor = 0.0;
       voice.fadeRemaining = 0u;
+      voice.seekPending = false;
       voice.state = DXCA_VOICE_INITIAL;
       break;
     }
@@ -1174,8 +1184,13 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
         (dx * listenerRight[0] + dy * listenerRight[1] + dz * listenerRight[2]) * invDist,
         -1.0f, 1.0f);
   }
-  const float gainL = totalGain * (pan <= 0.0f ? 1.0f : std::cos(pan * (kPi * 0.5f)));
-  const float gainR = totalGain * (pan >= 0.0f ? 1.0f : std::cos((-pan) * (kPi * 0.5f)));
+  const float panBal = clampFloat(voice.pan, -1.0f, 1.0f);
+  const float balL = panBal > 0.0f ? (1.0f - panBal) : 1.0f;
+  const float balR = panBal < 0.0f ? (1.0f + panBal) : 1.0f;
+  const float gainL = totalGain * (pan <= 0.0f ? 1.0f : std::cos(pan * (kPi * 0.5f))) * balL;
+  const float gainR = totalGain * (pan >= 0.0f ? 1.0f : std::cos((-pan) * (kPi * 0.5f))) * balR;
+  const float stGainL = totalGain * balL;
+  const float stGainR = totalGain * balR;
   const float effPitch = voice.pitch * computeDopplerPitch(voice);
 
   const bool directActive = voice.directBiquad.active;
@@ -1231,8 +1246,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
             const uint32_t idx0 = i0 * 2u;
             const float s0L = samples[idx0];
             const float s0R = samples[idx0 + 1u];
-            lastL = (s0L + (samples[idx0 + 2u] - s0L) * frac) * totalGain;
-            lastR = (s0R + (samples[idx0 + 3u] - s0R) * frac) * totalGain;
+            lastL = (s0L + (samples[idx0 + 2u] - s0L) * frac) * stGainL;
+            lastR = (s0R + (samples[idx0 + 3u] - s0R) * frac) * stGainR;
             dryStereo[i * 2u] += lastL;
             dryStereo[i * 2u + 1u] += lastR;
             cur += step;
@@ -1298,8 +1313,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
     float rawR = 0.0f;
     sampleVoice(buf, voice.frameCursor, (!voice.queueMode && voice.looping != 0u), &rawL, &rawR);
 
-    float dryL = rawL * (buf->channels == 1u ? gainL : totalGain);
-    float dryR = rawR * (buf->channels == 1u ? gainR : totalGain);
+    float dryL = rawL * (buf->channels == 1u ? gainL : stGainL);
+    float dryR = rawR * (buf->channels == 1u ? gainR : stGainR);
 
     if (directActive) {
       BiquadFilter& f = voice.directBiquad;
@@ -1326,8 +1341,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
         if (!sendEnabled[s]) {
           continue;
         }
-        float sendL = rawL * (buf->channels == 1u ? gainL : totalGain);
-        float sendR = rawR * (buf->channels == 1u ? gainR : totalGain);
+        float sendL = rawL * (buf->channels == 1u ? gainL : stGainL);
+        float sendR = rawR * (buf->channels == 1u ? gainR : stGainR);
         BiquadFilter& sf = voice.auxBiquads[s];
         if (sf.active) {
           const float xL = sendL;
@@ -1486,7 +1501,7 @@ void MixerRt::renderBlock(float* outStereo,
 
   const uint32_t underruns = static_cast<uint32_t>(underrunCount_.load(std::memory_order_relaxed));
   if (cursorTable && cursorSlotCount > 0u) {
-    atomicPublishCursor(&cursorTable[0], nextEpoch, 0u, 0u, DXCA_VOICE_INITIAL, 0u, underruns);
+    atomicPublishCursor(&cursorTable[0], nextEpoch, 0u, 0u, 0u, DXCA_VOICE_INITIAL, 0u, underruns);
     const uint32_t limit = cursorSlotCount < kMaxVoices ? cursorSlotCount : kMaxVoices;
     for (uint32_t v = 1u; v < limit; ++v) {
       const VoiceSlot& voice = voices_[v];
@@ -1494,18 +1509,43 @@ void MixerRt::renderBlock(float* outStereo,
         continue;
       }
       uint64_t playBytes = 0u;
+      uint64_t writeSafeBytes = 0u;
       const uint32_t activeBuf =
           voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
                           : voice.staticBufferId;
       if (activeBuf > 0u && activeBuf < kMaxBuffers && buffers_[activeBuf].valid != 0u) {
+        const RtBufferView& buf = buffers_[activeBuf];
         const auto curFrame = static_cast<uint64_t>(voice.frameCursor);
-        playBytes = curFrame * buffers_[activeBuf].bytesPerFrame;
-        if (playBytes > buffers_[activeBuf].byteSize) {
-          playBytes = buffers_[activeBuf].byteSize;
+        playBytes = curFrame * buf.bytesPerFrame;
+        if (playBytes > buf.byteSize) {
+          playBytes = buf.byteSize;
+        }
+        if (buf.byteSize > 0u && buf.bytesPerFrame > 0u) {
+          playBytes %= buf.byteSize;
+          if (voice.state == DXCA_VOICE_PLAYING) {
+            const float effPitch = voice.pitch * computeDopplerPitch(voice);
+            const double ratio =
+                (outputSampleRate > 0u)
+                    ? ((static_cast<double>(buf.sampleRate) * static_cast<double>(effPitch)) /
+                       static_cast<double>(outputSampleRate))
+                    : 1.0;
+            uint64_t leadFrames = static_cast<uint64_t>(
+                std::ceil(static_cast<double>(frameCount) * (ratio > 0.0 ? ratio : 1.0)));
+            if (leadFrames == 0u) {
+              leadFrames = 1u;
+            }
+            uint64_t leadBytes = leadFrames * buf.bytesPerFrame;
+            if (buf.byteSize > buf.bytesPerFrame && leadBytes >= buf.byteSize) {
+              leadBytes = buf.byteSize - buf.bytesPerFrame;
+            }
+            writeSafeBytes = (playBytes + leadBytes) % buf.byteSize;
+          } else {
+            writeSafeBytes = playBytes;
+          }
         }
       }
-      atomicPublishCursor(&cursorTable[v], nextEpoch, playBytes, voice.buffersProcessed, voice.state,
-                          voice.lastLifecycleSeq, underruns);
+      atomicPublishCursor(&cursorTable[v], nextEpoch, playBytes, writeSafeBytes,
+                          voice.buffersProcessed, voice.state, voice.lastLifecycleSeq, underruns);
     }
   }
 }

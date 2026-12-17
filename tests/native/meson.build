@@ -129,6 +129,22 @@ test(
   suite: ['runtime', 'cpu'],
 )
 
+dsound_core_exe = executable(
+  'dxca-dsound-core-spec',
+  files('dsound/dsound_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-dsound-core-spec',
+  dsound_core_exe,
+  suite: ['dsound', 'cpu'],
+)
+
 runtime_ring_prop_exe = executable(
   'dxca-runtime-ring-prop-spec',
   files('runtime/runtime_ring_prop_spec.cpp'),

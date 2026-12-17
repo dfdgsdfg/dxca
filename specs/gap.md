@@ -17,7 +17,7 @@ Project-level gap index. Detailed rows live in each topic's `gap.md`; accepted d
 | Bridge | partial | [bridge/gap](bridge/gap.md) | [bridge/log](bridge/log.md) | Code-generated `wine_unix_call`, ABI hash lockstep, control/PCM/cursor/capture planes (`x86_64`/`arm64ec` pending). |
 | Backend | partial | [backend/gap](backend/gap.md) | [backend/log](backend/log.md) | `HALOutput` hot-switch, full DSP pipeline (`dxca-bench` `<5.4%`), capture ring (live mic/`HRTF` pending). |
 | OpenAL | done | [openal/gap](openal/gap.md) | [openal/log](openal/log.md) | Phase 1 `openal32.dll` + `ALC_EXT_EFX` + `EAX2.0` + `alcCapture*` + TLC (CoP `snd_efx on` & EFX bench verified). |
-| DirectSound | not started | [dsound/gap](dsound/gap.md) | [dsound/log](dsound/log.md) | `dsound.dll` COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, EAX 1–5, capture. |
+| DirectSound | partial | [dsound/gap](dsound/gap.md) | [dsound/log](dsound/log.md) | `dsound.dll` COM, circular `Lock`/`Unlock`, DS3D, `Notify`, EAX 2.0, capture implemented (`dsound_probe_x86`; Wine conformance/wild game pending). |
 | WASAPI | not started | [wasapi/gap](wasapi/gap.md) | [wasapi/log](wasapi/log.md) | `mmdevapi.dll` shared-mode ring, rate conversion, atomic `IAudioClock`, hot-switch (Phase 3). |
 | XAudio2 | not started | [xaudio2/gap](xaudio2/gap.md) | [xaudio2/log](xaudio2/log.md) | `xaudio2_7`/`2_9` & `x3daudio1_7` voice graph, callbacks, XAPO reverb (Phase 4). |
 | WinMM / MIDI | not started | [winmm/gap](winmm/gap.md) | [winmm/log](winmm/log.md) | `waveOut` over WASAPI and isolated `DLSSynth` MIDI offload (Phase 4). |
