@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dxca/metrics.h"
 #include "dxca/shared_planes.h"
 #include "dxca/version.h"
 
@@ -23,10 +24,15 @@ typedef struct DxcaHandshakeInfo {
 
 typedef struct DxcaSessionCreateDesc {
   DxcaRuntimeConfig config;
+  uint64_t controlRingAddr;
+  uint64_t pcmPoolAddr;
+  uint64_t cursorTableAddr;
+  uint64_t captureRingAddr;
   uint32_t controlRingBytes;
   uint32_t pcmPoolBytes;
   uint32_t cursorSlotCount;
   uint32_t captureRingBytes;
+  char tapWavPathUtf8[256];
 } DxcaSessionCreateDesc;
 
 typedef struct DxcaSlabAllocDesc {
@@ -37,6 +43,20 @@ typedef struct DxcaSlabAllocDesc {
   uint32_t poolOffset;
   uint64_t outSlabHandle;
 } DxcaSlabAllocDesc;
+
+typedef struct DxcaBufferUploadDesc {
+  uint64_t sessionHandle;
+  uint64_t peDataAddr;
+  uint32_t bufferId;
+  uint32_t format;
+  uint32_t sampleRate;
+  uint32_t byteSize;
+} DxcaBufferUploadDesc;
+
+typedef struct DxcaSessionMetricsDesc {
+  uint64_t sessionHandle;
+  DxcaMetricsCounters counters;
+} DxcaSessionMetricsDesc;
 
 typedef struct DxcaDeviceInfo {
   uint32_t deviceIndex;
@@ -55,6 +75,8 @@ DxcaResult dxcac_ring_doorbell(DxcaSessionHandle session, uint32_t wakeReason);
 DxcaResult dxcac_slab_alloc(DxcaSlabAllocDesc* inOutAlloc);
 DxcaResult dxcac_slab_retire(DxcaSessionHandle session, DxcaSlabHandle slab, uint64_t retireEpoch);
 DxcaResult dxcac_device_enumerate(uint32_t isCapture, uint32_t index, DxcaDeviceInfo* outInfo);
+DxcaResult dxcac_buffer_upload_sync(const DxcaBufferUploadDesc* desc);
+DxcaResult dxcac_session_get_metrics(DxcaSessionMetricsDesc* inOutMetrics);
 
 #ifdef __cplusplus
 }

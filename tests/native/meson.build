@@ -27,6 +27,23 @@ test(
   suite: ['dsp', 'cpu'],
 )
 
+mixer_rt_exe = executable(
+  'dxca-mixer-rt-spec',
+  files('dsp/mixer_rt_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+test(
+  'dxca-mixer-rt-spec',
+  mixer_rt_exe,
+  suite: ['dsp', 'cpu'],
+)
+
 rt_guard_exe = executable(
   'dxca-rt-guard-spec',
   files('rt/rt_guard_spec.cpp'),
@@ -80,4 +97,17 @@ test(
   'dxca-trace-sink-spec',
   trace_sink_exe,
   suite: ['observability', 'cpu'],
+)
+
+audio_session_exe = executable(
+  'dxca-audio-session-spec',
+  files('runtime/audio_session_spec.cpp'),
+  include_directories: [dxca_inc, include_directories('../../src')],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib],
+)
+
+test(
+  'dxca-audio-session-spec',
+  audio_session_exe,
+  suite: ['runtime', 'cpu'],
 )

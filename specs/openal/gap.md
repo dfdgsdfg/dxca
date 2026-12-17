@@ -11,8 +11,8 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| OpenAL 1.1 PE exports | `R-OAL-1.1`–`1.3` | not started | `openal32.dll` `al*`/`alc*` entry points, TLS context, and error latching missing. |
-| Streaming queue & cursor poll | `R-OAL-2.1`–`2.3` | not started | FIFO queue, `SharedPcmPool` upload, and atomic `SharedCursorTable` reads missing. |
-| `ALC_EXT_EFX` & extensions | `R-OAL-3.1`–`3.2` | not started | EFX effect/filter objects and float32/mcformat extension support missing. |
-| CoP `snd_targets=32` lane | `R-OAL-4.1` | not started | 31 `xrSound.dll` IAT imports (incl. `?pLog@@3P6AXPAD@ZA`) audited; runtime CoP lane unbuilt. |
+| OpenAL 1.1 PE exports | `R-OAL-1.1`–`1.3` | partial | 70 `openal32.dll` `al*`/`alc*` `cdecl` exports + `?pLog` built & verified (`openal_probe_x86.exe`, CoP); `ALC_EXT_THREAD_LOCAL_CONTEXT` and full `alGetProcAddress` coverage pending. |
+| Streaming queue & cursor poll | `R-OAL-2.1`–`2.3` | partial | FIFO queue, `SharedPcmPool` upload, sync fallback, and atomic `SharedCursorTable` polling verified (`openal_probe_x86.exe`, CoP: `273,922` polls); active-buffer mutation `AL_INVALID_OPERATION` guard pending. |
+| `ALC_EXT_EFX` & extensions | `R-OAL-3.1`–`3.2` | partial | `ALC_ENUMERATION_EXT`, `ALC_ENUMERATE_ALL_EXT`, `AL_EXT_FLOAT32` implemented (`alIsExtensionPresent` reports core only); EFX effect/filter objects and remaining extensions pending. |
+| CoP `snd_targets=32` lane | `R-OAL-4.1` | partial | CoP `day` `snd_targets=32` (`snd_efx off`, `FEX_DISKCACHE=0`) passes end-to-end (`dxca CoreAudio`, `9,777` frames, `0` underruns); `snd_efx on` EFX path pending. |
 | `alcCapture*` capture device | `R-OAL-5.1`–`5.2` | not started | OpenAL capture device lifecycle, format conversion, and `SharedCaptureRing` reader missing. |

@@ -11,7 +11,7 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Bridge codegen & ABI hash | `R-BRG-1.1`–`1.2` | partial | `audio_c.h` and `gen_wine_bridge.py` generate ABI hash/tables; `winedxca` runtime missing. |
-| WoW64-safe wire & pools | `R-BRG-2.1`–`2.4` | partial | `shared_planes.h` POD headers checked via `static_assert`; ring/pool mappers missing. |
-| TOCTOU validator & doorbell | `R-BRG-3.1`–`3.4` | not started | Copy-once ring importer, conditional doorbell wake, sync fallback, and `DXCA_ASYNC_SUBMIT` async/sync policy with backpressure/coalescing telemetry missing. |
-| Deterministic teardown | `R-BRG-4.1` | not started | `DLL_PROCESS_DETACH` quiesce and unmap tests missing. |
+| Bridge codegen & ABI hash | `R-BRG-1.1`–`1.2` | partial | `winedxca.dll` (`i686`) + `winedxca.so` (`arm64`) attach handshake verified (`dxca-bridge-abi-spec`, `openal_probe_x86.exe`, CoP Phase 1); `x86_64`/`arm64ec` runtime targets pending. |
+| WoW64-safe wire & pools | `R-BRG-2.1`–`2.4` | partial | 8-byte POD wire, top-down `SharedControlRing` / 8 MiB `SharedPcmPool` / `SharedCursorTable` active; `SharedCaptureRing` and non-`i686` cross checks pending. |
+| TOCTOU validator & doorbell | `R-BRG-3.1`–`3.4` | partial | Copy-once drain, conditional doorbell, sync fallback, `DXCA_ASYNC_SUBMIT`, and coalescing verified in CoP (`control_ring_stalls=0`); PE `SharedCaptureRing` overrun tests pending. |
+| Deterministic teardown | `R-BRG-4.1` | partial | `winedxca_pe_detach` quiesces `AudioSession` / `AUHAL` (`audio_session_spec`, `openal_probe_x86.exe`, CoP); multi-instance stress teardown tests pending. |

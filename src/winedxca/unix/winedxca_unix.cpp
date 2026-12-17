@@ -1,0 +1,247 @@
+#if defined(WINE_UNIX_LIB)
+
+#include "dxca/audio_c.h"
+#include "dxca/coreaudio/auhal_output.hpp"
+#include "dxca/runtime/audio_session.hpp"
+#include "dxca/wineunixlib.h"
+#include "dxca_bridge_ops.generated.h"
+#include "winedxca_bridge_args.h"
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+
+namespace {
+
+std::mutex& sessionRegistryMutex() {
+  static std::mutex mu;
+  return mu;
+}
+
+std::unordered_map<uint64_t, std::unique_ptr<dxca::runtime::AudioSession>>& sessionRegistry() {
+  static std::unordered_map<uint64_t, std::unique_ptr<dxca::runtime::AudioSession>> map;
+  return map;
+}
+
+uint64_t& nextSessionId() {
+  static uint64_t counter = 1u;
+  return counter;
+}
+
+dxca::runtime::AudioSession* findSessionLocked(uint64_t handle) {
+  auto it = sessionRegistry().find(handle);
+  if (it == sessionRegistry().end()) {
+    return nullptr;
+  }
+  return it->second.get();
+}
+
+uint32_t detectHostArch() noexcept {
+#if defined(__aarch64__)
+  return 2u;
+#elif defined(__x86_64__)
+  return 1u;
+#else
+  return 0u;
+#endif
+}
+
+NTSTATUS unixHandshake(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsHandshake*>(rawArgs);
+  args->serverInfo.abiHash = DXCA_WINEDXCA_CALL_ABI_HASH;
+  args->serverInfo.abiVersion = DXCA_ABI_VERSION;
+  args->serverInfo.hostArch = detectHostArch();
+  args->serverInfo.capabilities = 1u;
+  args->serverInfo.reserved = 0u;
+
+  if (args->clientInfo.abiHash != DXCA_WINEDXCA_CALL_ABI_HASH ||
+      args->clientInfo.abiVersion != DXCA_ABI_VERSION) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixSessionCreate(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsSessionCreate*>(rawArgs);
+  if (args->desc.config.abiVersion != DXCA_ABI_VERSION || !args->desc.controlRingAddr ||
+      !args->desc.cursorTableAddr) {
+    args->outSession = 0u;
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
+
+  void* ringPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.controlRingAddr));
+  void* poolPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.pcmPoolAddr));
+  void* cursorPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.cursorTableAddr));
+
+  auto session = dxca::runtime::AudioSession::create(args->desc, ringPtr, poolPtr, cursorPtr);
+  if (!session) {
+    args->outSession = 0u;
+    args->result = -2;
+    return DXCA_STATUS_SUCCESS;
+  }
+
+  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+  const uint64_t handle = nextSessionId()++;
+  sessionRegistry().emplace(handle, std::move(session));
+  args->outSession = handle;
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixSessionDestroy(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsSessionDestroy*>(rawArgs);
+  std::unique_ptr<dxca::runtime::AudioSession> removed;
+  {
+    std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+    auto it = sessionRegistry().find(args->session);
+    if (it == sessionRegistry().end()) {
+      args->result = -1;
+      return DXCA_STATUS_SUCCESS;
+    }
+    removed = std::move(it->second);
+    sessionRegistry().erase(it);
+  }
+  removed.reset();
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixRingDoorbell(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsRingDoorbell*>(rawArgs);
+  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+  auto* session = findSessionLocked(args->session);
+  if (!session) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
+  session->ringDoorbell(args->wakeReason);
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixSlabAlloc(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsSlabAlloc*>(rawArgs);
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixSlabRetire(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsSlabRetire*>(rawArgs);
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixDeviceEnumerate(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsDeviceEnumerate*>(rawArgs);
+  if (args->isCapture != 0u) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
+  args->result =
+      dxca::coreaudio::AuhalOutput::enumerateOutputDevice(args->index, &args->outInfo) ? 0 : -1;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixBufferUploadSync(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsBufferUploadSync*>(rawArgs);
+  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+  auto* session = findSessionLocked(args->desc.sessionHandle);
+  if (!session || !args->desc.peDataAddr) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
+  const void* srcPtr =
+      reinterpret_cast<const void*>(static_cast<uintptr_t>(args->desc.peDataAddr));
+  const bool ok = session->uploadBufferSync(args->desc.bufferId, args->desc.format,
+                                            args->desc.sampleRate, srcPtr, args->desc.byteSize);
+  args->result = ok ? 0 : -1;
+  return DXCA_STATUS_SUCCESS;
+}
+
+NTSTATUS unixSessionGetMetrics(void* rawArgs) {
+  if (!rawArgs) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto* args = static_cast<DxcaArgsSessionGetMetrics*>(rawArgs);
+  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+  auto* session = findSessionLocked(args->inOutMetrics.sessionHandle);
+  if (!session) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
+  session->getMetrics(&args->inOutMetrics.counters);
+  args->result = 0;
+  return DXCA_STATUS_SUCCESS;
+}
+
+}  // namespace
+
+static_assert(DXCA_OP_HANDSHAKE == 0u);
+static_assert(DXCA_OP_SESSION_CREATE == 1u);
+static_assert(DXCA_OP_SESSION_DESTROY == 2u);
+static_assert(DXCA_OP_RING_DOORBELL == 3u);
+static_assert(DXCA_OP_SLAB_ALLOC == 4u);
+static_assert(DXCA_OP_SLAB_RETIRE == 5u);
+static_assert(DXCA_OP_DEVICE_ENUMERATE == 6u);
+static_assert(DXCA_OP_BUFFER_UPLOAD_SYNC == 7u);
+static_assert(DXCA_OP_SESSION_GET_METRICS == 8u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 9u);
+
+extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
+    &unixHandshake,
+    &unixSessionCreate,
+    &unixSessionDestroy,
+    &unixRingDoorbell,
+    &unixSlabAlloc,
+    &unixSlabRetire,
+    &unixDeviceEnumerate,
+    &unixBufferUploadSync,
+    &unixSessionGetMetrics,
+};
+
+extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] = {
+    &unixHandshake,
+    &unixSessionCreate,
+    &unixSessionDestroy,
+    &unixRingDoorbell,
+    &unixSlabAlloc,
+    &unixSlabRetire,
+    &unixDeviceEnumerate,
+    &unixBufferUploadSync,
+    &unixSessionGetMetrics,
+};
+
+static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) ==
+              DXCA_BRIDGE_OP_COUNT);
+static_assert(sizeof(__wine_unix_call_wow64_funcs) / sizeof(__wine_unix_call_wow64_funcs[0]) ==
+              DXCA_BRIDGE_OP_COUNT);
+
+#endif

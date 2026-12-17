@@ -1,0 +1,127 @@
+#pragma once
+
+#include "dxca/audio_c.h"
+#include "dxca/coreaudio/auhal_output.hpp"
+#include "dxca/dsp/mixer_rt.hpp"
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <memory>
+#include <mutex>
+#include <queue>
+#include <thread>
+#include <vector>
+
+namespace dxca::runtime {
+
+class AudioSession {
+ public:
+  static std::unique_ptr<AudioSession> create(const DxcaSessionCreateDesc& desc,
+                                              void* controlRingPtr,
+                                              void* pcmPoolPtr,
+                                              void* cursorTablePtr,
+                                              bool forceFallbackClock = false);
+  ~AudioSession();
+
+  AudioSession(const AudioSession&) = delete;
+  AudioSession& operator=(const AudioSession&) = delete;
+
+  void ringDoorbell(uint32_t wakeReason) noexcept;
+  bool uploadBufferSync(uint32_t bufferId,
+                        uint32_t format,
+                        uint32_t sampleRate,
+                        const void* data,
+                        uint32_t byteSize);
+  void getMetrics(DxcaMetricsCounters* outCounters) const noexcept;
+
+  uint64_t reclaimedSlabCount() const noexcept {
+    return reclaimedSlabs_.load(std::memory_order_acquire);
+  }
+  uint32_t sampleRate() const noexcept { return auhal_.sampleRate(); }
+
+ private:
+  struct BufferSlab {
+    std::vector<float> samples;
+    uint32_t channels = 0u;
+    uint32_t frameCount = 0u;
+    uint32_t sampleRate = 0u;
+    uint32_t byteSize = 0u;
+    uint64_t retireEpoch = 0u;
+  };
+
+  struct PendingSyncUpload {
+    uint32_t bufferId = 0u;
+    std::unique_ptr<BufferSlab> slab;
+    bool done = false;
+    bool ok = false;
+  };
+
+  AudioSession() = default;
+  bool init(const DxcaSessionCreateDesc& desc,
+            void* controlRingPtr,
+            void* pcmPoolPtr,
+            void* cursorTablePtr,
+            bool forceFallbackClock);
+  void shutdown() noexcept;
+
+  static void rtRenderTrampoline(void* userData,
+                                 float* outStereo,
+                                 uint32_t frameCount,
+                                 uint32_t sampleRate) noexcept;
+
+  void controlThreadLoop();
+  void drainControlRing();
+  void processPendingSyncUploads();
+  void handleControlPacket(const DxcaControlPacketHeader& pkt, const uint8_t* payload);
+  bool pushRtCommandWithWait(const dsp::RtCommand& cmd);
+  void bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab);
+  void retireBufferSlot(uint32_t bufferId);
+  void reapRetiredSlabs() noexcept;
+  void drainWavTap();
+  void openWavTap(const char* path);
+  void closeWavTap() noexcept;
+
+  static std::unique_ptr<BufferSlab> decodePcmToFloat(const void* srcBytes,
+                                                      uint32_t byteLength,
+                                                      uint32_t format,
+                                                      uint32_t sampleRate);
+
+  DxcaSessionCreateDesc desc_{};
+  DxcaSharedControlRingHeader* ringHdr_ = nullptr;
+  uint8_t* ringData_ = nullptr;
+  uint32_t ringDataCap_ = 0u;
+  const uint8_t* pcmPool_ = nullptr;
+  uint32_t pcmPoolBytes_ = 0u;
+  DxcaSharedCursorSlot* cursorTable_ = nullptr;
+  uint32_t cursorSlotCount_ = 0u;
+
+  std::unique_ptr<dsp::MixerRt> mixer_{};
+  coreaudio::AuhalOutput auhal_{};
+
+  std::array<std::unique_ptr<BufferSlab>, dsp::kMaxBuffers> activeSlabs_{};
+  std::vector<std::unique_ptr<BufferSlab>> retiredSlabs_{};
+  std::atomic<uint64_t> reclaimedSlabs_{0u};
+
+  std::mutex wakeMu_{};
+  std::condition_variable wakeCv_{};
+  std::mutex syncUploadMu_{};
+  std::condition_variable syncUploadCv_{};
+  std::queue<PendingSyncUpload*> syncUploads_{};
+
+  std::atomic<bool> stopRequested_{false};
+  bool forceFallbackClock_ = false;
+  std::mutex initMu_{};
+  std::condition_variable initCv_{};
+  bool initDone_ = false;
+  bool initOk_ = false;
+  std::thread controlThread_{};
+
+  std::FILE* wavTapFile_ = nullptr;
+  uint64_t wavTapDataBytes_ = 0u;
+  std::vector<float> tapFloatScratch_{};
+  std::vector<int16_t> tapInt16Scratch_{};
+};
+
+}  // namespace dxca::runtime

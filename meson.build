@@ -85,10 +85,12 @@ dxca_bridge_codegen = custom_target(
   depend_files: files('scripts/codegen/gen_wine_bridge.py'),
 )
 
-if host_machine.system() == 'darwin' and not meson.is_cross_build()
+if host_machine.system() == 'darwin'
+  dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation'])
+
   dxca_dsp_rt_lib = static_library(
     'dxca_dsp_rt',
-    files('src/dxca/dsp/rt_kernel_stub.cpp'),
+    files('src/dxca/dsp/rt_kernel_stub.cpp', 'src/dxca/dsp/mixer_rt.cpp'),
     include_directories: [dxca_inc, include_directories('src')],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
@@ -119,14 +121,23 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
     include_directories: [dxca_inc],
   )
 
-  dxca_rt_guard_lib = static_library(
-    'dxca_rt_guard',
-    files('src/dxca/rt_guard.cpp'),
-    include_directories: [dxca_inc],
-    cpp_args: ['-DDXCA_RT_ALLOC_GUARD=1', '-fno-exceptions', '-fno-rtti'],
+  dxca_runtime_lib = static_library(
+    'dxca_runtime',
+    files('src/dxca/coreaudio/auhal_output.cpp', 'src/dxca/runtime/audio_session.cpp'),
+    include_directories: [dxca_inc, include_directories('src')],
+    link_with: [dxca_dsp_rt_lib],
+    dependencies: [dxca_apple_audio_dep],
   )
 
-  if get_option('build_tests')
+  subdir('src/winedxca/unix')
+
+  if get_option('build_tests') and not meson.is_cross_build()
+    dxca_rt_guard_lib = static_library(
+      'dxca_rt_guard',
+      files('src/dxca/rt_guard.cpp'),
+      include_directories: [dxca_inc],
+      cpp_args: ['-DDXCA_RT_ALLOC_GUARD=1', '-fno-exceptions', '-fno-rtti'],
+    )
     test(
       'dxca-specs-hygiene-audit',
       python3,
@@ -230,5 +241,11 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
     if get_option('dxca_ephyra')
       subdir('tests/ephyra')
     endif
+  endif
+elif host_machine.system() == 'windows'
+  subdir('src/winedxca/pe')
+  subdir('src/openal')
+  if get_option('build_tests')
+    subdir('tests/integration')
   endif
 endif

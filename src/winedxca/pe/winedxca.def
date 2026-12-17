@@ -1,0 +1,15 @@
+LIBRARY winedxca.dll
+EXPORTS
+  winedxca_session_open
+  winedxca_session_close
+  winedxca_submit_packet
+  winedxca_alloc_pcm_slice
+  winedxca_pcm_pool_base
+  winedxca_upload_buffer_sync
+  winedxca_flush_sync
+  winedxca_get_cursor_slot
+  winedxca_get_config
+  winedxca_inc_cursor_poll
+  winedxca_inc_coalesced
+  winedxca_report_metrics
+  winedxca_enumerate_device

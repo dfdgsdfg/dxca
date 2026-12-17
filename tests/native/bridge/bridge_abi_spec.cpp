@@ -10,17 +10,37 @@
 
 static_assert(DXCA_WINEDXCA_CALL_ABI_HASH != 0u);
 static_assert(DXCA_WINEDXCA_CALL_ABI_HASH == DXCA_BRIDGE_TABLE_ABI_HASH);
-static_assert(DXCA_BRIDGE_OP_COUNT == 7u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 9u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSharedControlRingHeader>);
 static_assert(std::is_standard_layout_v<DxcaSharedControlRingHeader>);
 static_assert(sizeof(DxcaSharedControlRingHeader) == 64u);
 static_assert(offsetof(DxcaSharedControlRingHeader, writeOffset) == 16u);
 static_assert(offsetof(DxcaSharedControlRingHeader, readOffset) == 24u);
+static_assert(offsetof(DxcaSharedControlRingHeader, completedSyncSeq) == 40u);
 
 static_assert(std::is_trivially_copyable_v<DxcaControlPacketHeader>);
 static_assert(std::is_standard_layout_v<DxcaControlPacketHeader>);
 static_assert(sizeof(DxcaControlPacketHeader) == 16u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdListenerPayload>);
+static_assert(sizeof(DxcaCmdListenerPayload) == 56u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdBufferDataPayload>);
+static_assert(sizeof(DxcaCmdBufferDataPayload) == 24u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdBufferDeletePayload>);
+static_assert(sizeof(DxcaCmdBufferDeletePayload) == 8u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceParamsPayload>);
+static_assert(sizeof(DxcaCmdVoiceParamsPayload) == 72u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceBufferPayload>);
+static_assert(sizeof(DxcaCmdVoiceBufferPayload) == 8u);
+
+static_assert(std::is_trivially_copyable_v<DxcaCmdFlushSyncPayload>);
+static_assert(sizeof(DxcaCmdFlushSyncPayload) == 8u);
+static_assert(offsetof(DxcaCmdFlushSyncPayload, syncSeq) == 0u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSharedCursorSlot>);
 static_assert(std::is_standard_layout_v<DxcaSharedCursorSlot>);
@@ -37,16 +57,28 @@ static_assert(offsetof(DxcaSharedCaptureRingHeader, readByteOffset) == 16u);
 
 static_assert(std::is_trivially_copyable_v<DxcaRuntimeConfig>);
 static_assert(std::is_standard_layout_v<DxcaRuntimeConfig>);
-static_assert(sizeof(DxcaRuntimeConfig) == 48u);
+static_assert(sizeof(DxcaRuntimeConfig) == 56u);
 
 static_assert(std::is_trivially_copyable_v<DxcaHandshakeInfo>);
 static_assert(sizeof(DxcaHandshakeInfo) == 24u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSessionCreateDesc>);
-static_assert(sizeof(DxcaSessionCreateDesc) == 64u);
+static_assert(sizeof(DxcaSessionCreateDesc) == 360u);
+static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 56u);
+static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 64u);
+static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 72u);
+static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 80u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSlabAllocDesc>);
 static_assert(sizeof(DxcaSlabAllocDesc) == 32u);
+
+static_assert(std::is_trivially_copyable_v<DxcaBufferUploadDesc>);
+static_assert(sizeof(DxcaBufferUploadDesc) == 32u);
+static_assert(offsetof(DxcaBufferUploadDesc, peDataAddr) == 8u);
+
+static_assert(std::is_trivially_copyable_v<DxcaSessionMetricsDesc>);
+static_assert(sizeof(DxcaSessionMetricsDesc) == 88u);
+static_assert(offsetof(DxcaSessionMetricsDesc, counters) == 8u);
 
 static_assert(std::is_trivially_copyable_v<DxcaDeviceInfo>);
 static_assert(sizeof(DxcaDeviceInfo) == 152u);
@@ -63,7 +95,10 @@ int main() {
   if (std::strcmp(dxcaBridgeOpName(DXCA_OP_HANDSHAKE), "dxcac_handshake") != 0) {
     return 1;
   }
-  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_SLAB_RETIRE), "dxcac_slab_retire") != 0) {
+  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_BUFFER_UPLOAD_SYNC), "dxcac_buffer_upload_sync") != 0) {
+    return 1;
+  }
+  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_SESSION_GET_METRICS), "dxcac_session_get_metrics") != 0) {
     return 1;
   }
   return 0;
