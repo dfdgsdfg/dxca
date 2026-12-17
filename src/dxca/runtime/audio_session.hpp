@@ -25,6 +25,11 @@ class AudioSession {
                                               void* cursorTablePtr,
                                               bool forceFallbackClock = false,
                                               void* captureRingPtr = nullptr);
+  static std::unique_ptr<AudioSession> createSteppable(const DxcaSessionCreateDesc& desc,
+                                                       void* controlRingPtr,
+                                                       void* pcmPoolPtr,
+                                                       void* cursorTablePtr,
+                                                       void* captureRingPtr = nullptr);
   ~AudioSession();
 
   AudioSession(const AudioSession&) = delete;
@@ -44,6 +49,17 @@ class AudioSession {
   uint32_t sampleRate() const noexcept { return auhal_.sampleRate(); }
   uint64_t reconfigureCount() const noexcept { return auhal_.reconfigureCount(); }
   void simulateHotSwitch(uint32_t newSampleRate) noexcept;
+
+  // Deterministic steppable verification seam (for single-threaded PBT / temporal hunters).
+  void stepControlOnce();
+  bool tryEnterControlSleep(void (*beforeRecheck)(void*) = nullptr, void* hookCtx = nullptr) noexcept;
+  void wakeControlFromSleep() noexcept;
+  void stepRenderBlock(float* outStereo, uint32_t frameCount, uint32_t sampleRate) noexcept;
+  size_t pendingRetiredSlabCount() const noexcept { return retiredSlabs_.size(); }
+  uint64_t completedRenderEpoch() const noexcept {
+    return mixer_ ? mixer_->completedRenderEpoch() : 0u;
+  }
+  uint64_t droppedPacketCount() const noexcept;
 
  private:
   struct BufferSlab {
@@ -69,7 +85,8 @@ class AudioSession {
             void* pcmPoolPtr,
             void* cursorTablePtr,
             bool forceFallbackClock,
-            void* captureRingPtr);
+            void* captureRingPtr,
+            bool steppable);
   void shutdown() noexcept;
 
   static void rtRenderTrampoline(void* userData,
@@ -121,6 +138,7 @@ class AudioSession {
 
   std::atomic<bool> stopRequested_{false};
   bool forceFallbackClock_ = false;
+  bool steppable_ = false;
   std::mutex initMu_{};
   std::condition_variable initCv_{};
   bool initDone_ = false;

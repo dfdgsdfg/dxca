@@ -14,36 +14,40 @@ COP_PROFILE = REPO_ROOT / "agents" / "skills" / "workload-hunt" / "assets" / "co
 
 
 def main() -> int:
+    runtime_bin = sys.argv[1] if len(sys.argv) > 1 else None
+    targets = ["ring-doorbell", "epoch-reclaim"]
+    if runtime_bin:
+        targets.extend(["runtime-ring-wrap", "runtime-epoch-efx"])
+
     with tempfile.TemporaryDirectory(prefix="dxca-hunt-test-") as tmp:
         tmp_dir = pathlib.Path(tmp)
-        for target in ("ring-doorbell", "epoch-reclaim"):
+        for target in targets:
             out_dir = tmp_dir / target
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(HUNT_SCRIPT),
-                    "--target",
-                    target,
-                    "--seed",
-                    "12345",
-                    "--cases",
-                    "128",
-                    "--workload-profile",
-                    str(COP_PROFILE),
-                    "--out",
-                    str(out_dir),
-                ],
-                check=True,
-            )
-            subprocess.run(
-                [
-                    sys.executable,
-                    str(HUNT_SCRIPT),
-                    "--replay",
-                    str(out_dir / "report.json"),
-                ],
-                check=True,
-            )
+            cmd = [
+                sys.executable,
+                str(HUNT_SCRIPT),
+                "--target",
+                target,
+                "--seed",
+                "12345",
+                "--cases",
+                "128",
+                "--workload-profile",
+                str(COP_PROFILE),
+                "--out",
+                str(out_dir),
+            ]
+            replay_cmd = [
+                sys.executable,
+                str(HUNT_SCRIPT),
+                "--replay",
+                str(out_dir / "report.json"),
+            ]
+            if runtime_bin and target.startswith("runtime-"):
+                cmd.extend(["--runtime-bin", runtime_bin])
+                replay_cmd.extend(["--runtime-bin", runtime_bin])
+            subprocess.run(cmd, check=True)
+            subprocess.run(replay_cmd, check=True)
     print("hunt_temporal script test ok")
     return 0
 

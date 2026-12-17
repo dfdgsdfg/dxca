@@ -7,10 +7,13 @@ import argparse
 import hashlib
 import json
 import random
+import subprocess
 import sys
 from pathlib import Path
 
 SCHEMA = "dxca.temporal.v1"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_RUNTIME_BIN = REPO_ROOT / "build" / "tests" / "native" / "dxca-runtime-hunt"
 
 
 def canonical_digest(obj: object) -> str:
@@ -95,25 +98,62 @@ def simulate_epoch_schedule(schedule: list[str]) -> dict[str, int | bool]:
     }
 
 
-def eval_schedule(target: str, schedule: list[str]) -> dict[str, int | bool]:
+def eval_schedule(target: str, schedule: list[str], proc=None) -> dict[str, int | float | bool]:
     if target == "ring-doorbell":
         return simulate_ring_schedule(schedule)
     if target == "epoch-reclaim":
         return simulate_epoch_schedule(schedule)
+    if target in ("runtime-ring-wrap", "runtime-epoch-efx"):
+        if proc is None or proc.stdin is None or proc.stdout is None:
+            raise RuntimeError(f"runtime evaluator process required for target '{target}'")
+        proc.stdin.write(",".join(schedule) + "\n")
+        proc.stdin.flush()
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f"runtime evaluator EOF on target '{target}'")
+        return json.loads(line)
     raise ValueError(f"unknown target '{target}'")
 
 
-def reduce_schedule(target: str, schedule: list[str], target_excess: int) -> list[str]:
+def open_runtime_proc(target: str, runtime_bin: Path | None):
+    if target not in ("runtime-ring-wrap", "runtime-epoch-efx"):
+        return None
+    bin_path = runtime_bin if runtime_bin is not None else DEFAULT_RUNTIME_BIN
+    if not bin_path.exists():
+        raise SystemExit(f"missing runtime hunt driver binary: {bin_path}")
+    return subprocess.Popen(
+        [str(bin_path), "--target", target, "--batch-lines"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+
+
+def reduce_schedule(
+    target: str, schedule: list[str], target_excess: int, proc=None
+) -> list[str]:
     current = list(schedule)
     idx = 0
     while idx < len(current) and len(current) > 2:
         candidate = current[:idx] + current[idx + 1 :]
-        res = eval_schedule(target, candidate)
-        if res["valid"] and res["excess"] >= target_excess:
+        res = eval_schedule(target, candidate, proc=proc)
+        if res["valid"] and int(res["excess"]) >= target_excess:
             current = candidate
         else:
             idx += 1
     return current
+
+
+def target_alphabet(target: str) -> list[str]:
+    if target == "ring-doorbell":
+        return ["write", "consume", "sleep"]
+    if target == "epoch-reclaim":
+        return ["start_render", "finish_render", "retire_slab", "reclaim_tick"]
+    if target == "runtime-ring-wrap":
+        return ["write_small", "write_efx", "write_params", "drain", "sleep", "render"]
+    if target == "runtime-epoch-efx":
+        return ["upload_buf", "replace_buf", "delete_buf", "efx_update", "drain", "render"]
+    raise ValueError(f"unknown target '{target}'")
 
 
 def run_search(
@@ -121,6 +161,7 @@ def run_search(
     seed: int,
     cases: int,
     profile_path: Path | None,
+    runtime_bin: Path | None = None,
 ) -> dict:
     if cases <= 0:
         raise ValueError("cases must be > 0")
@@ -132,32 +173,39 @@ def run_search(
         patterns = profile_data.get("patterns", {}).get(target, [])
 
     rng = random.Random(seed)
-    alphabet = (
-        ["write", "consume", "sleep"]
-        if target == "ring-doorbell"
-        else ["start_render", "finish_render", "retire_slab", "reclaim_tick"]
-    )
+    alphabet = target_alphabet(target)
 
     best_excess = -1
     best_schedule: list[str] = []
-    best_metrics: dict[str, int | bool] = {}
+    best_metrics: dict[str, int | float | bool] = {}
 
-    for idx in range(cases):
-        if patterns and idx < len(patterns):
-            sched = list(patterns[idx])
-        else:
-            length = rng.randint(8, 24)
-            sched = [rng.choice(alphabet) for _ in range(length)]
-        res = eval_schedule(target, sched)
-        if not res["valid"]:
-            raise RuntimeError(f"correctness violation during search case {idx}: {res}")
-        if int(res["excess"]) > best_excess:
-            best_excess = int(res["excess"])
-            best_schedule = sched
-            best_metrics = res
+    proc = open_runtime_proc(target, runtime_bin)
+    try:
+        for idx in range(cases):
+            if patterns and idx < len(patterns):
+                sched = list(patterns[idx])
+            else:
+                length = rng.randint(8, 24)
+                sched = [rng.choice(alphabet) for _ in range(length)]
+            res = eval_schedule(target, sched, proc=proc)
+            if not res["valid"]:
+                raise RuntimeError(f"correctness violation during search case {idx}: {res}")
+            if int(res["excess"]) > best_excess:
+                best_excess = int(res["excess"])
+                best_schedule = sched
+                best_metrics = res
 
-    reduced = reduce_schedule(target, best_schedule, best_excess) if best_excess > 0 else best_schedule
-    reduced_metrics = eval_schedule(target, reduced)
+        reduced = (
+            reduce_schedule(target, best_schedule, best_excess, proc=proc)
+            if best_excess > 0
+            else best_schedule
+        )
+        reduced_metrics = eval_schedule(target, reduced, proc=proc)
+    finally:
+        if proc is not None:
+            if proc.stdin is not None:
+                proc.stdin.close()
+            proc.wait()
 
     return {
         "schema": SCHEMA,
@@ -173,10 +221,14 @@ def run_search(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--target", choices=("ring-doorbell", "epoch-reclaim"))
+    parser.add_argument(
+        "--target",
+        choices=("ring-doorbell", "epoch-reclaim", "runtime-ring-wrap", "runtime-epoch-efx"),
+    )
     parser.add_argument("--seed", type=int, default=12345)
     parser.add_argument("--cases", type=int, default=256)
     parser.add_argument("--workload-profile", type=Path)
+    parser.add_argument("--runtime-bin", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--replay", type=Path)
     args = parser.parse_args(argv)
@@ -185,7 +237,14 @@ def main(argv: list[str] | None = None) -> int:
         report = json.loads(args.replay.read_text(encoding="utf-8"))
         if report.get("schema") != SCHEMA:
             raise SystemExit(f"unexpected report schema: {report.get('schema')}")
-        replayed = eval_schedule(report["target"], report["reducedSchedule"])
+        proc = open_runtime_proc(report["target"], args.runtime_bin)
+        try:
+            replayed = eval_schedule(report["target"], report["reducedSchedule"], proc=proc)
+        finally:
+            if proc is not None:
+                if proc.stdin is not None:
+                    proc.stdin.close()
+                proc.wait()
         if replayed != report["reducedMetrics"]:
             raise SystemExit(f"replay mismatch: {replayed} != {report['reducedMetrics']}")
         print(f"hunt_temporal replay ok: target={report['target']} excess={replayed['excess']}")
@@ -194,7 +253,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.target:
         raise SystemExit("--target is required unless --replay is set")
 
-    report = run_search(args.target, args.seed, args.cases, args.workload_profile)
+    report = run_search(args.target, args.seed, args.cases, args.workload_profile, args.runtime_bin)
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)
         out_file = args.out / "report.json"

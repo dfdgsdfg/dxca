@@ -11,7 +11,7 @@ inline constexpr float kPi = 3.14159265358979323846f;
 inline constexpr float kInvSqrt2 = 0.70710678118654752440f;
 
 float clampFloat(float v, float lo, float hi) noexcept {
-  if (v < lo) {
+  if (!(v >= lo)) {
     return lo;
   }
   if (v > hi) {
@@ -21,7 +21,7 @@ float clampFloat(float v, float lo, float hi) noexcept {
 }
 
 float flushDenormal(float x) noexcept {
-  return (std::fabs(x) < 1.0e-20f) ? 0.0f : x;
+  return (!std::isfinite(x) || std::fabs(x) < 1.0e-20f) ? 0.0f : x;
 }
 
 float sanitizeFloat(float x) noexcept {
@@ -29,6 +29,9 @@ float sanitizeFloat(float x) noexcept {
 }
 
 float softClip(float x) noexcept {
+  if (!std::isfinite(x)) {
+    return 0.0f;
+  }
   const float ax = std::fabs(x);
   if (ax <= 0.95f) {
     return x;
@@ -313,7 +316,7 @@ void BiquadFilter::configure(uint32_t filterType,
   const float g = clampFloat(gain, 0.0f, 1.0f);
   const float ghf = clampFloat(gainHf, 0.001f, 1.0f);
   const float glf = clampFloat(gainLf, 0.001f, 1.0f);
-  const float sr = sampleRate >= 8000.0f ? sampleRate : 48000.0f;
+  const float sr = (std::isfinite(sampleRate) && sampleRate >= 8000.0f) ? sampleRate : 48000.0f;
 
   if (filterType == DXCA_EFX_FILTER_NULL ||
       (filterType == DXCA_EFX_FILTER_LOWPASS && g >= 0.999f && ghf >= 0.999f) ||
@@ -709,7 +712,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
     if (sid > 0u && sid <= kMaxAuxSlots) {
       AuxSlotState& slot = auxSlots_[sid - 1u];
       const uint32_t prevEffect = slot.effectId;
-      slot.effectId = cmd.efxSlot.effectId;
+      slot.effectId = (cmd.efxSlot.effectId < kMaxEfxEffects) ? cmd.efxSlot.effectId : 0u;
       slot.gain = clampFloat(cmd.efxSlot.gain, 0.0f, 1.0f);
       slot.auxSendAuto = cmd.efxSlot.auxSendAuto;
       if (prevEffect != slot.effectId && slot.effectId == 0u) {
@@ -1429,6 +1432,9 @@ void MixerRt::renderBlock(float* outStereo,
           continue;
         }
         const uint32_t eid = auxSlots_[s].effectId;
+        if (eid == 0u || eid >= kMaxEfxEffects || effects_[eid].effectType == DXCA_EFX_EFFECT_NULL) {
+          continue;
+        }
         reverbStates_[s].processBlock(auxStorage[s], dryChunk, chunkFrames, outputSampleRate,
                                       effects_[eid], auxSlots_[s].gain);
       }

@@ -44,6 +44,23 @@ test(
   suite: ['dsp', 'cpu'],
 )
 
+mixer_efx_prop_exe = executable(
+  'dxca-mixer-efx-prop-spec',
+  files('dsp/mixer_efx_prop_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+test(
+  'dxca-mixer-efx-prop-spec',
+  mixer_efx_prop_exe,
+  suite: ['dsp', 'rt', 'cpu'],
+)
+
 rt_guard_exe = executable(
   'dxca-rt-guard-spec',
   files('rt/rt_guard_spec.cpp'),
@@ -110,6 +127,33 @@ test(
   'dxca-audio-session-spec',
   audio_session_exe,
   suite: ['runtime', 'cpu'],
+)
+
+runtime_ring_prop_exe = executable(
+  'dxca-runtime-ring-prop-spec',
+  files('runtime/runtime_ring_prop_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+test(
+  'dxca-runtime-ring-prop-spec',
+  runtime_ring_prop_exe,
+  suite: ['runtime', 'bridge', 'cpu'],
+)
+
+dxca_runtime_hunt_exe = executable(
+  'dxca-runtime-hunt',
+  files('runtime/runtime_hunt_driver.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
 
 dxca_bench_exe = executable(

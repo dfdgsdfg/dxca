@@ -11,6 +11,5 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Offline PCM & ring stress suites | `R-TEST-1.1`–`1.2` | partial | `pcm_oracle.hpp` and ABI layout specs pass; full DSP mixer & ring stress tests missing. |
-| PE OpenAL & Wine `dsound` oracle | `R-TEST-2.1`–`2.2` | not started | PE conformance runner and Wine `dsound` `MANIFEST.toml` missing. |
-| Wild app qualification | `R-TEST-3.1`–`3.2` | not started | CoP `snd_targets=32` and DS3D/EAX wild audio capture verification missing. |
+| Wine `dsound` conformance oracle | `R-TEST-2.1`–`2.2` | partial | PE `openal_probe_x86`, `openal_efx_bench_x86`, and CoP `OpenAL32` qualification pass; Wine `dsound` `MANIFEST.toml` conformance harness awaits Phase 2 `dsound.dll`. |
+| DS3D/EAX wild app & live mic qualification | `R-TEST-3.1`–`3.2` | partial | CoP `snd_targets=32` `snd_efx on` (`eax[2] efx[yes]`, `0` underruns/stalls) passes; live `DXCA_CAPTURE=auto` mic and Phase 2 `dsound.dll` wild apps remain. |

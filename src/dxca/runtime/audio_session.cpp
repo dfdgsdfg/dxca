@@ -37,7 +37,20 @@ std::unique_ptr<AudioSession> AudioSession::create(const DxcaSessionCreateDesc& 
                                                    void* captureRingPtr) {
   auto session = std::unique_ptr<AudioSession>(new AudioSession());
   if (!session->init(desc, controlRingPtr, pcmPoolPtr, cursorTablePtr, forceFallbackClock,
-                     captureRingPtr)) {
+                     captureRingPtr, false)) {
+    return nullptr;
+  }
+  return session;
+}
+
+std::unique_ptr<AudioSession> AudioSession::createSteppable(const DxcaSessionCreateDesc& desc,
+                                                            void* controlRingPtr,
+                                                            void* pcmPoolPtr,
+                                                            void* cursorTablePtr,
+                                                            void* captureRingPtr) {
+  auto session = std::unique_ptr<AudioSession>(new AudioSession());
+  if (!session->init(desc, controlRingPtr, pcmPoolPtr, cursorTablePtr, true, captureRingPtr,
+                     true)) {
     return nullptr;
   }
   return session;
@@ -52,7 +65,8 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
                         void* pcmPoolPtr,
                         void* cursorTablePtr,
                         bool forceFallbackClock,
-                        void* captureRingPtr) {
+                        void* captureRingPtr,
+                        bool steppable) {
   if (!controlRingPtr || !cursorTablePtr ||
       desc.controlRingBytes <= sizeof(DxcaSharedControlRingHeader) ||
       desc.cursorSlotCount < 2u) {
@@ -104,11 +118,17 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   }
 
   forceFallbackClock_ = forceFallbackClock;
+  steppable_ = steppable;
   initDone_ = false;
   initOk_ = false;
 
   __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
   stopRequested_.store(false, std::memory_order_release);
+  if (steppable_) {
+    initOk_ = true;
+    initDone_ = true;
+    return true;
+  }
   controlThread_ = std::thread(&AudioSession::controlThreadLoop, this);
 
   {
@@ -215,6 +235,51 @@ void AudioSession::getMetrics(DxcaMetricsCounters* outCounters) const noexcept {
   outCounters->epoch_reclaimed_slabs = reclaimedSlabs_.load(std::memory_order_acquire);
   outCounters->capture_overruns = capture_.overrunCount();
   outCounters->render_block_ns_max = renderBlockNsMax_.load(std::memory_order_acquire);
+}
+
+void AudioSession::stepControlOnce() {
+  drainControlRing();
+  processPendingSyncUploads();
+  reapRetiredSlabs();
+  drainWavTap();
+}
+
+bool AudioSession::tryEnterControlSleep(void (*beforeRecheck)(void*), void* hookCtx) noexcept {
+  if (!ringHdr_) {
+    return false;
+  }
+  const uint64_t r = __atomic_load_n(&ringHdr_->readOffset, __ATOMIC_RELAXED);
+  const uint64_t w = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_ACQUIRE);
+  if (r < w) {
+    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+    return false;
+  }
+  __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_SLEEPING, __ATOMIC_SEQ_CST);
+  if (beforeRecheck) {
+    beforeRecheck(hookCtx);
+  }
+  const uint64_t recheckW = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_SEQ_CST);
+  if (r < recheckW) {
+    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+    return false;
+  }
+  return true;
+}
+
+void AudioSession::wakeControlFromSleep() noexcept {
+  if (ringHdr_) {
+    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+  }
+}
+
+void AudioSession::stepRenderBlock(float* outStereo,
+                                   uint32_t frameCount,
+                                   uint32_t sampleRate) noexcept {
+  rtRenderTrampoline(this, outStereo, frameCount, sampleRate);
+}
+
+uint64_t AudioSession::droppedPacketCount() const noexcept {
+  return ringHdr_ ? __atomic_load_n(&ringHdr_->droppedPackets, __ATOMIC_ACQUIRE) : 0u;
 }
 
 void AudioSession::controlThreadLoop() {
@@ -353,7 +418,7 @@ void AudioSession::drainControlRing() {
 
 bool AudioSession::pushRtCommandWithWait(const dsp::RtCommand& cmd) {
   while (!mixer_->tryPushCommand(cmd)) {
-    if (stopRequested_.load(std::memory_order_acquire)) {
+    if (steppable_ || stopRequested_.load(std::memory_order_acquire)) {
       return false;
     }
     std::this_thread::sleep_for(std::chrono::microseconds(100));

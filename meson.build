@@ -192,14 +192,6 @@ if host_machine.system() == 'darwin'
       suite: ['observability', 'audits'],
     )
     test(
-      'dxca-test-hunt-temporal',
-      python3,
-      args: [
-        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_hunt_temporal.py'),
-      ],
-      suite: ['scripts', 'audits'],
-    )
-    test(
       'dxca-rt-symbols-audit',
       python3,
       args: [
@@ -242,6 +234,16 @@ if host_machine.system() == 'darwin'
       suite: ['tla', 'verification'],
     )
     subdir('tests/native')
+    test(
+      'dxca-test-hunt-temporal',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_hunt_temporal.py'),
+        dxca_runtime_hunt_exe.full_path(),
+      ],
+      depends: [dxca_runtime_hunt_exe],
+      suite: ['scripts', 'audits'],
+    )
     if get_option('dxca_ephyra')
       subdir('tests/ephyra')
     endif

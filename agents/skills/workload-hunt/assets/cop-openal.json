@@ -11,6 +11,14 @@
     "epoch-reclaim": [
       ["start_render", "retire_slab", "retire_slab", "retire_slab", "retire_slab", "finish_render", "reclaim_tick"],
       ["retire_slab", "start_render", "retire_slab", "finish_render", "reclaim_tick"]
+    ],
+    "runtime-ring-wrap": [
+      ["write_params", "write_params", "write_params", "write_params", "write_small", "drain", "sleep", "write_efx", "drain"],
+      ["sleep", "write_small", "write_efx", "write_params", "write_params", "render", "drain"]
+    ],
+    "runtime-epoch-efx": [
+      ["upload_buf", "drain", "render", "efx_update", "replace_buf", "replace_buf", "replace_buf", "drain", "render", "drain"],
+      ["upload_buf", "efx_update", "drain", "delete_buf", "upload_buf", "drain", "render", "drain"]
     ]
   }
 }
