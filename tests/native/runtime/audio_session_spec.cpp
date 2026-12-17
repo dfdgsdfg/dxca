@@ -427,5 +427,46 @@ int main() {
     }
   }
 
+  // 10. Multi-step hot-switch stress + DXCA_CAPTURE_AUTO safe initialization/fallback check.
+  {
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memset(capHdr, 0, sizeof(*capHdr));
+    std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+    capHdr->magic = DXCA_CAPTURE_RING_MAGIC;
+    capHdr->capacityBytes = kCaptureCap;
+
+    DxcaSessionCreateDesc autoDesc = desc;
+    autoDesc.config.hrtfMode = 1u;
+    autoDesc.config.captureMode = DXCA_CAPTURE_AUTO;
+    auto stress = dxca::runtime::AudioSession::create(
+        autoDesc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), true,
+        captureRingMem.data());
+    if (!check(stress != nullptr, "DXCA_CAPTURE_AUTO AudioSession::create failed")) {
+      return 1;
+    }
+
+    const uint32_t targetRates[] = {44100u, 96000u, 48000u};
+    for (uint32_t rate : targetRates) {
+      const uint64_t rcBefore = stress->reconfigureCount();
+      stress->simulateHotSwitch(rate);
+      const auto hsDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (std::chrono::steady_clock::now() < hsDeadline &&
+             (stress->reconfigureCount() <= rcBefore || stress->sampleRate() != rate)) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      }
+      if (!check(stress->sampleRate() == rate, "multi-step hot-switch failed to converge")) {
+        return 1;
+      }
+    }
+    if (!check(stress->reconfigureCount() >= 3u &&
+                   __atomic_load_n(&cursorTable[0].underrunCount, __ATOMIC_ACQUIRE) == 0u,
+               "hot-switch stress expected >=3 reconfigures and 0 underruns")) {
+      return 1;
+    }
+  }
+
   return 0;
 }

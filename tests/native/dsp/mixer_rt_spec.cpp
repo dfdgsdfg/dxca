@@ -739,5 +739,68 @@ int main() {
     }
   }
 
+  // 6. Optional HRTF head-shadow attenuation reduces far-ear HF level relative to HRTF off.
+  {
+    constexpr uint32_t kHrtfFrames = 1024u;
+    std::vector<float> hfSine(kHrtfFrames, 0.0f);
+    for (uint32_t i = 0u; i < kHrtfFrames; ++i) {
+      hfSine[i] = 0.5f * std::sin(2.0 * 3.14159265358979323846 * 9000.0 * static_cast<double>(i) /
+                                  static_cast<double>(kSampleRate));
+    }
+    auto runHrtfCase = [&](uint32_t mode) -> double {
+      mixer->reset();
+      mixer->setHrtfMode(mode);
+      dxca::dsp::RtCommand cmd{};
+      cmd.op = dxca::dsp::RtOp::BindBuffer;
+      cmd.argU32 = 1u;
+      cmd.bufferView = {hfSine.data(), kHrtfFrames, 1u, kSampleRate, kHrtfFrames * 2u, 2u, 1u};
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = 1u;
+      cmd.sequenceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = 1u;
+      cmd.argU32 = 1u;
+      cmd.sequenceId = 2u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+      cmd.voiceId = 1u;
+      cmd.voiceParams.pos[0] = 2.0f;
+      cmd.voiceParams.pos[2] = -2.0f;
+      cmd.voiceParams.sourceRelative = 0u;
+      cmd.voiceParams.paramMask = DXCA_VPARAM_POSITION | DXCA_VPARAM_SOURCE_REL;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoicePlay;
+      cmd.voiceId = 1u;
+      cmd.sequenceId = 3u;
+      mixer->tryPushCommand(cmd);
+
+      std::vector<float> out(512u * 2u, 0.0f);
+      mixer->renderBlock(out.data(), 512u, kSampleRate, cursors.data(),
+                         static_cast<uint32_t>(cursors.size()));
+      double sqL = 0.0;
+      for (uint32_t i = 32u; i < 512u; ++i) {
+        sqL += static_cast<double>(out[i * 2u]) * static_cast<double>(out[i * 2u]);
+      }
+      return std::sqrt(sqL / 480.0);
+    };
+
+    const double farEarOff = runHrtfCase(0u);
+    const double farEarOn = runHrtfCase(1u);
+    if (!check(farEarOff > 0.01 && farEarOn < farEarOff * 0.75,
+               "expected HRTF mode to attenuate far-ear HF energy")) {
+      return 1;
+    }
+  }
+
   return 0;
 }

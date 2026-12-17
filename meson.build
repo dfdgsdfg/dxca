@@ -202,6 +202,36 @@ if host_machine.system() == 'darwin'
       suite: ['scripts', 'audits'],
     )
     test(
+      'dxca-test-packaging',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_packaging.py'),
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-install-name-audit-arm64',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_winedxca_install_names.py'),
+        '--target',
+        join_paths(meson.project_source_root(), 'build-arm64-builtin', 'src', 'winedxca', 'unix', 'winedxca.so'),
+        '--allow-missing',
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-install-name-audit-x86_64',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_winedxca_install_names.py'),
+        '--target',
+        join_paths(meson.project_source_root(), 'build-x86_64-builtin', 'src', 'winedxca', 'unix', 'winedxca.so'),
+        '--allow-missing',
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
       'dxca-ephyra-manifest-check',
       python3,
       args: [

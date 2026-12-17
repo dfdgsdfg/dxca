@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Non-`i686` PE/Unix arch matrix | `R-BRG-1.1`–`2.4` | partial | `i686` PE <-> `arm64` Unix attach, EFX/capture wire packets, `SharedCaptureRing`, and zero-syscall polling verified (`dxca-bridge-abi-spec`, `openal_probe_x86.exe`, CoP); `x86_64` and `arm64ec` build-and-run checks pending. |
+| Live `x86_64` & `arm64ec` Wine execution | `R-BRG-1.1`–`2.4` | partial | `build-arm64-builtin`, `build-x86_64-builtin`, `build-win32-x86-builtin`, `build-win32-x64-builtin`, `build-win32-arm64ec`, and `build-win32-arm64` compile under `-Werror` alongside live `i686` <-> `arm64` Wine probes; live 64-bit/ARM64EC Wine session runs pending. |

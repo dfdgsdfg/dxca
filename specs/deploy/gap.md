@@ -11,5 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Builtin & app-local cross targets | `R-DEPLOY-1.1`, `R-DEPLOY-2.1` | not started | Wine builtin/app-local Meson targets and staging helper scripts not yet added. |
-| `install_name` & graphics coexistence | `R-DEPLOY-3.1`–`3.2` | not started | `otool -L` `install_name` audit and `dxmt9` coexistence test missing. |
+| Live Rosetta/ARM64EC Wine runtime execution | `R-DEPLOY-1.1`–`3.2` | partial | All 6 build configurations (`arm64`/`x86_64` unixlib, `i386`/`x86_64`/`arm64ec`/`aarch64` PE), `install_name` audits, `package_release.py`, `packaging/install.sh`, and `dxca-test-packaging` coexistence test implemented; live 64-bit/ARM64EC Wine title runs pending. |

@@ -107,6 +107,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
 
   mixer_ = std::make_unique<dsp::MixerRt>();
   mixer_->reset();
+  mixer_->setHrtfMode(desc.config.hrtfMode);
 
   // Apply initial runtime global model defaults from cold POD session config.
   {

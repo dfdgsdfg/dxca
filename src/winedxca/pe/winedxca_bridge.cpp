@@ -3,6 +3,7 @@
 #include <winternl.h>
 
 #include "dxca/audio_c.h"
+#include "dxca/config/config_parser.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
 #include "winedxca_bridge_args.h"
@@ -41,10 +42,13 @@ struct PeBridgeState {
   WineUnixCallDispatcherFn dispatcher = nullptr;
   unixlib_handle_t unixHandle = 0u;
 
+  bool configResolved = false;
   bool sessionOpen = false;
   uint32_t sessionRefCount = 0u;
   uint64_t sessionHandle = 0u;
   DxcaRuntimeConfig config{};
+  char soundFontPath[256] = {};
+  char logPath[256] = {};
   char tapWavPath[256] = {};
 
   uint8_t* sharedRegion = nullptr;
@@ -70,90 +74,71 @@ struct PeBridgeState {
 
 PeBridgeState gState{};
 
-void bridgeLog(const char* fmt, ...) {
+void bridgeLogLevel(uint32_t minLevel, const char* fmt, ...) {
+  if (gState.configResolved && gState.config.logLevel < minLevel) {
+    return;
+  }
   char buf[512];
   va_list ap;
   va_start(ap, fmt);
   std::vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
+  if (gState.logPath[0] != '\0') {
+    if (std::FILE* fp = std::fopen(gState.logPath, "ab")) {
+      std::fprintf(fp, "[winedxca] %s\n", buf);
+      std::fclose(fp);
+    }
+  }
   std::fprintf(stderr, "[winedxca] %s\n", buf);
 }
 
-uint32_t parseEnvU32(const char* name, uint32_t fallback, uint32_t minVal, uint32_t maxVal) {
-  const char* raw = std::getenv(name);
-  if (!raw || !*raw) {
-    return fallback;
+void bridgeLog(const char* fmt, ...) {
+  if (gState.configResolved && gState.config.logLevel == 0u) {
+    return;
   }
-  char* end = nullptr;
-  const unsigned long val = std::strtoul(raw, &end, 10);
-  if (end == raw || *end != '\0') {
-    bridgeLog("invalid %s='%s'; using default %u", name, raw, fallback);
-    return fallback;
-  }
-  if (val < minVal) {
-    return minVal;
-  }
-  if (val > maxVal) {
-    return maxVal;
-  }
-  return static_cast<uint32_t>(val);
-}
-
-uint32_t parseEnvBool(const char* name, uint32_t fallback) {
-  const char* raw = std::getenv(name);
-  if (!raw || !*raw) {
-    return fallback;
-  }
-  if (std::strcmp(raw, "1") == 0 || std::strcmp(raw, "true") == 0) {
-    return 1u;
-  }
-  if (std::strcmp(raw, "0") == 0 || std::strcmp(raw, "false") == 0) {
-    return 0u;
-  }
-  bridgeLog("invalid boolean %s='%s'; using default %u", name, raw, fallback);
-  return fallback;
-}
-
-void initConfigFromEnv() {
-  gState.config = DxcaRuntimeConfig{};
-  gState.config.abiVersion = DXCA_ABI_VERSION;
-  gState.config.periodFrames = parseEnvU32("DXCA_PERIOD_FRAMES", 256u, 64u, 2048u);
-  const uint32_t rawRate = parseEnvU32("DXCA_SAMPLE_RATE", 0u, 0u, 192000u);
-  gState.config.sampleRate = (rawRate != 0u && rawRate < 44100u) ? 48000u : rawRate;
-  gState.config.resamplerMode = DXCA_RESAMPLER_LINEAR;
-  if (const char* resamp = std::getenv("DXCA_RESAMPLER"); resamp && *resamp) {
-    if (std::strcmp(resamp, "cubic") == 0) {
-      gState.config.resamplerMode = DXCA_RESAMPLER_CUBIC;
-    } else if (std::strcmp(resamp, "sinc") == 0) {
-      gState.config.resamplerMode = DXCA_RESAMPLER_SINC;
-    } else if (std::strcmp(resamp, "linear") != 0) {
-      bridgeLog("invalid DXCA_RESAMPLER='%s'; using linear", resamp);
+  char buf[512];
+  va_list ap;
+  va_start(ap, fmt);
+  std::vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  if (gState.logPath[0] != '\0') {
+    if (std::FILE* fp = std::fopen(gState.logPath, "ab")) {
+      std::fprintf(fp, "[winedxca] %s\n", buf);
+      std::fclose(fp);
     }
   }
-  gState.config.hrtfMode = 0u;
-  gState.config.maxVoices = parseEnvU32("DXCA_MAX_VOICES", 128u, 16u, 256u);
-  gState.config.eaxEnabled = parseEnvBool("DXCA_EAX", 1u);
-  gState.config.forceStereo = parseEnvBool("DXCA_FORCE_STEREO", 0u);
-  gState.config.captureMode = DXCA_CAPTURE_SILENCE;
-  if (const char* cap = std::getenv("DXCA_CAPTURE"); cap && *cap) {
-    if (std::strcmp(cap, "auto") == 0) {
-      gState.config.captureMode = DXCA_CAPTURE_AUTO;
-    } else if (std::strcmp(cap, "off") == 0) {
-      gState.config.captureMode = DXCA_CAPTURE_OFF;
-    } else if (std::strcmp(cap, "silence") != 0) {
-      bridgeLog("invalid DXCA_CAPTURE='%s'; using silence", cap);
-    }
-  }
-  gState.config.midiSynthEnabled = parseEnvBool("DXCA_MIDI_SYNTH", 1u);
-  gState.config.logLevel = 1u;
-  gState.config.metricsEnabled = parseEnvBool("DXCA_METRICS", 0u);
-  gState.config.asyncSubmitEnabled = parseEnvBool("DXCA_ASYNC_SUBMIT", 1u);
+  std::fprintf(stderr, "[winedxca] %s\n", buf);
+}
 
-  const char* tap = std::getenv("DXCA_TAP_WAV_PATH");
-  if (tap && *tap) {
-    std::snprintf(gState.tapWavPath, sizeof(gState.tapWavPath), "%s", tap);
-  } else {
-    gState.tapWavPath[0] = '\0';
+void initConfigCold() {
+  char exePath[512] = {};
+  (void)GetModuleFileNameA(nullptr, exePath, sizeof(exePath));
+  const char* userCfgRoot = std::getenv("APPDATA");
+  if (!userCfgRoot || !*userCfgRoot) {
+    userCfgRoot = std::getenv("USERPROFILE");
+  }
+  if (!userCfgRoot || !*userCfgRoot) {
+    userCfgRoot = std::getenv("HOME");
+  }
+  dxca::config::ProcessEnvLookup env{};
+  dxca::config::ResolvedConfig resolved =
+      dxca::config::resolveRuntimeConfig(exePath, userCfgRoot ? userCfgRoot : "", env);
+
+  gState.config = resolved.pod;
+  // Clamp runtime mixer voices to active MixerRt slot capacity (256).
+  if (gState.config.maxVoices > 256u) {
+    gState.config.maxVoices = 256u;
+  }
+  dxca::config::copyStrBounded(gState.soundFontPath, sizeof(gState.soundFontPath), resolved.soundFontPath);
+  dxca::config::copyStrBounded(gState.logPath, sizeof(gState.logPath), resolved.logPath);
+  dxca::config::copyStrBounded(gState.tapWavPath, sizeof(gState.tapWavPath), resolved.tapWavPath);
+  gState.configResolved = true;
+
+  for (const auto& w : resolved.warnings) {
+    bridgeLogLevel(2u, "%s", w.c_str());
+  }
+  if (!resolved.sourceFile.empty()) {
+    bridgeLogLevel(3u, "loaded config from %s", resolved.sourceFile.c_str());
   }
 }
 
@@ -346,7 +331,7 @@ int winedxca_pe_attach(HINSTANCE instance) {
     return 0;
   }
 
-  initConfigFromEnv();
+  initConfigCold();
   return 1;
 }
 
@@ -378,7 +363,7 @@ int32_t winedxca_session_open(void) {
     return 1;
   }
 
-  initConfigFromEnv();
+  initConfigCold();
 
   const SIZE_T ringBytes = sizeof(DxcaSharedControlRingHeader) + kControlRingCapBytes;
   const SIZE_T cursorBytes = kCursorSlotCount * sizeof(DxcaSharedCursorSlot);
@@ -628,12 +613,26 @@ int32_t winedxca_midi_command(uint32_t action,
   if (!gState.bridgeReady) {
     return 0;
   }
+  if (!gState.configResolved) {
+    EnterCriticalSection(&gState.cs);
+    if (!gState.configResolved) {
+      initConfigCold();
+    }
+    LeaveCriticalSection(&gState.cs);
+  }
   DxcaArgsMidiCommand args{};
   args.cmd.action = action;
   args.cmd.shortMsg = shortMsg;
   args.cmd.peDataAddr =
       data ? static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)) : 0u;
   args.cmd.dataBytes = dataBytes;
+  if (action == DXCA_MIDI_ACT_OPEN) {
+    args.cmd.shortMsg = gState.config.midiSynthEnabled ? 1u : 2u;
+    if (!data && gState.soundFontPath[0] != '\0') {
+      args.cmd.peDataAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.soundFontPath));
+      args.cmd.dataBytes = static_cast<uint32_t>(std::strlen(gState.soundFontPath));
+    }
+  }
   args.cmd.outValue = 0u;
   const NTSTATUS status = callUnix(DXCA_OP_MIDI_COMMAND, &args);
   if (status != DXCA_STATUS_SUCCESS || args.result != 0) {

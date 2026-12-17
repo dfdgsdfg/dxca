@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+
+#include "dxca/shared_planes.h"
+#include "dxca/version.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace dxca::config {
+
+struct ResolvedConfig {
+  DxcaRuntimeConfig pod{};
+  char soundFontPath[256] = {};
+  char logPath[256] = {};
+  char tapWavPath[256] = {};
+  char tracePath[256] = {};
+  std::string sourceFile{};
+  std::vector<std::string> warnings{};
+};
+
+inline std::string trimCopy(std::string_view sv) {
+  size_t b = 0u;
+  while (b < sv.size() && std::isspace(static_cast<unsigned char>(sv[b]))) {
+    ++b;
+  }
+  size_t e = sv.size();
+  while (e > b && std::isspace(static_cast<unsigned char>(sv[e - 1u]))) {
+    --e;
+  }
+  return std::string(sv.substr(b, e - b));
+}
+
+inline std::string toLowerCopy(std::string_view sv) {
+  std::string out(sv);
+  for (char& ch : out) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return out;
+}
+
+inline void copyStrBounded(char* dst, size_t cap, std::string_view src) {
+  if (!dst || cap == 0u) {
+    return;
+  }
+  const size_t n = std::min(cap - 1u, src.size());
+  if (n > 0u) {
+    std::memcpy(dst, src.data(), n);
+  }
+  dst[n] = '\0';
+}
+
+inline std::string pathBasenameLower(std::string_view path) {
+  const size_t pos = path.find_last_of("/\\");
+  const std::string_view base = (pos == std::string_view::npos) ? path : path.substr(pos + 1u);
+  return toLowerCopy(base);
+}
+
+inline std::string pathDirname(std::string_view path) {
+  const size_t pos = path.find_last_of("/\\");
+  if (pos == std::string_view::npos) {
+    return {};
+  }
+  return std::string(path.substr(0u, pos));
+}
+
+inline bool fileExists(const std::string& path) {
+  if (path.empty()) {
+    return false;
+  }
+  std::FILE* f = std::fopen(path.c_str(), "rb");
+  if (!f) {
+    return false;
+  }
+  std::fclose(f);
+  return true;
+}
+
+inline void applyKeyValue(
+    std::string_view rawKey,
+    std::string_view rawVal,
+    std::string_view origin,
+    ResolvedConfig& out) {
+  const std::string key = toLowerCopy(trimCopy(rawKey));
+  const std::string val = trimCopy(rawVal);
+  const std::string low = toLowerCopy(val);
+
+  auto parseBool = [&](uint32_t fallback) -> uint32_t {
+    if (low == "1" || low == "true" || low == "yes" || low == "on") {
+      return 1u;
+    }
+    if (low == "0" || low == "false" || low == "no" || low == "off") {
+      return 0u;
+    }
+    out.warnings.push_back(std::string(origin) + ": invalid boolean '" + val + "' for " + key);
+    return fallback;
+  };
+
+  auto parseU32Clamped = [&](uint32_t fallback, uint32_t minVal, uint32_t maxVal) -> uint32_t {
+    if (val.empty()) {
+      return fallback;
+    }
+    char* end = nullptr;
+    const long long parsed = std::strtoll(val.c_str(), &end, 10);
+    if (end == val.c_str() || *end != '\0') {
+      out.warnings.push_back(std::string(origin) + ": invalid integer '" + val + "' for " + key);
+      return fallback;
+    }
+    if (parsed < static_cast<long long>(minVal)) {
+      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min " + std::to_string(minVal));
+      return minVal;
+    }
+    if (parsed > static_cast<long long>(maxVal)) {
+      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max " + std::to_string(maxVal));
+      return maxVal;
+    }
+    return static_cast<uint32_t>(parsed);
+  };
+
+  if (key == "period_frames" || key == "dxca_period_frames") {
+    out.pod.periodFrames = parseU32Clamped(out.pod.periodFrames, 64u, 2048u);
+  } else if (key == "sample_rate" || key == "dxca_sample_rate") {
+    if (val == "0") {
+      out.pod.sampleRate = 0u;
+    } else {
+      const uint32_t sr = parseU32Clamped(48000u, 44100u, 192000u);
+      out.pod.sampleRate = sr;
+    }
+  } else if (key == "resampler" || key == "dxca_resampler") {
+    if (low == "linear") {
+      out.pod.resamplerMode = DXCA_RESAMPLER_LINEAR;
+    } else if (low == "cubic") {
+      out.pod.resamplerMode = DXCA_RESAMPLER_CUBIC;
+    } else if (low == "sinc") {
+      out.pod.resamplerMode = DXCA_RESAMPLER_SINC;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid resampler '" + val + "'");
+    }
+  } else if (key == "hrtf" || key == "dxca_hrtf") {
+    if (low == "0" || low == "false" || low == "off") {
+      out.pod.hrtfMode = 0u;
+    } else if (low == "1" || low == "true" || low == "on") {
+      out.pod.hrtfMode = 1u;
+    } else if (low == "auto") {
+      out.pod.hrtfMode = 2u;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid hrtf '" + val + "'");
+    }
+  } else if (key == "max_voices" || key == "dxca_max_voices") {
+    // Parser spec allows 16..512; runtime mixer slot table caps active slots at 256.
+    out.pod.maxVoices = parseU32Clamped(out.pod.maxVoices, 16u, 512u);
+  } else if (key == "eax" || key == "dxca_eax") {
+    out.pod.eaxEnabled = parseBool(out.pod.eaxEnabled);
+  } else if (key == "force_stereo" || key == "dxca_force_stereo") {
+    out.pod.forceStereo = parseBool(out.pod.forceStereo);
+  } else if (key == "capture" || key == "dxca_capture") {
+    if (low == "off") {
+      out.pod.captureMode = DXCA_CAPTURE_OFF;
+    } else if (low == "silence") {
+      out.pod.captureMode = DXCA_CAPTURE_SILENCE;
+    } else if (low == "auto") {
+      out.pod.captureMode = DXCA_CAPTURE_AUTO;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid capture mode '" + val + "'");
+    }
+  } else if (key == "midi_synth" || key == "dxca_midi_synth") {
+    out.pod.midiSynthEnabled = parseBool(out.pod.midiSynthEnabled);
+  } else if (key == "soundfont_path" || key == "dxca_soundfont_path") {
+    copyStrBounded(out.soundFontPath, sizeof(out.soundFontPath), val);
+  } else if (key == "log_level" || key == "dxca_log_level") {
+    if (low == "none") {
+      out.pod.logLevel = 0u;
+    } else if (low == "err" || low == "error") {
+      out.pod.logLevel = 1u;
+    } else if (low == "warn" || low == "warning") {
+      out.pod.logLevel = 2u;
+    } else if (low == "info") {
+      out.pod.logLevel = 3u;
+    } else if (low == "trace") {
+      out.pod.logLevel = 4u;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid log_level '" + val + "'");
+    }
+  } else if (key == "log_path" || key == "dxca_log_path") {
+    copyStrBounded(out.logPath, sizeof(out.logPath), val);
+  } else if (key == "metrics" || key == "dxca_metrics") {
+    out.pod.metricsEnabled = parseBool(out.pod.metricsEnabled);
+  } else if (key == "async_submit" || key == "dxca_async_submit") {
+    out.pod.asyncSubmitEnabled = parseBool(1u);
+  } else if (key == "tap_wav_path" || key == "dxca_tap_wav_path") {
+    copyStrBounded(out.tapWavPath, sizeof(out.tapWavPath), val);
+  } else if (key == "trace_path" || key == "dxca_trace_path") {
+    copyStrBounded(out.tracePath, sizeof(out.tracePath), val);
+  }
+}
+
+struct EnvLookup {
+  virtual ~EnvLookup() = default;
+  virtual const char* get(const char* name) const = 0;
+};
+
+struct ProcessEnvLookup final : EnvLookup {
+  const char* get(const char* name) const override {
+    const char* v = std::getenv(name);
+    return (v && *v) ? v : nullptr;
+  }
+};
+
+inline void parseIniString(
+    std::string_view content,
+    std::string_view exeBasenameLower,
+    ResolvedConfig& out) {
+  std::vector<std::pair<std::string, std::string>> defaultPairs;
+  std::vector<std::pair<std::string, std::string>> appPairs;
+  std::string section = "default";
+
+  size_t pos = 0u;
+  while (pos < content.size()) {
+    size_t eol = content.find('\n', pos);
+    if (eol == std::string_view::npos) {
+      eol = content.size();
+    }
+    std::string trimmed = trimCopy(content.substr(pos, eol - pos));
+    pos = eol + 1u;
+    if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';') {
+      continue;
+    }
+    if (trimmed.front() == '[') {
+      const size_t close = trimmed.find(']');
+      if (close != std::string::npos) {
+        section = toLowerCopy(trimCopy(std::string_view(trimmed).substr(1u, close - 1u)));
+      }
+      continue;
+    }
+    const size_t eq = trimmed.find('=');
+    if (eq == std::string::npos) {
+      continue;
+    }
+    std::string key = trimCopy(std::string_view(trimmed).substr(0u, eq));
+    std::string val = trimCopy(std::string_view(trimmed).substr(eq + 1u));
+    // Strip inline comments only outside quotes.
+    if (!val.empty() && val.front() == '"' && val.back() == '"' && val.size() >= 2u) {
+      val = val.substr(1u, val.size() - 2u);
+    }
+    if (section == "default" || section.empty()) {
+      defaultPairs.emplace_back(std::move(key), std::move(val));
+    } else if (!exeBasenameLower.empty() && section == ("app:" + std::string(exeBasenameLower))) {
+      appPairs.emplace_back(std::move(key), std::move(val));
+    }
+  }
+
+  for (const auto& [k, v] : defaultPairs) {
+    applyKeyValue(k, v, "dxca.conf[default]", out);
+  }
+  for (const auto& [k, v] : appPairs) {
+    applyKeyValue(k, v, "dxca.conf[app]", out);
+  }
+}
+
+inline ResolvedConfig resolveRuntimeConfig(
+    std::string_view exePath,
+    std::string_view userConfigRoot,
+    const EnvLookup& env) {
+  ResolvedConfig out{};
+  out.pod.abiVersion = DXCA_ABI_VERSION;
+  out.pod.periodFrames = 256u;
+  out.pod.sampleRate = 0u;
+  out.pod.resamplerMode = DXCA_RESAMPLER_CUBIC;
+  out.pod.hrtfMode = 0u;
+  out.pod.maxVoices = 128u;
+  out.pod.eaxEnabled = 1u;
+  out.pod.forceStereo = 0u;
+  out.pod.captureMode = DXCA_CAPTURE_SILENCE;
+  out.pod.midiSynthEnabled = 1u;
+  out.pod.logLevel = 1u;  // err
+  out.pod.metricsEnabled = 0u;
+  out.pod.asyncSubmitEnabled = 1u;
+
+  std::string chosenFile;
+  if (const char* explicitCfg = env.get("DXCA_CONFIG")) {
+    if (fileExists(explicitCfg)) {
+      chosenFile = explicitCfg;
+    } else {
+      out.warnings.push_back(std::string("DXCA_CONFIG file not found: ") + explicitCfg);
+    }
+  }
+  if (chosenFile.empty()) {
+    const std::string appDir = pathDirname(exePath);
+    if (!appDir.empty()) {
+      const char sep = (appDir.find('\\') != std::string::npos) ? '\\' : '/';
+      const std::string appCfg = appDir + sep + "dxca.conf";
+      if (fileExists(appCfg)) {
+        chosenFile = appCfg;
+      }
+    }
+  }
+  if (chosenFile.empty() && !userConfigRoot.empty()) {
+    const char sep = (userConfigRoot.find('\\') != std::string::npos) ? '\\' : '/';
+    const std::string userCfg = std::string(userConfigRoot) + sep + "dxca" + sep + "dxca.conf";
+    if (fileExists(userCfg)) {
+      chosenFile = userCfg;
+    }
+  }
+
+  if (!chosenFile.empty()) {
+    if (std::FILE* fp = std::fopen(chosenFile.c_str(), "rb")) {
+      std::string content;
+      char buf[1024];
+      while (true) {
+        const size_t n = std::fread(buf, 1u, sizeof(buf), fp);
+        if (n == 0u) {
+          break;
+        }
+        content.append(buf, n);
+        if (content.size() > 1024u * 1024u) {
+          break;
+        }
+      }
+      std::fclose(fp);
+      out.sourceFile = chosenFile;
+      parseIniString(content, pathBasenameLower(exePath), out);
+    }
+  }
+
+  static constexpr const char* kEnvVars[] = {
+      "DXCA_PERIOD_FRAMES",
+      "DXCA_SAMPLE_RATE",
+      "DXCA_RESAMPLER",
+      "DXCA_HRTF",
+      "DXCA_MAX_VOICES",
+      "DXCA_EAX",
+      "DXCA_FORCE_STEREO",
+      "DXCA_CAPTURE",
+      "DXCA_MIDI_SYNTH",
+      "DXCA_SOUNDFONT_PATH",
+      "DXCA_LOG_LEVEL",
+      "DXCA_LOG_PATH",
+      "DXCA_METRICS",
+      "DXCA_ASYNC_SUBMIT",
+      "DXCA_TAP_WAV_PATH",
+      "DXCA_TRACE_PATH",
+  };
+  for (const char* name : kEnvVars) {
+    if (const char* raw = env.get(name)) {
+      applyKeyValue(name, raw, name, out);
+    }
+  }
+  return out;
+}
+
+}  // namespace dxca::config

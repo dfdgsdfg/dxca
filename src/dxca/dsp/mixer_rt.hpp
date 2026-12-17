@@ -158,6 +158,9 @@ struct MixerRt {
   bool tapEnabled() const noexcept;
   uint32_t drainTapStereo(float* outStereo, uint32_t maxFrames) noexcept;
 
+  void setHrtfMode(uint32_t mode) noexcept { hrtfMode_.store(mode, std::memory_order_release); }
+  uint32_t hrtfMode() const noexcept { return hrtfMode_.load(std::memory_order_acquire); }
+
  private:
   struct ListenerState {
     float pos[3] = {0.0f, 0.0f, 0.0f};
@@ -207,6 +210,8 @@ struct MixerRt {
     std::array<BiquadFilter, kMaxVoiceAuxSends> auxBiquads{};
     float lastSampleL = 0.0f;
     float lastSampleR = 0.0f;
+    float hrtfShadowL = 0.0f;
+    float hrtfShadowR = 0.0f;
     uint32_t fadeRemaining = 0u;
     std::array<QueueEntry, kMaxVoiceQueue> queue{};
     uint32_t queueHead = 0u;
@@ -253,6 +258,7 @@ struct MixerRt {
   float speedOfSound_ = 343.3f;
   uint32_t resamplerMode_ = DXCA_RESAMPLER_LINEAR;
   uint32_t eaxEnabled_ = 1u;
+  std::atomic<uint32_t> hrtfMode_{0u};
   uint32_t lastSampleRate_ = 48000u;
 
   float dcEstL_ = 0.0f;

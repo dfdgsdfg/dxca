@@ -530,6 +530,7 @@ void MixerRt::reset() noexcept {
   speedOfSound_ = 343.3f;
   resamplerMode_ = DXCA_RESAMPLER_LINEAR;
   eaxEnabled_ = 1u;
+  hrtfMode_.store(0u, std::memory_order_release);
   lastSampleRate_ = 48000u;
   dcEstL_ = 0.0f;
   dcEstR_ = 0.0f;
@@ -1208,11 +1209,15 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
     }
   }
 
-  // Fast inner path when linear resampler, no filters/aux, and buffer fits the whole chunk.
+  const bool applyHrtf =
+      (hrtfMode_.load(std::memory_order_relaxed) != 0u) && (voice.sourceRelative == 0u) &&
+      (std::fabs(pan) > 0.05f);
+
+  // Fast inner path when linear resampler, no filters/aux/HRTF, and buffer fits the whole chunk.
   uint32_t initBufId = voice.queueMode
                            ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
                            : voice.staticBufferId;
-  if (resamplerMode_ == DXCA_RESAMPLER_LINEAR && !directActive && !anyAuxActive &&
+  if (resamplerMode_ == DXCA_RESAMPLER_LINEAR && !directActive && !anyAuxActive && !applyHrtf &&
       initBufId > 0u && initBufId < kMaxBuffers) {
     const RtBufferView* buf = &buffers_[initBufId];
     if (buf->valid != 0u && buf->interleavedSamples != nullptr && buf->frameCount > 1u &&
@@ -1315,6 +1320,19 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
 
     float dryL = rawL * (buf->channels == 1u ? gainL : stGainL);
     float dryR = rawR * (buf->channels == 1u ? gainR : stGainR);
+
+    if (applyHrtf) {
+      const float shadowMix = clampFloat(std::fabs(pan), 0.0f, 1.0f);
+      const float lpfAlpha = 1.0f - 0.65f * shadowMix;
+      const float farAtten = 1.0f - 0.30f * shadowMix;
+      if (pan > 0.0f) {
+        voice.hrtfShadowL = flushDenormal(voice.hrtfShadowL + lpfAlpha * (dryL - voice.hrtfShadowL));
+        dryL = voice.hrtfShadowL * farAtten;
+      } else {
+        voice.hrtfShadowR = flushDenormal(voice.hrtfShadowR + lpfAlpha * (dryR - voice.hrtfShadowR));
+        dryR = voice.hrtfShadowR * farAtten;
+      }
+    }
 
     if (directActive) {
       BiquadFilter& f = voice.directBiquad;

@@ -10,6 +10,8 @@
 #include "winedxca_bridge_args.h"
 
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -220,9 +222,31 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
   auto& midi = globalMidiSynth();
   bool ok = false;
   switch (args->cmd.action) {
-    case DXCA_MIDI_ACT_OPEN:
-      ok = midi.isOpen() ? true : midi.open(false, nullptr);
+    case DXCA_MIDI_ACT_OPEN: {
+      if (args->cmd.shortMsg == 0u) {
+        const char* envMidi = std::getenv("DXCA_MIDI_SYNTH");
+        if (envMidi && std::strcmp(envMidi, "0") == 0) {
+          args->result = -1;
+          return DXCA_STATUS_SUCCESS;
+        }
+      }
+      // Check explicit midiSynthEnabled flag encoded from config (0 disables, non-zero enables;
+      // callers like direct tests pass shortMsg==0 when unconfigured, so also check PE buffer).
+      char sfBuf[512] = {};
+      const char* sfPtr = nullptr;
+      if (args->cmd.peDataAddr != 0u && args->cmd.dataBytes > 0u && args->cmd.dataBytes < sizeof(sfBuf)) {
+        const auto* src = reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+        std::memcpy(sfBuf, src, args->cmd.dataBytes);
+        sfBuf[args->cmd.dataBytes] = '\0';
+        sfPtr = sfBuf;
+      }
+      if (args->cmd.shortMsg == 2u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      ok = midi.isOpen() ? true : midi.open(false, sfPtr);
       break;
+    }
     case DXCA_MIDI_ACT_CLOSE:
       midi.close();
       ok = true;

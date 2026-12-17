@@ -56,6 +56,19 @@ evidence = ["tests/native/xaudio2/xaudio2_core_spec.cpp"]
 next = ["Qualify against real Windows XAudio2 2.7/2.9 games."]
 
 [[harness]]
+id = "native-config"
+name = "Native dxca.conf INI parser, per-app profile precedence, and value clamping tests"
+path = "tests/native/config"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-CFG-1.1", "R-CFG-1.2", "R-CFG-2.1", "R-CFG-2.2"]
+meson_targets = ["dxca-config-parser-spec"]
+evidence = ["tests/native/config/config_parser_spec.cpp"]
+next = ["Validate dxca.conf app profiles against wild game launches."]
+
+[[harness]]
 id = "native-dsp"
 name = "Native DSP, offline PCM oracle, and adversarial EFX PBT"
 path = "tests/native/dsp"
@@ -190,6 +203,9 @@ meson_targets = [
   "dxca-audiotrace-spec",
   "dxca-experiments-catalogue-check",
   "dxca-test-run-experiment",
+  "dxca-test-packaging",
+  "dxca-install-name-audit-arm64",
+  "dxca-install-name-audit-x86_64",
   "dxca-test-hunt-temporal",
   "dxca-test-hunt-ephyra",
   "dxca-harness-manifest-check",
@@ -200,6 +216,7 @@ evidence = [
   "tests/native/scripts/test_probe_pe_audio.py",
   "tests/native/scripts/test_analyze_audiotrace.py",
   "tests/native/scripts/test_run_experiment.py",
+  "tests/native/scripts/test_packaging.py",
   "tests/native/scripts/test_hunt_temporal.py",
   "tests/native/scripts/test_hunt_ephyra.py",
 ]

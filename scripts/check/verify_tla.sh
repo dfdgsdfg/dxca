@@ -26,6 +26,8 @@ normal_models=(
   SharedControlRing
   AudioEpochLifetime
   AudioCircularCursor
+  SharedCaptureRing
+  AudioHotSwitch
 )
 
 progress_configs=(
@@ -39,11 +41,13 @@ counterexample_models=(
   "AudioEpochLifetime|.early-reclaim.counterexample|Invariant NoUseAfterFree is violated"
   "AudioEpochLifetime|.stuck-reclaim.counterexample|Temporal propert(y .* was|ies were) violated"
   "AudioCircularCursor|.overlap.counterexample|Invariant NoReadWhileWriteOverlap is violated"
+  "SharedCaptureRing|.overrun-corruption.counterexample|Invariant NoCaptureRingOverflow is violated"
+  "AudioHotSwitch|.stale-rate.counterexample|Invariant NoStaleRateMix is violated"
 )
 
-expected_normal_count=3
+expected_normal_count=5
 expected_progress_count=2
-expected_counterexample_count=5
+expected_counterexample_count=7
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||

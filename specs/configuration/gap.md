@@ -11,5 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| `dxca.conf` & `DXCA_*` parser | `R-CFG-1.1`–`2.4` | not started | INI/profile parser, clamping validator, and `DxcaRuntimeConfig` POD header missing. |
-| Non-RT diagnostics & WAV tap | `R-CFG-3.1` | not started | Non-RT logger sink and `DXCA_TAP_WAV_PATH` ring writer missing. |
+| Wild per-app `dxca.conf` tuning | `R-CFG-1.1`–`3.1` | partial | `config_parser.hpp`, `DXCA_*` precedence, clamping, log sink, and `dxca-config-parser-spec` implemented; per-game wild profiles under commercial benchmarks pending. |

@@ -1,0 +1,149 @@
+#!/usr/bin/env python3
+"""Assemble a clean-room multi-arch dxca release bundle with install_name verification and SHA256SUMS."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+AUDIT_INSTALL_NAME = REPO_ROOT / "scripts" / "check" / "audit_winedxca_install_names.py"
+
+DLL_REL_PATHS = {
+    "winedxca.dll": Path("src/winedxca/pe/winedxca.dll"),
+    "openal32.dll": Path("src/openal/openal32.dll"),
+    "dsound.dll": Path("src/dsound/dsound.dll"),
+    "mmdevapi.dll": Path("src/wasapi/mmdevapi.dll"),
+    "xaudio2_7.dll": Path("src/xaudio2/xaudio2_7.dll"),
+    "xaudio2_9.dll": Path("src/xaudio2/xaudio2_9.dll"),
+    "x3daudio1_7.dll": Path("src/xaudio2/x3daudio1_7.dll"),
+}
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while chunk := f.read(65536):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def copy_if_present(src: Path, dst: Path) -> bool:
+    if not src.is_file():
+        return False
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True, type=Path, help="Output bundle directory")
+    parser.add_argument("--unix-arm64", type=Path, default=REPO_ROOT / "build-arm64-builtin")
+    parser.add_argument("--unix-x64", type=Path, default=REPO_ROOT / "build-x86_64-builtin")
+    parser.add_argument("--pe-x86", type=Path, default=REPO_ROOT / "build-win32-x86-builtin")
+    parser.add_argument("--pe-x64", type=Path, default=REPO_ROOT / "build-win32-x64-builtin")
+    parser.add_argument("--pe-arm64ec", type=Path, default=REPO_ROOT / "build-win32-arm64ec")
+    parser.add_argument("--pe-arm64", type=Path, default=REPO_ROOT / "build-win32-arm64")
+    parser.add_argument("--tarball", action="store_true", help="Also write <out>.tar.gz")
+    parser.add_argument("--skip-install-name-audit", action="store_true")
+    args = parser.parse_args(argv)
+
+    out_dir = args.out.resolve()
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    staged_files: list[Path] = []
+    arches_found: dict[str, list[str]] = {"unix": [], "pe": []}
+
+    for arch_label, build_dir in (("aarch64-unix", args.unix_arm64), ("x86_64-unix", args.unix_x64)):
+        so_src = build_dir / "src" / "winedxca" / "unix" / "winedxca.so"
+        if not so_src.is_file():
+            continue
+        if not args.skip_install_name_audit:
+            proc = subprocess.run(
+                [sys.executable, str(AUDIT_INSTALL_NAME), "--target", str(so_src)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            if proc.returncode != 0:
+                print(proc.stderr or proc.stdout, file=sys.stderr)
+                return 1
+        dst = out_dir / "unix" / arch_label / "winedxca.so"
+        if copy_if_present(so_src, dst):
+            staged_files.append(dst)
+            arches_found["unix"].append(arch_label)
+
+    if not arches_found["unix"]:
+        print("package_release.py: no built winedxca.so found in unix build dirs", file=sys.stderr)
+        return 1
+
+    pe_sources = (
+        ("i386-windows", args.pe_x86),
+        ("x86_64-windows", args.pe_x64),
+        ("arm64ec-windows", args.pe_arm64ec),
+        ("aarch64-windows", args.pe_arm64),
+    )
+    for arch_label, build_dir in pe_sources:
+        any_copied = False
+        for dll_name, rel_path in DLL_REL_PATHS.items():
+            src = build_dir / rel_path
+            dst = out_dir / "pe" / arch_label / dll_name
+            if copy_if_present(src, dst):
+                staged_files.append(dst)
+                any_copied = True
+        if any_copied:
+            arches_found["pe"].append(arch_label)
+
+    if not arches_found["pe"]:
+        print("package_release.py: no built PE DLLs found in pe build dirs", file=sys.stderr)
+        return 1
+
+    packaging_dir = REPO_ROOT / "packaging"
+    for fname in ("dxca.conf", "README.txt", "install.sh"):
+        src = packaging_dir / fname
+        if src.is_file():
+            dst = out_dir / fname
+            shutil.copy2(src, dst)
+            if fname == "install.sh":
+                os.chmod(dst, 0o755)
+            staged_files.append(dst)
+
+    checksums = []
+    manifest_files = {}
+    for fpath in sorted(staged_files):
+        rel = fpath.relative_to(out_dir).as_posix()
+        digest = sha256_file(fpath)
+        checksums.append(f"{digest}  {rel}")
+        manifest_files[rel] = {"sha256": digest, "bytes": fpath.stat().st_size}
+
+    (out_dir / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8")
+    manifest = {
+        "schema": 1,
+        "name": "dxca",
+        "arches": arches_found,
+        "files": manifest_files,
+    }
+    (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+    if args.tarball:
+        archive = shutil.make_archive(str(out_dir), "gztar", root_dir=str(out_dir.parent), base_dir=out_dir.name)
+        print(f"[package-release] wrote tarball {archive}")
+
+    print(
+        f"[package-release] assembled {len(manifest_files)} file(s) "
+        f"(unix={arches_found['unix']}, pe={arches_found['pe']}) -> {out_dir}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

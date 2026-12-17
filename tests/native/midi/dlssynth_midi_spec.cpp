@@ -69,8 +69,17 @@ int main() {
              "open with missing soundfont should still fall back cleanly")) {
     return 1;
   }
-  if (!check(synth.sendShortMsg(0x00703C90u) && synth.renderOfflineFrames(pcm.data(), 1024u),
+  pcm.assign(2048u * 2u, 0.0f);
+  if (!check(synth.sendShortMsg(0x007F3C90u) && synth.renderOfflineFrames(pcm.data(), 2048u),
              "fallback render failed")) {
+    return 1;
+  }
+  double fbSq = 0.0;
+  for (float s : pcm) {
+    fbSq += static_cast<double>(s) * static_cast<double>(s);
+  }
+  const double fbRms = std::sqrt(fbSq / static_cast<double>(pcm.size()));
+  if (!check(fbRms > 1.0e-4, "fallback rendered MIDI PCM should remain non-silent")) {
     return 1;
   }
   synth.close();

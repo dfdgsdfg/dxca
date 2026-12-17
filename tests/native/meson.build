@@ -194,6 +194,21 @@ test(
   suite: ['xaudio2', 'cpu'],
 )
 
+config_parser_exe = executable(
+  'dxca-config-parser-spec',
+  files('config/config_parser_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-config-parser-spec',
+  config_parser_exe,
+  suite: ['config', 'cpu'],
+)
+
 runtime_ring_prop_exe = executable(
   'dxca-runtime-ring-prop-spec',
   files('runtime/runtime_ring_prop_spec.cpp'),

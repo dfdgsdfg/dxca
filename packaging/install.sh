@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: install.sh --wine-root <path> [options]
+
+Options:
+  --wine-root <path>     Wine distribution root containing lib/wine/ (required)
+  --prefix <path>        Optional Wine prefix (also updates drive_c/windows/{syswow64,system32})
+  --unix-arch <arch>     auto | aarch64 | x86_64 (default: auto)
+  --include-mmdevapi     Also stage opt-in mmdevapi.dll
+  --include-xaudio2      Also stage opt-in xaudio2_7.dll, xaudio2_9.dll, x3daudio1_7.dll
+  --uninstall            Restore .dxca_orig backups and remove staged dxca files
+  -h, --help             Show this help
+EOF
+}
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+WINE_ROOT=""
+PREFIX=""
+UNIX_ARCH="auto"
+INCLUDE_MMDEVAPI=0
+INCLUDE_XAUDIO2=0
+UNINSTALL=0
+
+while (( $# > 0 )); do
+  case "$1" in
+    --wine-root) WINE_ROOT="${2:-}"; shift 2 ;;
+    --prefix) PREFIX="${2:-}"; shift 2 ;;
+    --unix-arch) UNIX_ARCH="${2:-}"; shift 2 ;;
+    --include-mmdevapi) INCLUDE_MMDEVAPI=1; shift ;;
+    --include-xaudio2) INCLUDE_XAUDIO2=1; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "install.sh: unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+if [[ -z "$WINE_ROOT" || ! -d "$WINE_ROOT/lib/wine" ]]; then
+  echo "install.sh: valid --wine-root containing lib/wine/ is required" >&2
+  exit 2
+fi
+
+if [[ "$UNIX_ARCH" == "auto" ]]; then
+  if [[ -d "$WINE_ROOT/lib/wine/aarch64-unix" ]]; then
+    UNIX_ARCH="aarch64"
+  elif [[ -d "$WINE_ROOT/lib/wine/x86_64-unix" ]]; then
+    UNIX_ARCH="x86_64"
+  else
+    echo "install.sh: could not detect aarch64-unix or x86_64-unix under $WINE_ROOT/lib/wine" >&2
+    exit 2
+  fi
+fi
+
+ALL_DLLS=(winedxca.dll openal32.dll dsound.dll mmdevapi.dll xaudio2_7.dll xaudio2_9.dll x3daudio1_7.dll)
+
+uninstall_target() {
+  local dst="$1"
+  local backup="${dst}.dxca_orig"
+  local marker="${dst}.dxca_staged"
+  if [[ -e "$backup" || -L "$backup" ]]; then
+    rm -f "$dst"
+    mv "$backup" "$dst"
+    echo "[dxca-install] restored $dst"
+  elif [[ -e "$marker" || "$(basename "$dst")" == "winedxca.so" || "$(basename "$dst")" == "winedxca.dll" ]]; then
+    rm -f "$dst"
+  fi
+  rm -f "$marker"
+}
+
+if (( UNINSTALL )); then
+  for arch in aarch64-unix x86_64-unix; do
+    if [[ -d "$WINE_ROOT/lib/wine/$arch" ]]; then
+      uninstall_target "$WINE_ROOT/lib/wine/$arch/winedxca.so"
+    fi
+  done
+  for pe_sub in i386-windows x86_64-windows aarch64-windows; do
+    if [[ -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
+      for dll in "${ALL_DLLS[@]}"; do
+        uninstall_target "$WINE_ROOT/lib/wine/$pe_sub/$dll"
+      done
+    fi
+  done
+  if [[ -n "$PREFIX" ]]; then
+    for win_sub in drive_c/windows/syswow64 drive_c/windows/system32; do
+      if [[ -d "$PREFIX/$win_sub" ]]; then
+        for dll in "${ALL_DLLS[@]}"; do
+          uninstall_target "$PREFIX/$win_sub/$dll"
+        done
+      fi
+    done
+  fi
+  echo "[dxca-install] uninstall complete"
+  exit 0
+fi
+
+stage_file() {
+  local src="$1"
+  local dst="$2"
+  [[ -f "$src" ]] || return 0
+  local dst_dir
+  dst_dir=$(dirname "$dst")
+  [[ -d "$dst_dir" ]] || return 0
+  local backup="${dst}.dxca_orig"
+  local marker="${dst}.dxca_staged"
+  if [[ ( -e "$dst" || -L "$dst" ) && ! -e "$backup" && ! -e "$marker" ]]; then
+    cp -p "$dst" "$backup"
+    echo "[dxca-install] backed up $dst"
+  fi
+  cp -f "$src" "$dst"
+  printf 'staged\n' > "$marker"
+  echo "[dxca-install] staged $dst"
+}
+
+UNIX_SRC="$SCRIPT_DIR/unix/${UNIX_ARCH}-unix/winedxca.so"
+if [[ ! -f "$UNIX_SRC" ]]; then
+  echo "install.sh: missing $UNIX_SRC" >&2
+  exit 2
+fi
+stage_file "$UNIX_SRC" "$WINE_ROOT/lib/wine/${UNIX_ARCH}-unix/winedxca.so"
+
+ENABLED_DLLS=(winedxca.dll openal32.dll dsound.dll)
+if (( INCLUDE_MMDEVAPI )); then
+  ENABLED_DLLS+=(mmdevapi.dll)
+fi
+if (( INCLUDE_XAUDIO2 )); then
+  ENABLED_DLLS+=(xaudio2_7.dll xaudio2_9.dll x3daudio1_7.dll)
+fi
+
+for pe_sub in i386-windows x86_64-windows aarch64-windows; do
+  if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_file "$SCRIPT_DIR/pe/$pe_sub/$dll" "$WINE_ROOT/lib/wine/$pe_sub/$dll"
+    done
+  fi
+done
+
+if [[ -n "$PREFIX" ]]; then
+  if [[ -d "$SCRIPT_DIR/pe/i386-windows" && -d "$PREFIX/drive_c/windows/syswow64" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_file "$SCRIPT_DIR/pe/i386-windows/$dll" "$PREFIX/drive_c/windows/syswow64/$dll"
+    done
+  fi
+  if [[ -d "$SCRIPT_DIR/pe/x86_64-windows" && -d "$PREFIX/drive_c/windows/system32" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_file "$SCRIPT_DIR/pe/x86_64-windows/$dll" "$PREFIX/drive_c/windows/system32/$dll"
+    done
+  fi
+fi
+
+echo "[dxca-install] install complete (unix=$UNIX_ARCH mmdevapi=$INCLUDE_MMDEVAPI xaudio2=$INCLUDE_XAUDIO2)"

@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <unordered_map>
+
+#include "dxca/config/config_parser.hpp"
+
+namespace {
+
+using namespace dxca::config;
+
+struct MapEnvLookup final : EnvLookup {
+  std::unordered_map<std::string, std::string> vars;
+  const char* get(const char* name) const override {
+    auto it = vars.find(name);
+    if (it == vars.end() || it->second.empty()) {
+      return nullptr;
+    }
+    return it->second.c_str();
+  }
+};
+
+bool require(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[config-parser-spec] FAIL: %s\n", msg);
+    return false;
+  }
+  return true;
+}
+
+static_assert(sizeof(DxcaRuntimeConfig) == 56u, "DxcaRuntimeConfig POD size check");
+static_assert((sizeof(DxcaRuntimeConfig) % 8u) == 0u, "DxcaRuntimeConfig 8-byte aligned");
+
+bool testPrecedenceDiscoveryAndClamping() {
+  namespace fs = std::filesystem;
+  const fs::path tempRoot = fs::temp_directory_path() / "dxca_config_spec_tmp";
+  std::error_code ec;
+  fs::remove_all(tempRoot, ec);
+  fs::create_directories(tempRoot / "app", ec);
+  fs::create_directories(tempRoot / "user" / "dxca", ec);
+
+  // User config (lower discovery priority than app-dir dxca.conf).
+  {
+    std::ofstream ufs(tempRoot / "user" / "dxca" / "dxca.conf");
+    ufs << "[default]\nperiod_frames = 1024\n";
+  }
+
+  // App-dir dxca.conf with [default] + case-insensitive [app:MyGame.EXE] + out-of-range clamp.
+  const fs::path appConf = tempRoot / "app" / "dxca.conf";
+  {
+    std::ofstream afs(appConf);
+    afs << "# global comment\n"
+        << "[default]\n"
+        << "period_frames = 512\n"
+        << "resampler = linear\n"
+        << "eax = 0\n"
+        << "log_level = info\n"
+        << "[app:MYGAME.exe]\n"
+        << "period_frames = 128\n"
+        << "resampler = sinc\n"
+        << "hrtf = 1\n"
+        << "capture = auto\n"
+        << "midi_synth = 0\n"
+        << "soundfont_path = \"/tmp/custom.sf2\"\n"
+        << "async_submit = 1\n";
+  }
+
+  MapEnvLookup env;
+  env.vars["DXCA_EAX"] = "1";         // Overrides [default] eax = 0
+  env.vars["DXCA_HRTF"] = "auto";     // Overrides [app:MYGAME.exe] hrtf = 1
+  env.vars["DXCA_MAX_VOICES"] = "999"; // Clamps to 512 with warning
+
+  const std::string fakeExe = (tempRoot / "app" / "mygame.exe").string();
+  ResolvedConfig cfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), env);
+
+  if (!require(cfg.sourceFile == appConf.string(), "app-dir dxca.conf takes discovery precedence over user dir")) {
+    return false;
+  }
+  if (!require(cfg.pod.periodFrames == 128u, "app section overrides default period_frames")) {
+    return false;
+  }
+  if (!require(cfg.pod.resamplerMode == DXCA_RESAMPLER_SINC, "app section overrides resampler")) {
+    return false;
+  }
+  if (!require(cfg.pod.eaxEnabled == 1u, "DXCA_EAX env overrides dxca.conf")) {
+    return false;
+  }
+  if (!require(cfg.pod.hrtfMode == 2u, "DXCA_HRTF=auto env overrides app profile hrtf=1")) {
+    return false;
+  }
+  if (!require(cfg.pod.captureMode == DXCA_CAPTURE_AUTO, "app profile capture=auto applied")) {
+    return false;
+  }
+  if (!require(cfg.pod.midiSynthEnabled == 0u, "app profile midi_synth=0 applied")) {
+    return false;
+  }
+  if (!require(std::string(cfg.soundFontPath) == "/tmp/custom.sf2", "quoted soundfont_path parsed cleanly")) {
+    return false;
+  }
+  if (!require(cfg.pod.logLevel == 3u, "default log_level=info applied")) {
+    return false;
+  }
+  if (!require(cfg.pod.maxVoices == 512u && !cfg.warnings.empty(), "max_voices clamps to 512 with warning")) {
+    return false;
+  }
+
+  // Test explicit missing DXCA_CONFIG logs a warning and falls back to defaults / user cfg.
+  MapEnvLookup envMissing;
+  envMissing.vars["DXCA_CONFIG"] = (tempRoot / "does_not_exist.conf").string();
+  envMissing.vars["DXCA_ASYNC_SUBMIT"] = "bogus";
+  envMissing.vars["DXCA_PERIOD_FRAMES"] = "16";
+  ResolvedConfig missingCfg =
+      resolveRuntimeConfig((tempRoot / "elsewhere" / "other.exe").string(), "", envMissing);
+  if (!require(missingCfg.pod.asyncSubmitEnabled == 1u, "invalid async_submit falls back to 1")) {
+    return false;
+  }
+  if (!require(missingCfg.pod.periodFrames == 64u, "too-small period_frames clamps to 64")) {
+    return false;
+  }
+  if (!require(missingCfg.warnings.size() >= 3u, "warnings recorded for missing DXCA_CONFIG, invalid bool, and clamp")) {
+    return false;
+  }
+
+  fs::remove_all(tempRoot, ec);
+  return true;
+}
+
+}  // namespace
+
+int main() {
+  if (!testPrecedenceDiscoveryAndClamping()) {
+    return 1;
+  }
+  std::printf("[config-parser-spec] PASS (discovery + precedence + clamping + POD layout)\n");
+  return 0;
+}
