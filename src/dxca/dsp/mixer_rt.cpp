@@ -830,6 +830,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       voice.queueCount = 0u;
       voice.frameCursor = 0.0;
       voice.fadeRemaining = 0u;
+      voice.state = DXCA_VOICE_INITIAL;
       voice.lastLifecycleSeq = cmd.sequenceId;
       break;
     }

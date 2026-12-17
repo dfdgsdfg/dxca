@@ -25,3 +25,16 @@ executable(
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: ['-fno-exceptions', '-fno-rtti', '-static-libgcc', '-static-libstdc++'],
 )
+
+executable(
+  'cop_xrsound_pbt_x86',
+  files('cop_xrsound_pbt_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src/openal'),
+    include_directories('../../src/winedxca/pe'),
+  ],
+  dependencies: [dxca_openal_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: ['-fno-exceptions', '-fno-rtti', '-static-libgcc', '-static-libstdc++'],
+)

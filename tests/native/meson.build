@@ -146,6 +146,23 @@ test(
   suite: ['runtime', 'bridge', 'cpu'],
 )
 
+cop_xrsound_prop_exe = executable(
+  'dxca-cop-xrsound-prop-spec',
+  files('runtime/cop_xrsound_prop_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+test(
+  'dxca-cop-xrsound-prop-spec',
+  cop_xrsound_prop_exe,
+  suite: ['runtime', 'dsp', 'cpu'],
+)
+
 dxca_runtime_hunt_exe = executable(
   'dxca-runtime-hunt',
   files('runtime/runtime_hunt_driver.cpp'),

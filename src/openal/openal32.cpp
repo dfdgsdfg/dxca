@@ -1065,7 +1065,8 @@ ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename) {
   gDevice.open = true;
   gDevice.isCapture = false;
   gDevice.lastError = ALC_NO_ERROR;
-  std::snprintf(gDevice.name, sizeof(gDevice.name), "%s", gDefaultOutputName);
+  const char* openedName = (devicename && *devicename) ? devicename : gDefaultOutputName;
+  std::snprintf(gDevice.name, sizeof(gDevice.name), "%s", openedName);
   pushGlobalModelLocked();
   LeaveCriticalSection(&gOalCs);
   return &gDevice;
@@ -1850,6 +1851,10 @@ void __cdecl alSpeedOfSound(ALfloat value) {
 }
 
 void __cdecl alListenerf(ALenum param, ALfloat value) {
+  if (!std::isfinite(value)) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   if (param == AL_GAIN) {
@@ -1874,6 +1879,10 @@ void __cdecl alListenerf(ALenum param, ALfloat value) {
 }
 
 void __cdecl alListener3f(ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
+  if (!std::isfinite(v1) || !std::isfinite(v2) || !std::isfinite(v3)) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   float* target = nullptr;
@@ -2232,6 +2241,10 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
     setAlError(AL_INVALID_NAME);
     return;
   }
+  if (!std::isfinite(value)) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
@@ -2414,6 +2427,10 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
 void __cdecl alSource3f(ALuint source, ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
   if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
+    return;
+  }
+  if (!std::isfinite(v1) || !std::isfinite(v2) || !std::isfinite(v3)) {
+    setAlError(AL_INVALID_VALUE);
     return;
   }
   ensureOalLockReady();
