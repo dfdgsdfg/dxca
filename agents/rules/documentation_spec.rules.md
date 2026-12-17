@@ -33,7 +33,8 @@ Specs describe durable behavior, architecture, compatibility contracts, verified
 | `specs/winmm/` | `waveOut` delegation via WASAPI and isolated `DLSSynth` MIDI offload (Phase 4) |
 | `specs/configuration/` | `dxca.conf`, `DXCA_*` precedence, per-app profiles, cold POD config snapshot |
 | `specs/deploy/` | Wine builtin vs app-local staging for Rosetta `x86_64` and native `arm64` Wine, `install_name` hygiene |
-| `specs/tests/` | Native offline PCM oracle tests, Wine `dsound` conformance oracle, wild app qualification |
+| `specs/tests/` | Native offline PCM oracle, PBT/Ephyra drivers, Wine `dsound` conformance oracle, wild qualification |
+| `specs/tracing/` | RT bounded trace ring (`RtTraceRing`), Chrome/Perfetto JSON drain, clock correlation |
 | `specs/verification/` | TLA+ models (ring, cursor, epoch reclamation) and RT-safety alloc/lock/ObjC audits |
 | `specs/benchmarks/` | `dxca-bench` DSP CPU budget, zero-syscall hot polling budget, CoP A/B qualification |
 
@@ -54,6 +55,7 @@ Standard filenames inside a topic are `requirements.md`, `spec.md`, `gap.md`, an
 | Runtime configuration | `R-CFG-*` |
 | Deployment & staging | `R-DEPLOY-*` |
 | Tests & conformance | `R-TEST-*` |
+| Tracing & observability | `R-TRACE-*` |
 | Verification & TLA+ | `R-VERIF-*` |
 | Benchmarks & regression gates | `R-BENCH-*` |
 

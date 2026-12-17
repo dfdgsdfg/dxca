@@ -13,7 +13,7 @@ Defines the multi-layer test strategy for `dxca`.
 
 **R-TEST-1.1** All pure DSP transforms (`DspMixer::renderBlock()`, format conversion, resamplers, 3D distance/Doppler, stereo pan, EFX/EAX reverb, limiter) MUST be unit-tested in `tests/native/` without CoreAudio hardware, asserting RMS, peak bounds, SNR, frequency/phase continuity, and underrun fade slopes.
 
-**R-TEST-1.2** Cross-boundary structs and shared-memory mechanics (`SharedControlRing`, `SharedPcmPool`, `SharedCursorTable`, circular wrap-around views) MUST be covered by compile-time layout `static_assert`s and multi-threaded stress tests.
+**R-TEST-1.2** Cross-boundary structs and shared-memory mechanics (`SharedControlRing`, `SharedPcmPool`, `SharedCursorTable`, circular wrap-around views) MUST be covered by compile-time layout `static_assert`s, seeded PBT suites enforcing `ScenarioHits::requireAll` coverage gates, and cost-guided temporal schedule replay (`hunt_temporal.py`).
 
 ## 2. PE Behavioral Conformance Oracles
 

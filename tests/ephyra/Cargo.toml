@@ -1,0 +1,20 @@
+[package]
+name = "dxca-ephyra"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "control_ring_pbt"
+path = "src/bin/control_ring_pbt.rs"
+
+[[bin]]
+name = "epoch_lifetime_pbt"
+path = "src/bin/epoch_lifetime_pbt.rs"
+
+# Intentionally zero external crate dependencies for offline deterministic replay.
+[workspace]

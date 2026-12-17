@@ -1,0 +1,208 @@
+#include "dxca/protocol/control_ring_state.hpp"
+
+namespace dxca::protocol {
+
+namespace {
+
+ConsPc nextConsAfterSetSleep(bool allowUnsafe) noexcept {
+#define DXCA_DOORBELL_TRANSITION(FROM_PC, EVENT, SAFE_NEXT, UNSAFE_NEXT) \
+  (void)(FROM_PC);                                                       \
+  (void)(EVENT);                                                         \
+  (void)(SAFE_NEXT);                                                     \
+  (void)(UNSAFE_NEXT);
+#include "dxca/protocol/control_ring_table.inc"
+#undef DXCA_DOORBELL_TRANSITION
+  return allowUnsafe ? ConsPc::Asleep : ConsPc::Recheck;
+}
+
+}  // namespace
+
+bool ControlRingModel::prodWrite() noexcept {
+  if (prodPc != ProdPc::Ready || (writePos - readPos) >= capacity) {
+    return false;
+  }
+  ++writePos;
+  ++packetsSent;
+  prodPc = ProdPc::CheckDoorbell;
+  return true;
+}
+
+bool ControlRingModel::prodCheckDoorbell() noexcept {
+  if (prodPc != ProdPc::CheckDoorbell) {
+    return false;
+  }
+  if (doorbell == DoorbellState::Sleeping) {
+    doorbell = DoorbellState::Awake;
+    ++doorbellWakes;
+  }
+  prodPc = ProdPc::Ready;
+  return true;
+}
+
+bool ControlRingModel::consConsume() noexcept {
+  if (consPc != ConsPc::Running || writePos <= readPos) {
+    return false;
+  }
+  ++readPos;
+  return true;
+}
+
+bool ControlRingModel::consTrySleep() noexcept {
+  if (consPc != ConsPc::Running || writePos != readPos) {
+    return false;
+  }
+  consPc = ConsPc::SetSleep;
+  return true;
+}
+
+bool ControlRingModel::consSetSleep() noexcept {
+  if (consPc != ConsPc::SetSleep) {
+    return false;
+  }
+  doorbell = DoorbellState::Sleeping;
+  consPc = nextConsAfterSetSleep(allowUnsafeSleep);
+  return true;
+}
+
+bool ControlRingModel::consRecheck() noexcept {
+  if (consPc != ConsPc::Recheck) {
+    return false;
+  }
+  if (writePos > readPos) {
+    doorbell = DoorbellState::Awake;
+    consPc = ConsPc::Running;
+  } else {
+    consPc = ConsPc::Asleep;
+  }
+  return true;
+}
+
+bool ControlRingModel::consWake() noexcept {
+  if (consPc != ConsPc::Asleep || doorbell != DoorbellState::Awake) {
+    return false;
+  }
+  consPc = ConsPc::Running;
+  doorbell = DoorbellState::Idle;
+  return true;
+}
+
+bool ControlRingModel::headTailBounded() const noexcept {
+  return readPos <= writePos && (writePos - readPos) <= capacity;
+}
+
+bool ControlRingModel::noLostWakeup() const noexcept {
+  return !(consPc == ConsPc::Asleep && prodPc == ProdPc::Ready && writePos > readPos &&
+           doorbell == DoorbellState::Sleeping);
+}
+
+bool EpochLifetimeModel::startRender() noexcept {
+  if (ioState != IoState::Idle || completedEpoch >= maxEpoch) {
+    return false;
+  }
+  ioState = IoState::Rendering;
+  ioEpoch = (publishedEpoch > completedEpoch) ? publishedEpoch : (completedEpoch + 1u);
+  return true;
+}
+
+bool EpochLifetimeModel::finishRender() noexcept {
+  if (ioState != IoState::Rendering) {
+    return false;
+  }
+  completedEpoch = ioEpoch;
+  if (publishedEpoch < ioEpoch) {
+    publishedEpoch = ioEpoch;
+  }
+  ioState = IoState::Idle;
+  return true;
+}
+
+bool EpochLifetimeModel::retireSlab() noexcept {
+  if (slabState != SlabState::InUse || publishedEpoch >= maxEpoch) {
+    return false;
+  }
+  retiredAtEpoch = publishedEpoch;
+  ++publishedEpoch;
+  slabState = SlabState::Retired;
+  return true;
+}
+
+bool EpochLifetimeModel::reclaimSlab() noexcept {
+  if (slabState != SlabState::Retired || blockReclaim) {
+    return false;
+  }
+  const bool canReclaim = allowUnsafeEarlyReclaim ? (retiredAtEpoch <= completedEpoch + 1u)
+                                                  : (retiredAtEpoch < completedEpoch);
+  if (!canReclaim) {
+    return false;
+  }
+  slabState = SlabState::Freed;
+  return true;
+}
+
+bool EpochLifetimeModel::noUseAfterFree() const noexcept {
+  return !(slabState == SlabState::Freed && ioState == IoState::Rendering &&
+           ioEpoch <= retiredAtEpoch);
+}
+
+bool CircularCursorModel::inRangeCircular(uint32_t pos, uint32_t start,
+                                          uint32_t len) const noexcept {
+  if (len == 0u || bufferBytes == 0u) {
+    return false;
+  }
+  if (len >= bufferBytes) {
+    return true;
+  }
+  const uint32_t end = start + len;
+  if (pos >= start && pos < end) {
+    return true;
+  }
+  return end > bufferBytes && pos < (end % bufferBytes);
+}
+
+bool CircularCursorModel::advancePlay() noexcept {
+  if (bufferBytes == 0u) {
+    return false;
+  }
+  const uint32_t nextPlay = (playPos + 1u) % bufferBytes;
+  if (!allowUnsafeOverlap && isLocked && inRangeCircular(nextPlay, lockedStart, lockedLen)) {
+    return false;
+  }
+  playPos = nextPlay;
+  return true;
+}
+
+bool CircularCursorModel::beginLockWrite(uint32_t len, bool forceOverlapOnPlay) noexcept {
+  if (isLocked || len == 0u || bufferBytes <= leadBytes) {
+    return false;
+  }
+  const uint32_t maxSafeLen = bufferBytes - leadBytes;
+  if (len > maxSafeLen) {
+    return false;
+  }
+  uint32_t start = (playPos + leadBytes) % bufferBytes;
+  if (forceOverlapOnPlay) {
+    if (!allowUnsafeOverlap) {
+      return false;
+    }
+    start = playPos;
+  }
+  lockedStart = start;
+  lockedLen = len;
+  isLocked = true;
+  return true;
+}
+
+bool CircularCursorModel::endLockWrite() noexcept {
+  if (!isLocked) {
+    return false;
+  }
+  isLocked = false;
+  lockedLen = 0u;
+  return true;
+}
+
+bool CircularCursorModel::noReadWhileWriteOverlap() const noexcept {
+  return !(isLocked && inRangeCircular(playPos, lockedStart, lockedLen));
+}
+
+}  // namespace dxca::protocol

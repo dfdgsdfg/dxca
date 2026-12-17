@@ -10,6 +10,8 @@ This file provides orientation for agents working in **dxca** — a Wine-hosted 
 | `agents/rules/build.rules.md` | Driving builds — uv Python contract, build-dir naming contract, `install_name` fixup, ABI lockstep, Wine staging pitfalls. |
 | `agents/rules/environment_variables.rules.md` | Any `DXCA_*` runtime knob (must match `specs/configuration/`). |
 | `agents/rules/realtime_audio_correctness.rules.md` | Mixer, ring, cursor, epoch reclamation, or CoreAudio `AUHAL` changes — offline PCM oracle, RT-safety audit, TLA+ binding. |
+| `agents/rules/test.rules.md` | Selecting unit, PBT (`requireAll`), Ephyra Rust, temporal hunt, and TLA+ counterexample replay evidence. |
+| `agents/rules/trace_perfetto.rules.md` | RT trace ring (`RtTraceRing`), JSON/Perfetto drain, and private Unix Perfetto boundary. |
 | `agents/rules/debug_rea.rules.md` | Target Windows audio binary inspection (`audioprobe` Tier-1 PE audit and `rea` Tier-2 rules). |
 | `agents/rules/documentation*.rules.md` | Writing specs, gap trackers, ADR logs, or rules (`agents/rules/` and `specs/` are English-only). |
 | `agents/rules/git.rules.md` | Commit message format and commit-body vs `specs/**/log.md` ADR boundary. |
@@ -56,6 +58,7 @@ Toolchain is **Meson + Ninja, C++23 / C17**. Python tooling runs exclusively thr
 | `build-win32-x64-builtin/` | `cross/x86_64-windows.ini` | 64-bit builtin PE DLLs. |
 | `build-win32-arm64ec/` | `cross/arm64ec-windows.ini` | ARM64EC PE DLLs for `arm64` Wine + FEX. |
 | `build-win32-arm64/` | `cross/aarch64-windows.ini` | Native ARM64 PE DLLs. |
+| `build-ephyra/` | `-Ddxca_ephyra=true` | Offline Rust Ephyra C ABI protocol library & TLA↔C++ counterexample replay. |
 
 ```sh
 meson setup build

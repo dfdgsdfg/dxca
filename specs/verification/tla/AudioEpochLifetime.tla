@@ -1,7 +1,7 @@
 ------------------------- MODULE AudioEpochLifetime -------------------------
 EXTENDS Naturals
 
-CONSTANTS MaxEpoch, AllowUnsafeEarlyReclaim
+CONSTANTS MaxEpoch, AllowUnsafeEarlyReclaim, BlockReclaim
 
 VARIABLES publishedEpoch, completedEpoch, ioState, ioEpoch, slabState, retiredAtEpoch
 
@@ -47,6 +47,7 @@ RetireSlab ==
 
 ReclaimSlab ==
   /\ slabState = "Retired"
+  /\ ~BlockReclaim
   /\ IF AllowUnsafeEarlyReclaim
        THEN retiredAtEpoch <= completedEpoch + 1
        ELSE retiredAtEpoch < completedEpoch
@@ -59,16 +60,32 @@ Done ==
   /\ slabState # "Retired"
   /\ UNCHANGED vars
 
+BlockedStutter ==
+  /\ BlockReclaim
+  /\ slabState = "Retired"
+  /\ ioState = "Idle"
+  /\ UNCHANGED vars
+
 Next ==
   \/ StartRender
   \/ FinishRender
   \/ RetireSlab
   \/ ReclaimSlab
   \/ Done
+  \/ BlockedStutter
 
 Spec == Init /\ [][Next]_vars
 
+FairSpec ==
+  /\ Spec
+  /\ WF_vars(StartRender)
+  /\ WF_vars(FinishRender)
+  /\ WF_vars(ReclaimSlab)
+
 NoUseAfterFree ==
   ~(slabState = "Freed" /\ ioState = "Rendering" /\ ioEpoch <= retiredAtEpoch)
+
+EventuallyReclaimed ==
+  []((slabState = "Retired") ~> (slabState = "Freed"))
 
 =============================================================================

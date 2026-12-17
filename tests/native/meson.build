@@ -7,7 +7,7 @@ smoke_exe = executable(
 test(
   'dxca-smoke',
   smoke_exe,
-  suite: 'smoke',
+  suite: ['smoke', 'cpu'],
 )
 
 pcm_oracle_exe = executable(
@@ -24,7 +24,7 @@ pcm_oracle_exe = executable(
 test(
   'dxca-pcm-oracle-spec',
   pcm_oracle_exe,
-  suite: 'dsp',
+  suite: ['dsp', 'cpu'],
 )
 
 rt_guard_exe = executable(
@@ -37,7 +37,7 @@ rt_guard_exe = executable(
 test(
   'dxca-rt-guard-spec',
   rt_guard_exe,
-  suite: 'rt',
+  suite: ['rt', 'cpu'],
 )
 
 bridge_abi_exe = executable(
@@ -49,5 +49,35 @@ bridge_abi_exe = executable(
 test(
   'dxca-bridge-abi-spec',
   bridge_abi_exe,
-  suite: 'bridge',
+  suite: ['bridge', 'cpu'],
+)
+
+control_ring_prop_exe = executable(
+  'dxca-control-ring-prop-spec',
+  files('bridge/control_ring_prop_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_protocol_rt_lib],
+)
+
+test(
+  'dxca-control-ring-prop-spec',
+  control_ring_prop_exe,
+  suite: ['bridge', 'cpu'],
+)
+
+trace_sink_exe = executable(
+  'dxca-trace-sink-spec',
+  files('observability/trace_sink_spec.cpp'),
+  include_directories: [dxca_inc],
+  link_with: [dxca_trace_rt_lib, dxca_trace_drain_lib, dxca_rt_guard_lib, dxca_metrics_lib],
+)
+
+test(
+  'dxca-trace-sink-spec',
+  trace_sink_exe,
+  suite: ['observability', 'cpu'],
 )

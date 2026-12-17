@@ -18,26 +18,38 @@ for arg in "$@"; do
   esac
 done
 
+# Always verify C++ transition-table -> TLA+ codegen parity first.
+bash "$repo_root/scripts/run_python.sh" \
+  "$repo_root/scripts/codegen/gen_tla_transition_table.py" --check
+
 normal_models=(
   SharedControlRing
   AudioEpochLifetime
+  AudioCircularCursor
+)
+
+progress_configs=(
+  SharedControlRing.progress
+  AudioEpochLifetime.progress
 )
 
 counterexample_models=(
   "SharedControlRing|.lost-wakeup.counterexample|Invariant NoLostWakeup is violated"
+  "SharedControlRing|.lost-progress.counterexample|Temporal propert(y .* was|ies were) violated"
   "AudioEpochLifetime|.early-reclaim.counterexample|Invariant NoUseAfterFree is violated"
+  "AudioEpochLifetime|.stuck-reclaim.counterexample|Temporal propert(y .* was|ies were) violated"
+  "AudioCircularCursor|.overlap.counterexample|Invariant NoReadWhileWriteOverlap is violated"
 )
 
-expected_normal_count=2
-expected_counterexample_count=2
-expected_cfg_count=$((expected_normal_count + expected_counterexample_count))
+expected_normal_count=3
+expected_progress_count=2
+expected_counterexample_count=5
+expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
-if (( ${#normal_models[@]} != expected_normal_count )); then
-  echo "TLA normal_models inventory drifted" >&2
-  exit 1
-fi
-if (( ${#counterexample_models[@]} != expected_counterexample_count )); then
-  echo "TLA counterexample_models inventory drifted" >&2
+if (( ${#normal_models[@]} != expected_normal_count )) ||
+   (( ${#progress_configs[@]} != expected_progress_count )) ||
+   (( ${#counterexample_models[@]} != expected_counterexample_count )); then
+  echo "TLA inventory array counts drifted" >&2
   exit 1
 fi
 
@@ -51,6 +63,14 @@ actual_cfgs="$inventory_dir/actual.cfgs"
     printf '%s\n' "$model.cfg"
     if [[ ! -f "$tla_dir/$model.tla" || ! -f "$tla_dir/$model.cfg" ]]; then
       echo "missing safety TLA model/cfg pair: $model" >&2
+      exit 1
+    fi
+  done
+  for prog in "${progress_configs[@]}"; do
+    prog_model="${prog%.progress}"
+    printf '%s\n' "$prog.cfg"
+    if [[ ! -f "$tla_dir/$prog_model.tla" || ! -f "$tla_dir/$prog.cfg" ]]; then
+      echo "missing progress TLA model/cfg pair: $prog" >&2
       exit 1
     fi
   done
@@ -80,7 +100,7 @@ if (( actual_cfg_count != expected_cfg_count )); then
 fi
 
 if (( inventory_only )); then
-  echo "TLA inventory audit ok: ${expected_normal_count} safety + ${expected_counterexample_count} counterexamples verified"
+  echo "TLA inventory audit ok: ${expected_normal_count} safety + ${expected_progress_count} progress + ${expected_counterexample_count} counterexamples verified"
   exit 0
 fi
 
@@ -102,8 +122,17 @@ for model in "${normal_models[@]}"; do
   metadir="$inventory_dir/meta_$model"
   mkdir -p "$metadir"
   echo "=== $model.tla ==="
-  "${tlc_cmd[@]}" -workers "$tlc_workers" -metadir "$metadir" \
+  "${tlc_cmd[@]}" -noTE -workers "$tlc_workers" -metadir "$metadir" \
     -config "$tla_dir/$model.cfg" "$tla_dir/$model.tla"
+done
+
+for prog in "${progress_configs[@]}"; do
+  prog_model="${prog%.progress}"
+  metadir="$inventory_dir/meta_${prog}"
+  mkdir -p "$metadir"
+  echo "=== $prog.cfg ==="
+  "${tlc_cmd[@]}" -noTE -workers "$tlc_workers" -metadir "$metadir" \
+    -config "$tla_dir/$prog.cfg" "$tla_dir/$prog_model.tla"
 done
 
 for row in "${counterexample_models[@]}"; do
@@ -115,7 +144,7 @@ for row in "${counterexample_models[@]}"; do
   mkdir -p "$metadir"
   log_file="$metadir/tlc.log"
   set +e
-  "${tlc_cmd[@]}" -workers "$tlc_workers" -metadir "$metadir" \
+  "${tlc_cmd[@]}" -noTE -workers "$tlc_workers" -metadir "$metadir" \
     -config "$tla_dir/$model$suffix.cfg" "$tla_dir/$model.tla" >"$log_file" 2>&1
   status=$?
   set -e
@@ -127,4 +156,4 @@ for row in "${counterexample_models[@]}"; do
   echo "=== $model$suffix.cfg (expected counterexample triggered) ==="
 done
 
-echo "TLA+ verification ok: ${expected_normal_count} safety + ${expected_counterexample_count} counterexamples passed"
+echo "TLA+ verification ok: ${expected_normal_count} safety + ${expected_progress_count} progress + ${expected_counterexample_count} counterexamples passed"

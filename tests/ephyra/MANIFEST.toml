@@ -1,0 +1,35 @@
+# External MIT reference only; no upstream source is vendored.
+[upstream]
+name = "ephyra"
+upstream_url = "https://github.com/datadog-labs/ephyra"
+upstream_commit = "28159097507ef770f1273020985460d2886969a1"
+license = "MIT"
+license_scope = "external-not-vendored"
+
+[[target]]
+id = "control_ring_protocol"
+driver = "control_ring_pbt"
+status = "active"
+abi_entry = "dxca_ephyra_ring_run_trace"
+abi_header = "tests/ephyra/protocol_abi.h"
+abi_source = "tests/ephyra/protocol_abi.cpp"
+rust_bin = "tests/ephyra/src/bin/control_ring_pbt.rs"
+oracle_kind = "invariant-tla-mirror"
+requirements = ["R-BRG-3.2", "R-VERIF-1.1"]
+tla_models = ["SharedControlRing"]
+temporal_properties = ["NoLostWakeup", "EventuallyDrained"]
+exclusions = ["cpp-memory-order", "multithread-races", "coreaudio-driver"]
+
+[[target]]
+id = "audio_epoch_lifetime"
+driver = "epoch_lifetime_pbt"
+status = "active"
+abi_entry = "dxca_ephyra_epoch_run_trace"
+abi_header = "tests/ephyra/protocol_abi.h"
+abi_source = "tests/ephyra/protocol_abi.cpp"
+rust_bin = "tests/ephyra/src/bin/epoch_lifetime_pbt.rs"
+oracle_kind = "invariant-tla-mirror"
+requirements = ["R-ARCH-3.2", "R-BACK-2.2", "R-VERIF-1.1"]
+tla_models = ["AudioEpochLifetime"]
+temporal_properties = ["NoUseAfterFree", "EventuallyReclaimed"]
+exclusions = ["cpp-memory-order", "multithread-races", "coreaudio-driver"]

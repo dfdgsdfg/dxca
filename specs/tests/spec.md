@@ -15,9 +15,9 @@ tags: [specs, tests, spec]
 
 | Layer | Runner | Requires Wine / Audio HW? | Focus |
 |---|---|---|---|
-| Native Smoke & ABI | `dxca-smoke` (`tests/native/`) | No / No | `DxcaWireHeader` ABI invariants, fixed-width POD checks |
-| Offline PCM Oracle | `tests/native/` (planned) | No / No | `renderBlock()` SNR, harmonic distortion, Doppler pitch shift, EFX tail decay |
-| Concurrency Stress | `tests/native/` (planned) | No / No | `SharedControlRing` & `SharedCursorTable` lock-free producer/consumer stress |
+| Native Smoke & ABI | `dxca-smoke`, `dxca-bridge-abi-spec` (`tests/native/`) | No / No | `DxcaWireHeader` ABI invariants, generated ops, fixed-width POD checks |
+| Offline PCM & Tracing | `dxca-pcm-oracle-spec`, `dxca-trace-sink-spec` | No / No | `renderBlock()` SNR/frequency/clicks, lock-free RT trace ring & JSON drain |
+| Property & Ephyra PBT | `dxca-control-ring-prop-spec`, `tests/ephyra/` | No / No | Seeded PBT (`requireAll`/`require_hits!`), TLA counterexample replay, `hunt_temporal.py` |
 | PE Conformance | Wine `MANIFEST.toml` (planned) | Yes / Optional | OpenAL 1.1/EFX suite + Wine `dlls/dsound/tests/*` behavioral oracle |
 | Wild Integration | `DXCA_TAP_WAV_PATH` + game launchers | Yes / Optional | CoP `snd_targets=32`, DS3D/EAX games on Rosetta & ARM64 Wine |
 
@@ -29,6 +29,6 @@ Because CI runners and background test environments lack reliable physical audio
 
 | Requirement | Verification Target |
 |---|---|
-| `R-TEST-1.1`–`1.2` | `meson test -C build` (`dxca-smoke` active; DSP/ring suites planned) |
+| `R-TEST-1.1`–`1.2` | `meson test -C build --suite cpu` + `tests/ephyra/` + `hunt_temporal.py` |
 | `R-TEST-2.1`–`2.2` | PE OpenAL conformance binary + Wine `dsound` conformance manifest |
 | `R-TEST-3.1`–`3.2` | CoP & DS3D/EAX wild qualification runs with non-silent WAV tap checks |

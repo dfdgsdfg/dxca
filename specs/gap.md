@@ -23,8 +23,9 @@ Project-level gap index. Detailed rows live in each topic's `gap.md`; accepted d
 | WinMM / MIDI | not started | [winmm/gap](winmm/gap.md) | [winmm/log](winmm/log.md) | `waveOut` over WASAPI and isolated `DLSSynth` MIDI offload (Phase 4). |
 | Configuration | not started | [configuration/gap](configuration/gap.md) | [configuration/log](configuration/log.md) | `dxca.conf`, `DXCA_*` precedence, per-app profiles, cold POD snapshot. |
 | Deployment | not started | [deploy/gap](deploy/gap.md) | [deploy/log](deploy/log.md) | Builtin/app-local Wine staging, Rosetta + ARM64 Wine, `install_name` audit. |
-| Tests | partial | [tests/gap](tests/gap.md) | [tests/log](tests/log.md) | Native offline PCM oracle tests, Wine `dsound` conformance runner, wild app runs. |
-| Verification | partial | [verification/gap](verification/gap.md) | [verification/log](verification/log.md) | TLA+ models (`ring`, `cursor`, `epoch`) and RT-safety alloc/lock/ObjC audits. |
+| Tests | partial | [tests/gap](tests/gap.md) | [tests/log](tests/log.md) | Native PCM oracle, PBT/Ephyra, cost-guided hunt, Wine `dsound` oracle, wild runs. |
+| Tracing | partial | [tracing/gap](tracing/gap.md) | [tracing/log](tracing/log.md) | RT bounded trace ring, non-RT JSON/Perfetto export, clock brackets. |
+| Verification | partial | [verification/gap](verification/gap.md) | [verification/log](verification/log.md) | 10-config TLA+ suite, TLA↔C++ counterexample replay, RT alloc/symbol audits. |
 | Benchmarks | not started | [benchmarks/gap](benchmarks/gap.md) | [benchmarks/log](benchmarks/log.md) | `dxca-bench` DSP CPU budget, zero-syscall polling budget, CoP A/B gates. |
 
 ## Update Rule

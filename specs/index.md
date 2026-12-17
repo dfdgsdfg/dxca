@@ -27,7 +27,8 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - [winmm/gap](winmm/gap.md) - `winmm` `waveOut` delegation and native `DLSSynth` MIDI offload gaps.
 - [configuration/gap](configuration/gap.md) - `dxca.conf`, `DXCA_*` env precedence, per-app profiles, and cold POD config gaps.
 - [deploy/gap](deploy/gap.md) - builtin/app-local staging, ARM64/Rosetta manifests, and `install_name` audit gaps.
-- [tests/gap](tests/gap.md) - offline PCM oracle tests, Wine `dsound` conformance runner, and wild qualification gaps.
+- [tests/gap](tests/gap.md) - offline PCM oracle tests, PBT/Ephyra coverage, Wine `dsound` conformance, and wild qualification gaps.
+- [tracing/gap](tracing/gap.md) - RT bounded trace ring, JSON/Perfetto export, and clock bracket gaps.
 - [verification/gap](verification/gap.md) - TLA+ formal models (`ring`, `cursor`, `epoch`) and RT alloc/lock audit gaps.
 - [benchmarks/gap](benchmarks/gap.md) - `dxca-bench` DSP CPU budget, bridge op-count budget, and CoP A/B qualification gaps.
 
@@ -44,6 +45,7 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - [configuration/log](configuration/log.md) - configuration ADR log.
 - [deploy/log](deploy/log.md) - deployment ADR log.
 - [tests/log](tests/log.md) - testing ADR log.
+- [tracing/log](tracing/log.md) - tracing & observability ADR log.
 - [verification/log](verification/log.md) - formal verification & RT-audit ADR log.
 - [benchmarks/log](benchmarks/log.md) - benchmark & regression policy ADR log.
 
@@ -59,6 +61,7 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - winmm: [requirements](winmm/requirements.md), [spec](winmm/spec.md) - `waveOut` delegation via WASAPI and `DLSSynth` MIDI (`R-WINMM-*`).
 - configuration: [requirements](configuration/requirements.md), [spec](configuration/spec.md) - `dxca.conf`, `DXCA_*` precedence, cold POD snapshot (`R-CFG-*`).
 - deploy: [requirements](deploy/requirements.md), [spec](deploy/spec.md) - Wine builtin/app-local staging, Rosetta & ARM64 Wine, `install_name` (`R-DEPLOY-*`).
-- tests: [requirements](tests/requirements.md), [spec](tests/spec.md) - deterministic offline PCM oracle, Wine conformance, wild runs (`R-TEST-*`).
+- tests: [requirements](tests/requirements.md), [spec](tests/spec.md) - deterministic offline PCM oracle, PBT/Ephyra, Wine conformance, wild runs (`R-TEST-*`).
+- tracing: [requirements](tracing/requirements.md), [spec](tracing/spec.md) - RT trace ring, non-RT Chrome/Perfetto export, clocks (`R-TRACE-*`).
 - verification: [requirements](verification/requirements.md), [spec](verification/spec.md) - TLA+ models and RT-safety alloc/lock/ObjC audits (`R-VERIF-*`).
 - benchmarks: [requirements](benchmarks/requirements.md), [spec](benchmarks/spec.md) - DSP CPU budget, zero-syscall polling budget, CoP A/B gates (`R-BENCH-*`).

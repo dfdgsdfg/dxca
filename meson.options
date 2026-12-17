@@ -1,4 +1,18 @@
 option(
+  'dxca_ephyra',
+  type: 'boolean',
+  value: false,
+  description: 'Build offline Ephyra C ABI protocol adapters (no Rust required by default build).',
+)
+
+option(
+  'dxca_perfetto',
+  type: 'boolean',
+  value: false,
+  description: 'Private Unix Perfetto tracing SDK hook (forbidden on Windows PE builds).',
+)
+
+option(
   'build_tests',
   type: 'boolean',
   value: true,

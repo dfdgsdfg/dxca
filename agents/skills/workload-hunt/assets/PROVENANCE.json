@@ -1,0 +1,11 @@
+{
+  "profiles": [
+    {
+      "file": "cop-openal.json",
+      "module": "xrSound.dll",
+      "arch": "i386",
+      "sha256": "b310487636a7a4b5d8b013131e13fd5d56adde709e5a0ad604e4bbf4b54ebf43",
+      "sourceAudit": "agents/skills/audioprobe/scripts/probe_pe_audio.py scan-audio"
+    }
+  ]
+}

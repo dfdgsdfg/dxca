@@ -6,11 +6,17 @@ Repository automation scripts executed via `scripts/run_python.sh` (uv-owned Pyt
 |---|---|
 | `scripts/run_python.sh` | Single entry point for running Python inside the locked uv environment. |
 | `scripts/codegen/gen_wine_bridge.py` | Generates `dxca_bridge_ops.generated.h` / `dxca_bridge_table.generated.h` and `DXCA_WINEDXCA_CALL_ABI_HASH` from `include/dxca/*.h`. |
+| `scripts/codegen/gen_tla_transition_table.py` | Generates or verifies `ControlRingTransitionTable.tla` from `src/dxca/protocol/control_ring_table.inc`. |
 | `scripts/check/audit_python_environment.py` | Verifies `.python-version`, `.mise.toml`, `pyproject.toml`, `uv.lock`, and `.venv` parity. |
 | `scripts/check/audit_specs_hygiene.py` | Audits `specs/` filenames, YAML frontmatter, relative Markdown links, `specs/index.md` coverage, untracked plans, `log.md` ADR grammar, and `gap.md` rules. |
 | `scripts/check/audit_code_style.py` | Audits `include/`, `src/`, `tests/` for LF, no tabs/trailing spaces, `#pragma once`, and clean-room license compliance. |
 | `scripts/check/audit_pe_boundary.py` | Fails if PE/shared headers include CoreAudio/AudioToolbox/ObjC frameworks. |
-| `scripts/check/audit_rt_symbols.py` | Audits compiled RT DSP targets via `nm -u` for forbidden malloc/lock/ObjC/stdio symbols. |
+| `scripts/check/audit_rt_symbols.py` | Audits compiled RT DSP/protocol/trace targets via `nm -u` for forbidden malloc/lock/ObjC/stdio symbols. |
+| `scripts/check/audit_perf_counter_table.py` | Audits `DxcaMetricsCounters` vs `kDxcaCounterTable` registration parity. |
 | `scripts/check/audit_winedxca_install_names.py` | Verifies `winedxca.so` `otool -L` dylib dependencies once unixlib targets exist. |
-| `scripts/check/verify_tla.sh` | Verifies TLA+ inventory parity and runs TLC on safety and counterexample configs. |
+| `scripts/check/check_ephyra_manifest.py` | Audits `tests/ephyra/MANIFEST.toml` provenance, TLA bindings, and paths. |
+| `scripts/check/verify_tla.sh` | Checks transition-table codegen, TLA+ inventory parity, and runs TLC safety/progress/counterexample checks. |
+| `scripts/check/verify_tla_prop_binding.py` | Replays TLC counterexample traces against `libdxca_ephyra_protocol.dylib` in safe vs mutant mode. |
+| `scripts/check/run_clang_tidy_diff.py` | Runs `clang-tidy` on changed Darwin or PE C/C++/ObjC++ files. |
+| `scripts/run_suites/hunt_temporal.py` | Paired cost-guided temporal schedule search and deterministic report replay (`dxca.temporal.v1`). |
 | `agents/skills/audioprobe/scripts/probe_pe_audio.py` | Tier-1 PE32/PE32+ audio import, string, GUID, and COM vtable probe (`dxca-audioprobe-pe-spec`). |

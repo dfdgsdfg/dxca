@@ -1,5 +1,5 @@
 ------------------------- MODULE SharedControlRing -------------------------
-EXTENDS Naturals
+EXTENDS Naturals, ControlRingTransitionTable
 
 CONSTANTS Capacity, MaxOps, AllowUnsafeSleep
 
@@ -50,7 +50,7 @@ ConsTrySleep ==
 ConsSetSleep ==
   /\ consPc = "SetSleep"
   /\ doorbell' = "Sleeping"
-  /\ consPc' = IF AllowUnsafeSleep THEN "Asleep" ELSE "Recheck"
+  /\ consPc' = DoorbellCommitNextPc(AllowUnsafeSleep)
   /\ UNCHANGED <<writePos, readPos, prodPc>>
 
 ConsRecheck ==
@@ -76,6 +76,14 @@ Done ==
   /\ consPc = "Asleep"
   /\ UNCHANGED vars
 
+LostWakeupStutter ==
+  /\ AllowUnsafeSleep
+  /\ consPc = "Asleep"
+  /\ prodPc = "Ready"
+  /\ writePos > readPos
+  /\ doorbell = "Sleeping"
+  /\ UNCHANGED vars
+
 Next ==
   \/ ProdWrite
   \/ ProdCheckDoorbell
@@ -85,8 +93,17 @@ Next ==
   \/ ConsRecheck
   \/ ConsWake
   \/ Done
+  \/ LostWakeupStutter
 
 Spec == Init /\ [][Next]_vars
+
+FairSpec ==
+  /\ Spec
+  /\ WF_vars(ConsConsume)
+  /\ WF_vars(ConsSetSleep)
+  /\ WF_vars(ConsRecheck)
+  /\ WF_vars(ConsWake)
+  /\ WF_vars(ProdCheckDoorbell)
 
 HeadTailBounded ==
   /\ readPos <= writePos
@@ -96,5 +113,8 @@ NoSlotOverwrite == (writePos - readPos) <= Capacity
 
 NoLostWakeup ==
   ~(consPc = "Asleep" /\ prodPc = "Ready" /\ writePos > readPos /\ doorbell = "Sleeping")
+
+EventuallyDrained ==
+  []((writePos > readPos) ~> (readPos = writePos))
 
 =============================================================================

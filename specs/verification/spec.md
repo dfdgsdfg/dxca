@@ -11,13 +11,13 @@ tags: [specs, verification, spec]
 
 Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, cursor tearing, or mutex stalls inside `AUHAL`) are difficult to catch by listening tests alone. `dxca` models its lock-free concurrency protocols in TLA+ and enforces RT-safety in builds. See [requirements](requirements.md), [log](log.md), and [gap](gap.md).
 
-## Planned TLA+ Model Matrix
+## Active TLA+ Model Matrix (`3 safety + 2 progress + 5 counterexamples`)
 
-| Model | Protocol Verified | Key Invariants |
+| Model | Protocol Verified | Key Invariants / Liveness |
 |---|---|---|
-| `SharedControlRing.tla` | SPSC/MPSC ring + doorbell state (`Idle`/`Awake`/`Sleeping`) | `NoLostWakeup`, `NoSlotOverwrite`, `HeadTailBounded` |
+| `SharedControlRing.tla` | Ring + `ControlRingTransitionTable.tla` doorbell wake | `NoLostWakeup`, `NoSlotOverwrite`, `HeadTailBounded`, `EventuallyDrained` |
 | `AudioCircularCursor.tla` | `dsound` circular `Lock`/`Unlock` + IOProc cursor advance | `PlayCursorMonotonicModN`, `NoReadWhileWriteOverlap` |
-| `AudioEpochLifetime.tla` | Control-thread retirement vs IOProc `completedRenderEpoch` | `NoUseAfterFree`, `BoundedReclamationLiveness` |
+| `AudioEpochLifetime.tla` | Control-thread retirement vs IOProc `completedRenderEpoch` | `NoUseAfterFree`, `EventuallyReclaimed` |
 
 ## Hard-RT Enforcement Pipeline
 
@@ -28,5 +28,5 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 
 | Requirement | Verification Target |
 |---|---|
-| `R-VERIF-1.1` | `dxca-verify-tla` TLC runner (safety + liveness + negative-control configs) |
+| `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (10 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py`, `check_ephyra_manifest.py` |
 | `R-VERIF-2.1`–`2.2` | Symbol audit Meson test + debug `dxca_rt_alloc_guard` native test |

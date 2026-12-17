@@ -20,6 +20,10 @@ if get_option('dxca_werror')
   add_project_arguments(['-Werror'], language: ['c', 'cpp'])
 endif
 
+if host_machine.system() == 'windows' and get_option('dxca_perfetto')
+  error('Perfetto is private to the unix provider; PE SDK linkage is forbidden.')
+endif
+
 dxca_hardening_mode = get_option('dxca_libcpp_hardening')
 if dxca_hardening_mode == 'auto'
   if get_option('buildtype') == 'debug' or (
@@ -89,6 +93,32 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
 
+  dxca_protocol_rt_lib = static_library(
+    'dxca_protocol_rt',
+    files('src/dxca/protocol/control_ring_state.cpp'),
+    include_directories: [dxca_inc, include_directories('src')],
+    cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  )
+
+  dxca_trace_rt_lib = static_library(
+    'dxca_trace_rt',
+    files('src/dxca/tracing/rt_trace_ring.cpp'),
+    include_directories: [dxca_inc],
+    cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  )
+
+  dxca_trace_drain_lib = static_library(
+    'dxca_trace_drain',
+    files('src/dxca/tracing/trace_drain.cpp'),
+    include_directories: [dxca_inc],
+  )
+
+  dxca_metrics_lib = static_library(
+    'dxca_metrics',
+    files('src/dxca/perf/metrics_table.cpp'),
+    include_directories: [dxca_inc],
+  )
+
   dxca_rt_guard_lib = static_library(
     'dxca_rt_guard',
     files('src/dxca/rt_guard.cpp'),
@@ -104,7 +134,7 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
         join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_specs_hygiene.py'),
         '--strict-gaps',
       ],
-      suite: 'audit',
+      suite: ['specs', 'audits'],
     )
     test(
       'dxca-code-style-audit',
@@ -112,7 +142,7 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
       args: [
         join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_code_style.py'),
       ],
-      suite: 'audit',
+      suite: ['style', 'audits'],
     )
     test(
       'dxca-pe-boundary-audit',
@@ -120,7 +150,7 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
       args: [
         join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_pe_boundary.py'),
       ],
-      suite: 'audit',
+      suite: ['boundary', 'audits'],
     )
     test(
       'dxca-audioprobe-pe-spec',
@@ -128,7 +158,31 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
       args: [
         join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_probe_pe_audio.py'),
       ],
-      suite: 'audit',
+      suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-ephyra-manifest-check',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'check_ephyra_manifest.py'),
+      ],
+      suite: ['ephyra', 'audits'],
+    )
+    test(
+      'dxca-perf-counter-table-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_perf_counter_table.py'),
+      ],
+      suite: ['observability', 'audits'],
+    )
+    test(
+      'dxca-test-hunt-temporal',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_hunt_temporal.py'),
+      ],
+      suite: ['scripts', 'audits'],
     )
     test(
       'dxca-rt-symbols-audit',
@@ -137,9 +191,22 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
         join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_rt_symbols.py'),
         '--target',
         dxca_dsp_rt_lib.full_path(),
+        '--target',
+        dxca_protocol_rt_lib.full_path(),
+        '--target',
+        dxca_trace_rt_lib.full_path(),
       ],
-      depends: [dxca_dsp_rt_lib],
-      suite: 'audit',
+      depends: [dxca_dsp_rt_lib, dxca_protocol_rt_lib, dxca_trace_rt_lib],
+      suite: ['rt', 'audits'],
+    )
+    test(
+      'dxca-tla-table-check',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'codegen', 'gen_tla_transition_table.py'),
+        '--check',
+      ],
+      suite: ['tla', 'verification'],
     )
     test(
       'dxca-tla-inventory-audit',
@@ -148,8 +215,20 @@ if host_machine.system() == 'darwin' and not meson.is_cross_build()
         join_paths(meson.project_source_root(), 'scripts', 'check', 'verify_tla.sh'),
         '--inventory-only',
       ],
-      suite: 'verification',
+      suite: ['tla', 'verification'],
+    )
+    test(
+      'dxca-tla-binding-self-test',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'verify_tla_prop_binding.py'),
+        '--allow-missing-lib',
+      ],
+      suite: ['tla', 'verification'],
     )
     subdir('tests/native')
+    if get_option('dxca_ephyra')
+      subdir('tests/ephyra')
+    endif
   endif
 endif

@@ -17,6 +17,12 @@ compile_commands.json
 *.lib
 *.pdb
 
+# Offline Ephyra Rust build & campaign artifacts.
+tests/ephyra/out/
+tests/ephyra/target/
+tests/ephyra/**/*.profraw
+tests/ephyra/**/*.profdata
+
 # OS / IDE / Python / scratch artifacts.
 .DS_Store
 .idea/
