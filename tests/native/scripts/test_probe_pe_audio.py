@@ -16,7 +16,7 @@ PROBE_SCRIPT = (
 )
 
 
-def build_synthetic_pe32(path: pathlib.Path) -> None:
+def build_synthetic_pe32(path: pathlib.Path, extra_oal_symbol: str | None = None) -> None:
     """Build a minimal valid PE32 image with OpenAL32/dsound imports, strings, and GUIDs."""
     dos_header = bytearray(0x80)
     dos_header[0:2] = b"MZ"
@@ -38,7 +38,12 @@ def build_synthetic_pe32(path: pathlib.Path) -> None:
     hn_ds_create8 = put_bytes(0x190, b"\x00\x00DirectSoundCreate8\x00")
 
     # ILTs at 0x200 and 0x220.
-    oal_ilt_rva = put_bytes(0x200, struct.pack("<III", hn_alc_open, hn_al_queue, 0))
+    oal_entries = [hn_alc_open, hn_al_queue]
+    if extra_oal_symbol:
+        hn_extra = put_bytes(0x1B0, b"\x00\x00" + extra_oal_symbol.encode("ascii") + b"\x00")
+        oal_entries.append(hn_extra)
+    oal_entries.append(0)
+    oal_ilt_rva = put_bytes(0x200, struct.pack("<" + "I" * len(oal_entries), *oal_entries))
     ds_ilt_rva = put_bytes(0x220, struct.pack("<II", hn_ds_create8, 0))
 
     # Import descriptors at offset 0 (3 entries * 20 bytes = 60 bytes).
@@ -106,6 +111,38 @@ def main() -> int:
         assert "alGenEffects" in scan["strings"]["al_calls"]
         assert "snd_efx" in scan["strings"]["snd_cvars"]
         assert any(g["guid"] == "IID_IKsPropertySet" for g in scan["guids"])
+
+        # Verify PeImage.parse_iat_slots() exact VAs.
+        sys.path.insert(0, str(PROBE_SCRIPT.parent))
+        import probe_pe_audio  # noqa: E402
+
+        iat_slots = probe_pe_audio.PeImage(pe_path).parse_iat_slots()
+        assert iat_slots[0x00401200] == ("OpenAL32.dll", "alcOpenDevice")
+        assert iat_slots[0x00401204] == ("OpenAL32.dll", "alSourceQueueBuffers")
+        assert iat_slots[0x00401220] == ("dsound.dll", "DirectSoundCreate8")
+
+        def_path = REPO_ROOT / "src" / "openal" / "openal32.def"
+        audit_ok = run_probe("audit-openal", str(pe_path), "--def-path", str(def_path), "--skip-disasm", "--json")
+        assert audit_ok["openalImportCount"] == 2
+        assert audit_ok["supportedImports"] == ["alSourceQueueBuffers", "alcOpenDevice"]
+        assert audit_ok["missingImports"] == []
+
+        pe_missing = pathlib.Path(tmp) / "synthetic_missing.exe"
+        build_synthetic_pe32(pe_missing, extra_oal_symbol="alUnsupportedFakeCall")
+        audit_miss = run_probe(
+            "audit-openal", str(pe_missing), "--def-path", str(def_path), "--skip-disasm", "--json"
+        )
+        assert audit_miss["missingImports"] == ["alUnsupportedFakeCall"]
+
+    enum_al = run_probe("decode-enum", "0x1016", "--domain", "al", "--json")
+    assert enum_al["matches"][0]["name"] == "AL_BUFFERS_PROCESSED"
+    enum_alc = run_probe("decode-enum", "0x20003", "--domain", "alc", "--json")
+    assert enum_alc["matches"][0]["name"] == "ALC_MAX_AUXILIARY_SENDS"
+    enum_efx = run_probe("decode-enum", "0x8000", "--domain", "efx", "--json")
+    assert enum_efx["matches"][0]["name"] == "AL_EFFECT_EAXREVERB"
+    enum_eax = run_probe("decode-enum", "0x80000002", "--domain", "eax-listener", "--json")
+    assert enum_eax["deferred"] is True
+    assert "DSPROPERTY_EAXLISTENER_ROOM" in enum_eax["matches"][0]["name"]
 
     slot_x86 = run_probe(
         "decode-slot",

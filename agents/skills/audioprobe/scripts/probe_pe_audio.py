@@ -229,6 +229,158 @@ AUDIO_VTABLES: dict[str, list[str]] = {
 }
 
 
+OPENAL_AL_ENUMS: dict[int, str] = {
+    0x0202: "AL_SOURCE_RELATIVE",
+    0x1001: "AL_CONE_INNER_ANGLE",
+    0x1002: "AL_CONE_OUTER_ANGLE",
+    0x1003: "AL_PITCH",
+    0x1004: "AL_POSITION",
+    0x1005: "AL_DIRECTION",
+    0x1006: "AL_VELOCITY",
+    0x1007: "AL_LOOPING",
+    0x1009: "AL_BUFFER",
+    0x100A: "AL_GAIN",
+    0x100D: "AL_MIN_GAIN",
+    0x100E: "AL_MAX_GAIN",
+    0x100F: "AL_ORIENTATION",
+    0x1010: "AL_SOURCE_STATE",
+    0x1011: "AL_INITIAL",
+    0x1012: "AL_PLAYING",
+    0x1013: "AL_PAUSED",
+    0x1014: "AL_STOPPED",
+    0x1015: "AL_BUFFERS_QUEUED",
+    0x1016: "AL_BUFFERS_PROCESSED",
+    0x1020: "AL_REFERENCE_DISTANCE",
+    0x1021: "AL_ROLLOFF_FACTOR",
+    0x1022: "AL_CONE_OUTER_GAIN",
+    0x1023: "AL_MAX_DISTANCE",
+    0x1024: "AL_SEC_OFFSET",
+    0x1025: "AL_SAMPLE_OFFSET",
+    0x1026: "AL_BYTE_OFFSET",
+    0x1027: "AL_SOURCE_TYPE",
+    0x1028: "AL_STATIC",
+    0x1029: "AL_STREAMING",
+    0x1030: "AL_UNDETERMINED",
+    0x1100: "AL_FORMAT_MONO8",
+    0x1101: "AL_FORMAT_MONO16",
+    0x1102: "AL_FORMAT_STEREO8",
+    0x1103: "AL_FORMAT_STEREO16",
+    0x10010: "AL_FORMAT_MONO_FLOAT32",
+    0x10011: "AL_FORMAT_STEREO_FLOAT32",
+    0x1204: "AL_FORMAT_QUAD8",
+    0x1205: "AL_FORMAT_QUAD16",
+    0x1206: "AL_FORMAT_QUAD32",
+    0x1207: "AL_FORMAT_REAR8",
+    0x1208: "AL_FORMAT_REAR16",
+    0x1209: "AL_FORMAT_REAR32",
+    0x120A: "AL_FORMAT_51CHN8",
+    0x120B: "AL_FORMAT_51CHN16",
+    0x120C: "AL_FORMAT_51CHN32",
+    0x120D: "AL_FORMAT_61CHN8",
+    0x120E: "AL_FORMAT_61CHN16",
+    0x120F: "AL_FORMAT_61CHN32",
+    0x1210: "AL_FORMAT_71CHN8",
+    0x1211: "AL_FORMAT_71CHN16",
+    0x1212: "AL_FORMAT_71CHN32",
+    0x2001: "AL_FREQUENCY",
+    0x2002: "AL_BITS",
+    0x2003: "AL_CHANNELS",
+    0x2004: "AL_SIZE",
+    0xA001: "AL_INVALID_NAME",
+    0xA002: "AL_INVALID_ENUM",
+    0xA003: "AL_INVALID_VALUE",
+    0xA004: "AL_INVALID_OPERATION",
+    0xA005: "AL_OUT_OF_MEMORY",
+    0xB001: "AL_VENDOR",
+    0xB002: "AL_VERSION",
+    0xB003: "AL_RENDERER",
+    0xB004: "AL_EXTENSIONS",
+    0xC000: "AL_DOPPLER_FACTOR",
+    0xC001: "AL_DOPPLER_VELOCITY",
+    0xC003: "AL_SPEED_OF_SOUND",
+    0xD000: "AL_DISTANCE_MODEL",
+    0xD001: "AL_INVERSE_DISTANCE",
+    0xD002: "AL_INVERSE_DISTANCE_CLAMPED",
+    0xD003: "AL_LINEAR_DISTANCE",
+    0xD004: "AL_LINEAR_DISTANCE_CLAMPED",
+    0xD005: "AL_EXPONENT_DISTANCE",
+    0xD006: "AL_EXPONENT_DISTANCE_CLAMPED",
+}
+
+OPENAL_ALC_ENUMS: dict[int, str] = {
+    0x0310: "ALC_CAPTURE_DEVICE_SPECIFIER",
+    0x0311: "ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER",
+    0x0312: "ALC_CAPTURE_SAMPLES",
+    0x0313: "ALC_CONNECTED",
+    0x1000: "ALC_MAJOR_VERSION",
+    0x1001: "ALC_MINOR_VERSION",
+    0x1002: "ALC_ATTRIBUTES_SIZE",
+    0x1003: "ALC_ALL_ATTRIBUTES",
+    0x1004: "ALC_DEFAULT_DEVICE_SPECIFIER",
+    0x1005: "ALC_DEVICE_SPECIFIER",
+    0x1006: "ALC_EXTENSIONS",
+    0x1012: "ALC_DEFAULT_ALL_DEVICES_SPECIFIER",
+    0x1013: "ALC_ALL_DEVICES_SPECIFIER",
+    0x20001: "ALC_EFX_MAJOR_VERSION",
+    0x20002: "ALC_EFX_MINOR_VERSION",
+    0x20003: "ALC_MAX_AUXILIARY_SENDS",
+}
+
+OPENAL_EFX_ENUMS: dict[int, str] = {
+    0x20004: "AL_METERS_PER_UNIT",
+    0x20005: "AL_DIRECT_FILTER",
+    0x20006: "AL_AUXILIARY_SEND_FILTER",
+    0x20007: "AL_AIR_ABSORPTION_FACTOR",
+    0x20008: "AL_ROOM_ROLLOFF_FACTOR",
+    0x20009: "AL_CONE_OUTER_GAINHF",
+    0x2000A: "AL_DIRECT_FILTER_GAINHF_AUTO",
+    0x2000B: "AL_AUXILIARY_SEND_FILTER_GAIN_AUTO",
+    0x2000C: "AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO",
+    0x8000: "AL_EFFECT_EAXREVERB",
+    0x8001: "AL_EFFECT_TYPE / AL_FILTER_TYPE",
+    0x0001: "AL_EFFECT_REVERB / AL_FILTER_LOWPASS / AL_EFFECTSLOT_EFFECT",
+    0x0002: "AL_FILTER_HIGHPASS / AL_EFFECTSLOT_GAIN",
+    0x0003: "AL_FILTER_BANDPASS / AL_EFFECTSLOT_AUXILIARY_SEND_AUTO",
+}
+
+EAX20_LISTENER_PROPS: dict[int, str] = {
+    0: "DSPROPERTY_EAXLISTENER_NONE",
+    1: "DSPROPERTY_EAXLISTENER_ALLPARAMETERS",
+    2: "DSPROPERTY_EAXLISTENER_ROOM",
+    3: "DSPROPERTY_EAXLISTENER_ROOMHF",
+    4: "DSPROPERTY_EAXLISTENER_ROOMROLLOFFFACTOR",
+    5: "DSPROPERTY_EAXLISTENER_DECAYTIME",
+    6: "DSPROPERTY_EAXLISTENER_DECAYHFRATIO",
+    7: "DSPROPERTY_EAXLISTENER_REFLECTIONS",
+    8: "DSPROPERTY_EAXLISTENER_REFLECTIONSDELAY",
+    9: "DSPROPERTY_EAXLISTENER_REVERB",
+    10: "DSPROPERTY_EAXLISTENER_REVERBDELAY",
+    11: "DSPROPERTY_EAXLISTENER_ENVIRONMENT",
+    12: "DSPROPERTY_EAXLISTENER_ENVIRONMENTSIZE",
+    13: "DSPROPERTY_EAXLISTENER_ENVIRONMENTDIFFUSION",
+    14: "DSPROPERTY_EAXLISTENER_AIRABSORPTIONHF",
+    15: "DSPROPERTY_EAXLISTENER_FLAGS",
+}
+
+EAX20_BUFFER_PROPS: dict[int, str] = {
+    0: "DSPROPERTY_EAXBUFFER_NONE",
+    1: "DSPROPERTY_EAXBUFFER_ALLPARAMETERS",
+    2: "DSPROPERTY_EAXBUFFER_DIRECT",
+    3: "DSPROPERTY_EAXBUFFER_DIRECTHF",
+    4: "DSPROPERTY_EAXBUFFER_ROOM",
+    5: "DSPROPERTY_EAXBUFFER_ROOMHF",
+    6: "DSPROPERTY_EAXBUFFER_ROOMROLLOFFFACTOR",
+    7: "DSPROPERTY_EAXBUFFER_OBSTRUCTION",
+    8: "DSPROPERTY_EAXBUFFER_OBSTRUCTIONLFRATIO",
+    9: "DSPROPERTY_EAXBUFFER_OCCLUSION",
+    10: "DSPROPERTY_EAXBUFFER_OCCLUSIONLFRATIO",
+    11: "DSPROPERTY_EAXBUFFER_OCCLUSIONROOMRATIO",
+    12: "DSPROPERTY_EAXBUFFER_OUTSIDEVOLUMEHF",
+    13: "DSPROPERTY_EAXBUFFER_AIRABSORPTIONFACTOR",
+    14: "DSPROPERTY_EAXBUFFER_FLAGS",
+}
+
+
 def guid_bytes(guid_str: str) -> bytes:
     parts = guid_str.split("-")
     d1 = int(parts[0], 16)
@@ -361,6 +513,30 @@ class PeImage:
             return rva
         return None
 
+    def offset_to_va(self, file_off: int) -> int | None:
+        for sec in self.sections:
+            if sec.raw_offset <= file_off < sec.raw_offset + sec.raw_size:
+                return self.image_base + sec.virtual_address + (file_off - sec.raw_offset)
+        return None
+
+    def va_to_offset(self, va: int) -> int | None:
+        rva = va - self.image_base
+        if rva < 0:
+            return None
+        return self.rva_to_offset(rva)
+
+    def read_ascii_at_va(self, va: int) -> str | None:
+        off = self.va_to_offset(va)
+        if off is None or off >= len(self.data):
+            return None
+        end = self.data.find(b"\x00", off, min(len(self.data), off + 128))
+        if end <= off + 2:
+            return None
+        raw = self.data[off:end]
+        if all(32 <= b < 127 for b in raw):
+            return raw.decode("ascii")
+        return None
+
     def read_cstr(self, rva: int) -> str:
         off = self.rva_to_offset(rva)
         if off is None:
@@ -419,6 +595,41 @@ class PeImage:
                     if sym:
                         imports[dll_name].append(sym)
             thunk_off += stride
+
+    def parse_iat_slots(self) -> dict[int, tuple[str, str]]:
+        """Map exact PE IAT slot VA -> (dll_name, symbol_name)."""
+        slots: dict[int, tuple[str, str]] = {}
+        if len(self.data_dirs) <= 1 or self.data_dirs[1][0] == 0:
+            return slots
+        desc_off = self.rva_to_offset(self.data_dirs[1][0])
+        stride = 8 if self.is_pe32_plus else 4
+        ord_flag = (1 << 63) if self.is_pe32_plus else (1 << 31)
+        fmt = "<Q" if self.is_pe32_plus else "<I"
+        while desc_off is not None and desc_off + 20 <= len(self.data):
+            orig_first_thunk, _, _, name_rva, first_thunk = struct.unpack_from(
+                "<IIIII", self.data, desc_off
+            )
+            if orig_first_thunk == 0 and name_rva == 0 and first_thunk == 0:
+                break
+            dll_name = self.read_cstr(name_rva)
+            lookup_rva = orig_first_thunk or first_thunk
+            thunk_off = self.rva_to_offset(lookup_rva)
+            idx = 0
+            while thunk_off is not None and thunk_off + stride <= len(self.data):
+                val = struct.unpack_from(fmt, self.data, thunk_off)[0]
+                if val == 0:
+                    break
+                if val & ord_flag:
+                    sym = f"#{val & 0xFFFF}"
+                else:
+                    sym = self.read_cstr(int(val) + 2)
+                if sym and first_thunk != 0:
+                    slot_va = self.image_base + first_thunk + idx * stride
+                    slots[slot_va] = (dll_name, sym)
+                thunk_off += stride
+                idx += 1
+            desc_off += 20
+        return slots
 
     def parse_exports(self) -> list[str]:
         if not self.data_dirs or self.data_dirs[0][0] == 0:
@@ -573,6 +784,7 @@ def find_llvm_objdump() -> str:
     if env_tool and pathlib.Path(env_tool).is_file():
         return env_tool
     for candidate in (
+        pathlib.Path.home() / "opt" / "llvm-mingw" / "bin" / "llvm-objdump",
         pathlib.Path.home() / "llvm-mingw" / "bin" / "llvm-objdump",
         pathlib.Path("/opt/homebrew/opt/llvm/bin/llvm-objdump"),
     ):
@@ -584,29 +796,272 @@ def find_llvm_objdump() -> str:
     raise RuntimeError("llvm-objdump not found (set LLVM_OBJDUMP or install llvm)")
 
 
-def cmd_disasm(pe: PeImage, raw_va: str, size: int) -> dict:
-    va = int(raw_va, 0)
+def default_openal_def_path() -> pathlib.Path | None:
+    candidate = pathlib.Path(__file__).resolve().parents[4] / "src" / "openal" / "openal32.def"
+    return candidate if candidate.is_file() else None
+
+
+def parse_def_exports(def_path: pathlib.Path) -> set[str]:
+    exports: set[str] = set()
+    for line in def_path.read_text(encoding="utf-8").splitlines():
+        stripped = line.split(";", 1)[0].strip()
+        if not stripped or stripped.startswith(("LIBRARY", "EXPORTS")):
+            continue
+        sym = stripped.split()[0].strip('"')
+        if sym:
+            exports.add(sym)
+    return exports
+
+
+def lookup_enum_names(val: int, domain: str = "all") -> dict:
+    matches: list[dict[str, str]] = []
+    if domain in ("al", "all") and val in OPENAL_AL_ENUMS:
+        matches.append({"domain": "al", "name": OPENAL_AL_ENUMS[val]})
+    if domain in ("alc", "all") and val in OPENAL_ALC_ENUMS:
+        matches.append({"domain": "alc", "name": OPENAL_ALC_ENUMS[val]})
+    if domain in ("efx", "all") and val in OPENAL_EFX_ENUMS:
+        matches.append({"domain": "efx", "name": OPENAL_EFX_ENUMS[val]})
+
+    deferred = (val & 0x80000000) != 0
+    base = val & ~0x80000000
+    if domain in ("eax-listener", "all") and base in EAX20_LISTENER_PROPS:
+        matches.append(
+            {
+                "domain": "eax-listener",
+                "name": EAX20_LISTENER_PROPS[base] + (" | EAX_DEFERRED" if deferred else ""),
+            }
+        )
+    if domain in ("eax-buffer", "all") and base in EAX20_BUFFER_PROPS:
+        matches.append(
+            {
+                "domain": "eax-buffer",
+                "name": EAX20_BUFFER_PROPS[base] + (" | EAX_DEFERRED" if deferred else ""),
+            }
+        )
+    return {
+        "value": f"0x{val:x}",
+        "deferred": deferred,
+        "matches": matches,
+    }
+
+
+def cmd_decode_enum(raw_value: str, domain: str) -> dict:
+    val = int(raw_value, 0) & 0xFFFFFFFF
+    return lookup_enum_names(val, domain)
+
+
+HEX_IMM_RE = re.compile(r"0x([0-9a-fA-F]+)")
+PUSH_IMM_RE = re.compile(r"\bpush[lq]?\s+\$0x([0-9a-fA-F]+)")
+COM_OFFSET_RE = re.compile(r"0x([0-9a-fA-F]+)\(%[a-z0-9]+\)")
+
+
+def build_guid_va_map(pe: PeImage) -> dict[int, str]:
+    guid_map: dict[int, str] = {}
+    for g in find_audio_guids(pe):
+        off = int(g["fileOffset"], 0)
+        va = pe.offset_to_va(off)
+        if va is not None:
+            guid_map[va] = g["guid"]
+    return guid_map
+
+
+def run_llvm_objdump(pe: PeImage, start: int | None = None, stop: int | None = None) -> list[str]:
     tool = find_llvm_objdump()
-    proc = subprocess.run(
-        [
-            tool,
-            "-d",
-            "--no-show-raw-insn",
-            f"--start-address=0x{va:x}",
-            f"--stop-address=0x{va + size:x}",
-            str(pe.path),
-        ],
-        text=True,
-        capture_output=True,
-        check=False,
-    )
+    cmd = [tool, "-d", "--no-show-raw-insn"]
+    if start is not None and stop is not None:
+        cmd.extend([f"--start-address=0x{start:x}", f"--stop-address=0x{stop:x}"])
+    cmd.append(str(pe.path))
+    proc = subprocess.run(cmd, text=True, capture_output=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(proc.stderr.strip() or f"llvm-objdump failed ({proc.returncode})")
+    return proc.stdout.splitlines()
+
+
+def annotate_disasm_lines(
+    pe: PeImage, lines: list[str], iface: str | None = None
+) -> list[str]:
+    iat_slots = pe.parse_iat_slots()
+    guid_vas = build_guid_va_map(pe)
+    out: list[str] = []
+    ptr_size = 8 if pe.is_pe32_plus else 4
+
+    for line in lines:
+        notes: list[str] = []
+        for m in HEX_IMM_RE.finditer(line):
+            v = int(m.group(1), 16)
+            if v in iat_slots:
+                dll, sym = iat_slots[v]
+                notes.append(f"IAT: {dll}!{sym}")
+            elif v in guid_vas:
+                notes.append(f"GUID: {guid_vas[v]}")
+            elif v >= pe.image_base and v < pe.image_base + 0x2000000:
+                s = pe.read_ascii_at_va(v)
+                if s:
+                    notes.append(f"STR: {s!r}")
+
+        for m in PUSH_IMM_RE.finditer(line):
+            v = int(m.group(1), 16)
+            if v >= 0x200:
+                dec = lookup_enum_names(v, "all")
+                for hit in dec["matches"]:
+                    if hit["domain"] in ("al", "alc", "efx"):
+                        notes.append(f"ENUM: {hit['name']}")
+
+        if iface and iface in AUDIO_VTABLES and ("call" in line or "jmp" in line):
+            m_off = COM_OFFSET_RE.search(line)
+            if m_off:
+                off = int(m_off.group(1), 16)
+                if off % ptr_size == 0:
+                    slot = off // ptr_size
+                    methods = AUDIO_VTABLES[iface]
+                    if slot < len(methods):
+                        notes.append(f"COM? slot {slot} (+0x{off:x}): {iface}::{methods[slot]}")
+
+        if notes:
+            dedup = list(dict.fromkeys(notes))
+            out.append(f"{line}    ;; {'; '.join(dedup)}")
+        else:
+            out.append(line)
+    return out
+
+
+def cmd_xref(pe: PeImage, needle: str, regex: bool, ignore_case: bool, is_guid: bool) -> dict:
+    targets: dict[int, str] = {}
+    if is_guid:
+        needle_bytes = KNOWN_AUDIO_GUIDS.get(needle)
+        if needle_bytes is None:
+            raise ValueError(f"unknown GUID name '{needle}'")
+        pos = 0
+        while True:
+            idx = pe.data.find(needle_bytes, pos)
+            if idx == -1:
+                break
+            va = pe.offset_to_va(idx)
+            if va is not None:
+                targets[va] = needle
+            pos = idx + 16
+    else:
+        flags = re.IGNORECASE if ignore_case else 0
+        pat = re.compile(needle if regex else re.escape(needle), flags)
+        for m in ASCII_RUN_RE.finditer(pe.data):
+            txt = m.group(0).decode("ascii", errors="ignore")
+            if pat.search(txt):
+                va = pe.offset_to_va(m.start())
+                if va is not None:
+                    targets[va] = txt
+
+    xrefs: list[dict] = []
+    if targets:
+        dis_lines = run_llvm_objdump(pe)
+        for line in dis_lines:
+            m_addr = re.match(r"^\s*([0-9a-fA-F]+):\s*(.*)$", line)
+            if not m_addr:
+                continue
+            seen_vas: set[int] = set()
+            for m_hex in HEX_IMM_RE.finditer(m_addr.group(2)):
+                va = int(m_hex.group(1), 16)
+                if va in targets and va not in seen_vas:
+                    seen_vas.add(va)
+                    xrefs.append(
+                        {
+                            "insnVa": f"0x{int(m_addr.group(1), 16):x}",
+                            "targetVa": f"0x{va:x}",
+                            "targetLabel": targets[va],
+                            "instruction": m_addr.group(2).strip(),
+                        }
+                    )
+
     return {
         "file": str(pe.path),
-        "startVa": f"0x{va:x}",
-        "size": size,
-        "disassembly": proc.stdout.splitlines(),
+        "query": needle,
+        "targetVas": {f"0x{k:x}": v for k, v in sorted(targets.items())},
+        "xrefs": xrefs,
+    }
+
+
+def cmd_audit_openal(pe: PeImage, def_path: pathlib.Path | None, skip_disasm: bool) -> dict:
+    resolved_def = def_path if def_path is not None else default_openal_def_path()
+    dxca_exports = parse_def_exports(resolved_def) if resolved_def else set()
+
+    imports = pe.parse_imports()
+    oal_imports: list[str] = []
+    for dll, syms in imports.items():
+        stem = dll.lower().removesuffix(".dll")
+        if stem in ("openal32", "wrap_oal", "soft_oal"):
+            oal_imports.extend(syms)
+    oal_imports = sorted(set(oal_imports))
+
+    supported = [s for s in oal_imports if s in dxca_exports] if dxca_exports else oal_imports
+    missing = [s for s in oal_imports if dxca_exports and s not in dxca_exports]
+
+    iat_slots = pe.parse_iat_slots()
+    oal_slot_vas = {
+        va: sym
+        for va, (dll, sym) in iat_slots.items()
+        if dll.lower().removesuffix(".dll") in ("openal32", "wrap_oal", "soft_oal")
+    }
+
+    call_sites: dict[str, list[str]] = {sym: [] for sym in oal_imports}
+    observed_enums: dict[str, list[str]] = {}
+    if not skip_disasm and oal_slot_vas:
+        lines = run_llvm_objdump(pe)
+        for line in lines:
+            m_addr = re.match(r"^\s*([0-9a-fA-F]+):\s*(.*)$", line)
+            if not m_addr:
+                continue
+            insn_va = f"0x{int(m_addr.group(1), 16):x}"
+            body = m_addr.group(2)
+            for m_hex in HEX_IMM_RE.finditer(body):
+                va = int(m_hex.group(1), 16)
+                if va in oal_slot_vas:
+                    sym = oal_slot_vas[va]
+                    call_sites.setdefault(sym, []).append(insn_va)
+            for m_push in PUSH_IMM_RE.finditer(body):
+                v = int(m_push.group(1), 16)
+                if v >= 0x200:
+                    dec = lookup_enum_names(v, "all")
+                    for hit in dec["matches"]:
+                        if hit["domain"] in ("al", "alc", "efx"):
+                            observed_enums.setdefault(hit["name"], []).append(insn_va)
+
+    strings = extract_audio_strings(pe.data)
+    return {
+        "file": str(pe.path),
+        "arch": pe.arch_name,
+        "defPath": str(resolved_def) if resolved_def else None,
+        "openalImportCount": len(oal_imports),
+        "supportedImports": supported,
+        "missingImports": missing,
+        "probedExtensions": strings["al_extensions"],
+        "eaxAndEfxStrings": strings["eax_and_dsound"],
+        "guids": find_audio_guids(pe),
+        "callSites": {k: v for k, v in sorted(call_sites.items()) if v},
+        "observedEnums": {k: v for k, v in sorted(observed_enums.items())},
+    }
+
+
+def cmd_disasm(
+    pe: PeImage,
+    raw_va: str | None,
+    size: int,
+    raw_start: str | None = None,
+    raw_stop: str | None = None,
+    iface: str | None = None,
+) -> dict:
+    if raw_start is not None and raw_stop is not None:
+        start = int(raw_start, 0)
+        stop = int(raw_stop, 0)
+    elif raw_va is not None:
+        start = int(raw_va, 0)
+        stop = start + size
+    else:
+        raise ValueError("either --va or (--start and --stop) is required")
+    lines = run_llvm_objdump(pe, start, stop)
+    return {
+        "file": str(pe.path),
+        "startVa": f"0x{start:x}",
+        "stopVa": f"0x{stop:x}",
+        "disassembly": annotate_disasm_lines(pe, lines, iface=iface),
     }
 
 
@@ -622,16 +1077,44 @@ def main(argv: list[str] | None = None) -> int:
     p_scan.add_argument("pe", type=pathlib.Path)
     p_scan.add_argument("--json", action="store_true")
 
+    p_audit = sub.add_parser(
+        "audit-openal", help="Diff OpenAL imports against dxca openal32.def and map call sites"
+    )
+    p_audit.add_argument("pe", type=pathlib.Path)
+    p_audit.add_argument("--def-path", type=pathlib.Path)
+    p_audit.add_argument("--skip-disasm", action="store_true")
+    p_audit.add_argument("--json", action="store_true")
+
+    p_xref = sub.add_parser("xref", help="Locate .text instructions referencing strings or GUIDs")
+    p_xref.add_argument("pe", type=pathlib.Path)
+    p_xref.add_argument("needle")
+    p_xref.add_argument("--regex", action="store_true")
+    p_xref.add_argument("-i", "--ignore-case", action="store_true")
+    p_xref.add_argument("--guid", action="store_true")
+    p_xref.add_argument("--json", action="store_true")
+
+    p_enum = sub.add_parser("decode-enum", help="Decode OpenAL / ALC / EFX / EAX hex constants")
+    p_enum.add_argument("value")
+    p_enum.add_argument(
+        "--domain",
+        choices=("all", "al", "alc", "efx", "eax-listener", "eax-buffer"),
+        default="all",
+    )
+    p_enum.add_argument("--json", action="store_true")
+
     p_slot = sub.add_parser("decode-slot", help="Resolve COM vtable byte offset to method name")
     p_slot.add_argument("--interface", required=True)
     p_slot.add_argument("--offset", required=True)
     p_slot.add_argument("--arch", choices=("x86", "x64"), default="x86")
     p_slot.add_argument("--json", action="store_true")
 
-    p_dis = sub.add_parser("disasm", help="Bounded disassembly via llvm-objdump")
+    p_dis = sub.add_parser("disasm", help="Bounded disassembly with IAT/enum/GUID annotations")
     p_dis.add_argument("pe", type=pathlib.Path)
-    p_dis.add_argument("--va", required=True)
+    p_dis.add_argument("--va")
     p_dis.add_argument("--size", type=int, default=128)
+    p_dis.add_argument("--start")
+    p_dis.add_argument("--stop")
+    p_dis.add_argument("--iface")
     p_dis.add_argument("--json", action="store_true")
 
     args = parser.parse_args(argv)
@@ -639,15 +1122,18 @@ def main(argv: list[str] | None = None) -> int:
         res = cmd_preflight(PeImage(args.pe))
     elif args.cmd == "scan-audio":
         res = cmd_scan_audio(PeImage(args.pe))
+    elif args.cmd == "audit-openal":
+        res = cmd_audit_openal(PeImage(args.pe), args.def_path, args.skip_disasm)
+    elif args.cmd == "xref":
+        res = cmd_xref(PeImage(args.pe), args.needle, args.regex, args.ignore_case, args.guid)
+    elif args.cmd == "decode-enum":
+        res = cmd_decode_enum(args.value, args.domain)
     elif args.cmd == "decode-slot":
         res = cmd_decode_slot(args.interface, args.offset, args.arch)
     else:
-        res = cmd_disasm(PeImage(args.pe), args.va, args.size)
+        res = cmd_disasm(PeImage(args.pe), args.va, args.size, args.start, args.stop, args.iface)
 
-    if args.json:
-        print(json.dumps(res, indent=2))
-    else:
-        print(json.dumps(res, indent=2))
+    print(json.dumps(res, indent=2))
     return 0
 
 
