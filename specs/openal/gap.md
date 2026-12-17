@@ -11,4 +11,5 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| CoP `snd_targets=32` `snd_efx on` lane | `R-OAL-4.1` | partial | CoP `day` `st32` (`FEX_DISKCACHE=0`, `DXCA_EAX=1`) reports `efx[yes]`, `90.08 FPS`, `0` underruns/stalls (`openal_probe_x86.exe` verifies EFX, TLC, guard, capture, and zero-syscall polling); launcher `snd_efx on` EFX workload pending. |
+
+No active gaps: Phase 1 OpenAL 1.1, `ALC_EXT_EFX`, `EAX2.0` (`EAXSet`/`EAXGet`), `ALC_EXT_THREAD_LOCAL_CONTEXT`, `alcCapture*`, `openal_probe_x86`, `openal_efx_bench_x86`, and CoP `snd_targets=32` `snd_efx on` (`eax[2] efx[yes]`, `0` underruns/stalls) are verified.

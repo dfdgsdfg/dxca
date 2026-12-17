@@ -356,6 +356,9 @@ void __cdecl alGetAuxiliaryEffectSlotiv(ALuint effectslot, ALenum param, ALint* 
 void __cdecl alGetAuxiliaryEffectSlotf(ALuint effectslot, ALenum param, ALfloat* pflValue);
 void __cdecl alGetAuxiliaryEffectSlotfv(ALuint effectslot, ALenum param, ALfloat* pflValues);
 
+ALenum __cdecl EAXSet(const ALvoid* propertySetID, ALuint property, ALuint source, ALvoid* value, ALuint size);
+ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint source, ALvoid* value, ALuint size);
+
 #ifdef __cplusplus
 }
 #endif

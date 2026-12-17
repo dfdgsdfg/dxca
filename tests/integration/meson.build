@@ -13,3 +13,15 @@ executable(
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: ['-fno-exceptions', '-fno-rtti', '-static-libgcc', '-static-libstdc++'],
 )
+
+executable(
+  'openal_efx_bench_x86',
+  files('openal_efx_bench_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src/openal'),
+  ],
+  dependencies: [dxca_openal_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: ['-fno-exceptions', '-fno-rtti', '-static-libgcc', '-static-libstdc++'],
+)

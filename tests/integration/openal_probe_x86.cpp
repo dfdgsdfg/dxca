@@ -244,6 +244,61 @@ int main() {
     alcCaptureCloseDevice(capDev);
   }
 
+  // Verify EAX2.0 EAXSet/EAXGet immediate and deferred round-trip.
+  if (alIsExtensionPresent("EAX2.0") == AL_TRUE) {
+    using EaxSetFn = ALenum(__cdecl*)(const ALvoid*, ALuint, ALuint, ALvoid*, ALuint);
+    using EaxGetFn = ALenum(__cdecl*)(const ALvoid*, ALuint, ALuint, ALvoid*, ALuint);
+    auto eaxSetFn = reinterpret_cast<EaxSetFn>(alGetProcAddress("EAXSet"));
+    auto eaxGetFn = reinterpret_cast<EaxGetFn>(alGetProcAddress("EAXGet"));
+    if (!check(eaxSetFn != nullptr && eaxGetFn != nullptr,
+               "alGetProcAddress(EAXSet/EAXGet) returned null while EAX2.0 present")) {
+      return 1;
+    }
+    struct EaxGuid {
+      uint32_t d1;
+      uint16_t d2;
+      uint16_t d3;
+      uint8_t d4[8];
+    };
+    const EaxGuid kListenerGuid = {
+        0x0306A6A8u, 0xB224u, 0x11d2u, {0x99u, 0xE5u, 0x00u, 0x00u, 0xE8u, 0xD8u, 0xC7u, 0x22u}};
+    int32_t roomMb = 0;
+    if (!check(eaxGetFn(&kListenerGuid, 2u, 0u, &roomMb, sizeof(roomMb)) == AL_NO_ERROR &&
+                   roomMb == -1000,
+               "EAXGet initial lRoom mismatch")) {
+      return 1;
+    }
+    int32_t deferredRoom = -400;
+    if (!check(eaxSetFn(&kListenerGuid, 0x80000002u, 0u, &deferredRoom, sizeof(deferredRoom)) ==
+                   AL_NO_ERROR,
+               "EAXSet deferred lRoom failed")) {
+      return 1;
+    }
+    int32_t readBack = 0;
+    if (!check(eaxGetFn(&kListenerGuid, 2u, 0u, &readBack, sizeof(readBack)) == AL_NO_ERROR &&
+                   readBack == -1000,
+               "EAXSet deferred mutated committed lRoom before commit")) {
+      return 1;
+    }
+    if (!check(eaxSetFn(&kListenerGuid, 0u, 0u, nullptr, 0u) == AL_NO_ERROR,
+               "EAXSet deferred commit failed")) {
+      return 1;
+    }
+    if (!check(eaxGetFn(&kListenerGuid, 2u, 0u, &readBack, sizeof(readBack)) == AL_NO_ERROR &&
+                   readBack == -400,
+               "EAXGet committed lRoom mismatch")) {
+      return 1;
+    }
+    float decaySec = 2.4f;
+    float decayOut = 0.0f;
+    if (!check(eaxSetFn(&kListenerGuid, 5u, 0u, &decaySec, sizeof(decaySec)) == AL_NO_ERROR &&
+                   eaxGetFn(&kListenerGuid, 5u, 0u, &decayOut, sizeof(decayOut)) == AL_NO_ERROR &&
+                   decayOut > 2.39f && decayOut < 2.41f,
+               "EAXSet/EAXGet immediate flDecayTime round-trip failed")) {
+      return 1;
+    }
+  }
+
   alSource3i(src, AL_AUXILIARY_SEND_FILTER, 0, 0, 0);
   alSourceStop(src);
   alDeleteSources(1, &src);

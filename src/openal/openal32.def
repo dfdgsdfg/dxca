@@ -1,6 +1,8 @@
 LIBRARY openal32.dll
 EXPORTS
   "?pLog@@3P6AXPAD@ZA" = dxca_oal_pLog DATA
+  EAXGet
+  EAXSet
   alAuxiliaryEffectSlotf
   alAuxiliaryEffectSlotfv
   alAuxiliaryEffectSloti
