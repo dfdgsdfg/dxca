@@ -26,3 +26,9 @@ Append accepted decisions only. Newest at the bottom. See [gap](gap.md) for acti
 - Context: `CMHeadphoneMotionManager` uses Objective-C delegates and cannot run in PE code or inside `AUHAL` render callbacks, while pre-mixed desktop audio cannot rotate individual 3D game voices.
 - Decision: Run `CMHeadphoneMotionManager` in an isolated non-RT ObjC++ helper inside `winedxca.so` (`head_tracking`) that publishes a lock-free rotation quaternion composed onto `MixerRt`'s 3D listener basis.
 - Consequences: Enables true AirPods head tracking for OpenAL/DS3D/X3DAudio titles while keeping `dxca_auhal_ioproc_rt` 100% free of Objective-C symbols.
+
+## [2026-12-18] decision | Keep SOFA/HDF5 parsing out-of-process via DXHR v2 offline conversion and bake minimum-phase/ITD-split tables for NEON RT convolution
+
+- Context: Direct `.sofa` (AES69) ingestion requires HDF5/zlib (`libmysofa`), linear-phase HRIR interpolation introduces comb-filtering under head rotation, and scalar 32/64-tap FIR convolution needs vectorization plus crossfading at 128 voices.
+- Decision: Standardize `DXHR` v2 (`32`/`64` minimum-phase taps, `-90°..+90°` elevation axis, fractional ITD) produced offline by `scripts/tools/sofa_to_dxhr.py`, replace the analytical default `kemar` table with a pre-baked measured dataset, crossfade runtime transitions, and vectorize FIR with ARM64 NEON.
+- Consequences: Preserves `winedxca.so`'s minimal install_name dependencies and strict RT budget while delivering measured/personalized binaural accuracy.

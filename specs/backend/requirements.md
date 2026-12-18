@@ -41,6 +41,12 @@ Defines contracts for `winedxca.so`'s CoreAudio `AUHAL` driver, unified audio IR
 
 **R-BACK-3.8** Independent pre-mix bus gain controls (`tts_gain_db` / `DXCA_TTS_GAIN_DB = -48.0..12.0`, default `0.0`, alongside `midi_gain_db`) MUST scale injected SAPI TTS voices relative to game PCM before master summing without introducing master-bus EQ or dynamic range post-processing.
 
+**R-BACK-3.9** Custom HRIR binary loading (`DXCA_HRTF_SOFA_PATH`) MUST support a forward-compatible `DXHR` v2 binary container alongside legacy `DXHR` v1 tables (`24 × 5 × 32`). `DXHR` v2 MUST support expanded elevation grids covering `-45°..+90°` or full `-90°..+90°`, configurable minimum-phase FIR tap counts in `{32, 64}`, explicit elevation axis breakpoints in degrees, fractional-sample ITD delays (`float` samples for left/right ears), strict file size (`<= 4 MiB`), finiteness checks, and fixed-size RT convolution buffers with zero RT heap allocations.
+
+**R-BACK-3.10** `winedxca.so` MUST NOT link `libmysofa`, `libhdf5`, or `zlib`. Instead, `dxca` MUST provide a standalone offline preprocessor (`scripts/tools/sofa_to_dxhr.py`) that ingests AES69 `.sofa` HRIR datasets, resamples to target sample rates (`44100`/`48000` Hz), applies optional diffuse-field equalization, decomposes impulses into minimum-phase filters plus pure Woodworth/excess ITD delays, resamples spherical measurements onto uniform azimuth/elevation grids, and emits `DXHR` v2 files. The default embedded `kemar` profile MUST also upgrade from analytical approximations to a license-clean measured KEMAR table baked through the same minimum-phase pipeline.
+
+**R-BACK-3.11** High-quality binaural rendering under rapid source motion or `CoreMotion`/`DHTR` head tracking MUST crossfade chunk transitions (`16–32` samples) when HRIR filter coefficients or ITD delays step to prevent audible zipper clicks, vectorize the `32`/`64`-tap FIR convolution loop on ARM64 via NEON `vfmaq_f32` (preserving scalar fallback on other targets), and enforce a `dxca-fuzz-bench` `kemar` 128-voice + head-tracking rotation gate within the `5.33 ms` callback budget.
+
 ## 4. CoreAudio Input / Capture Stream
 
 **R-BACK-4.1** When audio capture is active (`DXCA_CAPTURE=auto`), `winedxca.so` MUST open an `AUHAL` input stream (`kAudioUnitScope_Input`) and write captured PCM frames into a lock-free Unix->PE `SharedCaptureRing` under the same hard-RT IOProc rules (`R-BACK-2.1`).
