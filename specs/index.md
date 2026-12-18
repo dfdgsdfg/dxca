@@ -26,6 +26,9 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - [xaudio2/gap](xaudio2/gap.md) - `xaudio2_7`/`2_9` and `x3daudio1_7` COM, voice graph, callbacks, and reverb gaps.
 - [winmm/gap](winmm/gap.md) - `winmm` `waveOut` delegation, native `DLSSynth` MIDI offload, and CoreMIDI In gaps.
 - [asio/gap](asio/gap.md) - clean-room LGPL-2.1-or-later `dxcaasio.dll` ASIO COM driver and low-latency pump gaps.
+- [dmusic/gap](dmusic/gap.md) - DirectMusic 8 COM servers, RIFF/SMF/DLS loader, and `DLSSynth`/`MixerRt` offload gaps.
+- [xact/gap](xact/gap.md) - `xactengine2_0`–`3_7.dll` COM servers, XWB/XSB/XGS parsers, and `MixerRt` lowering gaps.
+- [sapi/gap](sapi/gap.md) - clean-room `sapi.dll` COM, XML parser, and non-RT macOS Speech Synthesis PCM gaps.
 - [configuration/gap](configuration/gap.md) - `dxca.conf`, `DXCA_*` env precedence, per-app profiles, and cold POD config gaps.
 - [deploy/gap](deploy/gap.md) - builtin/app-local staging, ARM64/Rosetta manifests, and `install_name` audit gaps.
 - [tests/gap](tests/gap.md) - offline PCM oracle tests, PBT/Ephyra coverage, Wine `dsound` conformance, and wild qualification gaps.
@@ -44,6 +47,9 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - [xaudio2/log](xaudio2/log.md) - XAudio2 frontend ADR log.
 - [winmm/log](winmm/log.md) - WinMM audio & MIDI ADR log.
 - [asio/log](asio/log.md) - ASIO driver ADR log.
+- [dmusic/log](dmusic/log.md) - DirectMusic frontend ADR log.
+- [xact/log](xact/log.md) - XACT engine frontend ADR log.
+- [sapi/log](sapi/log.md) - SAPI 5 TTS frontend ADR log.
 - [configuration/log](configuration/log.md) - configuration ADR log.
 - [deploy/log](deploy/log.md) - deployment ADR log.
 - [tests/log](tests/log.md) - testing ADR log.
@@ -62,6 +68,9 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - xaudio2: [requirements](xaudio2/requirements.md), [spec](xaudio2/spec.md) - `xaudio2_7`/`2_9` & `x3daudio1_7` voice graph offload (`R-XA2-*`).
 - winmm: [requirements](winmm/requirements.md), [spec](winmm/spec.md) - `waveOut` delegation via WASAPI, `DLSSynth` MIDI Out, and CoreMIDI In (`R-WINMM-*`).
 - asio: [requirements](asio/requirements.md), [spec](asio/spec.md) - clean-room LGPL-2.1-or-later COM ASIO driver (`R-ASIO-*`).
+- dmusic: [requirements](dmusic/requirements.md), [spec](dmusic/spec.md) - DirectMusic 8 COM (`dmusic`, `dmime`, `dmloader`, `dmsynth`) offload (`R-DMUS-*`).
+- xact: [requirements](xact/requirements.md), [spec](xact/spec.md) - `xactengine2_0`–`3_7.dll` XWB/XSB/XGS cue engine over `MixerRt` (`R-XACT-*`).
+- sapi: [requirements](sapi/requirements.md), [spec](sapi/spec.md) - `sapi.dll` SAPI 5 TTS COM over non-RT macOS Speech Synthesis PCM (`R-SAPI-*`).
 - configuration: [requirements](configuration/requirements.md), [spec](configuration/spec.md) - `dxca.conf`, `DXCA_*` precedence, cold POD snapshot (`R-CFG-*`).
 - deploy: [requirements](deploy/requirements.md), [spec](deploy/spec.md) - Wine builtin/app-local staging, Rosetta & ARM64 Wine, `install_name` (`R-DEPLOY-*`).
 - tests: [requirements](tests/requirements.md), [spec](tests/spec.md) - deterministic offline PCM oracle, PBT/Ephyra, Wine conformance, wild runs (`R-TEST-*`).

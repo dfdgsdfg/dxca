@@ -28,7 +28,7 @@ dxca adapts `dxmt9`'s Wine PE/Unix bridge discipline to real-time audio:
 
 ## API Layering
 
-`specs/openal/`, `specs/dsound/`, `specs/wasapi/`, `specs/xaudio2/`, and `specs/winmm/` are peer PE frontend specs. All output/capture APIs lower into a single unified Unix audio IR (`Voice`, `Buffer`, `Bus`, `Effect`) owned by `specs/backend/` across the transport defined in `specs/bridge/`, while `midiOut` isolates onto macOS `DLSSynth`. Phase 1 implementation focuses first on `specs/openal/` (`openal32.dll`) plus the core bridge and `AUHAL` backend.
+`specs/openal/`, `specs/dsound/`, `specs/wasapi/`, `specs/xaudio2/`, `specs/winmm/`, `specs/asio/`, `specs/dmusic/`, `specs/xact/`, and `specs/sapi/` are peer PE frontend specs. All output/capture APIs lower into a single unified Unix audio IR (`Voice`, `Buffer`, `Bus`, `Effect`) owned by `specs/backend/` across the transport defined in `specs/bridge/`, while `midiOut`/DirectMusic MIDI isolates onto macOS `DLSSynth` and SAPI TTS renders speech PCM on a non-RT Unix worker feeding `MixerRt`.
 
 ## Checking TLA+ Specs
 
