@@ -50,4 +50,4 @@ flowchart LR
 | `R-WINMM-1.1`–`1.3` | Boundary verification that `dxca` builds no `winmm.dll`; `waveOut` `WOM_DONE`/`MMTIME` plays via Phase 3 WASAPI |
 | `R-WINMM-2.1`–`2.3` | Offline `DLSSynth` MIDI-to-PCM smoke test + `DXCA_SOUNDFONT_PATH` load test + `harness-midi-winmm-x86` |
 | `R-WINMM-3.1`–`3.2` | `dxca-coremidi-in-spec` (`CoreMidiInput` short/SysEx/fallback tests) + Wine `harness-midi-in-x86` |
-| `R-WINMM-4.1`–`4.2` | `dxca-coremidi-out-spec` (`encodeShortMsgBytes`, SysEx, reset, `CoreMIDI` destination tests) |
+| `R-WINMM-4.1`–`4.3` | `dxca-coremidi-out-spec` and `dxca-coremidi-in-spec` (`encodeShortMsgBytes`, SysEx, reset, `CoreMIDI` destinations, `"dxca Virtual Out"`/`"dxca Virtual In"` loopback) |

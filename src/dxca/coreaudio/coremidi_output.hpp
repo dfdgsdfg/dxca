@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <mutex>
+#include <vector>
 
 namespace dxca::coreaudio {
 
@@ -29,6 +30,9 @@ class CoreMidiOutput {
   uint32_t getNumDevices() const;
   bool getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) const;
 
+  void setVirtualPortEnabled(bool enabled);
+  MIDIEndpointRef virtualSourceEndpointForTest() const;
+
   bool open(uint32_t destIndex, uint32_t* outSlot = nullptr);
   bool openEndpointForTest(MIDIEndpointRef endpoint, uint32_t* outSlot = nullptr);
   void setPacketObserverForTest(PacketObserverFn fn, void* ctx);
@@ -43,15 +47,21 @@ class CoreMidiOutput {
  private:
   struct OutSlot {
     bool open = false;
+    bool isVirtualSource = false;
     MIDIEndpointRef endpoint = 0u;
   };
 
+  bool ensureClientLocked();
   bool ensurePortLocked();
-  bool sendBytesLocked(MIDIEndpointRef ep, const uint8_t* data, uint32_t byteCount);
+  void ensureVirtualSourceLocked();
+  std::vector<MIDIEndpointRef> collectRealDestsLocked() const;
+  bool sendBytesLocked(const OutSlot& slot, const uint8_t* data, uint32_t byteCount);
 
   mutable std::mutex mu_;
+  bool virtualPortEnabled_ = false;
   MIDIClientRef client_ = 0u;
   MIDIPortRef outputPort_ = 0u;
+  MIDIEndpointRef virtualSource_ = 0u;
   std::array<OutSlot, kMaxOutSlots> slots_{};
   PacketObserverFn observerFn_ = nullptr;
   void* observerCtx_ = nullptr;

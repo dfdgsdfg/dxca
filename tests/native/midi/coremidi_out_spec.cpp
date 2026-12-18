@@ -6,6 +6,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -99,6 +100,22 @@ void testDeviceEnumerationAndVirtualEndpoint() {
     }
     MIDIClientDispose(testClient);
   }
+
+  // Verify auto-created CoreMIDI virtual output source ("dxca Virtual Out") works end-to-end.
+  out.setVirtualPortEnabled(true);
+  if (out.virtualSourceEndpointForTest() != 0u) {
+    const uint32_t vCount = out.getNumDevices();
+    assert(vCount >= 1u);
+    char vName[128]{};
+    assert(out.getDeviceName(vCount - 1u, vName, sizeof(vName)));
+    assert(std::string_view(vName) == "dxca Virtual Out");
+    uint32_t vSlot = 0u;
+    assert(out.open(vCount - 1u, &vSlot));
+    assert(vSlot >= 1u);
+    assert(out.sendShortMsg(vSlot, 0x00643C90u));
+    out.close(vSlot);
+  }
+  out.setVirtualPortEnabled(false);
 }
 
 }  // namespace

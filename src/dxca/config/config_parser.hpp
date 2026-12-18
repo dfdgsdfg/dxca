@@ -255,6 +255,8 @@ inline void applyKeyValue(
     }
   } else if (key == "tts_voice" || key == "dxca_tts_voice") {
     copyStrBounded(out.ttsVoice, sizeof(out.ttsVoice), val);
+  } else if (key == "coremidi_virtual_ports" || key == "dxca_coremidi_virtual_ports") {
+    out.pod.coreMidiVirtualPorts = parseBool(out.pod.coreMidiVirtualPorts);
   }
 }
 
@@ -347,7 +349,7 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.soundFontAutoEnabled = 1u;
   out.pod.btPopGuardEnabled = 1u;
   out.pod.ttsBackend = DXCA_TTS_BACKEND_AVSPEECH;
-  out.pod.reserved0 = 0u;
+  out.pod.coreMidiVirtualPorts = 1u;
 
   std::string chosenFile;
   if (const char* explicitCfg = env.get("DXCA_CONFIG")) {
@@ -421,6 +423,7 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_BT_POP_GUARD",
       "DXCA_TTS_BACKEND",
       "DXCA_TTS_VOICE",
+      "DXCA_COREMIDI_VIRTUAL_PORTS",
   };
   for (const char* name : kEnvVars) {
     if (const char* raw = env.get(name)) {

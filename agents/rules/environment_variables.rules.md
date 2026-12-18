@@ -35,6 +35,7 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | `DXCA_MIDI_GAIN_DB` | `-48.0..12.0` | `0.0` | `specs/winmm/` | Gain trim in dB applied to `DLSSynth` MIDI output relative to game PCM (`midi_gain_db`). |
 | `DXCA_SOUNDFONT_AUTO` | `0` \| `1` | `1` | `specs/winmm/` | Auto-discover `.sf2`/`.dls` banks in `~/Library/Audio/Sounds/Banks` and `/Library/Audio/Sounds/Banks`. |
 | `DXCA_SOUNDFONT_PATH` | file path | built-in DLS | `specs/winmm/` | Optional DLS/SF2 soundbank path for `DLSSynth` MIDI output (overrides auto-discovery). |
+| `DXCA_COREMIDI_VIRTUAL_PORTS` | `0` \| `1` | `1` | `specs/winmm/` | Auto-create CoreMIDI `"dxca Virtual Out"` / `"dxca Virtual In"` endpoints for DAW & WebMIDI routing. |
 | `DXCA_TTS_BACKEND` | `avspeech` \| `say` \| `ipc` \| `tone` \| `auto` | `avspeech` | `specs/sapi/` | SAPI 5 speech synthesis backend (`avspeech` = `AVFAudio` `AVSpeechSynthesizer` with headless auto-fallback; `say` = `/usr/bin/say`; `ipc` = spec'd `AF_UNIX` external daemon; `tone` = offline PCM). |
 | `DXCA_TTS_VOICE` | voice name / ID | system default | `specs/sapi/` | Optional macOS voice name, identifier, or BCP-47 tag override for `sapi.dll`. |
 | `DXCA_TTS_IPC_SOCKET` | file path | `/tmp/dxca-tts.sock` | `specs/sapi/` | Spec'd `AF_UNIX` socket path for external neural/LLM TTS daemon when `DXCA_TTS_BACKEND=ipc`. |

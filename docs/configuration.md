@@ -108,6 +108,7 @@ DXCA_LOG_LEVEL=info DXCA_LOG_PATH=/tmp/dxca.log \
 | `midi_gain_db` / `DXCA_MIDI_GAIN_DB` | `-48.0..12.0` (dB) | `0.0` | Gain balance in dB applied to `DLSSynth` MIDI output relative to game PCM. |
 | `soundfont_auto` / `DXCA_SOUNDFONT_AUTO` | `0` / `1` | `1` | Auto-discovers `.sf2` / `.dls` banks in `~/Library/Audio/Sounds/Banks` then `/Library/Audio/Sounds/Banks` when no explicit path is set. |
 | `soundfont_path` / `DXCA_SOUNDFONT_PATH` | file path | auto / built-in DLS | Explicit `.sf2` or `.dls` soundbank path (overrides `soundfont_auto`). |
+| `coremidi_virtual_ports` / `DXCA_COREMIDI_VIRTUAL_PORTS` | `0` / `1` | `1` | Auto-exposes `"dxca Virtual Out"` and `"dxca Virtual In"` CoreMIDI endpoints for zero-config DAW and browser WebMIDI routing. |
 
 ## SAPI 5 Text-to-Speech (`sapi.dll`)
 

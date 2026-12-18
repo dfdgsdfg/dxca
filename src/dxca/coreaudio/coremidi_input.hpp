@@ -24,6 +24,9 @@ class CoreMidiInput {
   uint32_t getNumDevices() const;
   bool getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) const;
 
+  void setVirtualPortEnabled(bool enabled);
+  MIDIEndpointRef virtualDestEndpointForTest() const;
+
   bool open(uint32_t deviceIndex, bool virtualFallbackOnly = false);
   void close();
   bool isOpen() const;
@@ -38,6 +41,8 @@ class CoreMidiInput {
   void ingestPacketList(const MIDIPacketList* pktList);
 
  private:
+  void ensureVirtualDestLocked();
+  std::vector<MIDIEndpointRef> collectRealSourcesLocked() const;
   void teardownLocked();
   void pushEventLocked(const DxcaMidiInEvent& ev);
   uint32_t elapsedMsLocked() const noexcept;
@@ -47,6 +52,7 @@ class CoreMidiInput {
                                void* srcConnRefCon);
 
   mutable std::mutex mu_;
+  bool virtualPortEnabled_ = false;
   bool open_ = false;
   bool started_ = false;
   uint32_t openedIndex_ = 0u;
@@ -54,6 +60,7 @@ class CoreMidiInput {
   MIDIClientRef client_ = 0u;
   MIDIPortRef inputPort_ = 0u;
   MIDIEndpointRef connectedSource_ = 0u;
+  MIDIEndpointRef virtualDest_ = 0u;
   std::deque<DxcaMidiInEvent> queue_{};
   std::vector<uint8_t> sysExAccum_{};
   bool inSysEx_ = false;

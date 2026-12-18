@@ -199,6 +199,16 @@ bool testPrecedenceDiscoveryAndClamping() {
                "DXCA_TTS_BACKEND=auto maps to DXCA_TTS_BACKEND_AUTO")) {
     return false;
   }
+  if (!require(ttsAutoCfg.pod.coreMidiVirtualPorts == 1u,
+               "default coreMidiVirtualPorts is enabled (1)")) {
+    return false;
+  }
+  ttsEnv.vars["DXCA_COREMIDI_VIRTUAL_PORTS"] = "0";
+  ResolvedConfig midiVirtCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
+  if (!require(midiVirtCfg.pod.coreMidiVirtualPorts == 0u,
+               "DXCA_COREMIDI_VIRTUAL_PORTS=0 disables virtual MIDI ports")) {
+    return false;
+  }
 
   fs::remove_all(tempRoot, ec);
   return true;

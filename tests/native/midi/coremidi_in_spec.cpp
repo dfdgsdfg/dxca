@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <string_view>
+#include <thread>
 
 namespace {
 
@@ -83,11 +85,62 @@ void testCoreMidiPacketListParsing() {
   in.close();
 }
 
+void testVirtualDestLoopback() {
+  dxca::coreaudio::CoreMidiInput in;
+  in.setVirtualPortEnabled(true);
+  const MIDIEndpointRef vDest = in.virtualDestEndpointForTest();
+  if (vDest == 0u) {
+    in.setVirtualPortEnabled(false);
+    return;
+  }
+  const uint32_t count = in.getNumDevices();
+  assert(count >= 1u);
+  char name[128]{};
+  assert(in.getDeviceName(count - 1u, name, sizeof(name)));
+  assert(std::string_view(name) == "dxca Virtual In");
+  assert(in.open(count - 1u, false));
+  assert(in.start());
+
+  // Send a real CoreMIDI packet from an independent client to "dxca Virtual In".
+  MIDIClientRef txClient = 0u;
+  MIDIPortRef txPort = 0u;
+  if (MIDIClientCreate(CFSTR("dxca Spec Tx Client"), nullptr, nullptr, &txClient) == noErr &&
+      txClient != 0u &&
+      MIDIOutputPortCreate(txClient, CFSTR("dxca Spec Tx Port"), &txPort) == noErr &&
+      txPort != 0u) {
+    uint8_t storage[sizeof(MIDIPacketList) + 64]{};
+    auto* list = reinterpret_cast<MIDIPacketList*>(storage);
+    MIDIPacket* pkt = MIDIPacketListInit(list);
+    const uint8_t msg[3] = {0x90u, 0x3Eu, 0x70u};
+    pkt = MIDIPacketListAdd(list, sizeof(storage), pkt, 0u, sizeof(msg), msg);
+    if (pkt != nullptr && MIDISend(txPort, vDest, list) == noErr) {
+      DxcaMidiInEvent ev{};
+      bool received = false;
+      for (int attempt = 0; attempt < 40; ++attempt) {
+        if (in.pollEvent(&ev)) {
+          received = true;
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      }
+      assert(received && ev.isSysEx == 0u && ev.shortMsg == 0x00703E90u);
+    }
+    MIDIPortDispose(txPort);
+  }
+  if (txClient != 0u) {
+    MIDIClientDispose(txClient);
+  }
+
+  in.close();
+  in.setVirtualPortEnabled(false);
+}
+
 }  // namespace
 
 int main() {
   testCoreMidiVirtualFallbackAndFifo();
   testCoreMidiPacketListParsing();
+  testVirtualDestLoopback();
   std::printf("[coremidi-in-spec] PASS\n");
   return 0;
 }

@@ -359,7 +359,7 @@ typedef struct DxcaRuntimeConfig {
   uint32_t soundFontAutoEnabled;
   uint32_t btPopGuardEnabled;
   uint32_t ttsBackend;
-  uint32_t reserved0;
+  uint32_t coreMidiVirtualPorts;
 } DxcaRuntimeConfig;
 
 #ifdef __cplusplus

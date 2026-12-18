@@ -13,6 +13,8 @@ namespace dxca::coreaudio {
 namespace {
 
 constexpr size_t kMaxMidiInQueueEvents = 1024u;
+constexpr const char* kVirtualInName = "dxca Virtual In";
+constexpr const char* kVirtualOutName = "dxca Virtual Out";
 
 uint64_t monotonicNowNs() noexcept {
   return static_cast<uint64_t>(
@@ -47,63 +49,132 @@ bool queryEndpointNameUtf8(MIDIEndpointRef endpoint, char* outUtf8, uint32_t cap
   return ok != false && outUtf8[0] != '\0';
 }
 
+bool isSelfVirtualOutSource(MIDIEndpointRef endpoint) {
+  char name[128]{};
+  return queryEndpointNameUtf8(endpoint, name, sizeof(name)) && std::strcmp(name, kVirtualOutName) == 0;
+}
+
 }  // namespace
 
 CoreMidiInput::~CoreMidiInput() {
   close();
+  std::lock_guard<std::mutex> lock(mu_);
+  if (virtualDest_ != 0u) {
+    MIDIEndpointDispose(virtualDest_);
+    virtualDest_ = 0u;
+  }
+  if (client_ != 0u) {
+    MIDIClientDispose(client_);
+    client_ = 0u;
+  }
+}
+
+void CoreMidiInput::ensureVirtualDestLocked() {
+  if (!virtualPortEnabled_ || virtualDest_ != 0u) {
+    return;
+  }
+  if (client_ == 0u) {
+    if (MIDIClientCreate(CFSTR("dxca CoreMIDI Client"), nullptr, nullptr, &client_) != noErr ||
+        client_ == 0u) {
+      return;
+    }
+  }
+  if (MIDIDestinationCreate(client_, CFSTR("dxca Virtual In"), &CoreMidiInput::midiReadCallback,
+                            this, &virtualDest_) != noErr) {
+    virtualDest_ = 0u;
+  }
+}
+
+std::vector<MIDIEndpointRef> CoreMidiInput::collectRealSourcesLocked() const {
+  std::vector<MIDIEndpointRef> out;
+  const ItemCount count = MIDIGetNumberOfSources();
+  out.reserve(static_cast<size_t>(count));
+  for (ItemCount i = 0u; i < count; ++i) {
+    const MIDIEndpointRef ep = MIDIGetSource(i);
+    if (ep != 0u && !isSelfVirtualOutSource(ep)) {
+      out.push_back(ep);
+    }
+  }
+  return out;
+}
+
+void CoreMidiInput::setVirtualPortEnabled(bool enabled) {
+  std::lock_guard<std::mutex> lock(mu_);
+  virtualPortEnabled_ = enabled;
+  if (enabled) {
+    ensureVirtualDestLocked();
+  } else if (virtualDest_ != 0u) {
+    MIDIEndpointDispose(virtualDest_);
+    virtualDest_ = 0u;
+  }
+}
+
+MIDIEndpointRef CoreMidiInput::virtualDestEndpointForTest() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return virtualDest_;
 }
 
 uint32_t CoreMidiInput::getNumDevices() const {
-  const ItemCount count = MIDIGetNumberOfSources();
-  return count > 0u ? static_cast<uint32_t>(count) : 1u;
+  std::lock_guard<std::mutex> lock(mu_);
+  const uint32_t realCount = static_cast<uint32_t>(collectRealSourcesLocked().size());
+  if (virtualDest_ != 0u) {
+    return realCount + 1u;
+  }
+  return realCount > 0u ? realCount : 1u;
 }
 
 bool CoreMidiInput::getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) const {
   if (!outUtf8 || cap == 0u) {
     return false;
   }
-  const ItemCount realCount = MIDIGetNumberOfSources();
-  if (realCount == 0u) {
-    if (index != 0u) {
-      return false;
+  std::lock_guard<std::mutex> lock(mu_);
+  const auto realSources = collectRealSourcesLocked();
+  if (index < realSources.size()) {
+    if (!queryEndpointNameUtf8(realSources[index], outUtf8, cap)) {
+      std::snprintf(outUtf8, cap, "CoreMIDI Source %u", static_cast<unsigned>(index));
     }
+    return true;
+  }
+  if (virtualDest_ != 0u && index == realSources.size()) {
+    std::snprintf(outUtf8, cap, "%s", kVirtualInName);
+    return true;
+  }
+  if (realSources.empty() && index == 0u) {
     std::snprintf(outUtf8, cap, "dxca CoreMIDI In");
     return true;
   }
-  if (index >= static_cast<uint32_t>(realCount)) {
-    return false;
-  }
-  const MIDIEndpointRef ep = MIDIGetSource(static_cast<ItemCount>(index));
-  if (!queryEndpointNameUtf8(ep, outUtf8, cap)) {
-    std::snprintf(outUtf8, cap, "CoreMIDI Source %u", static_cast<unsigned>(index));
-  }
-  return true;
+  return false;
 }
 
 bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
   std::lock_guard<std::mutex> lock(mu_);
   teardownLocked();
 
-  const uint32_t numDevs = getNumDevices();
+  if (!virtualFallbackOnly) {
+    ensureVirtualDestLocked();
+  }
+  const auto realSources = collectRealSourcesLocked();
+  const uint32_t numDevs = (virtualDest_ != 0u)
+                               ? static_cast<uint32_t>(realSources.size() + 1u)
+                               : (realSources.empty() ? 1u : static_cast<uint32_t>(realSources.size()));
   if (deviceIndex >= numDevs) {
     return false;
   }
 
-  if (!virtualFallbackOnly) {
-    const ItemCount realCount = MIDIGetNumberOfSources();
-    CFStringRef clientName = CFSTR("dxca CoreMIDI Client");
-    if (MIDIClientCreate(clientName, nullptr, nullptr, &client_) == noErr && client_ != 0u) {
-      CFStringRef portName = CFSTR("dxca CoreMIDI Input");
-      if (MIDIInputPortCreate(client_, portName, &CoreMidiInput::midiReadCallback, this,
-                              &inputPort_) == noErr &&
-          inputPort_ != 0u) {
-        if (deviceIndex < static_cast<uint32_t>(realCount)) {
-          connectedSource_ = MIDIGetSource(static_cast<ItemCount>(deviceIndex));
-          if (connectedSource_ != 0u) {
-            if (MIDIPortConnectSource(inputPort_, connectedSource_, nullptr) != noErr) {
-              connectedSource_ = 0u;
-            }
-          }
+  const bool openVirtual =
+      !virtualFallbackOnly && virtualDest_ != 0u && deviceIndex == realSources.size();
+  if (!virtualFallbackOnly && !openVirtual) {
+    if (client_ == 0u) {
+      (void)MIDIClientCreate(CFSTR("dxca CoreMIDI Client"), nullptr, nullptr, &client_);
+    }
+    if (client_ != 0u &&
+        MIDIInputPortCreate(client_, CFSTR("dxca CoreMIDI Input"), &CoreMidiInput::midiReadCallback,
+                            this, &inputPort_) == noErr &&
+        inputPort_ != 0u && deviceIndex < realSources.size()) {
+      connectedSource_ = realSources[deviceIndex];
+      if (connectedSource_ != 0u) {
+        if (MIDIPortConnectSource(inputPort_, connectedSource_, nullptr) != noErr) {
+          connectedSource_ = 0u;
         }
       }
     }
@@ -294,7 +365,11 @@ void CoreMidiInput::teardownLocked() {
     (void)MIDIPortDispose(inputPort_);
     inputPort_ = 0u;
   }
-  if (client_ != 0u) {
+  if (!virtualPortEnabled_ && virtualDest_ != 0u) {
+    (void)MIDIEndpointDispose(virtualDest_);
+    virtualDest_ = 0u;
+  }
+  if (!virtualPortEnabled_ && client_ != 0u) {
     (void)MIDIClientDispose(client_);
     client_ = 0u;
   }

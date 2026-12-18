@@ -96,7 +96,32 @@ automatically through WinMM `midMessage` (`midiInGetNumDevs` / `midiInOpen` /
 `midiInStart`), delivering both short MIDI notes/CCs and multi-buffer `SysEx`
 (`MIDM_ADDBUFFER` / `MIM_LONGDATA`) to Windows DAWs, notation tools, and apps.
 
-## 5. DirectMusic 8 Games (`dmusic` / `dmime` / `dmloader`)
+## 5. Virtual MIDI Ports & WebMIDI (Chrome / Edge / Firefox)
+
+By default (`coremidi_virtual_ports = 1`), `dxca` automatically exposes two CoreMIDI virtual endpoints while MIDI is active — no manual macOS IAC Driver setup required:
+
+- **`dxca Virtual Out`:** Appears as the final WinMM `midiOut` port in Windows games/DAWs and broadcasts to CoreMIDI receivers (macOS DAWs or browser **WebMIDI** `requestMIDIAccess().inputs`).
+- **`dxca Virtual In`:** Appears as the final WinMM `midiIn` port inside Windows DAWs and receives notes/CCs/SysEx sent from external tools or browser **WebMIDI** (`requestMIDIAccess({ sysex: true }).outputs`).
+
+To disable these virtual endpoints (for example, if using only hardware USB-MIDI ports or IAC):
+
+```ini
+[default]
+coremidi_virtual_ports = 0
+```
+
+> [!TIP]
+> In Chromium browsers on macOS, WebMIDI reads CoreMIDI endpoints directly. Grant MIDI/SysEx permission in Site Settings when driving Munt/SoundFont web players or web MIDI controllers through `dxca Virtual Out` / `dxca Virtual In`.
+
+## 6. Apple Network MIDI (iPad / iOS RTP-MIDI)
+
+macOS integrates RFC 6295 **Network MIDI (RTP-MIDI)** natively into CoreMIDI:
+
+1. Open **Audio MIDI Setup → Window → Show MIDI Studio → Network**.
+2. Create or enable a **Session**, connect to your iPad/iPhone/remote Mac on the same Wi-Fi/LAN, and check its **Live Routings** as needed.
+3. The connected Network Session immediately appears in `dxca`'s `CoreMIDI` output and input port lists (`midi_synth = 0` routes Windows game MIDI `0` straight to your iPad synth over the network).
+
+## 7. DirectMusic 8 Games (`dmusic` / `dmime` / `dmloader`)
 
 For DirectX 8/9 titles using DirectMusic:
 

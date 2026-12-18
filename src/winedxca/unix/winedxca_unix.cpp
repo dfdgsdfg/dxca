@@ -305,10 +305,12 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       ok = true;
       break;
     case DXCA_MIDI_ACT_IN_GET_NUM_DEVS:
+      midiIn.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
       args->cmd.outValue = midiIn.getNumDevices();
       ok = true;
       break;
     case DXCA_MIDI_ACT_IN_GET_NAME: {
+      midiIn.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
       if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 512u) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
@@ -318,6 +320,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     }
     case DXCA_MIDI_ACT_IN_OPEN:
+      midiIn.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
       ok = midiIn.open(args->cmd.shortMsg, false);
       break;
     case DXCA_MIDI_ACT_IN_CLOSE:
@@ -356,10 +359,12 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     }
     case DXCA_MIDI_ACT_OUT_GET_NUM_DEVS:
+      midiOut.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
       args->cmd.outValue = midiOut.getNumDevices();
       ok = true;
       break;
     case DXCA_MIDI_ACT_OUT_GET_NAME: {
+      midiOut.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
       if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 512u) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
@@ -369,6 +374,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     }
     case DXCA_MIDI_ACT_OUT_OPEN: {
+      midiOut.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
       uint32_t slot = 0u;
       ok = midiOut.open(args->cmd.shortMsg, &slot);
       if (ok) {

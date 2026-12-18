@@ -730,6 +730,12 @@ int32_t winedxca_midi_command(uint32_t action,
       args.cmd.peDataAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.soundFontPath));
       args.cmd.dataBytes = static_cast<uint32_t>(std::strlen(gState.soundFontPath));
     }
+  } else if (action == DXCA_MIDI_ACT_IN_GET_NUM_DEVS || action == DXCA_MIDI_ACT_IN_GET_NAME ||
+             action == DXCA_MIDI_ACT_IN_OPEN || action == DXCA_MIDI_ACT_OUT_GET_NUM_DEVS ||
+             action == DXCA_MIDI_ACT_OUT_GET_NAME || action == DXCA_MIDI_ACT_OUT_OPEN) {
+    if (gState.config.coreMidiVirtualPorts != 0u) {
+      args.cmd.flags |= 0x2u;
+    }
   }
   args.cmd.outValue = 0u;
   const NTSTATUS status = callUnix(DXCA_OP_MIDI_COMMAND, &args);
