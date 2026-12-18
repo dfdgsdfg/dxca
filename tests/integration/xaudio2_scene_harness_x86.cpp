@@ -30,7 +30,13 @@ constexpr GUID kClsidFXEcho27 = {
     0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x03}};
 constexpr GUID kClsidFXLimiter27 = {
     0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x01}};
+constexpr GUID kClsidAudioReverb29 = {
+    0x6a93130e, 0xcb4e, 0x4ce1, {0xa9, 0xcf, 0xe7, 0x58, 0x80, 0x0b, 0xb1, 0x79}};
+constexpr GUID kClsidAudioVolumeMeter27 = {
+    0xcac1105f, 0x619b, 0x4d04, {0x83, 0x1a, 0x44, 0xe1, 0xcb, 0xf1, 0x2d, 0x57}};
 
+constexpr GUID kIidIXAudio2_27 = {
+    0x8bcf1f58, 0x9fe7, 0x4583, {0x8a, 0xc6, 0xe2, 0xad, 0xc4, 0x65, 0xc8, 0xbb}};
 constexpr GUID kIidIXAPO = {
     0xa410b984, 0x9839, 0x4819, {0xa0, 0xbe, 0x28, 0x56, 0xae, 0x6b, 0x3a, 0xdb}};
 constexpr GUID kIidIXAPO27 = {
@@ -233,6 +239,84 @@ using FnX3dCalcStd = void(WINAPI*)(const X3DAUDIO_HANDLE,
                                    UINT32,
                                    X3DAUDIO_DSP_SETTINGS*);
 
+using FnCreateAudioXapo = HRESULT(WINAPI*)(IUnknown**);
+using FnGetClassObject = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+
+// Clean 17-slot IXAudio2Voice (XAudio2 2.0..2.3, without 2.4+ Set/GetOutputFilterParameters).
+struct IXAudio2Voice20Com {
+  virtual void STDMETHODCALLTYPE GetVoiceDetails(void* pVoiceDetails) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputVoices(const void* pSendList) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEffectChain(const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 EffectIndex, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 EffectIndex, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetEffectState(UINT32 EffectIndex, BOOL* pEnabled) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEffectParameters(
+      UINT32 EffectIndex, const void* pParameters, UINT32 ParametersByteSize, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetEffectParameters(
+      UINT32 EffectIndex, void* pParameters, UINT32 ParametersByteSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetFilterParameters(const void* pParameters, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetFilterParameters(void* pParameters) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVolume(float Volume, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetVolume(float* pVolume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetChannelVolumes(
+      UINT32 Channels, const float* pVolumes, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetChannelVolumes(UINT32 Channels, float* pVolumes) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputMatrix(
+      IXAudio2Voice20Com* pDestinationVoice, UINT32 SourceChannels, UINT32 DestinationChannels,
+      const float* pLevelMatrix, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetOutputMatrix(
+      IXAudio2Voice20Com* pDestinationVoice, UINT32 SourceChannels, UINT32 DestinationChannels,
+      float* pLevelMatrix) = 0;
+  virtual void STDMETHODCALLTYPE DestroyVoice() = 0;
+};
+
+struct IXAudio2SourceVoice20Com : public IXAudio2Voice20Com {
+  virtual HRESULT STDMETHODCALLTYPE Start(UINT32 Flags, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(UINT32 Flags, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const void* pBuffer, const void* pBufferWMA) = 0;
+  virtual HRESULT STDMETHODCALLTYPE FlushSourceBuffers() = 0;
+  virtual HRESULT STDMETHODCALLTYPE Discontinuity() = 0;
+  virtual HRESULT STDMETHODCALLTYPE ExitLoop(UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetState(void* pVoiceState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetFrequencyRatio(float Ratio, UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetFrequencyRatio(float* pRatio) = 0;
+};
+
+struct IXAudio2_20Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetDeviceCount(UINT32* pCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDeviceDetails(UINT32 Index, void* pDeviceDetails) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Initialize(UINT32 Flags, UINT32 XAudio2Processor) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RegisterForCallbacks(void* pCallback) = 0;
+  virtual void STDMETHODCALLTYPE UnregisterForCallbacks(void* pCallback) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSourceVoice(
+      IXAudio2SourceVoice20Com** ppSourceVoice, const WAVEFORMATEX* pSourceFormat, UINT32 Flags,
+      float MaxFrequencyRatio, void* pCallback, const void* pSendList, const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSubmixVoice(
+      IXAudio2Voice20Com** ppSubmixVoice, UINT32 InputChannels, UINT32 InputSampleRate, UINT32 Flags,
+      UINT32 ProcessingStage, const void* pSendList, const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateMasteringVoice(
+      IXAudio2Voice20Com** ppMasteringVoice, UINT32 InputChannels, UINT32 InputSampleRate,
+      UINT32 Flags, UINT32 DeviceIndex, const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE StartEngine() = 0;
+  virtual void STDMETHODCALLTYPE StopEngine() = 0;
+  virtual HRESULT STDMETHODCALLTYPE CommitChanges(UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetPerformanceData(void* pPerfData) = 0;
+  virtual void STDMETHODCALLTYPE SetDebugConfiguration(const void* pDebugConfiguration, void* pReserved) = 0;
+};
+
+bool verifyXapoRegClsid(IUnknown* obj, const GUID& expected) {
+  IXAPO* xapo = nullptr;
+  if (!obj || FAILED(obj->QueryInterface(kIidIXAPO, reinterpret_cast<void**>(&xapo))) || !xapo) {
+    return false;
+  }
+  XAPO_REGISTRATION_PROPERTIES* props = nullptr;
+  const HRESULT hr = xapo->GetRegistrationProperties(&props);
+  const bool ok = SUCCEEDED(hr) && props != nullptr && IsEqualGUID(props->clsid, expected);
+  if (props) CoTaskMemFree(props);
+  xapo->Release();
+  return ok;
+}
+
 }  // namespace
 
 int main() {
@@ -273,6 +357,103 @@ int main() {
         return 1;
       }
       FreeLibrary(hm);
+    }
+
+    // Exercise xaudio2_0 and xaudio2_3 17/26-slot voices and versioned CLSIDs via DllGetClassObject.
+    {
+      const struct {
+        const char* dll;
+        GUID clsidEng;
+        GUID clsidDbg;
+        GUID clsidRev;
+        GUID clsidMeter;
+      } xa20Cases[] = {
+          {"xaudio2_0.dll",
+           {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xaau}},
+           {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xdbu}},
+           {0x6f6ea3a9u, 0x2cf5u, 0x41cfu, {0x91u, 0xc1u, 0x21u, 0x70u, 0xb1u, 0x54u, 0x00u, 0x63u}},
+           {0xc0c56f46u, 0x29b1u, 0x44e9u, {0x99u, 0x39u, 0xa3u, 0x2cu, 0xe8u, 0x68u, 0x67u, 0xe2u}}},
+          {"xaudio2_3.dll",
+           {0x4c5e637au, 0x16c7u, 0x4de3u, {0x9cu, 0x46u, 0x5eu, 0xd2u, 0x21u, 0x81u, 0x96u, 0x2du}},
+           {0xef0aa05du, 0x8075u, 0x4e5du, {0xbeu, 0xadu, 0x45u, 0xbeu, 0x0cu, 0x3cu, 0xcbu, 0xb3u}},
+           {0x9cab402cu, 0x1d37u, 0x44b4u, {0x88u, 0x6du, 0xfau, 0x4fu, 0x36u, 0x17u, 0x0au, 0x4cu}},
+           {0xe180344bu, 0xac83u, 0x4483u, {0x95u, 0x9eu, 0x18u, 0xa5u, 0xc5u, 0x6au, 0x5eu, 0x19u}}},
+      };
+      for (const auto& c : xa20Cases) {
+        HMODULE hm = LoadLibraryA(c.dll);
+        auto gco = hm ? reinterpret_cast<FnGetClassObject>(GetProcAddress(hm, "DllGetClassObject"))
+                      : nullptr;
+        IClassFactory* cfEng = nullptr;
+        IClassFactory* cfDbg = nullptr;
+        IClassFactory* cfRev = nullptr;
+        IClassFactory* cfMeter = nullptr;
+        IUnknown* revObj = nullptr;
+        IUnknown* meterObj = nullptr;
+        IXAudio2_20Com* engDbg = nullptr;
+        IXAudio2_20Com* eng = nullptr;
+        IXAudio2Voice20Com* mv = nullptr;
+        IXAudio2SourceVoice20Com* sv = nullptr;
+        WAVEFORMATEX pcmWfx{};
+        pcmWfx.wFormatTag = WAVE_FORMAT_PCM;
+        pcmWfx.nChannels = 1u;
+        pcmWfx.nSamplesPerSec = 48000u;
+        pcmWfx.wBitsPerSample = 16u;
+        pcmWfx.nBlockAlign = 2u;
+        pcmWfx.nAvgBytesPerSec = 96000u;
+        float mvVol = 0.0f;
+        float svVol = 0.0f;
+        float svFreq = 0.0f;
+        const bool ok20 =
+            gco != nullptr &&
+            SUCCEEDED(gco(c.clsidEng, IID_IClassFactory, reinterpret_cast<void**>(&cfEng))) &&
+            SUCCEEDED(gco(c.clsidDbg, IID_IClassFactory, reinterpret_cast<void**>(&cfDbg))) &&
+            SUCCEEDED(gco(c.clsidRev, IID_IClassFactory, reinterpret_cast<void**>(&cfRev))) &&
+            SUCCEEDED(gco(c.clsidMeter, IID_IClassFactory, reinterpret_cast<void**>(&cfMeter))) &&
+            SUCCEEDED(cfRev->CreateInstance(nullptr, IID_IUnknown, reinterpret_cast<void**>(&revObj))) &&
+            SUCCEEDED(cfMeter->CreateInstance(nullptr, IID_IUnknown, reinterpret_cast<void**>(&meterObj))) &&
+            verifyXapoRegClsid(revObj, c.clsidRev) && verifyXapoRegClsid(meterObj, c.clsidMeter) &&
+            SUCCEEDED(cfDbg->CreateInstance(nullptr, kIidIXAudio2_27, reinterpret_cast<void**>(&engDbg))) &&
+            engDbg != nullptr &&
+            SUCCEEDED(cfEng->CreateInstance(nullptr, kIidIXAudio2_27, reinterpret_cast<void**>(&eng))) &&
+            eng != nullptr && SUCCEEDED(eng->Initialize(0u, 1u)) &&
+            SUCCEEDED(eng->CreateMasteringVoice(&mv, 2u, 48000u, 0u, 0u, nullptr)) &&
+            SUCCEEDED(mv->SetVolume(0.75f, 0u)) &&
+            (mv->GetVolume(&mvVol), std::fabs(mvVol - 0.75f) < 0.01f) &&
+            SUCCEEDED(eng->CreateSourceVoice(&sv, &pcmWfx, 0u, 2.0f, nullptr, nullptr, nullptr)) &&
+            SUCCEEDED(sv->SetVolume(0.5f, 0u)) &&
+            (sv->GetVolume(&svVol), std::fabs(svVol - 0.5f) < 0.01f) &&
+            (sv->GetFrequencyRatio(&svFreq), std::fabs(svFreq - 1.0f) < 0.01f);
+        if (sv) sv->DestroyVoice();
+        if (mv) mv->DestroyVoice();
+        if (eng) eng->Release();
+        if (engDbg) engDbg->Release();
+        if (meterObj) meterObj->Release();
+        if (revObj) revObj->Release();
+        if (cfMeter) cfMeter->Release();
+        if (cfRev) cfRev->Release();
+        if (cfDbg) cfDbg->Release();
+        if (cfEng) cfEng->Release();
+        if (hm) FreeLibrary(hm);
+        if (!check(ok20, "xaudio2_0..2_3 17/26-slot voice ABI or versioned CLSID check failed")) {
+          return 1;
+        }
+      }
+
+      // Check xaudio2_9 CreateAudioReverb / CreateAudioVolumeMeter CLSIDs.
+      auto fnRev9 = reinterpret_cast<FnCreateAudioXapo>(GetProcAddress(mod9, "CreateAudioReverb"));
+      auto fnMeter9 =
+          reinterpret_cast<FnCreateAudioXapo>(GetProcAddress(mod9, "CreateAudioVolumeMeter"));
+      IUnknown* rev9 = nullptr;
+      IUnknown* meter9 = nullptr;
+      const bool ok29Clsid =
+          fnRev9 != nullptr && fnMeter9 != nullptr &&
+          SUCCEEDED(fnRev9(&rev9)) && verifyXapoRegClsid(rev9, kClsidAudioReverb29) &&
+          SUCCEEDED(fnMeter9(&meter9)) && verifyXapoRegClsid(meter9, kClsidAudioVolumeMeter27);
+      if (meter9) meter9->Release();
+      if (rev9) rev9->Release();
+      if (!check(ok29Clsid, "xaudio2_9 CreateAudioReverb / CreateAudioVolumeMeter CLSID check failed")) {
+        return 1;
+      }
     }
 
     for (int v = 0; v <= 5; ++v) {

@@ -187,6 +187,49 @@ struct IXact3EngineCom : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetGlobalVariable(uint16_t nIndex, float* nValue) = 0;
 };
 
+struct IXact20EngineCom : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetRendererCount(uint16_t* pnRendererCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetRendererDetails(uint16_t nRendererIndex,
+                                                       XactRendererDetails* pRendererDetails) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Initialize(const XactRuntimeParams* pParams) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ShutDown() = 0;
+  virtual HRESULT STDMETHODCALLTYPE DoWork() = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSoundBank(
+      const void* pvBuffer, DWORD dwSize, DWORD dwFlags, DWORD dwAllocAttributes,
+      IXact3SoundBankCom** ppSoundBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateInMemoryWaveBank(
+      const void* pvBuffer, DWORD dwSize, DWORD dwFlags, DWORD dwAllocAttributes,
+      IXact3WaveBankCom** ppWaveBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(
+      const void* pvParms, IXact3WaveBankCom** ppWaveBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RegisterNotification(
+      const XactNotificationDesc* pNotificationDesc) = 0;
+  virtual HRESULT STDMETHODCALLTYPE UnRegisterNotification(
+      const XactNotificationDesc* pNotificationDesc) = 0;
+  virtual uint16_t STDMETHODCALLTYPE GetCategory(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nCategory, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVolume(uint16_t nCategory, float nVolume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Pause(uint16_t nCategory, BOOL fPause) = 0;
+  virtual uint16_t STDMETHODCALLTYPE GetGlobalVariableIndex(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetGlobalVariable(uint16_t nIndex, float nValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetGlobalVariable(uint16_t nIndex, float* nValue) = 0;
+};
+
+constexpr GUID kClsidXact20 = {
+    0x0aa000aau, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}};
+constexpr GUID kIidIXact20Engine = {
+    0x0aa000a0u, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}};
+constexpr GUID kClsidXact27 = {
+    0xcd0d66ecu, 0x8057u, 0x43f5u, {0xacu, 0xbdu, 0x66u, 0xdfu, 0xb3u, 0x6fu, 0xd7u, 0x8cu}};
+constexpr GUID kIidIXact27Engine = {
+    0xc2f0af68u, 0x1f6du, 0x40edu, {0x96u, 0x4fu, 0x26u, 0x25u, 0x68u, 0x42u, 0xedu, 0xc4u}};
+constexpr GUID kClsidXact30 = {
+    0x3b80ee2au, 0xb0f5u, 0x4780u, {0x9eu, 0x30u, 0x90u, 0xcbu, 0x39u, 0x68u, 0x5bu, 0x03u}};
+constexpr GUID kIidIXact30Engine = {
+    0x9e33f661u, 0x2d07u, 0x43ecu, {0x97u, 0x04u, 0xbbu, 0xcbu, 0x71u, 0xa5u, 0x49u, 0x72u}};
+constexpr GUID kClsidXact35 = {
+    0x074b110fu, 0x7f58u, 0x4743u, {0xaeu, 0xa5u, 0x12u, 0xf1u, 0x5bu, 0x50u, 0x74u, 0xedu}};
+
 std::atomic<uint32_t> gWaveBankPrepNotifies{0u};
 std::atomic<uint32_t> gCueStopNotifies{0u};
 std::atomic<uint32_t> gCueDestroyNotifies{0u};
@@ -567,11 +610,95 @@ int main() {
   (void)cue1->Destroy();
   (void)cue0->Destroy();
   (void)engine->DoWork();
+
+  // Verify PrepareInMemoryWave@52 and PrepareStreamingWave@68 stdcall frames keep stack clean.
+  {
+    XactWaveBankEntryArg dummyEntry{};
+    XactStreamingParamsArg dummyStream{};
+    IXact3WaveCom* prepWave = nullptr;
+    (void)engine->PrepareInMemoryWave(0u, dummyEntry, nullptr, nullptr, 0u, 0u, &prepWave);
+    if (prepWave) {
+      (void)prepWave->Destroy();
+      prepWave = nullptr;
+    }
+    (void)engine->PrepareStreamingWave(0u, dummyEntry, dummyStream, 0u, nullptr, 0u, 0u, &prepWave);
+    if (prepWave) {
+      (void)prepWave->Destroy();
+    }
+    float checkDist = 0.0f;
+    if (!check(SUCCEEDED(engine->GetGlobalVariable(distVar, &checkDist)) &&
+                   std::fabs(checkDist - 50.0f) < 0.1f,
+               "PrepareInMemoryWave@52 / PrepareStreamingWave@68 corrupted stack")) {
+      sb->Destroy();
+      wb->Destroy();
+      engine->ShutDown();
+      engine->Release();
+      FreeLibrary(modXact);
+      CoUninitialize();
+      return 1;
+    }
+  }
+
   (void)sb->Destroy();
   (void)wb->Destroy();
   (void)engine->ShutDown();
   engine->Release();
   FreeLibrary(modXact);
+
+  // Check legacy XACT versions (2_0, 2_7, 3_0, 3_5) CLSIDs, IIDs, and Engine vtables via DllGetClassObject.
+  {
+    using GetClassObjFn = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+    const struct {
+      const char* dll;
+      GUID clsid;
+      GUID iid;
+      bool legacy20;
+    } cases[] = {
+        {"xactengine2_0.dll", kClsidXact20, kIidIXact20Engine, true},
+        {"xactengine2_7.dll", kClsidXact27, kIidIXact27Engine, false},
+        {"xactengine3_0.dll", kClsidXact30, kIidIXact30Engine, false},
+        {"xactengine3_5.dll", kClsidXact35, kIidIXact3Engine, false},
+    };
+    for (const auto& c : cases) {
+      HMODULE hm = LoadLibraryA(c.dll);
+      auto gco = hm ? reinterpret_cast<GetClassObjFn>(GetProcAddress(hm, "DllGetClassObject"))
+                    : nullptr;
+      IClassFactory* cf = nullptr;
+      if (!check(hm && gco && SUCCEEDED(gco(c.clsid, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
+                     cf != nullptr,
+                 "legacy xactengine DllGetClassObject failed")) {
+        if (cf) cf->Release();
+        if (hm) FreeLibrary(hm);
+        CoUninitialize();
+        return 1;
+      }
+      uint16_t rc = 0u;
+      XactRuntimeParams lrtp{};
+      lrtp.lookAheadTime = 250u;
+      bool ok = false;
+      if (c.legacy20) {
+        IXact20EngineCom* e20 = nullptr;
+        ok = SUCCEEDED(cf->CreateInstance(nullptr, c.iid, reinterpret_cast<void**>(&e20))) &&
+             e20 != nullptr && SUCCEEDED(e20->GetRendererCount(&rc)) && rc >= 1u &&
+             SUCCEEDED(e20->Initialize(&lrtp)) && SUCCEEDED(e20->DoWork()) &&
+             SUCCEEDED(e20->ShutDown());
+        if (e20) e20->Release();
+      } else {
+        IXact3EngineCom* e3 = nullptr;
+        ok = SUCCEEDED(cf->CreateInstance(nullptr, c.iid, reinterpret_cast<void**>(&e3))) &&
+             e3 != nullptr && SUCCEEDED(e3->GetRendererCount(&rc)) && rc >= 1u &&
+             SUCCEEDED(e3->Initialize(&lrtp)) && SUCCEEDED(e3->DoWork()) &&
+             SUCCEEDED(e3->ShutDown());
+        if (e3) e3->Release();
+      }
+      cf->Release();
+      FreeLibrary(hm);
+      if (!check(ok, "legacy xactengine vtable lifecycle failed")) {
+        CoUninitialize();
+        return 1;
+      }
+    }
+  }
   CoUninitialize();
 
   std::printf("[xact-harness] PASS waves=%u cues=%u stop_notifies=%u prep_notifies=%u\n",

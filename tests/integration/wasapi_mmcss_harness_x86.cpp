@@ -365,6 +365,31 @@ int main() {
              "CoCreateInstance(MMDeviceEnumerator) failed")) {
     return 1;
   }
+  if (isDxca) {
+    HMODULE hMm = GetModuleHandleA("mmdevapi.dll");
+    const struct {
+      WORD ord;
+      const char* name;
+    } mmExports[] = {
+        {17, "ActivateAudioInterfaceAsync"},
+        {18, "DllCanUnloadNow"},
+        {19, "DllGetClassObject"},
+        {20, "DllRegisterServer"},
+        {21, "DllUnregisterServer"},
+        {22, "DriverProc"},
+        {23, "auxMessage"},
+        {24, "midMessage"},
+        {25, "modMessage"},
+    };
+    for (const auto& ex : mmExports) {
+      FARPROC byName = hMm ? GetProcAddress(hMm, ex.name) : nullptr;
+      FARPROC byOrd = hMm ? GetProcAddress(hMm, MAKEINTRESOURCEA(ex.ord)) : nullptr;
+      if (!check(byName != nullptr && byOrd == byName,
+                 "mmdevapi.dll ordinal @17..@25 mismatch")) {
+        return 1;
+      }
+    }
+  }
   IMMDevice* renderDev = nullptr;
   if (!check(SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &renderDev)) &&
                  renderDev != nullptr,

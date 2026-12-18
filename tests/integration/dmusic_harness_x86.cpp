@@ -13,6 +13,8 @@
 
 namespace {
 
+constexpr GUID kClsidDirectMusic = {
+    0x636b9f10u, 0x0c7du, 0x11d1u, {0x95u, 0xb2u, 0x00u, 0x20u, 0xafu, 0xdcu, 0x74u, 0x21u}};
 constexpr GUID kClsidDirectMusicCollection = {
     0x480ff4b0u, 0x28b2u, 0x11d1u, {0xbeu, 0xf7u, 0x00u, 0xc0u, 0x4fu, 0xbfu, 0x8fu, 0xefu}};
 constexpr GUID kClsidDirectMusicLoader = {
@@ -22,14 +24,26 @@ constexpr GUID kClsidDirectMusicPerformance = {
 constexpr GUID kClsidDirectMusicSegment = {
     0xd2ac2882u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
+constexpr GUID kIidIDirectMusic = {
+    0x6536115au, 0x7b2du, 0x11d2u, {0xbau, 0x18u, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
+constexpr GUID kIidIDirectMusic2 = {
+    0x6fc2cae1u, 0xbc78u, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
+constexpr GUID kIidIDirectMusic8 = {
+    0x2d3629f7u, 0x813du, 0x4939u, {0x85u, 0x08u, 0xf0u, 0x5cu, 0x6bu, 0x75u, 0xfdu, 0x97u}};
 constexpr GUID kIidIDirectMusicLoader = {
     0x2ffaaca2u, 0x5dcau, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
 constexpr GUID kIidIDirectMusicLoader8 = {
     0x19e7c08cu, 0x0a44u, 0x4e6au, {0xa1u, 0x16u, 0x59u, 0x5au, 0x7cu, 0xd5u, 0xdeu, 0x8cu}};
+constexpr GUID kIidIDirectMusicSegment2 = {
+    0xd38894d1u, 0xc052u, 0x11d2u, {0x87u, 0x2fu, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kIidIDirectMusicSegment8 = {
     0xc6784488u, 0x41a3u, 0x418fu, {0xaau, 0x15u, 0xb3u, 0x50u, 0x93u, 0xbau, 0x42u, 0xd4u}};
+constexpr GUID kIidIDirectMusicSegmentState = {
+    0xa3afdcc7u, 0xd3eeu, 0x11d1u, {0xbcu, 0x8du, 0x00u, 0xa0u, 0xc9u, 0x22u, 0xe6u, 0xebu}};
 constexpr GUID kIidIDirectMusicSegmentState8 = {
     0xa50e4730u, 0x0ae4u, 0x48a7u, {0x98u, 0x39u, 0xbcu, 0x04u, 0xbfu, 0xe0u, 0x77u, 0x72u}};
+constexpr GUID kIidIDirectMusicPerformance2 = {
+    0x6fc2cae0u, 0xbc78u, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
 constexpr GUID kIidIDirectMusicPerformance8 = {
     0x679c4137u, 0xc62eu, 0x4147u, {0xb2u, 0xb4u, 0x9du, 0x56u, 0x9au, 0xcbu, 0x25u, 0x4cu}};
 constexpr GUID kIidIDirectMusicAudioPath = {
@@ -42,6 +56,7 @@ constexpr GUID kGuidPerfMasterTempo = {
 constexpr GUID kGuidPerfMasterVolume = {
     0xd2ac28b1u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
+constexpr DWORD kDmusObjFilename = 1u << 4;
 constexpr DWORD kDmusObjMemory = 1u << 10;
 
 struct DmusObjectDesc {
@@ -370,8 +385,16 @@ int main() {
     return 1;
   }
 
-  // Verify corrected IIDs and @36 DownloadInstrument stack balance.
+  // Verify corrected IIDs (including legacy DX6/DX7 IIDs) and @36 DownloadInstrument stack balance.
   {
+    using GetClassObjFn = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+    auto fnDmusGco =
+        reinterpret_cast<GetClassObjFn>(GetProcAddress(modDmusic, "DllGetClassObject"));
+    IClassFactory* dmCf = nullptr;
+    IUnknown* dm8 = nullptr;
+    IUnknown* dm1 = nullptr;
+    IUnknown* dm2 = nullptr;
+    IUnknown* perf2 = nullptr;
     IUnknown* legacyLoader = nullptr;
     IDirectMusicAudioPath8Com* defPath = nullptr;
     IUnknown* pathByIid = nullptr;
@@ -380,6 +403,20 @@ int main() {
     DWORD grpOut = 0u;
     DWORD mchOut = 0u;
     const bool abiOk =
+        fnDmusGco != nullptr &&
+        SUCCEEDED(fnDmusGco(kClsidDirectMusic, IID_IClassFactory,
+                            reinterpret_cast<void**>(&dmCf))) &&
+        dmCf != nullptr &&
+        SUCCEEDED(dmCf->CreateInstance(nullptr, kIidIDirectMusic8,
+                                       reinterpret_cast<void**>(&dm8))) &&
+        dm8 != nullptr &&
+        SUCCEEDED(dm8->QueryInterface(kIidIDirectMusic, reinterpret_cast<void**>(&dm1))) &&
+        dm1 != nullptr &&
+        SUCCEEDED(dm8->QueryInterface(kIidIDirectMusic2, reinterpret_cast<void**>(&dm2))) &&
+        dm2 != nullptr &&
+        SUCCEEDED(perf->QueryInterface(kIidIDirectMusicPerformance2,
+                                       reinterpret_cast<void**>(&perf2))) &&
+        perf2 != nullptr &&
         SUCCEEDED(loader->QueryInterface(kIidIDirectMusicLoader,
                                          reinterpret_cast<void**>(&legacyLoader))) &&
         legacyLoader != nullptr &&
@@ -392,6 +429,11 @@ int main() {
     if (pathByIid) pathByIid->Release();
     if (defPath) defPath->Release();
     if (legacyLoader) legacyLoader->Release();
+    if (perf2) perf2->Release();
+    if (dm2) dm2->Release();
+    if (dm1) dm1->Release();
+    if (dm8) dm8->Release();
+    if (dmCf) dmCf->Release();
     if (!check(abiOk, "DirectMusic IID / DownloadInstrument@36 ABI check failed")) {
       perf->CloseDown();
       perf->Release();
@@ -456,12 +498,23 @@ int main() {
   }
   Sleep(650u);
   {
+    IUnknown* seg2 = nullptr;
+    IUnknown* st1 = nullptr;
     IUnknown* stByIid = nullptr;
-    const bool stOk = SUCCEEDED(waveState->QueryInterface(
-                          kIidIDirectMusicSegmentState8, reinterpret_cast<void**>(&stByIid))) &&
-                      stByIid != nullptr;
+    const bool stOk =
+        SUCCEEDED(waveSeg->QueryInterface(kIidIDirectMusicSegment2,
+                                          reinterpret_cast<void**>(&seg2))) &&
+        seg2 != nullptr &&
+        SUCCEEDED(waveState->QueryInterface(kIidIDirectMusicSegmentState,
+                                            reinterpret_cast<void**>(&st1))) &&
+        st1 != nullptr &&
+        SUCCEEDED(waveState->QueryInterface(kIidIDirectMusicSegmentState8,
+                                            reinterpret_cast<void**>(&stByIid))) &&
+        stByIid != nullptr;
     if (stByIid) stByIid->Release();
-    if (!check(stOk, "QueryInterface(IID_IDirectMusicSegmentState8) failed")) {
+    if (st1) st1->Release();
+    if (seg2) seg2->Release();
+    if (!check(stOk, "QueryInterface(Segment2/SegmentState/SegmentState8) failed")) {
       waveState->Release();
       waveSeg->Release();
       perf->CloseDown();
@@ -544,6 +597,63 @@ int main() {
     return 1;
   }
   dmsgSeg->Release();
+
+  // Test 3b: File-based loading via DMUS_OBJ_FILENAME (0x10) and LoadObjectFromFile.
+  {
+    wchar_t tmpPath[MAX_PATH]{};
+    const DWORD nChars = GetTempPathW(MAX_PATH, tmpPath);
+    if (!check(nChars > 0u && nChars + 24u < MAX_PATH, "GetTempPathW failed")) {
+      perf->CloseDown();
+      perf->Release();
+      loader->Release();
+      FreeLibrary(modSynth);
+      FreeLibrary(modDmusic);
+      FreeLibrary(modIme);
+      FreeLibrary(modLoader);
+      CoUninitialize();
+      return 1;
+    }
+    std::wcsncat(tmpPath, L"dxca_dmusic_test.sgt", MAX_PATH - nChars - 1u);
+    HANDLE hTmp = CreateFileW(tmpPath, GENERIC_WRITE, 0u, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD written = 0u;
+    const BOOL wrote = (hTmp != INVALID_HANDLE_VALUE) &&
+                       WriteFile(hTmp, dmsgBytes.data(), static_cast<DWORD>(dmsgBytes.size()),
+                                 &written, nullptr) &&
+                       written == dmsgBytes.size();
+    if (hTmp != INVALID_HANDLE_VALUE) CloseHandle(hTmp);
+    DmusObjectDesc fileDesc{};
+    fileDesc.dwSize = sizeof(fileDesc);
+    fileDesc.dwValidData = kDmusObjFilename;
+    fileDesc.guidClass = kClsidDirectMusicSegment;
+    std::wcsncpy(fileDesc.wszFileName, tmpPath, MAX_PATH - 1u);
+    IDirectMusicSegment8Com* fileSeg1 = nullptr;
+    IDirectMusicSegment8Com* fileSeg2 = nullptr;
+    int32_t fLen1 = 0;
+    int32_t fLen2 = 0;
+    const bool fileOk =
+        wrote &&
+        SUCCEEDED(loader->GetObject(&fileDesc, kIidIDirectMusicSegment8,
+                                    reinterpret_cast<void**>(&fileSeg1))) &&
+        fileSeg1 != nullptr && SUCCEEDED(fileSeg1->GetLength(&fLen1)) && fLen1 == 1536 &&
+        SUCCEEDED(loader->LoadObjectFromFile(kClsidDirectMusicSegment, kIidIDirectMusicSegment8,
+                                             tmpPath, reinterpret_cast<void**>(&fileSeg2))) &&
+        fileSeg2 != nullptr && SUCCEEDED(fileSeg2->GetLength(&fLen2)) && fLen2 == 1536;
+    if (fileSeg2) fileSeg2->Release();
+    if (fileSeg1) fileSeg1->Release();
+    DeleteFileW(tmpPath);
+    if (!check(fileOk, "DMUS_OBJ_FILENAME (0x10) / LoadObjectFromFile failed")) {
+      perf->CloseDown();
+      perf->Release();
+      loader->Release();
+      FreeLibrary(modSynth);
+      FreeLibrary(modDmusic);
+      FreeLibrary(modIme);
+      FreeLibrary(modLoader);
+      CoUninitialize();
+      return 1;
+    }
+  }
 
   std::vector<uint8_t> dlsBytes = {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'D', 'L', 'S', ' ',
                                    'c', 'o', 'l', 'h', 4,  0, 0, 0, 2,   0,   0,   0};
