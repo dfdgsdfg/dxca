@@ -70,9 +70,91 @@ struct PeBridgeState {
   std::atomic<uint64_t> cursorPolls{0u};
   std::atomic<uint64_t> ringStalls{0u};
   std::atomic<uint64_t> coalescedCount{0u};
+
+  HANDLE focusStopEvent = nullptr;
+  HANDLE focusThread = nullptr;
 };
 
 PeBridgeState gState{};
+
+using GetForegroundWindowFn = HWND(WINAPI*)(void);
+using GetWindowThreadProcessIdFn = DWORD(WINAPI*)(HWND, LPDWORD);
+
+uint32_t computeFocusAttenMilli(bool muteEnabled,
+                                 uint32_t bgVolumeMilli,
+                                 bool hasOwnedWindow,
+                                 bool isForeground) noexcept {
+  if (!muteEnabled || !hasOwnedWindow || isForeground) {
+    return 0u;
+  }
+  const uint32_t clampedBg = (bgVolumeMilli > 1000u) ? 1000u : bgVolumeMilli;
+  return 1000u - clampedBg;
+}
+
+DWORD WINAPI focusWatcherProc(LPVOID) {
+  HANDLE stopEv = gState.focusStopEvent;
+  DxcaSharedControlRingHeader* hdr = gState.ringHdr;
+  const uint32_t bgMilli = gState.config.bgVolumeMilli;
+  if (!stopEv || !hdr) {
+    return 0u;
+  }
+
+  const DWORD selfPid = GetCurrentProcessId();
+  bool hasOwnedWindow = false;
+  GetForegroundWindowFn getFg = nullptr;
+  GetWindowThreadProcessIdFn getWinPid = nullptr;
+
+  while (WaitForSingleObject(stopEv, 100u) == WAIT_TIMEOUT) {
+    if (!getFg || !getWinPid) {
+      if (HMODULE u32 = GetModuleHandleA("user32.dll")) {
+        getFg = reinterpret_cast<GetForegroundWindowFn>(
+            reinterpret_cast<void*>(GetProcAddress(u32, "GetForegroundWindow")));
+        getWinPid = reinterpret_cast<GetWindowThreadProcessIdFn>(
+            reinterpret_cast<void*>(GetProcAddress(u32, "GetWindowThreadProcessId")));
+      }
+    }
+    if (!getFg || !getWinPid) {
+      continue;
+    }
+    HWND fg = getFg();
+    DWORD fgPid = 0u;
+    if (fg) {
+      (void)getWinPid(fg, &fgPid);
+    }
+    const bool isFg = (fg != nullptr && fgPid == selfPid);
+    if (isFg) {
+      hasOwnedWindow = true;
+    }
+    const uint32_t atten = computeFocusAttenMilli(true, bgMilli, hasOwnedWindow, isFg);
+    __atomic_store_n(&hdr->focusAttenMilli, atten, __ATOMIC_RELEASE);
+  }
+  return 0u;
+}
+
+void stopFocusWatcherRelocking() {
+  HANDLE th = gState.focusThread;
+  HANDLE ev = gState.focusStopEvent;
+  gState.focusThread = nullptr;
+  gState.focusStopEvent = nullptr;
+  if (gState.ringHdr) {
+    __atomic_store_n(&gState.ringHdr->focusAttenMilli, 0u, __ATOMIC_RELEASE);
+  }
+  if (!th && !ev) {
+    return;
+  }
+  LeaveCriticalSection(&gState.cs);
+  if (ev) {
+    SetEvent(ev);
+  }
+  if (th) {
+    WaitForSingleObject(th, 1000u);
+    CloseHandle(th);
+  }
+  if (ev) {
+    CloseHandle(ev);
+  }
+  EnterCriticalSection(&gState.cs);
+}
 
 void bridgeLogLevel(uint32_t minLevel, const char* fmt, ...) {
   if (gState.configResolved && gState.config.logLevel < minLevel) {
@@ -345,6 +427,7 @@ void winedxca_pe_detach(void) {
     winedxca_report_metrics();
     EnterCriticalSection(&gState.cs);
   }
+  stopFocusWatcherRelocking();
   cleanupSessionResourcesLocked();
   gState.sessionRefCount = 0u;
   LeaveCriticalSection(&gState.cs);
@@ -434,6 +517,16 @@ int32_t winedxca_session_open(void) {
   gState.sessionHandle = args.outSession;
   gState.sessionOpen = true;
   gState.sessionRefCount = 1u;
+  if (gState.config.muteOnFocusLost != 0u) {
+    gState.focusStopEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
+    if (gState.focusStopEvent) {
+      gState.focusThread = CreateThread(nullptr, 0u, &focusWatcherProc, nullptr, 0u, nullptr);
+      if (!gState.focusThread) {
+        CloseHandle(gState.focusStopEvent);
+        gState.focusStopEvent = nullptr;
+      }
+    }
+  }
   LeaveCriticalSection(&gState.cs);
   return 1;
 }
@@ -452,6 +545,7 @@ void winedxca_session_close(void) {
       winedxca_report_metrics();
       EnterCriticalSection(&gState.cs);
     }
+    stopFocusWatcherRelocking();
     cleanupSessionResourcesLocked();
   }
   LeaveCriticalSection(&gState.cs);
@@ -628,6 +722,8 @@ int32_t winedxca_midi_command(uint32_t action,
   args.cmd.dataBytes = dataBytes;
   if (action == DXCA_MIDI_ACT_OPEN) {
     args.cmd.shortMsg = gState.config.midiSynthEnabled ? 1u : 2u;
+    args.cmd.gainCentiDb = gState.config.midiGainCentiDb;
+    args.cmd.flags = gState.config.soundFontAutoEnabled ? 1u : 0u;
     if (!data && gState.soundFontPath[0] != '\0') {
       args.cmd.peDataAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.soundFontPath));
       args.cmd.dataBytes = static_cast<uint32_t>(std::strlen(gState.soundFontPath));

@@ -1,5 +1,6 @@
 #include "dxca/dsp/mixer_rt.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 
@@ -1001,6 +1002,14 @@ void MixerRt::reset() noexcept {
   lastSampleRate_ = 48000u;
   dcEstL_ = 0.0f;
   dcEstR_ = 0.0f;
+  compEnv_ = 0.0f;
+  focusCurrentGain_ = 1.0f;
+  declickFramesTotal_ = 0u;
+  declickFramesRemaining_ = 0u;
+  nightModeEnabled_.store(0u, std::memory_order_release);
+  masterGainLinear_.store(1.0f, std::memory_order_release);
+  focusTargetGain_.store(1.0f, std::memory_order_release);
+  declickPendingFrames_.store(0u, std::memory_order_release);
 
   buildSincLut();
 
@@ -1975,15 +1984,63 @@ void MixerRt::renderBlock(float* outStereo,
     }
     const float stepDcL = (dcEstL_ - prevDcL) * invFrames;
     const float stepDcR = (dcEstR_ - prevDcR) * invFrames;
+    const uint32_t pendingFade = declickPendingFrames_.exchange(0u, std::memory_order_acq_rel);
+    if (pendingFade > 0u) {
+      declickFramesTotal_ = pendingFade;
+      declickFramesRemaining_ = pendingFade;
+    }
+    const bool nightOn = (nightModeEnabled_.load(std::memory_order_relaxed) != 0u);
+    const float userGain = masterGainLinear_.load(std::memory_order_relaxed);
+    const float focusTarget = focusTargetGain_.load(std::memory_order_relaxed);
+    const bool fastUnityPath = !nightOn && (userGain == 1.0f) && (focusTarget == 1.0f) &&
+                               (focusCurrentGain_ == 1.0f) && (declickFramesRemaining_ == 0u);
+
     float curDcL = prevDcL;
     float curDcR = prevDcR;
-    for (uint32_t i = 0u; i < chunkFrames; ++i) {
-      curDcL += stepDcL;
-      curDcR += stepDcR;
-      const float valL = dryChunk[i * 2u] * masterGain - curDcL;
-      const float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
-      dryChunk[i * 2u] = softClip(valL);
-      dryChunk[i * 2u + 1u] = softClip(valR);
+    if (fastUnityPath) {
+      for (uint32_t i = 0u; i < chunkFrames; ++i) {
+        curDcL += stepDcL;
+        curDcR += stepDcR;
+        const float valL = dryChunk[i * 2u] * masterGain - curDcL;
+        const float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
+        dryChunk[i * 2u] = softClip(valL);
+        dryChunk[i * 2u + 1u] = softClip(valR);
+      }
+    } else {
+      const float rampStep = 1.0f / std::max(1.0f, static_cast<float>(outputSampleRate) * 0.02f);
+      for (uint32_t i = 0u; i < chunkFrames; ++i) {
+        curDcL += stepDcL;
+        curDcR += stepDcR;
+        float valL = dryChunk[i * 2u] * masterGain - curDcL;
+        float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
+
+        if (nightOn) {
+          const float peak = std::max(std::fabs(valL), std::fabs(valR));
+          const float alpha = (peak > compEnv_) ? 0.01f : 0.0005f;
+          compEnv_ = flushDenormal(compEnv_ + alpha * (peak - compEnv_));
+          const float compGain =
+              (compEnv_ > 0.25f) ? ((0.25f + (compEnv_ - 0.25f) * 0.25f) / compEnv_) : 1.0f;
+          valL *= compGain * 1.45f;
+          valR *= compGain * 1.45f;
+        }
+
+        if (focusCurrentGain_ < focusTarget) {
+          focusCurrentGain_ = std::min(focusTarget, focusCurrentGain_ + rampStep);
+        } else if (focusCurrentGain_ > focusTarget) {
+          focusCurrentGain_ = std::max(focusTarget, focusCurrentGain_ - rampStep);
+        }
+
+        float fade = 1.0f;
+        if (declickFramesRemaining_ > 0u && declickFramesTotal_ > 0u) {
+          fade = 1.0f - static_cast<float>(declickFramesRemaining_) /
+                            static_cast<float>(declickFramesTotal_);
+          --declickFramesRemaining_;
+        }
+
+        const float totalOutGain = userGain * focusCurrentGain_ * fade;
+        dryChunk[i * 2u] = softClip(valL * totalOutGain);
+        dryChunk[i * 2u + 1u] = softClip(valR * totalOutGain);
+      }
     }
 
     frameOffset += chunkFrames;
@@ -2043,6 +2100,17 @@ void MixerRt::renderBlock(float* outStereo,
                           voice.buffersProcessed, voice.state, voice.lastLifecycleSeq, underruns);
     }
   }
+}
+
+void MixerRt::setMasterGainDb(float gainDb) noexcept {
+  const float clampedDb = std::isfinite(gainDb) ? std::clamp(gainDb, -48.0f, 12.0f) : 0.0f;
+  const float lin = std::pow(10.0f, clampedDb / 20.0f);
+  masterGainLinear_.store(std::clamp(lin, 0.0f, 4.0f), std::memory_order_release);
+}
+
+void MixerRt::setFocusGain(float gain) noexcept {
+  const float clamped = std::isfinite(gain) ? std::clamp(gain, 0.0f, 1.0f) : 1.0f;
+  focusTargetGain_.store(clamped, std::memory_order_release);
 }
 
 }  // namespace dxca::dsp

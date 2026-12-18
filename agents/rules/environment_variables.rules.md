@@ -16,13 +16,20 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | `DXCA_PERIOD_FRAMES` | `64..2048` | `256` | `specs/backend/` | Requested CoreAudio `AUHAL` IO buffer frame count. |
 | `DXCA_SAMPLE_RATE` | `0` (host) or `44100..192000` | `0` | `specs/backend/` | Mixer output sample rate (`0` = follow host device nominal rate). |
 | `DXCA_RESAMPLER` | `linear` \| `cubic` \| `sinc` | `cubic` | `specs/backend/` | Pitch/sample-rate interpolation filter quality. |
-| `DXCA_HRTF` | `0` \| `1` \| `auto` | `0` | `specs/backend/` | Enable headphone HRTF binaural spatialization (`TBD(Q-BACK-1)`). |
+| `DXCA_HRTF` | `0` \| `1` \| `auto` | `auto` | `specs/backend/` | Enable headphone HRTF binaural spatialization (`auto` enables on headphones/Bluetooth). |
+| `DXCA_BT_POP_GUARD` | `0` \| `1` | `1` | `specs/backend/` | Bluetooth safe period floor (>=512 frames) + 10ms de-click fade-in on start/hot-switch. |
+| `DXCA_NIGHT_MODE` | `0` \| `1` | `0` | `specs/backend/` | Enable Night Mode dynamic range compressor on final mix output (`night_mode` in `dxca.conf`). |
+| `DXCA_MASTER_GAIN_DB` | `-48.0..12.0` | `0.0` | `specs/backend/` | Master output trim in dB (`master_gain_db` in `dxca.conf`). |
+| `DXCA_MUTE_ON_FOCUS_LOST` | `0` \| `1` | `1` | `specs/bridge/` | Automatically attenuate/mute game audio when owned Win32 window loses focus. |
+| `DXCA_BG_VOLUME` | `0.0..1.0` | `0.0` | `specs/bridge/` | Linear gain multiplier applied when backgrounded (`0.0` = mute). |
 | `DXCA_MAX_VOICES` | `16..512` | `128` | `specs/backend/` | Hard voice slot cap in the unified DSP mixer. |
 | `DXCA_EAX` | `0` \| `1` | `1` | `specs/dsound/`, `specs/openal/` | Enable EAX 1.0–5.0 / `ALC_EXT_EFX` reverb processing. |
 | `DXCA_FORCE_STEREO` | `0` \| `1` | `0` | `specs/backend/` | Force stereo downmix output regardless of host multichannel layout. |
 | `DXCA_CAPTURE` | `off` \| `silence` \| `auto` | `silence` | `specs/backend/`, `specs/openal/`, `specs/dsound/` | Control capture input (`silence` returns valid zeroed frames without mic TCC prompt). |
 | `DXCA_MIDI_SYNTH` | `0` \| `1` | `1` | `specs/winmm/` | Enable isolated `kAudioUnitSubType_DLSSynth` MIDI synthesis (Phase 4). |
-| `DXCA_SOUNDFONT_PATH` | file path | built-in DLS | `specs/winmm/` | Optional DLS/SF2 soundbank path for `DLSSynth` MIDI output (Phase 4). |
+| `DXCA_MIDI_GAIN_DB` | `-48.0..12.0` | `0.0` | `specs/winmm/` | Gain trim in dB applied to `DLSSynth` MIDI output relative to game PCM (`midi_gain_db`). |
+| `DXCA_SOUNDFONT_AUTO` | `0` \| `1` | `1` | `specs/winmm/` | Auto-discover `.sf2`/`.dls` banks in `~/Library/Audio/Sounds/Banks` and `/Library/Audio/Sounds/Banks`. |
+| `DXCA_SOUNDFONT_PATH` | file path | built-in DLS | `specs/winmm/` | Optional DLS/SF2 soundbank path for `DLSSynth` MIDI output (overrides auto-discovery). |
 | `DXCA_LOG_LEVEL` | `none` \| `err` \| `warn` \| `info` \| `trace` | `err` | `specs/configuration/` | Cold diagnostic log verbosity (never logged on RT IOProc). |
 | `DXCA_LOG_PATH` | file path | stderr / disabled | `specs/configuration/` | Optional log sink path. |
 | `DXCA_METRICS` | `0` \| `1` | `0` | `specs/benchmarks/` | Enable lock-free atomic mixer/underrun/bridge counters. |

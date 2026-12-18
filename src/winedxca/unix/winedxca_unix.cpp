@@ -259,7 +259,15 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
-      ok = midi.isOpen() ? true : midi.open(false, sfPtr);
+      const float gainDb = static_cast<float>(args->cmd.gainCentiDb) * 0.01f;
+      const bool autoDiscover =
+          (args->cmd.shortMsg == 0u) ? true : ((args->cmd.flags & 1u) != 0u);
+      if (midi.isOpen()) {
+        midi.setGainDb(gainDb);
+        ok = true;
+      } else {
+        ok = midi.open(false, sfPtr, gainDb, autoDiscover);
+      }
       break;
     }
     case DXCA_MIDI_ACT_CLOSE:

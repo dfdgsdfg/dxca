@@ -26,7 +26,8 @@ class AuhalOutput {
              RenderCallbackFn callback,
              void* userData,
              DeviceChangeFn onDeviceChange = nullptr,
-             void* deviceChangeUserData = nullptr) noexcept;
+             void* deviceChangeUserData = nullptr,
+             bool btPopGuardEnabled = true) noexcept;
   void stop() noexcept;
 
   bool pollReconfigure() noexcept;
@@ -34,11 +35,25 @@ class AuhalOutput {
 
   uint32_t sampleRate() const noexcept { return sampleRate_.load(std::memory_order_acquire); }
   uint32_t periodFrames() const noexcept { return periodFrames_; }
+  uint32_t effectivePeriodFrames() const noexcept {
+    return effectivePeriodFrames_.load(std::memory_order_acquire);
+  }
+  bool isHeadphoneOutput() const noexcept {
+    return isHeadphoneOutput_.load(std::memory_order_acquire);
+  }
+  bool isBluetoothOutput() const noexcept {
+    return isBluetoothOutput_.load(std::memory_order_acquire);
+  }
   bool usingFallbackClock() const noexcept { return fallbackActive_.load(std::memory_order_acquire); }
   uint64_t reconfigureCount() const noexcept {
     return reconfigureCount_.load(std::memory_order_acquire);
   }
 
+  static void classifyOutputDevice(uint32_t transportType,
+                                   uint32_t dataSource,
+                                   const char* deviceNameUtf8,
+                                   bool* outIsHeadphone,
+                                   bool* outIsBluetooth) noexcept;
   static bool enumerateOutputDevice(uint32_t index, DxcaDeviceInfo* outInfo) noexcept;
 
   using CallbackBridge = AuhalCallbackBridge;
@@ -64,7 +79,11 @@ class AuhalOutput {
   uint32_t requestedSampleRate_ = 0u;
   std::atomic<uint32_t> sampleRate_{48000u};
   uint32_t periodFrames_ = 256u;
+  std::atomic<uint32_t> effectivePeriodFrames_{256u};
+  bool btPopGuardEnabled_ = true;
   bool forceFallbackClock_ = false;
+  std::atomic<bool> isHeadphoneOutput_{false};
+  std::atomic<bool> isBluetoothOutput_{false};
 
   void* audioUnit_ = nullptr;
   uint32_t activeDeviceId_ = 0u;

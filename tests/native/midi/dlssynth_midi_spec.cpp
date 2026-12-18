@@ -3,6 +3,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <vector>
 
 namespace {
@@ -83,6 +85,67 @@ int main() {
     return 1;
   }
   synth.close();
+
+  // Discover user vs system SoundFont directories (user takes precedence, alphabetical order).
+  {
+    namespace fs = std::filesystem;
+    const fs::path tmpRoot = fs::temp_directory_path() / "dxca_sf_discover_tmp";
+    std::error_code ec;
+    fs::remove_all(tmpRoot, ec);
+    const fs::path userBanks = tmpRoot / "user_banks";
+    const fs::path sysBanks = tmpRoot / "sys_banks";
+    fs::create_directories(userBanks, ec);
+    fs::create_directories(sysBanks, ec);
+    {
+      std::ofstream(sysBanks / "a_sys.sf2") << "dummy";
+    }
+    const std::string sysPicked = dxca::coreaudio::DlsSynthMidi::discoverDefaultSoundFont(
+        userBanks.c_str(), sysBanks.c_str());
+    if (!check(sysPicked == (sysBanks / "a_sys.sf2").string(),
+               "discoverDefaultSoundFont should fall back to system Banks dir")) {
+      return 1;
+    }
+    {
+      std::ofstream(userBanks / "z_user.dls") << "dummy";
+      std::ofstream(userBanks / "b_user.sf2") << "dummy";
+    }
+    const std::string userPicked = dxca::coreaudio::DlsSynthMidi::discoverDefaultSoundFont(
+        userBanks.c_str(), sysBanks.c_str());
+    if (!check(userPicked == (userBanks / "b_user.sf2").string(),
+               "discoverDefaultSoundFont should prefer user dir and sort alphabetically")) {
+      return 1;
+    }
+    fs::remove_all(tmpRoot, ec);
+  }
+
+  // Verify midi_gain_db attenuates DLSSynth offline rendered output.
+  {
+    dxca::coreaudio::DlsSynthMidi attenSynth;
+    if (!check(attenSynth.open(true, nullptr, -18.0f, false),
+               "DlsSynthMidi::open with -18 dB trim failed")) {
+      return 1;
+    }
+    if (!check(attenSynth.sendShortMsg(0x000000C0u) && attenSynth.sendShortMsg(0x007F3C90u) &&
+                   attenSynth.sendShortMsg(0x007F4090u) && attenSynth.sendShortMsg(0x007F4390u),
+               "attenSynth MIDI events failed")) {
+      return 1;
+    }
+    std::vector<float> attenPcm(4096u * 2u, 0.0f);
+    if (!check(attenSynth.renderOfflineFrames(attenPcm.data(), 4096u),
+               "attenSynth renderOfflineFrames failed")) {
+      return 1;
+    }
+    double aSq = 0.0;
+    for (float s : attenPcm) {
+      aSq += static_cast<double>(s) * s;
+    }
+    const double attenRms = std::sqrt(aSq / static_cast<double>(attenPcm.size()));
+    if (!check(attenRms > 1.0e-5 && attenRms < rms * 0.35,
+               "midi_gain_db=-18 dB should attenuate rendered MIDI RMS")) {
+      return 1;
+    }
+    attenSynth.close();
+  }
 
   std::printf("dxca-dlssynth-midi-spec passed (offline RMS=%.6f)\n", rms);
   return 0;

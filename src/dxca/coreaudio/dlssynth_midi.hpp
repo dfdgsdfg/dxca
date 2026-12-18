@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <mutex>
+#include <string>
 
 namespace dxca::coreaudio {
 
@@ -18,10 +19,19 @@ class DlsSynthMidi {
   DlsSynthMidi(const DlsSynthMidi&) = delete;
   DlsSynthMidi& operator=(const DlsSynthMidi&) = delete;
 
-  bool open(bool offlineGenericOutput = false, const char* soundFontPath = nullptr);
+  static std::string discoverDefaultSoundFont(const char* userBanksDirOverride = nullptr,
+                                              const char* systemBanksDirOverride = nullptr);
+
+  bool open(bool offlineGenericOutput = false,
+            const char* soundFontPath = nullptr,
+            float gainDb = 0.0f,
+            bool autoDiscoverSoundFont = true);
   void close();
 
   bool isOpen() const;
+  void setGainDb(float gainDb);
+  float gainDb() const;
+  std::string loadedSoundFontPath() const;
   bool sendShortMsg(uint32_t msg);
   bool sendSysEx(const uint8_t* data, uint32_t byteLength);
   bool reset();
@@ -40,6 +50,8 @@ class DlsSynthMidi {
   bool open_ = false;
   bool offline_ = false;
   uint32_t winmmVolume_ = 0xFFFFFFFFu;
+  float gainDb_ = 0.0f;
+  std::string loadedSoundFontPath_{};
   uint64_t sampleCursor_ = 0u;
 };
 

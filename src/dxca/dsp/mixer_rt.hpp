@@ -192,6 +192,29 @@ struct MixerRt {
   void setHrtfMode(uint32_t mode) noexcept { hrtfMode_.store(mode, std::memory_order_release); }
   uint32_t hrtfMode() const noexcept { return hrtfMode_.load(std::memory_order_acquire); }
 
+  void setNightMode(bool enabled) noexcept {
+    nightModeEnabled_.store(enabled ? 1u : 0u, std::memory_order_release);
+  }
+  bool nightMode() const noexcept {
+    return nightModeEnabled_.load(std::memory_order_acquire) != 0u;
+  }
+
+  void setMasterGainDb(float gainDb) noexcept;
+  float masterGainLinear() const noexcept {
+    return masterGainLinear_.load(std::memory_order_acquire);
+  }
+
+  void setFocusGain(float gain) noexcept;
+  float focusGain() const noexcept {
+    return focusTargetGain_.load(std::memory_order_acquire);
+  }
+
+  void triggerDeclickFadeIn(uint32_t frames) noexcept {
+    if (frames > 0u) {
+      declickPendingFrames_.store(frames, std::memory_order_release);
+    }
+  }
+
  private:
   struct ListenerState {
     float pos[3] = {0.0f, 0.0f, 0.0f};
@@ -294,6 +317,14 @@ struct MixerRt {
 
   float dcEstL_ = 0.0f;
   float dcEstR_ = 0.0f;
+  float compEnv_ = 0.0f;
+  float focusCurrentGain_ = 1.0f;
+  uint32_t declickFramesTotal_ = 0u;
+  uint32_t declickFramesRemaining_ = 0u;
+  std::atomic<uint32_t> nightModeEnabled_{0u};
+  std::atomic<float> masterGainLinear_{1.0f};
+  std::atomic<float> focusTargetGain_{1.0f};
+  std::atomic<uint32_t> declickPendingFrames_{0u};
 
   std::array<std::array<float, kSincTaps>, kSincPhases> sincLut_{};
   bool sincLutReady_ = false;

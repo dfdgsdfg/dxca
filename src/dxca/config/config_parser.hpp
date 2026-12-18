@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -125,6 +126,31 @@ inline void applyKeyValue(
     return static_cast<uint32_t>(parsed);
   };
 
+  auto parseScaledI32Clamped = [&](int32_t fallback,
+                                   double scale,
+                                   int32_t minVal,
+                                   int32_t maxVal) -> int32_t {
+    if (val.empty()) {
+      return fallback;
+    }
+    char* end = nullptr;
+    const double parsed = std::strtod(val.c_str(), &end);
+    if (end == val.c_str() || *end != '\0' || !std::isfinite(parsed)) {
+      out.warnings.push_back(std::string(origin) + ": invalid number '" + val + "' for " + key);
+      return fallback;
+    }
+    const double scaled = std::llround(parsed * scale);
+    if (scaled < static_cast<double>(minVal)) {
+      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min");
+      return minVal;
+    }
+    if (scaled > static_cast<double>(maxVal)) {
+      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max");
+      return maxVal;
+    }
+    return static_cast<int32_t>(scaled);
+  };
+
   if (key == "period_frames" || key == "dxca_period_frames") {
     out.pod.periodFrames = parseU32Clamped(out.pod.periodFrames, 64u, 2048u);
   } else if (key == "sample_rate" || key == "dxca_sample_rate") {
@@ -199,6 +225,21 @@ inline void applyKeyValue(
     copyStrBounded(out.tapWavPath, sizeof(out.tapWavPath), val);
   } else if (key == "trace_path" || key == "dxca_trace_path") {
     copyStrBounded(out.tracePath, sizeof(out.tracePath), val);
+  } else if (key == "night_mode" || key == "dxca_night_mode") {
+    out.pod.nightModeEnabled = parseBool(out.pod.nightModeEnabled);
+  } else if (key == "master_gain_db" || key == "dxca_master_gain_db") {
+    out.pod.masterGainCentiDb = parseScaledI32Clamped(out.pod.masterGainCentiDb, 100.0, -4800, 1200);
+  } else if (key == "mute_on_focus_lost" || key == "dxca_mute_on_focus_lost") {
+    out.pod.muteOnFocusLost = parseBool(out.pod.muteOnFocusLost);
+  } else if (key == "bg_volume" || key == "dxca_bg_volume") {
+    out.pod.bgVolumeMilli = static_cast<uint32_t>(
+        parseScaledI32Clamped(static_cast<int32_t>(out.pod.bgVolumeMilli), 1000.0, 0, 1000));
+  } else if (key == "midi_gain_db" || key == "dxca_midi_gain_db") {
+    out.pod.midiGainCentiDb = parseScaledI32Clamped(out.pod.midiGainCentiDb, 100.0, -4800, 1200);
+  } else if (key == "soundfont_auto" || key == "dxca_soundfont_auto") {
+    out.pod.soundFontAutoEnabled = parseBool(out.pod.soundFontAutoEnabled);
+  } else if (key == "bt_pop_guard" || key == "dxca_bt_pop_guard") {
+    out.pod.btPopGuardEnabled = parseBool(out.pod.btPopGuardEnabled);
   }
 }
 
@@ -274,7 +315,7 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.periodFrames = 256u;
   out.pod.sampleRate = 0u;
   out.pod.resamplerMode = DXCA_RESAMPLER_CUBIC;
-  out.pod.hrtfMode = 0u;
+  out.pod.hrtfMode = 2u;  // auto: on for headphones/Bluetooth, off for speakers
   out.pod.maxVoices = 128u;
   out.pod.eaxEnabled = 1u;
   out.pod.forceStereo = 0u;
@@ -283,6 +324,13 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.logLevel = 1u;  // err
   out.pod.metricsEnabled = 0u;
   out.pod.asyncSubmitEnabled = 1u;
+  out.pod.nightModeEnabled = 0u;
+  out.pod.masterGainCentiDb = 0;
+  out.pod.muteOnFocusLost = 1u;
+  out.pod.bgVolumeMilli = 0u;
+  out.pod.midiGainCentiDb = 0;
+  out.pod.soundFontAutoEnabled = 1u;
+  out.pod.btPopGuardEnabled = 1u;
 
   std::string chosenFile;
   if (const char* explicitCfg = env.get("DXCA_CONFIG")) {
@@ -347,6 +395,13 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_ASYNC_SUBMIT",
       "DXCA_TAP_WAV_PATH",
       "DXCA_TRACE_PATH",
+      "DXCA_NIGHT_MODE",
+      "DXCA_MASTER_GAIN_DB",
+      "DXCA_MUTE_ON_FOCUS_LOST",
+      "DXCA_BG_VOLUME",
+      "DXCA_MIDI_GAIN_DB",
+      "DXCA_SOUNDFONT_AUTO",
+      "DXCA_BT_POP_GUARD",
   };
   for (const char* name : kEnvVars) {
     if (const char* raw = env.get(name)) {

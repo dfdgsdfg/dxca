@@ -163,7 +163,9 @@ typedef struct DxcaSharedControlRingHeader {
   uint32_t doorbellState;
   uint32_t droppedPackets;
   uint64_t completedSyncSeq;
-  uint64_t reserved1[2];
+  uint32_t focusAttenMilli; /* 0 = unity (default), 1000 = muted */
+  uint32_t reserved1Lo;
+  uint64_t reserved1Hi;
 } DxcaSharedControlRingHeader;
 
 typedef struct DxcaControlPacketHeader {
@@ -342,7 +344,13 @@ typedef struct DxcaRuntimeConfig {
   uint32_t logLevel;
   uint32_t metricsEnabled;
   uint32_t asyncSubmitEnabled;
-  uint32_t reserved0;
+  uint32_t nightModeEnabled;
+  int32_t masterGainCentiDb;
+  uint32_t muteOnFocusLost;
+  uint32_t bgVolumeMilli;
+  int32_t midiGainCentiDb;
+  uint32_t soundFontAutoEnabled;
+  uint32_t btPopGuardEnabled;
 } DxcaRuntimeConfig;
 
 #ifdef __cplusplus

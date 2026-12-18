@@ -32,7 +32,7 @@ bool require(bool cond, const char* msg) {
   return true;
 }
 
-static_assert(sizeof(DxcaRuntimeConfig) == 56u, "DxcaRuntimeConfig POD size check");
+static_assert(sizeof(DxcaRuntimeConfig) == 80u, "DxcaRuntimeConfig POD size check");
 static_assert((sizeof(DxcaRuntimeConfig) % 8u) == 0u, "DxcaRuntimeConfig 8-byte aligned");
 
 bool testPrecedenceDiscoveryAndClamping() {
@@ -122,6 +122,41 @@ bool testPrecedenceDiscoveryAndClamping() {
     return false;
   }
   if (!require(missingCfg.warnings.size() >= 3u, "warnings recorded for missing DXCA_CONFIG, invalid bool, and clamp")) {
+    return false;
+  }
+  if (!require(missingCfg.pod.hrtfMode == 2u && missingCfg.pod.muteOnFocusLost == 1u &&
+                   missingCfg.pod.btPopGuardEnabled == 1u &&
+                   missingCfg.pod.soundFontAutoEnabled == 1u &&
+                   missingCfg.pod.nightModeEnabled == 0u && missingCfg.pod.bgVolumeMilli == 0u,
+               "default QoL knobs (hrtf=auto, mute_on_focus_lost=1, bt_pop_guard=1, soundfont_auto=1)")) {
+    return false;
+  }
+
+  // Test QoL INI + env knobs (night_mode, master_gain_db, mute_on_focus_lost, bg_volume, midi_gain_db, soundfont_auto, bt_pop_guard).
+  {
+    const fs::path qolConf = tempRoot / "app" / "dxca.conf";
+    std::ofstream qfs(qolConf);
+    qfs << "[default]\n"
+        << "night_mode = 1\n"
+        << "master_gain_db = -6.5\n"
+        << "mute_on_focus_lost = 0\n"
+        << "bg_volume = 0.25\n"
+        << "midi_gain_db = -3.0\n"
+        << "soundfont_auto = 0\n"
+        << "bt_pop_guard = 0\n";
+  }
+  MapEnvLookup qolEnv;
+  qolEnv.vars["DXCA_MASTER_GAIN_DB"] = "24.0";  // clamps to +12.0 dB (1200 cB)
+  qolEnv.vars["DXCA_MIDI_GAIN_DB"] = "-90.0";   // clamps to -48.0 dB (-4800 cB)
+  ResolvedConfig qolCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), qolEnv);
+  if (!require(qolCfg.pod.nightModeEnabled == 1u && qolCfg.pod.muteOnFocusLost == 0u &&
+                   qolCfg.pod.bgVolumeMilli == 250u && qolCfg.pod.soundFontAutoEnabled == 0u &&
+                   qolCfg.pod.btPopGuardEnabled == 0u,
+               "QoL conf knobs parsed cleanly")) {
+    return false;
+  }
+  if (!require(qolCfg.pod.masterGainCentiDb == 1200 && qolCfg.pod.midiGainCentiDb == -4800,
+               "QoL gain knobs clamp cleanly to [-48, +12] dB")) {
     return false;
   }
 

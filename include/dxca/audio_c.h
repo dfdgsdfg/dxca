@@ -101,6 +101,8 @@ typedef struct DxcaMidiCommandDesc {
   uint64_t peDataAddr;
   uint32_t dataBytes;
   uint32_t outValue;
+  int32_t gainCentiDb;
+  uint32_t flags;
 } DxcaMidiCommandDesc;
 
 enum DxcaThreadQosClass {

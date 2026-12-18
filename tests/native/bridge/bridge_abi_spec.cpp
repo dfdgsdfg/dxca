@@ -18,6 +18,7 @@ static_assert(sizeof(DxcaSharedControlRingHeader) == 64u);
 static_assert(offsetof(DxcaSharedControlRingHeader, writeOffset) == 16u);
 static_assert(offsetof(DxcaSharedControlRingHeader, readOffset) == 24u);
 static_assert(offsetof(DxcaSharedControlRingHeader, completedSyncSeq) == 40u);
+static_assert(offsetof(DxcaSharedControlRingHeader, focusAttenMilli) == 48u);
 
 static_assert(std::is_trivially_copyable_v<DxcaControlPacketHeader>);
 static_assert(std::is_standard_layout_v<DxcaControlPacketHeader>);
@@ -89,17 +90,17 @@ static_assert(offsetof(DxcaSharedCaptureRingHeader, readByteOffset) == 16u);
 
 static_assert(std::is_trivially_copyable_v<DxcaRuntimeConfig>);
 static_assert(std::is_standard_layout_v<DxcaRuntimeConfig>);
-static_assert(sizeof(DxcaRuntimeConfig) == 56u);
+static_assert(sizeof(DxcaRuntimeConfig) == 80u);
 
 static_assert(std::is_trivially_copyable_v<DxcaHandshakeInfo>);
 static_assert(sizeof(DxcaHandshakeInfo) == 24u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSessionCreateDesc>);
-static_assert(sizeof(DxcaSessionCreateDesc) == 360u);
-static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 56u);
-static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 64u);
-static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 72u);
-static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 80u);
+static_assert(sizeof(DxcaSessionCreateDesc) == 384u);
+static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 80u);
+static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 88u);
+static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 96u);
+static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 104u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSlabAllocDesc>);
 static_assert(sizeof(DxcaSlabAllocDesc) == 32u);
@@ -117,7 +118,7 @@ static_assert(sizeof(DxcaDeviceInfo) == 152u);
 
 static_assert(std::is_trivially_copyable_v<DxcaMidiCommandDesc>);
 static_assert(std::is_standard_layout_v<DxcaMidiCommandDesc>);
-static_assert(sizeof(DxcaMidiCommandDesc) == 24u);
+static_assert(sizeof(DxcaMidiCommandDesc) == 32u);
 
 static_assert(std::is_trivially_copyable_v<DxcaThreadQosDesc>);
 static_assert(std::is_standard_layout_v<DxcaThreadQosDesc>);

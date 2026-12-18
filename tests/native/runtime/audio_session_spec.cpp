@@ -541,5 +541,69 @@ int main() {
     lbSess->stepControlOnce();
   }
 
+  // 12. Headphone/Bluetooth device classification + focusAttenMilli volume attenuation check.
+  {
+    bool isHp = false;
+    bool isBt = false;
+    dxca::coreaudio::AuhalOutput::classifyOutputDevice(0x626C7565u /* 'blue' */, 0u, "AirPods Pro",
+                                                       &isHp, &isBt);
+    if (!check(isHp && isBt, "Bluetooth AirPods must classify as headphone + Bluetooth")) {
+      return 1;
+    }
+    dxca::coreaudio::AuhalOutput::classifyOutputDevice(0x626C746Eu /* 'bltn' */,
+                                                       0x6973706Bu /* 'ispk' */,
+                                                       "MacBook Pro Speakers", &isHp, &isBt);
+    if (!check(!isHp && !isBt, "Internal speakers must not classify as headphone or Bluetooth")) {
+      return 1;
+    }
+    dxca::coreaudio::AuhalOutput::classifyOutputDevice(0x626C746Eu, 0x6864706Eu /* 'hdpn' */,
+                                                       "External Headphones", &isHp, &isBt);
+    if (!check(isHp && !isBt, "Wired headphones must classify as headphone only")) {
+      return 1;
+    }
+
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+    __atomic_store_n(&hdr->focusAttenMilli, 1000u, __ATOMIC_RELEASE);
+
+    auto focusSess = dxca::runtime::AudioSession::createSteppable(
+        desc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), nullptr);
+    if (!check(focusSess != nullptr, "focusSess createSteppable failed")) {
+      return 1;
+    }
+    auto* tone = reinterpret_cast<int16_t*>(pcmPool.data());
+    std::fill_n(tone, 1024u, int16_t{16000});
+    uint32_t seq = 1u;
+    DxcaCmdBufferDataPayload bd{1u, DXCA_FMT_MONO16, 48000u, 0u, 2048u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DATA, 0u, seq++, &bd, sizeof(bd));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, seq++, nullptr, 0u);
+    DxcaCmdVoiceBufferPayload vb{1u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_BUFFER, 1u, seq++, &vb, sizeof(vb));
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.gain = 1.0f;
+    vp.pitch = 1.0f;
+    vp.looping = 1u;
+    vp.sourceRelative = 1u;
+    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
+                   DXCA_VPARAM_SOURCE_REL;
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_PARAMS, 1u, seq++, &vp, sizeof(vp));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, seq++, nullptr, 0u);
+    focusSess->stepControlOnce();
+
+    std::vector<float> mutedOut(1024u * 2u, 0.0f);
+    focusSess->stepRenderBlock(mutedOut.data(), 1024u, 48000u);
+    double sumAbs = 0.0;
+    for (uint32_t i = 960u; i < 1024u; ++i) {
+      sumAbs += std::fabs(mutedOut[i * 2u]);
+    }
+    if (!check(sumAbs < 1.0e-3,
+               "focusAttenMilli=1000 must smoothly attenuate render output to silence")) {
+      return 1;
+    }
+  }
+
   return 0;
 }

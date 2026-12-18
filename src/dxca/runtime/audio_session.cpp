@@ -111,7 +111,9 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
 
   mixer_ = std::make_unique<dsp::MixerRt>();
   mixer_->reset();
-  mixer_->setHrtfMode(desc.config.hrtfMode);
+  mixer_->setHrtfMode(desc.config.hrtfMode == 1u ? 1u : 0u);
+  mixer_->setNightMode(desc.config.nightModeEnabled != 0u);
+  mixer_->setMasterGainDb(static_cast<float>(desc.config.masterGainCentiDb) * 0.01f);
 
   // Apply initial runtime global model defaults from cold POD session config.
   {
@@ -203,6 +205,12 @@ void AudioSession::rtRenderTrampoline(void* userData,
   auto* self = static_cast<AudioSession*>(userData);
   if (!self) {
     return;
+  }
+  if (self->ringHdr_ && self->mixer_) {
+    const uint32_t atten =
+        __atomic_load_n(&self->ringHdr_->focusAttenMilli, __ATOMIC_ACQUIRE);
+    const uint32_t clampedAtten = (atten > 1000u) ? 1000u : atten;
+    self->mixer_->setFocusGain(1.0f - static_cast<float>(clampedAtten) * 0.001f);
   }
   coreaudio::rtRenderSessionStep(self->mixer_.get(), outStereo, frameCount, sampleRate,
                                  self->cursorTable_, self->cursorSlotCount_,
@@ -318,10 +326,18 @@ uint64_t AudioSession::droppedPacketCount() const noexcept {
 }
 
 void AudioSession::controlThreadLoop() {
-  const bool started =
-      auhal_.start(desc_.config.sampleRate, desc_.config.periodFrames, forceFallbackClock_,
-                   &AudioSession::rtRenderTrampoline, this, &AudioSession::onOutputDeviceChanged,
-                   this);
+  const bool started = auhal_.start(
+      desc_.config.sampleRate, desc_.config.periodFrames, forceFallbackClock_,
+      &AudioSession::rtRenderTrampoline, this, &AudioSession::onOutputDeviceChanged, this,
+      desc_.config.btPopGuardEnabled != 0u);
+  if (started && mixer_) {
+    if (desc_.config.hrtfMode == 2u) {
+      mixer_->setHrtfMode(auhal_.isHeadphoneOutput() ? 1u : 0u);
+    }
+    if (desc_.config.btPopGuardEnabled != 0u) {
+      mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
+    }
+  }
   {
     std::lock_guard<std::mutex> lock(initMu_);
     initOk_ = started;
@@ -334,7 +350,14 @@ void AudioSession::controlThreadLoop() {
   }
 
   while (!stopRequested_.load(std::memory_order_acquire)) {
-    (void)auhal_.pollReconfigure();
+    if (auhal_.pollReconfigure() && mixer_) {
+      if (desc_.config.hrtfMode == 2u) {
+        mixer_->setHrtfMode(auhal_.isHeadphoneOutput() ? 1u : 0u);
+      }
+      if (desc_.config.btPopGuardEnabled != 0u) {
+        mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
+      }
+    }
     drainControlRing();
     processPendingSyncUploads();
     reapRetiredSlabs();

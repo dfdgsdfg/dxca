@@ -5,6 +5,7 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +15,25 @@
 namespace dxca::coreaudio {
 
 namespace {
+
+bool containsIgnoreCase(const char* haystack, const char* needle) noexcept {
+  if (!haystack || !needle || *needle == '\0') {
+    return false;
+  }
+  const size_t nLen = std::strlen(needle);
+  for (const char* p = haystack; *p != '\0'; ++p) {
+    size_t i = 0u;
+    while (i < nLen && p[i] != '\0' &&
+           std::tolower(static_cast<unsigned char>(p[i])) ==
+               std::tolower(static_cast<unsigned char>(needle[i]))) {
+      ++i;
+    }
+    if (i == nLen) {
+      return true;
+    }
+  }
+  return false;
+}
 
 uint32_t clampPeriodFrames(uint32_t frames) noexcept {
   if (frames < 64u) {
@@ -137,6 +157,40 @@ void AuhalOutput::notifyPropertyChanged() noexcept {
 
 bool AuhalOutput::openHardwareUnit(uint32_t targetRate) noexcept {
   const AudioDeviceID defId = queryDefaultOutputDeviceId();
+  bool isHeadphone = false;
+  bool isBluetooth = false;
+  if (defId != kAudioObjectUnknown) {
+    UInt32 transport = 0u;
+    UInt32 tSize = sizeof(transport);
+    AudioObjectPropertyAddress transAddr{
+        kAudioDevicePropertyTransportType,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain,
+    };
+    if (AudioObjectGetPropertyData(defId, &transAddr, 0, nullptr, &tSize, &transport) != noErr) {
+      transport = 0u;
+    }
+
+    UInt32 dataSource = 0u;
+    UInt32 dsSize = sizeof(dataSource);
+    AudioObjectPropertyAddress dsAddr{
+        kAudioDevicePropertyDataSource,
+        kAudioObjectPropertyScopeOutput,
+        kAudioObjectPropertyElementMain,
+    };
+    if (AudioObjectGetPropertyData(defId, &dsAddr, 0, nullptr, &dsSize, &dataSource) != noErr) {
+      dataSource = 0u;
+    }
+
+    char devName[128] = {};
+    copyDeviceNameUtf8(defId, devName, sizeof(devName));
+    classifyOutputDevice(transport, dataSource, devName, &isHeadphone, &isBluetooth);
+  }
+  isHeadphoneOutput_.store(isHeadphone, std::memory_order_release);
+  isBluetoothOutput_.store(isBluetooth, std::memory_order_release);
+  const uint32_t effFrames =
+      (btPopGuardEnabled_ && isBluetooth) ? std::max<uint32_t>(periodFrames_, 512u) : periodFrames_;
+  effectivePeriodFrames_.store(effFrames, std::memory_order_release);
 
   auto trySubType = [&](OSType subType, AudioDeviceID bindDev) -> AudioUnit {
     AudioComponentDescription desc{};
@@ -175,7 +229,7 @@ bool AuhalOutput::openHardwareUnit(uint32_t targetRate) noexcept {
       AudioUnitSetProperty(unit, kAudioUnitProperty_MaximumFramesPerSlice, kAudioUnitScope_Global,
                            0, &maxFrames, sizeof(maxFrames));
 
-      UInt32 bufferFrames = periodFrames_;
+      UInt32 bufferFrames = effFrames;
       AudioUnitSetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0,
                            &bufferFrames, sizeof(bufferFrames));
 
@@ -326,7 +380,8 @@ bool AuhalOutput::start(uint32_t requestedSampleRate,
                         RenderCallbackFn callback,
                         void* userData,
                         DeviceChangeFn onDeviceChange,
-                        void* deviceChangeUserData) noexcept {
+                        void* deviceChangeUserData,
+                        bool btPopGuardEnabled) noexcept {
   if (started_.load(std::memory_order_acquire) || !callback) {
     return false;
   }
@@ -336,8 +391,12 @@ bool AuhalOutput::start(uint32_t requestedSampleRate,
   deviceChangeFn_ = onDeviceChange;
   deviceChangeUserData_ = deviceChangeUserData;
   forceFallbackClock_ = forceFallbackClock;
+  btPopGuardEnabled_ = btPopGuardEnabled;
   requestedSampleRate_ = requestedSampleRate;
   periodFrames_ = clampPeriodFrames(requestedPeriodFrames == 0u ? 256u : requestedPeriodFrames);
+  effectivePeriodFrames_.store(periodFrames_, std::memory_order_release);
+  isHeadphoneOutput_.store(false, std::memory_order_release);
+  isBluetoothOutput_.store(false, std::memory_order_release);
 
   uint32_t rate = 48000u;
   if (requestedSampleRate >= 44100u && requestedSampleRate <= 192000u) {
@@ -430,6 +489,39 @@ void AuhalOutput::fallbackThreadLoop() noexcept {
     } else {
       nextTick = now;
     }
+  }
+}
+
+void AuhalOutput::classifyOutputDevice(uint32_t transportType,
+                                       uint32_t dataSource,
+                                       const char* deviceNameUtf8,
+                                       bool* outIsHeadphone,
+                                       bool* outIsBluetooth) noexcept {
+  constexpr uint32_t kTransportBluetooth = 0x626C7565u;     // 'blue'
+  constexpr uint32_t kTransportBluetoothLe = 0x626C6561u;   // 'blea'
+  constexpr uint32_t kSourceHeadphones = 0x6864706Eu;       // 'hdpn'
+  constexpr uint32_t kSourceInternalSpeaker = 0x6973706Bu;  // 'ispk'
+
+  const bool isBt =
+      (transportType == kTransportBluetooth || transportType == kTransportBluetoothLe);
+  const bool nameHp =
+      containsIgnoreCase(deviceNameUtf8, "headphone") ||
+      containsIgnoreCase(deviceNameUtf8, "airpods") ||
+      containsIgnoreCase(deviceNameUtf8, "beats") ||
+      containsIgnoreCase(deviceNameUtf8, "headset") ||
+      containsIgnoreCase(deviceNameUtf8, "earbud") ||
+      containsIgnoreCase(deviceNameUtf8, "wh-1000") ||
+      containsIgnoreCase(deviceNameUtf8, "wf-1000");
+
+  bool isHp = isBt || (dataSource == kSourceHeadphones) || nameHp;
+  if (dataSource == kSourceInternalSpeaker && !isBt && !nameHp) {
+    isHp = false;
+  }
+  if (outIsHeadphone) {
+    *outIsHeadphone = isHp;
+  }
+  if (outIsBluetooth) {
+    *outIsBluetooth = isBt;
   }
 }
 

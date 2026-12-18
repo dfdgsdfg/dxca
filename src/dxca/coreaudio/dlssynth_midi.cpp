@@ -3,9 +3,12 @@
 #include <CoreFoundation/CoreFoundation.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <string>
 #include <vector>
 
 namespace dxca::coreaudio {
@@ -40,27 +43,85 @@ float winmmVolumeToDb(uint32_t winmmVolume) noexcept {
   return std::clamp(20.0f * std::log10(linear), -120.0f, 0.0f);
 }
 
-void tryLoadSoundBank(AudioUnit synthUnit, const char* explicitPath) noexcept {
-  const char* path = (explicitPath && *explicitPath) ? explicitPath : std::getenv("DXCA_SOUNDFONT_PATH");
-  if (!path || !*path) {
-    return;
+bool hasSoundBankExtension(const std::filesystem::path& p) {
+  std::string ext = p.extension().string();
+  for (char& ch : ext) {
+    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+  }
+  return ext == ".sf2" || ext == ".dls";
+}
+
+std::string findFirstSoundBankInDir(const std::string& dirPath) {
+  if (dirPath.empty()) {
+    return {};
+  }
+  std::error_code ec;
+  std::vector<std::string> candidates;
+  for (const auto& entry : std::filesystem::directory_iterator(dirPath, ec)) {
+    if (ec) {
+      break;
+    }
+    if (entry.is_regular_file(ec) && !ec && hasSoundBankExtension(entry.path())) {
+      candidates.push_back(entry.path().string());
+    }
+  }
+  if (candidates.empty()) {
+    return {};
+  }
+  std::sort(candidates.begin(), candidates.end());
+  return candidates.front();
+}
+
+std::string tryLoadSoundBank(AudioUnit synthUnit,
+                             const char* explicitPath,
+                             bool autoDiscoverSoundFont) noexcept {
+  std::string chosen;
+  if (explicitPath && *explicitPath) {
+    chosen = explicitPath;
+  } else if (const char* envPath = std::getenv("DXCA_SOUNDFONT_PATH"); envPath && *envPath) {
+    chosen = envPath;
+  } else if (autoDiscoverSoundFont) {
+    chosen = DlsSynthMidi::discoverDefaultSoundFont();
+  }
+  if (chosen.empty()) {
+    return {};
   }
   CFURLRef url = CFURLCreateFromFileSystemRepresentation(
-      kCFAllocatorDefault, reinterpret_cast<const UInt8*>(path),
-      static_cast<CFIndex>(std::strlen(path)), false);
+      kCFAllocatorDefault, reinterpret_cast<const UInt8*>(chosen.c_str()),
+      static_cast<CFIndex>(chosen.size()), false);
   if (!url) {
-    return;
+    return {};
   }
-  (void)AudioUnitSetProperty(synthUnit, kMusicDeviceProperty_SoundBankURL, kAudioUnitScope_Global,
-                             0, &url, sizeof(url));
+  const OSStatus st = AudioUnitSetProperty(synthUnit, kMusicDeviceProperty_SoundBankURL,
+                                           kAudioUnitScope_Global, 0, &url, sizeof(url));
   CFRelease(url);
+  return (st == noErr) ? chosen : std::string{};
 }
 
 }  // namespace
 
+std::string DlsSynthMidi::discoverDefaultSoundFont(const char* userBanksDirOverride,
+                                                   const char* systemBanksDirOverride) {
+  std::string userDir;
+  if (userBanksDirOverride) {
+    userDir = userBanksDirOverride;
+  } else if (const char* home = std::getenv("HOME"); home && *home) {
+    userDir = std::string(home) + "/Library/Audio/Sounds/Banks";
+  }
+  if (std::string found = findFirstSoundBankInDir(userDir); !found.empty()) {
+    return found;
+  }
+  const std::string sysDir =
+      systemBanksDirOverride ? std::string(systemBanksDirOverride) : "/Library/Audio/Sounds/Banks";
+  return findFirstSoundBankInDir(sysDir);
+}
+
 DlsSynthMidi::~DlsSynthMidi() { close(); }
 
-bool DlsSynthMidi::open(bool offlineGenericOutput, const char* soundFontPath) {
+bool DlsSynthMidi::open(bool offlineGenericOutput,
+                        const char* soundFontPath,
+                        float gainDb,
+                        bool autoDiscoverSoundFont) {
   std::lock_guard<std::mutex> lock(mu_);
   teardownLocked();
 
@@ -113,7 +174,8 @@ bool DlsSynthMidi::open(bool offlineGenericOutput, const char* soundFontPath) {
                                &asbd, sizeof(asbd));
   }
 
-  tryLoadSoundBank(synthUnit, soundFontPath);
+  const std::string loadedSf =
+      tryLoadSoundBank(synthUnit, soundFontPath, autoDiscoverSoundFont);
 
   if (AUGraphInitialize(graph) != noErr) {
     AUGraphClose(graph);
@@ -136,6 +198,8 @@ bool DlsSynthMidi::open(bool offlineGenericOutput, const char* soundFontPath) {
   outputUnit_ = outUnit;
   offline_ = offlineGenericOutput;
   open_ = true;
+  gainDb_ = std::isfinite(gainDb) ? std::clamp(gainDb, -48.0f, 12.0f) : 0.0f;
+  loadedSoundFontPath_ = loadedSf;
   sampleCursor_ = 0u;
   applyVolumeLocked();
   return true;
@@ -149,6 +213,24 @@ void DlsSynthMidi::close() {
 bool DlsSynthMidi::isOpen() const {
   std::lock_guard<std::mutex> lock(mu_);
   return open_;
+}
+
+void DlsSynthMidi::setGainDb(float gainDb) {
+  std::lock_guard<std::mutex> lock(mu_);
+  gainDb_ = std::isfinite(gainDb) ? std::clamp(gainDb, -48.0f, 12.0f) : 0.0f;
+  if (open_ && synthUnit_) {
+    applyVolumeLocked();
+  }
+}
+
+float DlsSynthMidi::gainDb() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return gainDb_;
+}
+
+std::string DlsSynthMidi::loadedSoundFontPath() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return loadedSoundFontPath_;
 }
 
 bool DlsSynthMidi::sendShortMsg(uint32_t msg) {
@@ -247,7 +329,8 @@ void DlsSynthMidi::applyVolumeLocked() {
   if (!synthUnit_) {
     return;
   }
-  const Float32 db = winmmVolumeToDb(winmmVolume_);
+  const Float32 db =
+      std::clamp(winmmVolumeToDb(winmmVolume_) + static_cast<Float32>(gainDb_), -120.0f, 12.0f);
   (void)AudioUnitSetParameter(synthUnit_, kMusicDeviceParam_Volume, kAudioUnitScope_Global, 0u, db,
                               0u);
 }
@@ -266,6 +349,8 @@ void DlsSynthMidi::teardownLocked() {
   outputUnit_ = nullptr;
   open_ = false;
   offline_ = false;
+  gainDb_ = 0.0f;
+  loadedSoundFontPath_.clear();
   sampleCursor_ = 0u;
 }
 

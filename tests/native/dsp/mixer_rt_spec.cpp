@@ -1027,5 +1027,108 @@ int main() {
     }
   }
 
+  // 11. QoL output stage: Night Mode DRC, Master Gain dB, Focus Ramp, and De-Click Fade-In.
+  {
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    std::vector<DxcaSharedCursorSlot> cursors(4);
+    const std::vector<float> quietTone = dxca::test::generateSine(2048u, 440.0, kSampleRate, 0.08f);
+    const std::vector<float> loudTone = dxca::test::generateSine(2048u, 440.0, kSampleRate, 0.85f);
+
+    auto measureToneRms = [&](const std::vector<float>& tone, bool nightMode, float masterDb,
+                              float focusGain, uint32_t declickFrames) -> std::pair<double, double> {
+      mixer->reset();
+      mixer->setNightMode(nightMode);
+      mixer->setMasterGainDb(masterDb);
+      mixer->setFocusGain(focusGain);
+      if (declickFrames > 0u) {
+        mixer->triggerDeclickFadeIn(declickFrames);
+      }
+
+      dxca::dsp::RtCommand cmd{};
+      cmd.op = dxca::dsp::RtOp::BindBuffer;
+      cmd.argU32 = 1u;
+      cmd.bufferView = {tone.data(), static_cast<uint32_t>(tone.size()), 1u, kSampleRate,
+                        static_cast<uint32_t>(tone.size() * 2u), 2u, 1u};
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = 1u;
+      cmd.argU32 = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+      cmd.voiceId = 1u;
+      cmd.voiceParams.looping = 1u;
+      cmd.voiceParams.paramMask = DXCA_VPARAM_LOOPING;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoicePlay;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      std::vector<float> out(1024u * 2u, 0.0f);
+      mixer->renderBlock(out.data(), 1024u, kSampleRate, cursors.data(),
+                         static_cast<uint32_t>(cursors.size()));
+      double sqHead = 0.0;
+      double sqTail = 0.0;
+      for (uint32_t i = 0u; i < 64u; ++i) {
+        sqHead += static_cast<double>(out[i * 2u]) * out[i * 2u];
+      }
+      for (uint32_t i = 512u; i < 1024u; ++i) {
+        sqTail += static_cast<double>(out[i * 2u]) * out[i * 2u];
+      }
+      return {std::sqrt(sqHead / 64.0), std::sqrt(sqTail / 512.0)};
+    };
+
+    const auto [qHeadOff, qTailOff] = measureToneRms(quietTone, false, 0.0f, 1.0f, 0u);
+    const auto [qHeadOn, qTailOn] = measureToneRms(quietTone, true, 0.0f, 1.0f, 0u);
+    const auto [lHeadOff, lTailOff] = measureToneRms(loudTone, false, 0.0f, 1.0f, 0u);
+    const auto [lHeadOn, lTailOn] = measureToneRms(loudTone, true, 0.0f, 1.0f, 0u);
+    (void)qHeadOff;
+    (void)qHeadOn;
+    (void)lHeadOff;
+    (void)lHeadOn;
+    if (!check(qTailOn > qTailOff * 1.25 && lTailOn < lTailOff * 0.90,
+               "Night Mode DRC must boost quiet signals and attenuate loud peaks")) {
+      return 1;
+    }
+
+    const auto [mHead, mTail] = measureToneRms(loudTone, false, -6.0f, 1.0f, 0u);
+    (void)mHead;
+    if (!check(mTail > 0.1 && mTail < lTailOff * 0.65,
+               "Master gain -6 dB must attenuate output cleanly")) {
+      return 1;
+    }
+
+    const auto [dHead, dTail] = measureToneRms(loudTone, false, 0.0f, 1.0f, 480u);
+    if (!check(dHead < dTail * 0.25 && dTail > 0.3,
+               "De-click fade-in must start near silence and ramp to unity")) {
+      return 1;
+    }
+
+    const auto [fHead, fTail] = measureToneRms(loudTone, false, 0.0f, 0.0f, 0u);
+    std::vector<float> outPost20Ms(512u * 2u, 0.0f);
+    mixer->renderBlock(outPost20Ms.data(), 512u, kSampleRate, cursors.data(),
+                       static_cast<uint32_t>(cursors.size()));
+    double sqPost20Ms = 0.0;
+    for (uint32_t i = 0u; i < 512u; ++i) {
+      sqPost20Ms += static_cast<double>(outPost20Ms[i * 2u]) * outPost20Ms[i * 2u];
+    }
+    const double fPost20Ms = std::sqrt(sqPost20Ms / 512.0);
+    if (!check(fHead > fTail && fPost20Ms < 0.001,
+               "Focus mute ramp must converge toward silence after 20ms")) {
+      return 1;
+    }
+  }
+
   return 0;
 }
