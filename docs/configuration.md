@@ -131,6 +131,9 @@ parser:
 | `trace_path` / `DXCA_TRACE_PATH` | file path | unset | Exports `RtTraceRing` events as Chrome/Perfetto JSON (`traces/*.json`). |
 
 See [`packaging/dxca.conf`](../packaging/dxca.conf) for a copy-paste template,
+[`midi-and-mt32.md`](midi-and-mt32.md) for `CoreMIDI` / MT-32 / DirectMusic setup,
+[`asio-and-daw.md`](asio-and-daw.md) for low-latency DAW profiles,
+[`troubleshooting.md`](troubleshooting.md) for diagnostics,
 [`README.md`](../README.md) for installation and verification, and
 [`specs/configuration/spec.md`](../specs/configuration/spec.md) for the cold POD
 resolution pipeline.

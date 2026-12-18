@@ -142,11 +142,15 @@ Restore `.dxca_orig` backups and remove staged `dxca` files:
 ./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx --uninstall
 ```
 
-### Configuration
+### Configuration & Guides
 
 See [Configuration](docs/configuration.md) for all `dxca.conf` keys, per-app
 profiles (`[app:<exe>]`), and `DXCA_*` environment variables, or copy the
-commented template from [packaging/dxca.conf](packaging/dxca.conf).
+commented template from [packaging/dxca.conf](packaging/dxca.conf):
+
+- [MIDI, SoundFonts & Roland MT-32](docs/midi-and-mt32.md) — `DLSSynth`, `.sf2`/`.dls` auto-discovery, `CoreMIDI` Out/In, Munt/hardware MT-32, DirectMusic
+- [Low-Latency ASIO & DAW Guide](docs/asio-and-daw.md) — `regsvr32`, control panel, DAW `dxca.conf` profile, `dxca-mon`
+- [Troubleshooting](docs/troubleshooting.md) — DLL overrides, quarantine, Bluetooth/HRTF, focus mute, capture permissions, WAV/trace diagnostics
 
 ## Building from source
 
