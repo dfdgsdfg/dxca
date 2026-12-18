@@ -52,6 +52,7 @@ def main() -> int:
         unix_dir / "winedxca.so",
         pe_dir / "winedxca.dll",
         pe_dir / "avrt.dll",
+        pe_dir / "dxcaasio.dll",
         pe_dir / "openal32.dll",
         pe_dir / "dsound.dll",
         pe_dir / "dsdmo.dll",
@@ -65,6 +66,7 @@ def main() -> int:
             targets.extend([
                 extra_pe / "winedxca.dll",
                 extra_pe / "avrt.dll",
+                extra_pe / "dxcaasio.dll",
                 extra_pe / "openal32.dll",
                 extra_pe / "dsound.dll",
                 extra_pe / "dsdmo.dll",
@@ -115,6 +117,9 @@ def main() -> int:
     avrt_src = args.wow64_pe_build_dir / "src" / "avrt" / "avrt.dll"
     if avrt_src.is_file():
         pairs.append((avrt_src, pe_dir / "avrt.dll"))
+    asio_src = args.wow64_pe_build_dir / "src" / "asio" / "dxcaasio.dll"
+    if asio_src.is_file():
+        pairs.append((asio_src, pe_dir / "dxcaasio.dll"))
     mmdevapi_src = args.wow64_pe_build_dir / "src" / "wasapi" / "mmdevapi.dll"
     if args.include_mmdevapi:
         pairs.append((mmdevapi_src, pe_dir / "mmdevapi.dll"))
@@ -137,6 +142,8 @@ def main() -> int:
             pairs.append((dsdmo_src, syswow64_dir / "dsdmo.dll"))
         if avrt_src.is_file():
             pairs.append((avrt_src, syswow64_dir / "avrt.dll"))
+        if asio_src.is_file():
+            pairs.append((asio_src, syswow64_dir / "dxcaasio.dll"))
         if args.include_mmdevapi:
             pairs.append((mmdevapi_src, syswow64_dir / "mmdevapi.dll"))
         if args.include_xaudio2:
@@ -159,6 +166,9 @@ def main() -> int:
         avrt = src_build / "src" / "avrt" / "avrt.dll"
         if avrt.is_file():
             pairs.append((avrt, dst_dir / "avrt.dll"))
+        asio = src_build / "src" / "asio" / "dxcaasio.dll"
+        if asio.is_file():
+            pairs.append((asio, dst_dir / "dxcaasio.dll"))
         mm = src_build / "src" / "wasapi" / "mmdevapi.dll"
         if args.include_mmdevapi and mm.is_file():
             pairs.append((mm, dst_dir / "mmdevapi.dll"))

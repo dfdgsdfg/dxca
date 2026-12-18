@@ -29,7 +29,8 @@ flowchart LR
 | `winmm` Surface | Owner | Execution Path |
 |---|---|---|
 | `waveOut*` (`waveOutOpen`, `waveOutWrite`, `waveOutGetPosition`, ...) | Wine `winmm.dll` -> `dxca` Phase 3 | Delegated to `dxca` `mmdevapi.dll` (`SharedPcmPool` + `AUHAL`) |
-| `midiOut*` (`midiOutOpen`, `midiOutShortMsg`, `midiOutLongMsg`, ...) | `dxca` Phase 4 MIDI drv | Isolated MIDI ring -> `AudioToolbox` `kAudioUnitSubType_DLSSynth` |
+| `midiOut*` (`midiOutOpen`, `midiOutShortMsg`, `midiOutLongMsg`, ...) | `dxca` Phase 4 `mmdevapi::modMessage` | Isolated MIDI ring -> `AudioToolbox` `kAudioUnitSubType_DLSSynth` |
+| `midiIn*` (`midiInOpen`, `midiInStart`, `midiInAddBuffer`, ...) | `dxca` `mmdevapi::midMessage` | `DXCA_OP_MIDI_COMMAND` (`DXCA_MIDI_ACT_IN_*`) -> `CoreMIDI.framework` + bounded 1024-event FIFO |
 | `timeGetTime`, `timeBeginPeriod`, `joy*`, MCI | Wine `winmm.dll` (untouched) | Never intercepted or replaced by `dxca` |
 
 ## Trade-offs / Pros & Cons
@@ -45,4 +46,5 @@ flowchart LR
 | Requirement | Verification Target |
 |---|---|
 | `R-WINMM-1.1`–`1.3` | Boundary verification that `dxca` builds no `winmm.dll`; `waveOut` `WOM_DONE`/`MMTIME` plays via Phase 3 WASAPI |
-| `R-WINMM-2.1`–`2.3` | Offline `DLSSynth` MIDI-to-PCM smoke test + `DXCA_SOUNDFONT_PATH` load test |
+| `R-WINMM-2.1`–`2.3` | Offline `DLSSynth` MIDI-to-PCM smoke test + `DXCA_SOUNDFONT_PATH` load test + `harness-midi-winmm-x86` |
+| `R-WINMM-3.1`–`3.2` | `dxca-coremidi-in-spec` (`CoreMidiInput` short/SysEx/fallback tests) + Wine `harness-midi-in-x86` |

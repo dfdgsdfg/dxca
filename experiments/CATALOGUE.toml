@@ -190,3 +190,109 @@ timeout_sec = 45
 features = ["commercial-benchmark", "dsound", "cri-adx", "mt-framework"]
 baseline_dll_overrides = "dsound=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-midi-winmm-x86"
+source = "tests/integration/midi_winmm_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/midi_winmm_harness_x86.exe"
+requires_wine = true
+supports_ab = true
+stage_mmdevapi = true
+status = "passing"
+timeout_sec = 45
+features = ["winmm-midi", "dlssynth", "winmm-waveout", "cachepatches", "workload-harness"]
+baseline_dll_overrides = "mmdevapi=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-wasapi-mmcss-x86"
+source = "tests/integration/wasapi_mmcss_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/wasapi_mmcss_harness_x86.exe"
+requires_wine = true
+supports_ab = true
+stage_mmdevapi = true
+status = "passing"
+timeout_sec = 45
+features = ["wasapi", "avrt", "mmcss", "exclusive", "loopback", "spatial-audio", "policy-config", "workload-harness"]
+baseline_dll_overrides = "mmdevapi,avrt=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-xaudio2-scene-x86"
+source = "tests/integration/xaudio2_scene_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/xaudio2_scene_harness_x86.exe"
+requires_wine = true
+supports_ab = true
+stage_xaudio2 = true
+status = "passing"
+timeout_sec = 45
+features = ["xaudio2", "xapofx", "x3daudio", "custom-ixapo", "ms-adpcm", "xwma", "workload-harness"]
+baseline_dll_overrides = "xaudio2_7,xaudio2_9,x3daudio1_7=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-dsound-fx-x86"
+source = "tests/integration/dsound_fx_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/dsound_fx_harness_x86.exe"
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 45
+features = ["dsound", "setfx", "dsdmo", "custom-dmo", "eax5", "notify", "workload-harness"]
+baseline_dll_overrides = "dsound,dsdmo=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-openal-ext-x86"
+source = "tests/integration/openal_ext_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/openal_ext_harness_x86.exe"
+requires_wine = true
+supports_ab = true
+status = "passing"
+timeout_sec = 45
+features = ["openal", "efx-14", "al-soft", "hrtf", "loopback", "ms-adpcm", "ima4", "workload-harness"]
+baseline_dll_overrides = "openal32=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-asio-x86"
+source = "tests/integration/asio_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/asio_harness_x86.exe"
+requires_wine = true
+supports_ab = false
+status = "passing"
+timeout_sec = 45
+features = ["asio", "com-inproc", "thiscall", "low-latency", "workload-harness"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-midi-in-x86"
+source = "tests/integration/midi_in_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/midi_in_harness_x86.exe"
+requires_wine = true
+supports_ab = false
+stage_mmdevapi = true
+status = "passing"
+timeout_sec = 45
+features = ["winmm-midi-in", "coremidi", "sysex", "mmdevapi", "workload-harness"]

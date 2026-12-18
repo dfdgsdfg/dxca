@@ -86,7 +86,7 @@ dxca_bridge_codegen = custom_target(
 )
 
 if host_machine.system() == 'darwin'
-  dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation'])
+  dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation', 'CoreMIDI'])
 
   dxca_dsp_rt_lib = static_library(
     'dxca_dsp_rt',
@@ -143,6 +143,7 @@ if host_machine.system() == 'darwin'
     files(
       'src/dxca/coreaudio/auhal_output.cpp',
       'src/dxca/coreaudio/auhal_capture.cpp',
+      'src/dxca/coreaudio/coremidi_input.cpp',
       'src/dxca/coreaudio/dlssynth_midi.cpp',
       'src/dxca/runtime/audio_session.cpp',
     ),
@@ -358,6 +359,7 @@ if host_machine.system() == 'darwin'
 elif host_machine.system() == 'windows'
   subdir('src/winedxca/pe')
   subdir('src/avrt')
+  subdir('src/asio')
   subdir('src/openal')
   subdir('src/dsound')
   subdir('src/wasapi')

@@ -4223,10 +4223,6 @@ DWORD WINAPI auxMessage(UINT, UINT uMsg, DWORD_PTR, DWORD_PTR, DWORD_PTR) {
   return (uMsg == AUXDM_GETNUMDEVS) ? 0u : MMSYSERR_NOTSUPPORTED;
 }
 
-DWORD WINAPI midMessage(UINT, UINT uMsg, DWORD_PTR, DWORD_PTR, DWORD_PTR) {
-  return (uMsg == MIDM_GETNUMDEVS) ? 0u : MMSYSERR_NOTSUPPORTED;
-}
-
 struct MidiOpenState {
   HMIDI hMidi = nullptr;
   DWORD_PTR callback = 0u;
@@ -4254,6 +4250,276 @@ void invokeMidiCallback(const MidiOpenState* state,
   } else if (type == CALLBACK_THREAD) {
     PostThreadMessageW(static_cast<DWORD>(state->callback), msg,
                        reinterpret_cast<WPARAM>(state->hMidi), static_cast<LPARAM>(param1));
+  }
+}
+
+struct MidiInOpenState {
+  MidiOpenState cb{};
+  CRITICAL_SECTION cs{};
+  std::vector<MIDIHDR*> buffers{};
+  std::atomic<bool> started{false};
+  std::atomic<bool> stopThread{false};
+  HANDLE pollThread = nullptr;
+};
+
+DWORD WINAPI midiInPollThreadProc(LPVOID param) {
+  auto* st = static_cast<MidiInOpenState*>(param);
+  if (!st) {
+    return 0u;
+  }
+  while (!st->stopThread.load(std::memory_order_acquire)) {
+    if (!st->started.load(std::memory_order_acquire)) {
+      Sleep(4u);
+      continue;
+    }
+    bool drainedAny = false;
+    for (;;) {
+      DxcaMidiInEvent ev{};
+      uint32_t hasEv = 0u;
+      if (!winedxca_midi_command(DXCA_MIDI_ACT_IN_POLL, 0u, &ev, sizeof(ev), &hasEv) ||
+          hasEv == 0u) {
+        break;
+      }
+      drainedAny = true;
+      if (st->stopThread.load(std::memory_order_acquire) ||
+          !st->started.load(std::memory_order_acquire)) {
+        break;
+      }
+      if (!ev.isSysEx) {
+        invokeMidiCallback(&st->cb, MIM_DATA, static_cast<DWORD_PTR>(ev.shortMsg),
+                           static_cast<DWORD_PTR>(ev.timestampMs));
+      } else {
+        MIDIHDR* hdr = nullptr;
+        EnterCriticalSection(&st->cs);
+        if (!st->buffers.empty()) {
+          hdr = st->buffers.front();
+          st->buffers.erase(st->buffers.begin());
+        }
+        if (hdr && hdr->lpData && hdr->dwBufferLength > 0u) {
+          const uint32_t copyLen =
+              std::min<uint32_t>(ev.dataBytes, static_cast<uint32_t>(hdr->dwBufferLength));
+          std::memcpy(hdr->lpData, ev.data, copyLen);
+          hdr->dwBytesRecorded = copyLen;
+          hdr->dwFlags &= ~static_cast<DWORD>(MHDR_INQUEUE);
+          hdr->dwFlags |= MHDR_DONE;
+        }
+        LeaveCriticalSection(&st->cs);
+        if (hdr) {
+          invokeMidiCallback(&st->cb, MIM_LONGDATA, reinterpret_cast<DWORD_PTR>(hdr),
+                             static_cast<DWORD_PTR>(ev.timestampMs));
+        }
+      }
+    }
+    if (!drainedAny) {
+      Sleep(2u);
+    }
+  }
+  return 0u;
+}
+
+DWORD WINAPI midMessage(UINT uDeviceID,
+                        UINT uMsg,
+                        DWORD_PTR dwUser,
+                        DWORD_PTR dwParam1,
+                        DWORD_PTR dwParam2) {
+  if (uMsg == MIDM_INIT || uMsg == MIDM_INIT_EX || uMsg == DRVM_EXIT ||
+      uMsg == DRVM_ENABLE || uMsg == DRVM_DISABLE) {
+    return MMSYSERR_NOERROR;
+  }
+  if (uMsg == MIDM_GETNUMDEVS) {
+    uint32_t count = 1u;
+    if (winedxca_midi_command(DXCA_MIDI_ACT_IN_GET_NUM_DEVS, 0u, nullptr, 0u, &count)) {
+      return count;
+    }
+    return 1u;
+  }
+
+  switch (uMsg) {
+    case MIDM_GETDEVCAPS: {
+      if (!dwParam1) {
+        return MMSYSERR_INVALPARAM;
+      }
+      uint32_t count = 1u;
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_GET_NUM_DEVS, 0u, nullptr, 0u, &count);
+      if (uDeviceID >= count) {
+        return MMSYSERR_BADDEVICEID;
+      }
+      char nameUtf8[128] = "dxca CoreMIDI In";
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_GET_NAME, uDeviceID, nameUtf8,
+                                  sizeof(nameUtf8), nullptr);
+      if (dwParam2 >= sizeof(MIDIINCAPSW)) {
+        auto* caps = reinterpret_cast<MIDIINCAPSW*>(dwParam1);
+        std::memset(reinterpret_cast<void*>(dwParam1), 0, dwParam2);
+        caps->wMid = 0xFFFFu;
+        caps->wPid = 0xFFFFu;
+        caps->vDriverVersion = 0x0100u;
+        utf8ToWide(nameUtf8, caps->szPname, MAXPNAMELEN);
+        caps->dwSupport = 0u;
+        return MMSYSERR_NOERROR;
+      }
+      if (dwParam2 >= sizeof(MIDIINCAPSA)) {
+        auto* caps = reinterpret_cast<MIDIINCAPSA*>(dwParam1);
+        std::memset(reinterpret_cast<void*>(dwParam1), 0, dwParam2);
+        caps->wMid = 0xFFFFu;
+        caps->wPid = 0xFFFFu;
+        caps->vDriverVersion = 0x0100u;
+        std::snprintf(caps->szPname, MAXPNAMELEN, "%s", nameUtf8);
+        caps->dwSupport = 0u;
+        return MMSYSERR_NOERROR;
+      }
+      return MMSYSERR_INVALPARAM;
+    }
+
+    case MIDM_OPEN: {
+      if (!dwUser || !dwParam1) {
+        return MMSYSERR_INVALPARAM;
+      }
+      if (!winedxca_midi_command(DXCA_MIDI_ACT_IN_OPEN, uDeviceID, nullptr, 0u, nullptr)) {
+        return MMSYSERR_BADDEVICEID;
+      }
+      const auto* desc = reinterpret_cast<const MIDIOPENDESC*>(dwParam1);
+      auto* state = new (std::nothrow) MidiInOpenState{};
+      if (!state) {
+        (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_CLOSE, 0u, nullptr, 0u, nullptr);
+        return MMSYSERR_NOMEM;
+      }
+      state->cb.hMidi = desc->hMidi;
+      state->cb.callback = desc->dwCallback;
+      state->cb.instance = desc->dwInstance;
+      state->cb.flags = static_cast<DWORD>(dwParam2);
+      InitializeCriticalSection(&state->cs);
+      state->pollThread =
+          CreateThread(nullptr, 0u, midiInPollThreadProc, state, 0u, nullptr);
+      if (!state->pollThread) {
+        DeleteCriticalSection(&state->cs);
+        delete state;
+        (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_CLOSE, 0u, nullptr, 0u, nullptr);
+        return MMSYSERR_NOMEM;
+      }
+      *reinterpret_cast<DWORD_PTR*>(dwUser) = reinterpret_cast<DWORD_PTR>(state);
+      invokeMidiCallback(&state->cb, MIM_OPEN, 0u, 0u);
+      return MMSYSERR_NOERROR;
+    }
+
+    case MIDM_CLOSE: {
+      auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
+      if (state) {
+        EnterCriticalSection(&state->cs);
+        const bool hasQueued = !state->buffers.empty();
+        LeaveCriticalSection(&state->cs);
+        if (hasQueued) {
+          return MIDIERR_STILLPLAYING;
+        }
+        state->started.store(false, std::memory_order_release);
+        state->stopThread.store(true, std::memory_order_release);
+        if (state->pollThread) {
+          WaitForSingleObject(state->pollThread, 2000u);
+          CloseHandle(state->pollThread);
+          state->pollThread = nullptr;
+        }
+      }
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_CLOSE, 0u, nullptr, 0u, nullptr);
+      if (state) {
+        invokeMidiCallback(&state->cb, MIM_CLOSE, 0u, 0u);
+        DeleteCriticalSection(&state->cs);
+        delete state;
+      }
+      return MMSYSERR_NOERROR;
+    }
+
+    case MIDM_PREPARE: {
+      auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
+      if (!hdr || !hdr->lpData) {
+        return MMSYSERR_INVALPARAM;
+      }
+      hdr->dwBytesRecorded = 0u;
+      hdr->dwFlags |= MHDR_PREPARED;
+      return MMSYSERR_NOERROR;
+    }
+
+    case MIDM_UNPREPARE: {
+      auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
+      if (!hdr) {
+        return MMSYSERR_INVALPARAM;
+      }
+      if ((hdr->dwFlags & MHDR_INQUEUE) != 0u) {
+        return MIDIERR_STILLPLAYING;
+      }
+      hdr->dwFlags &= ~static_cast<DWORD>(MHDR_PREPARED);
+      return MMSYSERR_NOERROR;
+    }
+
+    case MIDM_ADDBUFFER: {
+      auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
+      auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
+      if (!state || !hdr || !hdr->lpData || hdr->dwBufferLength == 0u) {
+        return MMSYSERR_INVALPARAM;
+      }
+      if ((hdr->dwFlags & MHDR_PREPARED) == 0u) {
+        return MIDIERR_UNPREPARED;
+      }
+      if ((hdr->dwFlags & MHDR_INQUEUE) != 0u) {
+        return MIDIERR_STILLPLAYING;
+      }
+      hdr->dwBytesRecorded = 0u;
+      hdr->dwFlags &= ~static_cast<DWORD>(MHDR_DONE);
+      hdr->dwFlags |= MHDR_INQUEUE;
+      EnterCriticalSection(&state->cs);
+      state->buffers.push_back(hdr);
+      LeaveCriticalSection(&state->cs);
+      return MMSYSERR_NOERROR;
+    }
+
+    case MIDM_START: {
+      auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
+      if (!state) {
+        return MMSYSERR_INVALHANDLE;
+      }
+      if (!winedxca_midi_command(DXCA_MIDI_ACT_IN_START, 0u, nullptr, 0u, nullptr)) {
+        return MMSYSERR_ERROR;
+      }
+      state->started.store(true, std::memory_order_release);
+      return MMSYSERR_NOERROR;
+    }
+
+    case MIDM_STOP: {
+      auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
+      if (!state) {
+        return MMSYSERR_INVALHANDLE;
+      }
+      state->started.store(false, std::memory_order_release);
+      return winedxca_midi_command(DXCA_MIDI_ACT_IN_STOP, 0u, nullptr, 0u, nullptr)
+                 ? MMSYSERR_NOERROR
+                 : MMSYSERR_ERROR;
+    }
+
+    case MIDM_RESET: {
+      auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
+      if (!state) {
+        return MMSYSERR_INVALHANDLE;
+      }
+      state->started.store(false, std::memory_order_release);
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_RESET, 0u, nullptr, 0u, nullptr);
+      std::vector<MIDIHDR*> returned;
+      EnterCriticalSection(&state->cs);
+      for (MIDIHDR* hdr : state->buffers) {
+        if (hdr) {
+          hdr->dwBytesRecorded = 0u;
+          hdr->dwFlags &= ~static_cast<DWORD>(MHDR_INQUEUE);
+          hdr->dwFlags |= MHDR_DONE;
+          returned.push_back(hdr);
+        }
+      }
+      state->buffers.clear();
+      LeaveCriticalSection(&state->cs);
+      for (MIDIHDR* hdr : returned) {
+        invokeMidiCallback(&state->cb, MIM_LONGDATA, reinterpret_cast<DWORD_PTR>(hdr), 0u);
+      }
+      return MMSYSERR_NOERROR;
+    }
+
+    default:
+      return MMSYSERR_NOTSUPPORTED;
   }
 }
 
@@ -4296,7 +4562,7 @@ DWORD WINAPI modMessage(UINT uDeviceID,
         caps->wVoices = 64u;
         caps->wNotes = 64u;
         caps->wChannelMask = 0xFFFFu;
-        caps->dwSupport = MIDICAPS_VOLUME;
+        caps->dwSupport = MIDICAPS_VOLUME | MIDICAPS_LRVOLUME | MIDICAPS_CACHE;
         return MMSYSERR_NOERROR;
       }
       if (dwParam2 >= sizeof(MIDIOUTCAPSA)) {
@@ -4311,7 +4577,7 @@ DWORD WINAPI modMessage(UINT uDeviceID,
         caps->wVoices = 64u;
         caps->wNotes = 64u;
         caps->wChannelMask = 0xFFFFu;
-        caps->dwSupport = MIDICAPS_VOLUME;
+        caps->dwSupport = MIDICAPS_VOLUME | MIDICAPS_LRVOLUME | MIDICAPS_CACHE;
         return MMSYSERR_NOERROR;
       }
       return MMSYSERR_INVALPARAM;

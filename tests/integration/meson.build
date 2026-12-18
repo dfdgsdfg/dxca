@@ -94,3 +94,113 @@ executable(
     '-lole32',
   ],
 )
+
+executable(
+  'midi_winmm_harness_x86',
+  files('midi_winmm_harness_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lwinmm',
+  ],
+)
+
+executable(
+  'wasapi_mmcss_harness_x86',
+  files('wasapi_mmcss_harness_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-luuid',
+  ],
+)
+
+executable(
+  'xaudio2_scene_harness_x86',
+  files('xaudio2_scene_harness_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+  ],
+)
+
+executable(
+  'dsound_fx_harness_x86',
+  files('dsound_fx_harness_x86.cpp'),
+  include_directories: [dxca_inc],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-luuid',
+  ],
+)
+
+executable(
+  'openal_ext_harness_x86',
+  files('openal_ext_harness_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src/openal'),
+  ],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+  ],
+)
+
+executable(
+  'asio_harness_x86',
+  files('asio_harness_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-ladvapi32',
+  ],
+)
+
+executable(
+  'midi_in_harness_x86',
+  files('midi_in_harness_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src/winedxca/pe'),
+  ],
+  dependencies: [dxca_winedxca_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lwinmm',
+  ],
+)

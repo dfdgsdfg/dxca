@@ -3,6 +3,7 @@
 #include "dxca/audio_c.h"
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
+#include "dxca/coreaudio/coremidi_input.hpp"
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
@@ -222,12 +223,18 @@ dxca::coreaudio::DlsSynthMidi& globalMidiSynth() {
   return midi;
 }
 
+dxca::coreaudio::CoreMidiInput& globalMidiInput() {
+  static dxca::coreaudio::CoreMidiInput midiIn;
+  return midiIn;
+}
+
 NTSTATUS unixMidiCommand(void* rawArgs) {
   if (!rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsMidiCommand*>(rawArgs);
   auto& midi = globalMidiSynth();
+  auto& midiIn = globalMidiInput();
   bool ok = false;
   switch (args->cmd.action) {
     case DXCA_MIDI_ACT_OPEN: {
@@ -281,6 +288,57 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       args->cmd.outValue = midi.getVolume();
       ok = true;
       break;
+    case DXCA_MIDI_ACT_IN_GET_NUM_DEVS:
+      args->cmd.outValue = midiIn.getNumDevices();
+      ok = true;
+      break;
+    case DXCA_MIDI_ACT_IN_GET_NAME: {
+      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 512u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      auto* dst = reinterpret_cast<char*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      ok = midiIn.getDeviceName(args->cmd.shortMsg, dst, args->cmd.dataBytes);
+      break;
+    }
+    case DXCA_MIDI_ACT_IN_OPEN:
+      ok = midiIn.open(args->cmd.shortMsg, false);
+      break;
+    case DXCA_MIDI_ACT_IN_CLOSE:
+      midiIn.close();
+      ok = true;
+      break;
+    case DXCA_MIDI_ACT_IN_START:
+      ok = midiIn.start();
+      break;
+    case DXCA_MIDI_ACT_IN_STOP:
+      ok = midiIn.stop();
+      break;
+    case DXCA_MIDI_ACT_IN_RESET:
+      ok = midiIn.reset();
+      break;
+    case DXCA_MIDI_ACT_IN_POLL: {
+      if (!args->cmd.peDataAddr || args->cmd.dataBytes < sizeof(DxcaMidiInEvent)) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      auto* ev = reinterpret_cast<DxcaMidiInEvent*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      args->cmd.outValue = midiIn.pollEvent(ev) ? 1u : 0u;
+      ok = true;
+      break;
+    }
+    case DXCA_MIDI_ACT_IN_INJECT: {
+      const uint8_t* ptr = nullptr;
+      if (args->cmd.peDataAddr != 0u && args->cmd.dataBytes > 0u) {
+        if (args->cmd.dataBytes > sizeof(DxcaMidiInEvent::data)) {
+          args->result = -1;
+          return DXCA_STATUS_SUCCESS;
+        }
+        ptr = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      }
+      ok = midiIn.injectTestEvent(args->cmd.shortMsg, ptr, args->cmd.dataBytes);
+      break;
+    }
     default:
       ok = false;
       break;

@@ -24,3 +24,9 @@ Defines how `dxca` handles legacy `winmm` audio (`waveOut`) and MIDI (`midiOut`)
 **R-WINMM-2.2** MIDI synthesis MUST support Apple's built-in macOS General MIDI DLS bank out of the box and MAY load an explicit SoundFont/DLS file when `DXCA_SOUNDFONT_PATH` is set.
 
 **R-WINMM-2.3** `kAudioUnitSubType_DLSSynth` rendering MUST execute in an isolated CoreAudio / Unix audio graph so MIDI synthesis never allocates inside or blocks the primary `OpenAL32`/`dsound` `AUHAL` mixer IOProc.
+
+## 3. Native macOS `CoreMIDI` Input (`midMessage` / `midiIn*`)
+
+**R-WINMM-3.1** `mmdevapi.dll` MUST export `midMessage` handling `MIDM_GETNUMDEVS`, `MIDM_GETDEVCAPS`, `MIDM_OPEN`, `MIDM_CLOSE`, `MIDM_PREPARE`, `MIDM_UNPREPARE`, `MIDM_ADDBUFFER`, `MIDM_START`, `MIDM_STOP`, and `MIDM_RESET` over `DXCA_OP_MIDI_COMMAND` (`DXCA_MIDI_ACT_IN_*`).
+
+**R-WINMM-3.2** `CoreMidiInput` (`winedxca.so`) MUST connect to macOS `CoreMIDI.framework` sources (exposing virtual fallback `"dxca CoreMIDI In"` when zero hardware sources are attached), accumulate SysEx into bounded `MIDIHDR` buffers, and dispatch `MIM_OPEN`/`MIM_CLOSE`/`MIM_DATA`/`MIM_LONGDATA` via an off-RT PE polling thread.

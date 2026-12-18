@@ -76,7 +76,24 @@ enum DxcaMidiAction {
   DXCA_MIDI_ACT_RESET = 5u,
   DXCA_MIDI_ACT_SET_VOLUME = 6u,
   DXCA_MIDI_ACT_GET_VOLUME = 7u,
+  DXCA_MIDI_ACT_IN_GET_NUM_DEVS = 8u,
+  DXCA_MIDI_ACT_IN_GET_NAME = 9u,
+  DXCA_MIDI_ACT_IN_OPEN = 10u,
+  DXCA_MIDI_ACT_IN_CLOSE = 11u,
+  DXCA_MIDI_ACT_IN_START = 12u,
+  DXCA_MIDI_ACT_IN_STOP = 13u,
+  DXCA_MIDI_ACT_IN_RESET = 14u,
+  DXCA_MIDI_ACT_IN_POLL = 15u,
+  DXCA_MIDI_ACT_IN_INJECT = 16u,
 };
+
+typedef struct DxcaMidiInEvent {
+  uint32_t isSysEx;
+  uint32_t timestampMs;
+  uint32_t shortMsg;
+  uint32_t dataBytes;
+  uint8_t data[256];
+} DxcaMidiInEvent;
 
 typedef struct DxcaMidiCommandDesc {
   uint32_t action;

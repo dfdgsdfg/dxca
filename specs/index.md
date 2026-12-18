@@ -24,7 +24,8 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - [dsound/gap](dsound/gap.md) - `dsound.dll` COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, EAX 1–5, and capture gaps.
 - [wasapi/gap](wasapi/gap.md) - `mmdevapi.dll` WASAPI shared-mode ring, `IAudioClock`, hot-switch, and capture gaps.
 - [xaudio2/gap](xaudio2/gap.md) - `xaudio2_7`/`2_9` and `x3daudio1_7` COM, voice graph, callbacks, and reverb gaps.
-- [winmm/gap](winmm/gap.md) - `winmm` `waveOut` delegation and native `DLSSynth` MIDI offload gaps.
+- [winmm/gap](winmm/gap.md) - `winmm` `waveOut` delegation, native `DLSSynth` MIDI offload, and CoreMIDI In gaps.
+- [asio/gap](asio/gap.md) - clean-room LGPL-2.1-or-later `dxcaasio.dll` ASIO COM driver and low-latency pump gaps.
 - [configuration/gap](configuration/gap.md) - `dxca.conf`, `DXCA_*` env precedence, per-app profiles, and cold POD config gaps.
 - [deploy/gap](deploy/gap.md) - builtin/app-local staging, ARM64/Rosetta manifests, and `install_name` audit gaps.
 - [tests/gap](tests/gap.md) - offline PCM oracle tests, PBT/Ephyra coverage, Wine `dsound` conformance, and wild qualification gaps.
@@ -42,6 +43,7 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - [wasapi/log](wasapi/log.md) - WASAPI frontend ADR log.
 - [xaudio2/log](xaudio2/log.md) - XAudio2 frontend ADR log.
 - [winmm/log](winmm/log.md) - WinMM audio & MIDI ADR log.
+- [asio/log](asio/log.md) - ASIO driver ADR log.
 - [configuration/log](configuration/log.md) - configuration ADR log.
 - [deploy/log](deploy/log.md) - deployment ADR log.
 - [tests/log](tests/log.md) - testing ADR log.
@@ -58,7 +60,8 @@ Entry point for durable **dxca** specifications. Use [README](README.md) for ter
 - dsound: [requirements](dsound/requirements.md), [spec](dsound/spec.md) - DirectSound 8 COM, circular buffers, DS3D, EAX 1.0–5.0 (`R-DS-*`).
 - wasapi: [requirements](wasapi/requirements.md), [spec](wasapi/spec.md) - `mmdevapi.dll` WASAPI shared-mode ring, `IAudioClock`, hot-switch (`R-WASAPI-*`).
 - xaudio2: [requirements](xaudio2/requirements.md), [spec](xaudio2/spec.md) - `xaudio2_7`/`2_9` & `x3daudio1_7` voice graph offload (`R-XA2-*`).
-- winmm: [requirements](winmm/requirements.md), [spec](winmm/spec.md) - `waveOut` delegation via WASAPI and `DLSSynth` MIDI (`R-WINMM-*`).
+- winmm: [requirements](winmm/requirements.md), [spec](winmm/spec.md) - `waveOut` delegation via WASAPI, `DLSSynth` MIDI Out, and CoreMIDI In (`R-WINMM-*`).
+- asio: [requirements](asio/requirements.md), [spec](asio/spec.md) - clean-room LGPL-2.1-or-later COM ASIO driver (`R-ASIO-*`).
 - configuration: [requirements](configuration/requirements.md), [spec](configuration/spec.md) - `dxca.conf`, `DXCA_*` precedence, cold POD snapshot (`R-CFG-*`).
 - deploy: [requirements](deploy/requirements.md), [spec](deploy/spec.md) - Wine builtin/app-local staging, Rosetta & ARM64 Wine, `install_name` (`R-DEPLOY-*`).
 - tests: [requirements](tests/requirements.md), [spec](tests/spec.md) - deterministic offline PCM oracle, PBT/Ephyra, Wine conformance, wild runs (`R-TEST-*`).

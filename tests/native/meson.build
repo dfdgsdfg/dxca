@@ -178,6 +178,38 @@ test(
   suite: ['midi', 'cpu'],
 )
 
+coremidi_in_exe = executable(
+  'dxca-coremidi-in-spec',
+  files('midi/coremidi_in_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+test(
+  'dxca-coremidi-in-spec',
+  coremidi_in_exe,
+  suite: ['midi', 'cpu'],
+)
+
+asio_core_exe = executable(
+  'dxca-asio-core-spec',
+  files('asio/asio_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-asio-core-spec',
+  asio_core_exe,
+  suite: ['asio', 'cpu'],
+)
+
 xaudio2_core_exe = executable(
   'dxca-xaudio2-core-spec',
   files('xaudio2/xaudio2_core_spec.cpp'),

@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Wild `waveOut` & MIDI commercial game runs | `R-WINMM-1.1`–`2.3` | partial | `waveOut*` over `dxca` `mmdevapi.dll` (`wasapi_probe_x86`), isolated `DlsSynthMidi`, SF2 fallback & cold `DXCA_SOUNDFONT_PATH`/`DXCA_MIDI_SYNTH` bridge wiring (`dxca-dlssynth-midi-spec`, `midi_probe_x86`) verified; commercial game runs pending. |
+| Wild `waveOut`, MIDI Out/In commercial titles & physical controller | `R-WINMM-1.1`–`3.2` | partial | `harness-midi-winmm-x86` (`wave_p99=2635.5us`, `midi_p99=370.9us`, `rt_underruns=0`) & `harness-midi-in-x86` (`CoreMIDI` `"dxca CoreMIDI In"`, `short=16`, `sysex=2`) pass; physical MIDI hardware & wild titles pending. |

@@ -31,16 +31,29 @@ next = ["Extend with CoreAudio hot-switch endpoint simulation tests."]
 
 [[harness]]
 id = "native-midi"
-name = "Isolated macOS AudioToolbox DLSSynth MIDI offline PCM rendering spec"
+name = "Isolated macOS AudioToolbox DLSSynth MIDI and CoreMIDI input specs"
 path = "tests/native/midi"
 kind = "native-unit"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
 requirements = ["R-WINMM-2.1", "R-WINMM-2.2", "R-WINMM-2.3"]
-meson_targets = ["dxca-dlssynth-midi-spec"]
-evidence = ["tests/native/midi/dlssynth_midi_spec.cpp"]
+meson_targets = ["dxca-dlssynth-midi-spec", "dxca-coremidi-in-spec"]
+evidence = ["tests/native/midi/dlssynth_midi_spec.cpp", "tests/native/midi/coremidi_in_spec.cpp"]
 next = ["Add optional custom SF2 bank rendering test."]
+
+[[harness]]
+id = "native-asio"
+name = "Native ASIO driver rate/buffer sizing and planar Int32LSB round-trip specs"
+path = "tests/native/asio"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-ASIO-1.1", "R-ASIO-2.1"]
+meson_targets = ["dxca-asio-core-spec"]
+evidence = ["tests/native/asio/asio_core_spec.cpp"]
+next = ["Qualify against external ASIO DAW / rhythm-game hosts."]
 
 [[harness]]
 id = "native-xaudio2"
@@ -292,6 +305,13 @@ meson_targets = [
   "wasapi_probe_x86",
   "midi_probe_x86",
   "xaudio2_probe_x86",
+  "midi_winmm_harness_x86",
+  "wasapi_mmcss_harness_x86",
+  "xaudio2_scene_harness_x86",
+  "dsound_fx_harness_x86",
+  "openal_ext_harness_x86",
+  "asio_harness_x86",
+  "midi_in_harness_x86",
 ]
 evidence = [
   "tests/integration/openal_probe_x86.cpp",
@@ -301,6 +321,13 @@ evidence = [
   "tests/integration/wasapi_probe_x86.cpp",
   "tests/integration/midi_probe_x86.cpp",
   "tests/integration/xaudio2_probe_x86.cpp",
+  "tests/integration/midi_winmm_harness_x86.cpp",
+  "tests/integration/wasapi_mmcss_harness_x86.cpp",
+  "tests/integration/xaudio2_scene_harness_x86.cpp",
+  "tests/integration/dsound_fx_harness_x86.cpp",
+  "tests/integration/openal_ext_harness_x86.cpp",
+  "tests/integration/asio_harness_x86.cpp",
+  "tests/integration/midi_in_harness_x86.cpp",
 ]
 next = ["Add Phase 2 dsound Wine conformance manifest and PE test executables."]
 

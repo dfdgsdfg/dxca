@@ -18,6 +18,7 @@ AUDIT_INSTALL_NAME = REPO_ROOT / "scripts" / "check" / "audit_winedxca_install_n
 DLL_REL_PATHS = {
     "winedxca.dll": Path("src/winedxca/pe/winedxca.dll"),
     "avrt.dll": Path("src/avrt/avrt.dll"),
+    "dxcaasio.dll": Path("src/asio/dxcaasio.dll"),
     "openal32.dll": Path("src/openal/openal32.dll"),
     "dsound.dll": Path("src/dsound/dsound.dll"),
     "dsdmo.dll": Path("src/dsound/dsdmo.dll"),

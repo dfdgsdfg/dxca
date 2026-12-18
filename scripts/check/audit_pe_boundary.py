@@ -10,6 +10,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PE_SCAN_DIRS = (
     REPO_ROOT / "include" / "dxca",
+    REPO_ROOT / "src" / "asio",
+    REPO_ROOT / "src" / "avrt",
     REPO_ROOT / "src" / "openal",
     REPO_ROOT / "src" / "dsound",
     REPO_ROOT / "src" / "wasapi",
