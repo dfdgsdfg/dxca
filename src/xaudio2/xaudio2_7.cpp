@@ -16,6 +16,10 @@
 
 #include "xaudio2/xaudio2_engine.hpp"
 
+#ifndef DXCA_XAUDIO2_MINOR_VER
+#define DXCA_XAUDIO2_MINOR_VER 7
+#endif
+
 // Clean-room XAudio2 2.7 COM interface surface matching XAUDIO2_VER == 7 contract.
 #pragma pack(push, 1)
 
@@ -138,10 +142,12 @@ struct IXAudio2Voice_27 {
   virtual HRESULT STDMETHODCALLTYPE SetFilterParameters(
       const XAUDIO27_FILTER_PARAMETERS* pParameters, UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* pParameters) = 0;
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   virtual HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
       IXAudio2Voice_27* pDestinationVoice, const XAUDIO27_FILTER_PARAMETERS* pParameters, UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetOutputFilterParameters(
       IXAudio2Voice_27* pDestinationVoice, XAUDIO27_FILTER_PARAMETERS* pParameters) = 0;
+#endif
   virtual HRESULT STDMETHODCALLTYPE SetVolume(float Volume, UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetVolume(float* pVolume) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelVolumes(
@@ -172,7 +178,9 @@ struct IXAudio2SourceVoice_27 : public IXAudio2Voice_27 {
   virtual void STDMETHODCALLTYPE GetState(XAUDIO27_VOICE_STATE* pVoiceState) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetFrequencyRatio(float Ratio, UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetFrequencyRatio(float* pRatio) = 0;
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   virtual HRESULT STDMETHODCALLTYPE SetSourceSampleRate(UINT32 NewSourceSampleRate) = 0;
+#endif
 };
 
 struct IXAudio2SubmixVoice_27 : public IXAudio2Voice_27 {};
@@ -388,6 +396,7 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     p->Frequency = f.frequency;
     p->OneOverQ = f.oneOverQ;
   }
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
       IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 o) override {
     return SetFilterParameters(p, o);
@@ -396,6 +405,7 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
       IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS* p) override {
     GetFilterParameters(p);
   }
+#endif
   HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
     core_.setVolume(v);
     return S_OK;
@@ -456,7 +466,9 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
   void STDMETHODCALLTYPE GetFrequencyRatio(float* r) override {
     if (r) *r = core_.getFrequencyRatio();
   }
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetSourceSampleRate(UINT32 rate) override { return core_.setSourceSampleRate(rate); }
+#endif
 
  private:
   VoiceCallbackBridge27 cbBridge_;
@@ -516,6 +528,7 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     p->Frequency = f.frequency;
     p->OneOverQ = f.oneOverQ;
   }
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
       IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 o) override {
     return SetFilterParameters(p, o);
@@ -524,6 +537,7 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
       IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS* p) override {
     GetFilterParameters(p);
   }
+#endif
   HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
     core_.setVolume(v);
     return S_OK;
@@ -598,11 +612,13 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
     p->Frequency = f.frequency;
     p->OneOverQ = f.oneOverQ;
   }
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
       IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS*, UINT32) override {
     return kXaErrInvalidCall;
   }
   void STDMETHODCALLTYPE GetOutputFilterParameters(IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS*) override {}
+#endif
   HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
     core_.setVolume(v);
     return S_OK;
@@ -773,6 +789,71 @@ class Xa7Engine final : public IXAudio2_27 {
   std::vector<EngineCallbackBridge27*> engCallbacks_;
 };
 
+constexpr GUID selectVersionedXAudio2Clsid() noexcept {
+  switch (DXCA_XAUDIO2_MINOR_VER) {
+    case 0: return {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xaau}};
+    case 1: return {0xe21a7345u, 0xeb21u, 0x468eu, {0xbeu, 0x50u, 0x80u, 0x4du, 0xb9u, 0x7cu, 0xf7u, 0x08u}};
+    case 2: return {0xb802058au, 0x464au, 0x42dbu, {0xbcu, 0x10u, 0xb6u, 0x50u, 0xd6u, 0xf2u, 0x58u, 0x6au}};
+    case 3: return {0x4c5e637au, 0x16c7u, 0x4de3u, {0x9cu, 0x46u, 0x5eu, 0xd2u, 0x21u, 0x81u, 0x96u, 0x2du}};
+    case 4: return {0x03219e78u, 0x5bc3u, 0x44d1u, {0xb9u, 0x2eu, 0xf6u, 0x3du, 0x89u, 0xccu, 0x65u, 0x26u}};
+    case 5: return {0x4c9b6ddeu, 0x6809u, 0x46e6u, {0xa2u, 0x78u, 0x9bu, 0x6au, 0x97u, 0x58u, 0x86u, 0x70u}};
+    case 6: return {0x3eda9b49u, 0x2085u, 0x498bu, {0x9bu, 0xb2u, 0x39u, 0xa6u, 0x77u, 0x84u, 0x93u, 0xdeu}};
+    case 7:
+    default:
+      return kClsidXAudio2_27;
+  }
+}
+
+constexpr GUID selectVersionedXAudio2DebugClsid() noexcept {
+  switch (DXCA_XAUDIO2_MINOR_VER) {
+    case 0: return {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xdbu}};
+    case 1: return {0xf7a76c21u, 0x53d4u, 0x46bbu, {0xacu, 0x53u, 0x8bu, 0x45u, 0x9cu, 0xaeu, 0x46u, 0xbdu}};
+    case 2: return {0x97dfb7e7u, 0x5161u, 0x4015u, {0x87u, 0xa9u, 0xc7u, 0x9eu, 0x6au, 0x19u, 0x52u, 0xccu}};
+    case 3: return {0xef0aa05du, 0x8075u, 0x4e5du, {0xbeu, 0xadu, 0x45u, 0xbeu, 0x0cu, 0x3cu, 0xcbu, 0xb3u}};
+    case 4: return {0x4256535cu, 0x1ea4u, 0x4d4bu, {0x8au, 0xd5u, 0xf9u, 0xdbu, 0x76u, 0x2eu, 0xcau, 0x9eu}};
+    case 5: return {0x715bdd1au, 0xaa82u, 0x436bu, {0xb0u, 0xfau, 0x6au, 0xceu, 0xa3u, 0x9bu, 0xd0u, 0xa1u}};
+    case 6: return {0x47199894u, 0x7cc2u, 0x444du, {0x98u, 0x73u, 0xceu, 0xd2u, 0x56u, 0x2cu, 0xc6u, 0x0eu}};
+    case 7:
+    default:
+      return kClsidXAudio2Debug_27;
+  }
+}
+
+constexpr GUID selectVersionedAudioReverbClsid() noexcept {
+  switch (DXCA_XAUDIO2_MINOR_VER) {
+    case 0: return {0x6f6ea3a9u, 0x2cf5u, 0x41cfu, {0x91u, 0xc1u, 0x21u, 0x70u, 0xb1u, 0x54u, 0x00u, 0x63u}};
+    case 1: return {0xf4769300u, 0xb949u, 0x4df9u, {0xb3u, 0x33u, 0x00u, 0xd3u, 0x39u, 0x32u, 0xe9u, 0xa6u}};
+    case 2: return {0x629cf0deu, 0x3eccu, 0x41e7u, {0x99u, 0x26u, 0xf7u, 0xe4u, 0x3eu, 0xebu, 0xecu, 0x51u}};
+    case 3: return {0x9cab402cu, 0x1d37u, 0x44b4u, {0x88u, 0x6du, 0xfau, 0x4fu, 0x36u, 0x17u, 0x0au, 0x4cu}};
+    case 4: return {0x8bb7778bu, 0x645bu, 0x4475u, {0x9au, 0x73u, 0x1du, 0xe3u, 0x17u, 0x0bu, 0xd3u, 0xafu}};
+    case 5: return {0xd06df0d0u, 0x8518u, 0x441eu, {0x82u, 0x2fu, 0x54u, 0x51u, 0xd5u, 0xc5u, 0x95u, 0xb8u}};
+    case 6: return {0xcecec95au, 0xd894u, 0x491au, {0xbeu, 0xe3u, 0x5eu, 0x10u, 0x6fu, 0xb5u, 0x9fu, 0x2du}};
+    case 7:
+    default:
+      return kClsidAudioReverb_27;
+  }
+}
+
+constexpr GUID selectVersionedAudioVolumeMeterClsid() noexcept {
+  switch (DXCA_XAUDIO2_MINOR_VER) {
+    case 0: return {0xc0c56f46u, 0x29b1u, 0x44e9u, {0x99u, 0x39u, 0xa3u, 0x2cu, 0xe8u, 0x68u, 0x67u, 0xe2u}};
+    case 1: return {0xc1e3f122u, 0xa2eau, 0x442cu, {0x85u, 0x4fu, 0x20u, 0xd9u, 0x8fu, 0x83u, 0x57u, 0xa1u}};
+    case 2: return {0xf5ca7b34u, 0x8055u, 0x42c0u, {0xb8u, 0x36u, 0x21u, 0x61u, 0x29u, 0xebu, 0x7eu, 0x30u}};
+    case 3: return {0xe180344bu, 0xac83u, 0x4483u, {0x95u, 0x9eu, 0x18u, 0xa5u, 0xc5u, 0x6au, 0x5eu, 0x19u}};
+    case 4: return {0xc7338b95u, 0x52b8u, 0x4542u, {0xaau, 0x79u, 0x42u, 0xebu, 0x01u, 0x6cu, 0x8cu, 0x1cu}};
+    case 5: return {0x2139e6dau, 0xc341u, 0x4774u, {0x9au, 0xc3u, 0xb4u, 0xe0u, 0x26u, 0x34u, 0x7fu, 0x64u}};
+    case 6: return {0xe48c5a3fu, 0x93efu, 0x43bbu, {0xa0u, 0x92u, 0x2cu, 0x7cu, 0xebu, 0x94u, 0x6fu, 0x27u}};
+    case 7:
+    default:
+      return kClsidAudioVolumeMeter_27;
+  }
+}
+
+constexpr GUID kClsidXAudio2_Active = selectVersionedXAudio2Clsid();
+constexpr GUID kClsidXAudio2Debug_Active = selectVersionedXAudio2DebugClsid();
+constexpr GUID kClsidAudioReverb_Active = selectVersionedAudioReverbClsid();
+constexpr GUID kClsidAudioVolumeMeter_Active = selectVersionedAudioVolumeMeterClsid();
+
 enum class CoclassKind {
   XAudio2,
   AudioReverb,
@@ -818,12 +899,12 @@ class Xa7ClassFactory final : public IClassFactory {
       return hr;
     }
     if (kind_ == CoclassKind::AudioReverb) {
-      auto* fx = new DxcaXapoObject(DxcaXapoObject::Kind::Reverb, kClsidAudioReverb_27);
+      auto* fx = new DxcaXapoObject(DxcaXapoObject::Kind::Reverb, kClsidAudioReverb_Active);
       const HRESULT hr = fx->QueryInterface(riid, ppv);
       fx->Release();
       return hr;
     }
-    auto* fx = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidAudioVolumeMeter_27);
+    auto* fx = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidAudioVolumeMeter_Active);
     const HRESULT hr = fx->QueryInterface(riid, ppv);
     fx->Release();
     return hr;
@@ -863,27 +944,6 @@ void formatGuidBracesW(const GUID& g, wchar_t* out, size_t cap) {
   out[cap - 1u] = L'\0';
 }
 
-#ifndef DXCA_XAUDIO2_MINOR_VER
-#define DXCA_XAUDIO2_MINOR_VER 7
-#endif
-
-constexpr GUID selectVersionedXAudio2Clsid() noexcept {
-  switch (DXCA_XAUDIO2_MINOR_VER) {
-    case 0: return {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xaau}};
-    case 1: return {0xe21a7345u, 0xeb21u, 0x468eu, {0xbeu, 0x50u, 0x80u, 0x4du, 0xb9u, 0x7cu, 0xf7u, 0x08u}};
-    case 2: return {0xb802058au, 0x464au, 0x42dbu, {0xbcu, 0x10u, 0xb6u, 0x50u, 0xd6u, 0xf2u, 0x58u, 0x6au}};
-    case 3: return {0x4c5e637au, 0x16c7u, 0x4de3u, {0x9cu, 0x46u, 0x5eu, 0xd2u, 0x21u, 0x81u, 0x96u, 0x2du}};
-    case 4: return {0x03219e78u, 0x5bc3u, 0x44d1u, {0xb9u, 0x2eu, 0xf6u, 0x3du, 0x89u, 0xccu, 0x65u, 0x26u}};
-    case 5: return {0x4c9b6ddeu, 0x6809u, 0x46e6u, {0xa2u, 0x78u, 0x9bu, 0x6au, 0x97u, 0x58u, 0x86u, 0x70u}};
-    case 6: return {0x3eda9b49u, 0x2085u, 0x498bu, {0x9bu, 0xb2u, 0x39u, 0xa6u, 0x77u, 0x84u, 0x93u, 0xdeu}};
-    case 7:
-    default:
-      return kClsidXAudio2_27;
-  }
-}
-
-constexpr GUID kClsidXAudio2_Active = selectVersionedXAudio2Clsid();
-
 struct Xa7ComEntry {
   const GUID* clsid;
   const wchar_t* label;
@@ -891,9 +951,9 @@ struct Xa7ComEntry {
 
 constexpr Xa7ComEntry kComEntries[] = {
     {&kClsidXAudio2_Active, L"XAudio2"},
-    {&kClsidXAudio2Debug_27, L"XAudio2Debug"},
-    {&kClsidAudioReverb_27, L"AudioReverb"},
-    {&kClsidAudioVolumeMeter_27, L"AudioVolumeMeter"},
+    {&kClsidXAudio2Debug_Active, L"XAudio2Debug"},
+    {&kClsidAudioReverb_Active, L"AudioReverb"},
+    {&kClsidAudioVolumeMeter_Active, L"AudioVolumeMeter"},
 };
 
 HRESULT registerCoclass(const Xa7ComEntry& entry, const wchar_t* modulePath) {
@@ -936,11 +996,13 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
   *ppv = nullptr;
   CoclassKind kind = CoclassKind::XAudio2;
   if (IsEqualGUID(rclsid, kClsidXAudio2_Active) || IsEqualGUID(rclsid, kClsidXAudio2_27) ||
-      IsEqualGUID(rclsid, kClsidXAudio2Debug_27)) {
+      IsEqualGUID(rclsid, kClsidXAudio2Debug_Active) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27)) {
     kind = CoclassKind::XAudio2;
-  } else if (IsEqualGUID(rclsid, kClsidAudioReverb_27)) {
+  } else if (IsEqualGUID(rclsid, kClsidAudioReverb_Active) ||
+             IsEqualGUID(rclsid, kClsidAudioReverb_27)) {
     kind = CoclassKind::AudioReverb;
-  } else if (IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27)) {
+  } else if (IsEqualGUID(rclsid, kClsidAudioVolumeMeter_Active) ||
+             IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27)) {
     kind = CoclassKind::AudioVolumeMeter;
   } else {
     return CLASS_E_CLASSNOTAVAILABLE;

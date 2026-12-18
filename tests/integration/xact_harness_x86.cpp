@@ -88,17 +88,19 @@ struct IXact3WaveCom {
   virtual HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) = 0;
 };
 
+struct XactWaveBankEntryArg {
+  uint32_t words[6];
+};
+
+struct XactStreamingParamsArg {
+  uint32_t words[4];
+};
+
 struct IXact3CueCom {
   virtual HRESULT STDMETHODCALLTYPE Play() = 0;
   virtual HRESULT STDMETHODCALLTYPE Stop(DWORD dwFlags) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetChannelMap(void* pChannelMap,
-                                                  DWORD bufferSize,
-                                                  DWORD* pRequiredSize) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetChannelMap(const void* pChannelMap) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetChannelVolume(void* pVolume) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetChannelVolume(const void* pVolume) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
       uint32_t uSrcChannelCount, uint32_t uDstChannelCount, float* pMatrixCoefficients) = 0;
   virtual uint16_t STDMETHODCALLTYPE GetVariableIndex(const char* szFriendlyName) = 0;
@@ -106,6 +108,11 @@ struct IXact3CueCom {
   virtual HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) = 0;
   virtual HRESULT STDMETHODCALLTYPE Pause(BOOL fPause) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetProperties(XactCueProperties* pProperties) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputVoices(const void* pSendList) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputVoiceMatrix(const void* pDestinationVoice,
+                                                         uint32_t uSourceChannels,
+                                                         uint32_t uDestinationChannels,
+                                                         const float* pLevelMatrix) = 0;
 };
 
 struct IXact3WaveBankCom {
@@ -161,8 +168,12 @@ struct IXact3EngineCom : public IUnknown {
       DWORD dwFlags, const char* szWavePath, WORD wStreamingPacketAlignment, DWORD dwAlignment,
       DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
   virtual HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(
-      DWORD dwFlags, const WAVEFORMATEX* pWaveFormat, const uint8_t* pbSampleData,
-      DWORD dwDataSize, DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+      DWORD dwFlags, XactWaveBankEntryArg entry, DWORD* pdwSeekTable, uint8_t* pbWaveData,
+      DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareStreamingWave(
+      DWORD dwFlags, XactWaveBankEntryArg entry, XactStreamingParamsArg streamingParams,
+      DWORD dwAlignment, DWORD* pdwSeekTable, DWORD dwPlayOffset, uint8_t nLoopCount,
+      IXact3WaveCom** ppWave) = 0;
   virtual HRESULT STDMETHODCALLTYPE RegisterNotification(
       const XactNotificationDesc* pNotificationDesc) = 0;
   virtual HRESULT STDMETHODCALLTYPE UnRegisterNotification(
@@ -496,9 +507,15 @@ int main() {
   IXact3CueCom* cue0 = nullptr;
   IXact3CueCom* cue1 = nullptr;
   DWORD st0 = 0u;
+  XactCueProperties cueProps{};
+  float outMatrix[2] = {1.0f, 1.0f};
   if (!check(SUCCEEDED(sb->Play(0u, 0u, 0, &cue0)) && cue0 != nullptr &&
-                 SUCCEEDED(cue0->GetState(&st0)) && (st0 & kXactStatePlaying) != 0u,
-             "Play cue0 (BeepPcm) failed")) {
+                 SUCCEEDED(cue0->GetState(&st0)) && (st0 & kXactStatePlaying) != 0u &&
+                 SUCCEEDED(cue0->GetProperties(&cueProps)) &&
+                 std::strcmp(cueProps.friendlyName, "UiClick") == 0 &&
+                 SUCCEEDED(cue0->SetOutputVoices(nullptr)) &&
+                 SUCCEEDED(cue0->SetOutputVoiceMatrix(nullptr, 1u, 2u, outMatrix)),
+             "Play cue0 (BeepPcm) / vtable checks failed")) {
     sb->Destroy();
     wb->Destroy();
     engine->ShutDown();

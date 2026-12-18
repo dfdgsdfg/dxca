@@ -28,6 +28,10 @@
 #define DXCA_XACT_MINOR 7
 #endif
 
+#define DXCA_XACT_LEGACY20 (DXCA_XACT_MAJOR == 2 && DXCA_XACT_MINOR <= 4)
+#define DXCA_XACT_IS_V3 (DXCA_XACT_MAJOR >= 3)
+#define DXCA_XACT_V3_HAS_OUTPUT_VOICES (DXCA_XACT_MAJOR == 3 && DXCA_XACT_MINOR >= 5)
+
 namespace {
 
 using namespace dxca::xact;
@@ -37,8 +41,24 @@ constexpr uint32_t kXactMaxVoices = 32u;
 constexpr uint32_t kXactBufferBase = 3800u;
 constexpr uint32_t kXactBufferPoolCount = 200u;
 
-constexpr GUID kIidIXact3Engine = {
+struct XactVersionIds {
+  GUID engineClsid;
+  GUID auditionClsid;
+  GUID debugClsid;
+  GUID engineIid;
+};
+
+constexpr GUID kIidIXact3Engine30 = {
+    0x9e33f661u, 0x2d07u, 0x43ecu, {0x97u, 0x04u, 0xbbu, 0xcbu, 0x71u, 0xa5u, 0x49u, 0x72u}};
+constexpr GUID kIidIXact3Engine31 = {
+    0xe72c1b9au, 0xd717u, 0x41c0u, {0x81u, 0xa6u, 0x50u, 0xebu, 0x56u, 0xe8u, 0x06u, 0x49u}};
+constexpr GUID kIidIXact3Engine35 = {
     0xb1ee676au, 0xd9cdu, 0x4d2au, {0x89u, 0xa8u, 0xfau, 0x53u, 0xebu, 0x9eu, 0x48u, 0x0bu}};
+
+constexpr GUID kClsidXact3Audition = {
+    0x9ecdd80du, 0x0e81u, 0x40d8u, {0x89u, 0x03u, 0x2bu, 0xf7u, 0xb1u, 0x31u, 0xacu, 0x43u}};
+constexpr GUID kClsidXact3Debug = {
+    0x02860630u, 0xbf3bu, 0x42a8u, {0xb1u, 0x4eu, 0x91u, 0xedu, 0xa2u, 0xf5u, 0x1eu, 0xa5u}};
 
 constexpr GUID kClsidXact3[8] = {
     {0x3b80ee2au, 0xb0f5u, 0x4780u, {0x9eu, 0x30u, 0x90u, 0xcbu, 0x39u, 0x68u, 0x5bu, 0x03u}},  // 3_0
@@ -46,32 +66,107 @@ constexpr GUID kClsidXact3[8] = {
     {0xd3332f02u, 0x3dd0u, 0x4de9u, {0x9au, 0xecu, 0x20u, 0xd8u, 0x5cu, 0x41u, 0x11u, 0xb6u}},  // 3_2
     {0x94c1affau, 0x66e7u, 0x4961u, {0x95u, 0x21u, 0xcfu, 0xdeu, 0xf3u, 0x12u, 0x8du, 0x4fu}},  // 3_3
     {0x0977d092u, 0x2d95u, 0x4e43u, {0x8du, 0x42u, 0x9du, 0xdcu, 0xc2u, 0x54u, 0x5eu, 0xd5u}},  // 3_4
-    {0x074b110fu, 0x7f58u, 0x4743u, {0xaeu, 0xa5u, 0x12u, 0xf1u, 0x5bu, 0x50u, 0x74u, 0xbcu}},  // 3_5
+    {0x074b110fu, 0x7f58u, 0x4743u, {0xaeu, 0xa5u, 0x12u, 0xf1u, 0x5bu, 0x50u, 0x74u, 0xedu}},  // 3_5
     {0x248d8a3bu, 0x6256u, 0x44d3u, {0xa0u, 0x18u, 0x2au, 0xc9u, 0x6cu, 0x45u, 0x9fu, 0x47u}},  // 3_6
     {0xbcc782bcu, 0x6492u, 0x4c22u, {0x8cu, 0x35u, 0xf5u, 0xd7u, 0x2fu, 0xe7u, 0x3cu, 0x6eu}},  // 3_7
 };
 
-constexpr GUID makeXact2Clsid(uint8_t minor) noexcept {
-  return {0x65d822a4u + minor, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, minor}};
-}
+constexpr XactVersionIds kXact2Ids[11] = {
+    // 2_0
+    {{0x0aa000aau, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}},
+     {0x0aa000abu, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}},
+     {0x0aa000acu, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}},
+     {0x0aa000a0u, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}}},
+    // 2_1 (fallback)
+    {{0x65d822a5u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x01u}},
+     {0x65d822b5u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x01u}},
+     {0x65d822c5u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x01u}},
+     {0x0aa000a0u, 0xf404u, 0x11d9u, {0xbdu, 0x7au, 0x00u, 0x10u, 0xdcu, 0x4fu, 0x8fu, 0x81u}}},
+    // 2_2 (fallback)
+    {{0x65d822a6u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x02u}},
+     {0x65d822b6u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x02u}},
+     {0x65d822c6u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x02u}},
+     {0x43a0d4a8u, 0x9387u, 0x4e06u, {0x94u, 0x33u, 0x65u, 0x41u, 0x8fu, 0xe7u, 0x0au, 0x67u}}},
+    // 2_3 (fallback)
+    {{0x65d822a7u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x03u}},
+     {0x65d822b7u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x03u}},
+     {0x65d822c7u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x03u}},
+     {0x43a0d4a8u, 0x9387u, 0x4e06u, {0x94u, 0x33u, 0x65u, 0x41u, 0x8fu, 0xe7u, 0x0au, 0x67u}}},
+    // 2_4
+    {{0xbc3e0fc6u, 0x2e0du, 0x4c45u, {0xbcu, 0x61u, 0xd9u, 0xc3u, 0x28u, 0x31u, 0x9bu, 0xd8u}},
+     {0x30bad9f7u, 0x0018u, 0x49e9u, {0xbfu, 0x94u, 0x4au, 0xe8u, 0x9cu, 0xc5u, 0x4du, 0x64u}},
+     {0x74ee14d5u, 0xca1du, 0x44acu, {0x8bu, 0xd3u, 0xfau, 0x94u, 0xf7u, 0x34u, 0x6eu, 0x24u}},
+     {0x43a0d4a8u, 0x9387u, 0x4e06u, {0x94u, 0x33u, 0x65u, 0x41u, 0x8fu, 0xe7u, 0x0au, 0x67u}}},
+    // 2_5 (fallback)
+    {{0x65d822a9u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x05u}},
+     {0x65d822b9u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x05u}},
+     {0x65d822c9u, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x05u}},
+     {0xc2f0af68u, 0x1f6du, 0x40edu, {0x96u, 0x4fu, 0x26u, 0x25u, 0x68u, 0x42u, 0xedu, 0xc4u}}},
+    // 2_6 (fallback)
+    {{0x65d822aau, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x06u}},
+     {0x65d822bau, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x06u}},
+     {0x65d822cau, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x06u}},
+     {0xc2f0af68u, 0x1f6du, 0x40edu, {0x96u, 0x4fu, 0x26u, 0x25u, 0x68u, 0x42u, 0xedu, 0xc4u}}},
+    // 2_7
+    {{0xcd0d66ecu, 0x8057u, 0x43f5u, {0xacu, 0xbdu, 0x66u, 0xdfu, 0xb3u, 0x6fu, 0xd7u, 0x8cu}},
+     {0x9b94bf7au, 0xce0fu, 0x4c68u, {0x8bu, 0x5eu, 0xd0u, 0x62u, 0xcbu, 0x37u, 0x30u, 0xc3u}},
+     {0x1bd54a4bu, 0xa1dcu, 0x4e4cu, {0x92u, 0xa2u, 0x73u, 0xedu, 0x33u, 0x55u, 0x21u, 0x48u}},
+     {0xc2f0af68u, 0x1f6du, 0x40edu, {0x96u, 0x4fu, 0x26u, 0x25u, 0x68u, 0x42u, 0xedu, 0xc4u}}},
+    // 2_8 (fallback)
+    {{0x65d822acu, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x08u}},
+     {0x65d822bcu, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x08u}},
+     {0x65d822ccu, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x08u}},
+     {0x893ff2e4u, 0x8d03u, 0x4d5fu, {0xb0u, 0xaau, 0x36u, 0x3au, 0x9cu, 0xbbu, 0xf4u, 0x37u}}},
+    // 2_9
+    {{0x343e68e6u, 0x8f82u, 0x4a8du, {0xa2u, 0xdau, 0x6eu, 0x9au, 0x94u, 0x4bu, 0x37u, 0x8cu}},
+     {0xcedde475u, 0x50b5u, 0x47efu, {0x91u, 0xa7u, 0x3bu, 0x49u, 0xa0u, 0xe8u, 0xe5u, 0x88u}},
+     {0x3cbb606bu, 0x06f1u, 0x473eu, {0x9du, 0xd5u, 0x0eu, 0x4au, 0x3bu, 0x47u, 0x14u, 0x13u}},
+     {0x893ff2e4u, 0x8d03u, 0x4d5fu, {0xb0u, 0xaau, 0x36u, 0x3au, 0x9cu, 0xbbu, 0xf4u, 0x37u}}},
+    // 2_10 (fallback)
+    {{0x65d822aeu, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x0au}},
+     {0x65d822beu, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x0au}},
+     {0x65d822ceu, 0x4799u, 0x42c6u, {0x9bu, 0x18u, 0xd2u, 0x6cu, 0xeeu, 0x88u, 0x25u, 0x0au}},
+     {0x893ff2e4u, 0x8d03u, 0x4d5fu, {0xb0u, 0xaau, 0x36u, 0x3au, 0x9cu, 0xbbu, 0xf4u, 0x37u}}},
+};
 
-constexpr GUID currentEngineClsid() noexcept {
+constexpr XactVersionIds currentVersionIds() noexcept {
 #if DXCA_XACT_MAJOR == 3
-  return kClsidXact3[(DXCA_XACT_MINOR <= 7) ? DXCA_XACT_MINOR : 7];
+  constexpr uint8_t m = (DXCA_XACT_MINOR <= 7) ? DXCA_XACT_MINOR : 7;
+  constexpr GUID iid =
+      (m == 0u) ? kIidIXact3Engine30 : ((m <= 4u) ? kIidIXact3Engine31 : kIidIXact3Engine35);
+  return {kClsidXact3[m], kClsidXact3Audition, kClsidXact3Debug, iid};
 #else
-  return makeXact2Clsid(static_cast<uint8_t>(DXCA_XACT_MINOR));
+  constexpr uint8_t m = (DXCA_XACT_MINOR <= 10) ? DXCA_XACT_MINOR : 10;
+  return kXact2Ids[m];
 #endif
 }
 
 bool isKnownXactClsid(REFCLSID rclsid) noexcept {
-  if (IsEqualGUID(rclsid, currentEngineClsid())) {
+  constexpr XactVersionIds cur = currentVersionIds();
+  if (IsEqualGUID(rclsid, cur.engineClsid) || IsEqualGUID(rclsid, cur.auditionClsid) ||
+      IsEqualGUID(rclsid, cur.debugClsid) || IsEqualGUID(rclsid, kClsidXact3Audition) ||
+      IsEqualGUID(rclsid, kClsidXact3Debug)) {
     return true;
   }
   for (const GUID& g : kClsidXact3) {
     if (IsEqualGUID(rclsid, g)) return true;
   }
-  for (uint8_t m = 0u; m <= 10u; ++m) {
-    if (IsEqualGUID(rclsid, makeXact2Clsid(m))) return true;
+  for (const auto& v : kXact2Ids) {
+    if (IsEqualGUID(rclsid, v.engineClsid) || IsEqualGUID(rclsid, v.auditionClsid) ||
+        IsEqualGUID(rclsid, v.debugClsid)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool isKnownXactEngineIid(REFIID riid) noexcept {
+  if (IsEqualGUID(riid, kIidIXact3Engine35) || IsEqualGUID(riid, kIidIXact3Engine31) ||
+      IsEqualGUID(riid, kIidIXact3Engine30)) {
+    return true;
+  }
+  for (const auto& v : kXact2Ids) {
+    if (IsEqualGUID(riid, v.engineIid)) return true;
   }
   return false;
 }
@@ -156,28 +251,48 @@ struct IXact3WaveCom {
   virtual HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) = 0;
 };
 
+struct XactWaveBankEntryArg {
+  uint32_t words[6];
+};
+
+struct XactStreamingParamsArg {
+  uint32_t words[4];
+};
+
 struct IXact3CueCom {
   virtual HRESULT STDMETHODCALLTYPE Play() = 0;
   virtual HRESULT STDMETHODCALLTYPE Stop(DWORD dwFlags) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
+#if !DXCA_XACT_IS_V3
   virtual HRESULT STDMETHODCALLTYPE GetChannelMap(void* pChannelMap,
                                                   DWORD bufferSize,
                                                   DWORD* pRequiredSize) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelMap(const void* pChannelMap) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetChannelVolume(void* pVolume) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelVolume(const void* pVolume) = 0;
+#endif
   virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
       uint32_t uSrcChannelCount, uint32_t uDstChannelCount, float* pMatrixCoefficients) = 0;
   virtual uint16_t STDMETHODCALLTYPE GetVariableIndex(const char* szFriendlyName) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) = 0;
   virtual HRESULT STDMETHODCALLTYPE Pause(BOOL fPause) = 0;
+#if !DXCA_XACT_LEGACY20
   virtual HRESULT STDMETHODCALLTYPE GetProperties(XactCueProperties* pProperties) = 0;
+#endif
+#if DXCA_XACT_V3_HAS_OUTPUT_VOICES
+  virtual HRESULT STDMETHODCALLTYPE SetOutputVoices(const void* pSendList) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputVoiceMatrix(const void* pDestinationVoice,
+                                                         uint32_t uSourceChannels,
+                                                         uint32_t uDestinationChannels,
+                                                         const float* pLevelMatrix) = 0;
+#endif
 };
 
 struct IXact3WaveBankCom {
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
+#if !DXCA_XACT_LEGACY20
   virtual HRESULT STDMETHODCALLTYPE GetNumWaves(uint16_t* pnNumWaves) = 0;
   virtual uint16_t STDMETHODCALLTYPE GetWaveIndex(const char* szFriendlyName) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetWaveProperties(uint16_t nWaveIndex, void* pWaveProps) = 0;
@@ -189,14 +304,17 @@ struct IXact3WaveBankCom {
       IXact3WaveCom** ppWave) = 0;
   virtual HRESULT STDMETHODCALLTYPE Stop(
       uint16_t nWaveIndex, DWORD dwFlags) = 0;
+#endif
   virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
 };
 
 struct IXact3SoundBankCom {
   virtual uint16_t STDMETHODCALLTYPE GetCueIndex(const char* szFriendlyName) = 0;
+#if !DXCA_XACT_LEGACY20
   virtual HRESULT STDMETHODCALLTYPE GetNumCues(uint16_t* pnNumCues) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetCueProperties(uint16_t nCueIndex,
                                                      XactCueProperties* pProperties) = 0;
+#endif
   virtual HRESULT STDMETHODCALLTYPE Prepare(uint16_t nCueIndex,
                                             DWORD dwFlags,
                                             LONG timeOffset,
@@ -214,7 +332,9 @@ struct IXact3EngineCom : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetRendererCount(uint16_t* pnRendererCount) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetRendererDetails(uint16_t nRendererIndex,
                                                        XactRendererDetails* pRendererDetails) = 0;
+#if !DXCA_XACT_LEGACY20
   virtual HRESULT STDMETHODCALLTYPE GetFinalMixFormat(WAVEFORMATEXTENSIBLE* pFinalMixFormat) = 0;
+#endif
   virtual HRESULT STDMETHODCALLTYPE Initialize(const XactRuntimeParams* pParams) = 0;
   virtual HRESULT STDMETHODCALLTYPE ShutDown() = 0;
   virtual HRESULT STDMETHODCALLTYPE DoWork() = 0;
@@ -226,12 +346,18 @@ struct IXact3EngineCom : public IUnknown {
       IXact3WaveBankCom** ppWaveBank) = 0;
   virtual HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(
       const void* pvParms, IXact3WaveBankCom** ppWaveBank) = 0;
+#if !DXCA_XACT_LEGACY20
   virtual HRESULT STDMETHODCALLTYPE PrepareWave(
       DWORD dwFlags, const char* szWavePath, WORD wStreamingPacketAlignment, DWORD dwAlignment,
       DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
   virtual HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(
-      DWORD dwFlags, const WAVEFORMATEX* pWaveFormat, const uint8_t* pbSampleData,
-      DWORD dwDataSize, DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+      DWORD dwFlags, XactWaveBankEntryArg entry, DWORD* pdwSeekTable, uint8_t* pbWaveData,
+      DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareStreamingWave(
+      DWORD dwFlags, XactWaveBankEntryArg entry, XactStreamingParamsArg streamingParams,
+      DWORD dwAlignment, DWORD* pdwSeekTable, DWORD dwPlayOffset, uint8_t nLoopCount,
+      IXact3WaveCom** ppWave) = 0;
+#endif
   virtual HRESULT STDMETHODCALLTYPE RegisterNotification(
       const XactNotificationDesc* pNotificationDesc) = 0;
   virtual HRESULT STDMETHODCALLTYPE UnRegisterNotification(
@@ -297,6 +423,7 @@ class DxcaXactWaveBank final : public IXact3WaveBankCom {
   const std::vector<uint8_t>& rawBytes() const noexcept { return raw_; }
 
   HRESULT STDMETHODCALLTYPE Destroy() override;
+#if !DXCA_XACT_LEGACY20
   HRESULT STDMETHODCALLTYPE GetNumWaves(uint16_t* pnNumWaves) override {
     if (!pnNumWaves) return E_POINTER;
     *pnNumWaves = static_cast<uint16_t>(parsed_.entries.size());
@@ -317,6 +444,12 @@ class DxcaXactWaveBank final : public IXact3WaveBankCom {
   HRESULT STDMETHODCALLTYPE Play(
       uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) override;
   HRESULT STDMETHODCALLTYPE Stop(uint16_t, DWORD) override { return S_OK; }
+#else
+  HRESULT STDMETHODCALLTYPE Prepare(
+      uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave);
+  HRESULT STDMETHODCALLTYPE Play(
+      uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave);
+#endif
   HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) override {
     if (!pdwState) return E_POINTER;
     *pdwState = kXactStatePrepared;
@@ -351,6 +484,7 @@ class DxcaXactCue final : public IXact3CueCom {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Destroy() override;
+#if !DXCA_XACT_IS_V3
   HRESULT STDMETHODCALLTYPE GetChannelMap(void*, DWORD, DWORD* pRequiredSize) override {
     if (pRequiredSize) *pRequiredSize = 0u;
     return S_OK;
@@ -358,6 +492,7 @@ class DxcaXactCue final : public IXact3CueCom {
   HRESULT STDMETHODCALLTYPE SetChannelMap(const void*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetChannelVolume(void*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE SetChannelVolume(const void*) override { return S_OK; }
+#endif
   HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t, uint32_t, float*) override {
     return S_OK;
   }
@@ -365,6 +500,7 @@ class DxcaXactCue final : public IXact3CueCom {
   HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) override;
   HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) override;
   HRESULT STDMETHODCALLTYPE Pause(BOOL fPause) override;
+#if !DXCA_XACT_LEGACY20
   HRESULT STDMETHODCALLTYPE GetProperties(XactCueProperties* pProperties) override {
     if (!pProperties) return E_POINTER;
     std::memset(pProperties, 0, sizeof(*pProperties));
@@ -375,6 +511,14 @@ class DxcaXactCue final : public IXact3CueCom {
     pProperties->currentInstances = (state_ == kXactStatePlaying) ? 1u : 0u;
     return S_OK;
   }
+#endif
+#if DXCA_XACT_V3_HAS_OUTPUT_VOICES
+  HRESULT STDMETHODCALLTYPE SetOutputVoices(const void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetOutputVoiceMatrix(
+      const void*, uint32_t, uint32_t, const float*) override {
+    return S_OK;
+  }
+#endif
 
   void pollState();
 
@@ -404,6 +548,7 @@ class DxcaXactSoundBank final : public IXact3SoundBankCom {
     }
     return 0xFFFFu;
   }
+#if !DXCA_XACT_LEGACY20
   HRESULT STDMETHODCALLTYPE GetNumCues(uint16_t* pnNumCues) override {
     if (!pnNumCues) return E_POINTER;
     *pnNumCues = static_cast<uint16_t>(parsed_.cues.size());
@@ -421,6 +566,7 @@ class DxcaXactSoundBank final : public IXact3SoundBankCom {
     pProperties->maxInstances = c.maxInstances;
     return S_OK;
   }
+#endif
   HRESULT STDMETHODCALLTYPE Prepare(
       uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) override;
   HRESULT STDMETHODCALLTYPE Play(
@@ -452,8 +598,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXact3Engine) ||
-        isKnownXactClsid(riid)) {
+    if (IsEqualGUID(riid, IID_IUnknown) || isKnownXactEngineIid(riid) || isKnownXactClsid(riid)) {
       *ppv = static_cast<IXact3EngineCom*>(this);
       AddRef();
       return S_OK;
@@ -485,6 +630,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     pDetails->defaultDevice = TRUE;
     return S_OK;
   }
+#if !DXCA_XACT_LEGACY20
   HRESULT STDMETHODCALLTYPE GetFinalMixFormat(WAVEFORMATEXTENSIBLE* pFmt) override {
     if (!pFmt) return E_POINTER;
     std::memset(pFmt, 0, sizeof(*pFmt));
@@ -496,6 +642,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     pFmt->Format.nAvgBytesPerSec = 48000u * 4u;
     return S_OK;
   }
+#endif
 
   HRESULT STDMETHODCALLTYPE Initialize(const XactRuntimeParams* pParams) override {
     EnterCriticalSection(&cs_);
@@ -622,6 +769,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
 
+#if !DXCA_XACT_LEGACY20
   HRESULT STDMETHODCALLTYPE PrepareWave(
       DWORD, const char*, WORD, DWORD, DWORD, uint8_t, IXact3WaveCom** ppWave) override {
     if (!ppWave) return E_POINTER;
@@ -634,27 +782,22 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(DWORD,
-                                                const WAVEFORMATEX* pWaveFormat,
-                                                const uint8_t* pbSampleData,
-                                                DWORD dwDataSize,
-                                                DWORD,
-                                                uint8_t nLoopCount,
-                                                IXact3WaveCom** ppWave) override {
-    if (!ppWave || !pWaveFormat || !pbSampleData || dwDataSize == 0u) return E_INVALIDARG;
-    std::vector<int16_t> pcm(dwDataSize / sizeof(int16_t));
-    if (!pcm.empty()) {
-      std::memcpy(pcm.data(), pbSampleData, pcm.size() * sizeof(int16_t));
-    }
-    auto* w = new (std::nothrow) DxcaXactWave(this, std::move(pcm), pWaveFormat->nChannels,
-                                              pWaveFormat->nSamplesPerSec, nLoopCount);
-    if (!w) return E_OUTOFMEMORY;
-    EnterCriticalSection(&cs_);
-    waves_.push_back(w);
-    LeaveCriticalSection(&cs_);
-    *ppWave = w;
-    return S_OK;
+  HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(
+      DWORD, XactWaveBankEntryArg, DWORD*, uint8_t*, DWORD, uint8_t, IXact3WaveCom**) override {
+    return E_NOTIMPL;
   }
+
+  HRESULT STDMETHODCALLTYPE PrepareStreamingWave(DWORD,
+                                                 XactWaveBankEntryArg,
+                                                 XactStreamingParamsArg,
+                                                 DWORD,
+                                                 DWORD*,
+                                                 DWORD,
+                                                 uint8_t,
+                                                 IXact3WaveCom**) override {
+    return E_NOTIMPL;
+  }
+#endif
 
   HRESULT STDMETHODCALLTYPE RegisterNotification(const XactNotificationDesc* desc) override {
     if (!desc) return E_INVALIDARG;
@@ -1227,11 +1370,6 @@ HRESULT WINAPI DllCanUnloadNow(void) {
 }
 
 HRESULT WINAPI DllRegisterServer(void) {
-  wchar_t clsidSubkey[128]{};
-  wchar_t inprocSubkey[128]{};
-  dxca::pe::makeClsidSubkeyW(currentEngineClsid(), nullptr, clsidSubkey, 128u);
-  dxca::pe::makeClsidSubkeyW(currentEngineClsid(), L"\\InprocServer32", inprocSubkey, 128u);
-
   wchar_t modPath[MAX_PATH] = L"C:\\windows\\system32\\xactengine3_7.dll";
   if (gModuleHandle) {
     wchar_t queried[MAX_PATH]{};
@@ -1241,17 +1379,29 @@ HRESULT WINAPI DllRegisterServer(void) {
       modPath[MAX_PATH - 1u] = L'\0';
     }
   }
+  constexpr XactVersionIds ids = currentVersionIds();
+  const GUID clsids[] = {ids.engineClsid, ids.auditionClsid, ids.debugClsid};
   bool ok = true;
-  ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, clsidSubkey, nullptr, L"dxca XACT Engine");
-  ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inprocSubkey, nullptr, modPath);
-  ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inprocSubkey, L"ThreadingModel", L"Both");
+  for (const GUID& g : clsids) {
+    wchar_t clsidSubkey[128]{};
+    wchar_t inprocSubkey[128]{};
+    dxca::pe::makeClsidSubkeyW(g, nullptr, clsidSubkey, 128u);
+    dxca::pe::makeClsidSubkeyW(g, L"\\InprocServer32", inprocSubkey, 128u);
+    ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, clsidSubkey, nullptr, L"dxca XACT Engine");
+    ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inprocSubkey, nullptr, modPath);
+    ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inprocSubkey, L"ThreadingModel", L"Both");
+  }
   return ok ? S_OK : E_FAIL;
 }
 
 HRESULT WINAPI DllUnregisterServer(void) {
-  wchar_t clsidSubkey[128]{};
-  dxca::pe::makeClsidSubkeyW(currentEngineClsid(), nullptr, clsidSubkey, 128u);
-  (void)RegDeleteTreeW(HKEY_CLASSES_ROOT, clsidSubkey);
+  constexpr XactVersionIds ids = currentVersionIds();
+  const GUID clsids[] = {ids.engineClsid, ids.auditionClsid, ids.debugClsid};
+  for (const GUID& g : clsids) {
+    wchar_t clsidSubkey[128]{};
+    dxca::pe::makeClsidSubkeyW(g, nullptr, clsidSubkey, 128u);
+    (void)RegDeleteTreeW(HKEY_CLASSES_ROOT, clsidSubkey);
+  }
   return S_OK;
 }
 

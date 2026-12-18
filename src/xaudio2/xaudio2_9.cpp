@@ -656,7 +656,7 @@ HRESULT __stdcall CreateAudioReverb(IUnknown** out) {
   if (!out) {
     return E_INVALIDARG;
   }
-  auto* obj = new DxcaXapoObject(DxcaXapoObject::Kind::Reverb, kClsidFXReverb29);
+  auto* obj = new DxcaXapoObject(DxcaXapoObject::Kind::Reverb, kClsidAudioReverb_29);
   *out = static_cast<IXAPO*>(obj);
   return S_OK;
 }
@@ -665,7 +665,7 @@ HRESULT __stdcall CreateAudioVolumeMeter(IUnknown** out) {
   if (!out) {
     return E_INVALIDARG;
   }
-  auto* obj = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidFXLimiter29);
+  auto* obj = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidAudioVolumeMeter_27);
   *out = static_cast<IXAPO*>(obj);
   return S_OK;
 }
