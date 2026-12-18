@@ -134,10 +134,9 @@ Restore `.dxca_orig` backups and remove staged `dxca` files:
 
 ### Configuration
 
-Runtime options (HRTF, Bluetooth pop guard, Night Mode DRC, focus mute, MIDI
-gain, SoundFont auto-discovery) can be configured via
-[packaging/dxca.conf](packaging/dxca.conf) or `DXCA_*` environment variables. See
-[agents/rules/environment_variables.rules.md](agents/rules/environment_variables.rules.md).
+See [Configuration](docs/configuration.md) for all `dxca.conf` keys, per-app
+profiles (`[app:<exe>]`), and `DXCA_*` environment variables, or copy the
+commented template from [packaging/dxca.conf](packaging/dxca.conf).
 
 ## Building from source
 
