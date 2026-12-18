@@ -11,4 +11,5 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Wild per-app `dxca.conf` tuning | `R-CFG-1.1`–`3.1` | partial | `config_parser.hpp`, `DXCA_*` precedence, clamping, log sink, and `dxca-config-parser-spec` implemented; per-game wild profiles under commercial benchmarks pending. |
+| Wild per-app `dxca.conf` tuning | `R-CFG-1.1`–`2.5`, `R-CFG-3.1` | partial | `config_parser.hpp`, `DXCA_*` precedence, clamping, log sink, `tts_backend`/`tts_voice`, and `dxca-config-parser-spec` implemented; per-game wild profiles under commercial benchmarks pending. |
+| Future spatial, voice-processing & TTS IPC knobs | `R-CFG-2.6` | missing | Spec'd `tts_backend=ipc`, `tts_ipc_socket`, `tts_gain_db`, `head_tracking`, `hrtf_profile`, `hrtf_sofa_path`, `capture_voice_processing`, and `dialogue_boost_db` parser/POD wiring pending implementation. |

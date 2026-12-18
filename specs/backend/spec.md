@@ -46,7 +46,8 @@ When macOS switches the default output device (e.g., built-in speakers to AirPod
 ## Constraints & Solution Strategy
 
 1. **Pure `renderBlock()` Entry Point (`R-BACK-3.1`–`3.5`):** `AUHAL`'s `AURenderCallback` simply translates `AudioBufferList*` pointers into a `MixOutputSpan` and invokes `DspMixer::renderBlock(...)`, updating `SharedCursorTable` atomics immediately afterward. Unit tests invoke the exact same `DspMixer::renderBlock(...)` deterministically.
-2. **Epoch-Waterline Reclamation (`R-BACK-2.2`):** Whenever the control thread removes a `Buffer` slab or retires a `Voice` snapshot, it tags the retirement item with `retiredEpoch = publishedStateEpoch`. The `AUHAL` IOProc increments `completedRenderEpoch` at the end of every callback. Reclamation frees items only once `retiredEpoch < completedRenderEpoch`.
+2. **Epoch-Waterline Reclamation (`R-BACK-2.2`, `R-BACK-3.7`):** Whenever the control thread removes a `Buffer` slab, updates an external HRIR table, or retires a `Voice` snapshot, it tags the retirement item with `retiredEpoch = publishedStateEpoch`. The `AUHAL` IOProc increments `completedRenderEpoch` at the end of every callback. Reclamation frees items only once `retiredEpoch < completedRenderEpoch`.
+3. **Non-RT Head Tracking & Opt-In `VoiceProcessingIO` (`R-BACK-3.6`, `R-BACK-4.3`):** An isolated Objective-C++ helper wraps `CMHeadphoneMotionManager` and writes lock-free atomic quaternions read once per render block by `DspMixer::renderBlock()`. Capture units instantiate `kAudioUnitSubType_VoiceProcessingIO` when `capture_voice_processing=1` (falling back cleanly to `HALOutput`), and master output adds an optional zero-bypass speech-presence peaking biquad (`dialogue_boost_db`) plus `tts_gain_db` voice scaling (`R-BACK-3.8`).
 
 ## Verification
 
@@ -55,4 +56,5 @@ When macOS switches the default output device (e.g., built-in speakers to AirPod
 | `R-BACK-1.1`–`1.3` | CoreAudio `AUHAL` integration smoke test + device hot-switch simulation |
 | `R-BACK-2.1`–`2.2` | RT allocation/lock symbol audit + TLA+ epoch-waterline model (`specs/verification/`) |
 | `R-BACK-3.1`–`3.5` | Offline `renderBlock()` unit suite (sine SNR, pitch sweep, 3D pan, Doppler, EFX reverb tail, underrun fade) |
-| `R-BACK-4.1`–`4.2` | `SharedCaptureRing` ring-wrap unit tests + `DXCA_CAPTURE=silence` fallback check |
+| `R-BACK-3.6`–`3.8` | Head-tracking quaternion rotation PBT, KEMAR/SOFA front/back HRIR phase/ILD verification, and dialogue-boost/TTS-gain frequency-response tests |
+| `R-BACK-4.1`–`4.3` | `SharedCaptureRing` ring-wrap unit tests, `DXCA_CAPTURE=silence` fallback, and `VoiceProcessingIO` init/fallback probe |
