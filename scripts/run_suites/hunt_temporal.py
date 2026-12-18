@@ -103,7 +103,7 @@ def eval_schedule(target: str, schedule: list[str], proc=None) -> dict[str, int 
         return simulate_ring_schedule(schedule)
     if target == "epoch-reclaim":
         return simulate_epoch_schedule(schedule)
-    if target in ("runtime-ring-wrap", "runtime-epoch-efx"):
+    if target in ("runtime-ring-wrap", "runtime-epoch-efx", "runtime-asio-pump", "runtime-wasapi-xaudio2"):
         if proc is None or proc.stdin is None or proc.stdout is None:
             raise RuntimeError(f"runtime evaluator process required for target '{target}'")
         proc.stdin.write(",".join(schedule) + "\n")
@@ -116,7 +116,7 @@ def eval_schedule(target: str, schedule: list[str], proc=None) -> dict[str, int 
 
 
 def open_runtime_proc(target: str, runtime_bin: Path | None):
-    if target not in ("runtime-ring-wrap", "runtime-epoch-efx"):
+    if target not in ("runtime-ring-wrap", "runtime-epoch-efx", "runtime-asio-pump", "runtime-wasapi-xaudio2"):
         return None
     bin_path = runtime_bin if runtime_bin is not None else DEFAULT_RUNTIME_BIN
     if not bin_path.exists():
@@ -153,6 +153,10 @@ def target_alphabet(target: str) -> list[str]:
         return ["write_small", "write_efx", "write_params", "drain", "sleep", "render"]
     if target == "runtime-epoch-efx":
         return ["upload_buf", "replace_buf", "delete_buf", "efx_update", "drain", "render"]
+    if target == "runtime-asio-pump":
+        return ["asio_switch_submit", "asio_stop_start", "drain", "sleep", "render"]
+    if target == "runtime-wasapi-xaudio2":
+        return ["wasapi_write", "xa2_submit_buf", "xa2_flush", "xa2_fx_update", "drain", "sleep", "render"]
     raise ValueError(f"unknown target '{target}'")
 
 
@@ -223,7 +227,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--target",
-        choices=("ring-doorbell", "epoch-reclaim", "runtime-ring-wrap", "runtime-epoch-efx"),
+        choices=(
+            "ring-doorbell",
+            "epoch-reclaim",
+            "runtime-ring-wrap",
+            "runtime-epoch-efx",
+            "runtime-asio-pump",
+            "runtime-wasapi-xaudio2",
+        ),
     )
     parser.add_argument("--seed", type=int, default=12345)
     parser.add_argument("--cases", type=int, default=256)

@@ -97,7 +97,10 @@ if host_machine.system() == 'darwin'
 
   dxca_protocol_rt_lib = static_library(
     'dxca_protocol_rt',
-    files('src/dxca/protocol/control_ring_state.cpp'),
+    files(
+      'src/dxca/protocol/control_ring_state.cpp',
+      'src/dxca/protocol/frontend_protocol_state.cpp',
+    ),
     include_directories: [dxca_inc, include_directories('src')],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )

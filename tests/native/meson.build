@@ -195,6 +195,24 @@ test(
   suite: ['midi', 'cpu'],
 )
 
+frontends_prop_exe = executable(
+  'dxca-frontends-prop-spec',
+  files('frontends/frontends_prop_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_protocol_rt_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+test(
+  'dxca-frontends-prop-spec',
+  frontends_prop_exe,
+  suite: ['frontends', 'cpu'],
+)
+
 asio_core_exe = executable(
   'dxca-asio-core-spec',
   files('asio/asio_core_spec.cpp'),

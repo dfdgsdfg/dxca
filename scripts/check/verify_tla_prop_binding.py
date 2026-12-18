@@ -17,7 +17,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TLA_DIR = REPO_ROOT / "specs" / "verification" / "tla"
 
-ACTION_RE = re.compile(r"^State \d+:\s*<([A-Za-z0-9_]+)\b")
+ACTION_RE = re.compile(r"^State \d+:\s*<([A-Za-z0-9_]+)\b(?:\((\d+)\))?")
 
 RING_ACTIONS = {
     "ProdWrite": 0,
@@ -43,6 +43,50 @@ CURSOR_ACTIONS = {
     "EndLock": 3,
 }
 
+CAPTURE_ACTIONS = {
+    "ProduceChunk": 0,
+    "ConsumeChunk": 1,
+}
+
+WASAPI_ACTIONS = {
+    "StartStream": 0,
+    "StopStream": 1,
+    "RewindStream": 2,
+    "WriteFrames": 3,
+    "AdvancePlay": 4,
+    "ConsumeEvent": 5,
+}
+
+ASIO_ACTIONS = {
+    "CreateBuffers": 0,
+    "StartPump": 1,
+    "BeginBufferSwitch": 2,
+    "EndBufferSwitch": 3,
+    "StopPump": 4,
+    "DisposeBuffers": 5,
+    "FinishDispose": 6,
+}
+
+MIDI_ACTIONS = {
+    "StartMidi": 0,
+    "StopMidi": 1,
+    "ResetMidi": 2,
+    "IngestShort": 3,
+    "IngestSysExStart": 4,
+    "IngestSysExEnd": 5,
+    "PollEvent": 6,
+}
+
+XA2_ACTIONS = {
+    "SubmitBuffer": 0,
+    "FlushBuffers": 1,
+    "RouteToSubmix": 2,
+    "RouteToMaster": 3,
+    "ProcessTick": 4,
+    "DestroySubmix": 5,
+    "DestroySource": 6,
+}
+
 EMBEDDED_TRACES = {
     "ring_lost_wakeup": [
         "State 1: <Initial predicate>",
@@ -61,6 +105,41 @@ EMBEDDED_TRACES = {
         "State 1: <Initial predicate>",
         "State 2: <BeginUnsafeOverlapLock line 44>",
     ],
+    "capture_overrun": [
+        "State 1: <Initial predicate>",
+        "State 2: <ProduceChunk(4) line 24>",
+        "State 3: <ProduceChunk(1) line 24>",
+    ],
+    "hotswitch_stale_rate": [
+        "State 1: <Initial predicate>",
+        "State 2: <EnterCallback line 26>",
+        "State 3: <RequestSwitch(44100) line 38>",
+    ],
+    "wasapi_padding_overflow": [
+        "State 1: <Initial predicate>",
+        "State 2: <WriteFrames line 35>",
+        "State 3: <WriteFrames line 35>",
+        "State 4: <WriteFrames line 35>",
+    ],
+    "asio_switch_race": [
+        "State 1: <Initial predicate>",
+        "State 2: <CreateBuffers line 25>",
+        "State 3: <StartPump line 32>",
+        "State 4: <BeginBufferSwitch line 39>",
+        "State 5: <DisposeBuffers line 60>",
+    ],
+    "midi_fifo_overflow": [
+        "State 1: <Initial predicate>",
+        "State 2: <StartMidi line 24>",
+        "State 3: <IngestShort line 38>",
+        "State 4: <IngestShort line 38>",
+        "State 5: <IngestShort line 38>",
+    ],
+    "xa2_dag_violation": [
+        "State 1: <Initial predicate>",
+        "State 2: <RouteToSubmix line 37>",
+        "State 3: <DestroySubmix line 55>",
+    ],
 }
 
 
@@ -78,18 +157,55 @@ class DxcaEphyraRunResult(ct.Structure):
         ("safeLockCommits", ct.c_uint32),
         ("rejectedOverlapLocks", ct.c_uint32),
         ("playCursorBytes", ct.c_uint32),
+        ("captureOverruns", ct.c_uint32),
+        ("hotSwitchReconfigs", ct.c_uint32),
+        ("wasapiEventsSignaled", ct.c_uint32),
+        ("asioBufferSwitches", ct.c_uint32),
+        ("midiEventsDropped", ct.c_uint32),
+        ("xa2BuffersProcessed", ct.c_uint32),
     ]
 
 
-def parse_tlc_actions(lines: list[str], mapping: dict[str, int]) -> list[int]:
-    actions: list[int] = []
+def parse_tlc_actions_with_args(lines: list[str], mapping: dict[str, int]) -> list[tuple[int, int | None]]:
+    actions: list[tuple[int, int | None]] = []
     for line in lines:
         match = ACTION_RE.match(line.strip())
         if not match:
             continue
         name = match.group(1)
         if name in mapping:
-            actions.append(mapping[name])
+            arg = int(match.group(2)) if match.group(2) is not None else None
+            actions.append((mapping[name], arg))
+    return actions
+
+
+def parse_tlc_actions(lines: list[str], mapping: dict[str, int]) -> list[int]:
+    return [op for op, _ in parse_tlc_actions_with_args(lines, mapping)]
+
+
+def parse_hotswitch_actions(lines: list[str]) -> list[int]:
+    actions: list[int] = []
+    for line in lines:
+        match = ACTION_RE.match(line.strip())
+        if not match:
+            continue
+        name = match.group(1)
+        arg = int(match.group(2)) if match.group(2) is not None else None
+        if name == "EnterCallback":
+            actions.append(0)
+        elif name == "ExitCallback":
+            actions.append(1)
+        elif name == "RequestSwitch":
+            if arg == 96000:
+                actions.append(3)
+            elif arg == 48000:
+                actions.append(4)
+            else:
+                actions.append(2)
+        elif name == "PauseForSwitch":
+            actions.append(5)
+        elif name == "CompleteSwitchBarrier":
+            actions.append(6)
     return actions
 
 
@@ -160,6 +276,65 @@ def load_protocol_lib(lib_path: Path) -> ct.CDLL:
         ct.POINTER(DxcaEphyraRunResult),
     ]
     lib.dxca_ephyra_cursor_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_capture_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.POINTER(ct.c_uint32),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_capture_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_hotswitch_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_hotswitch_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_wasapi_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_wasapi_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_asio_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_asio_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_midi_in_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_midi_in_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_xaudio2_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_xaudio2_run_trace.restype = ct.c_int32
     return lib
 
 
@@ -197,6 +372,67 @@ def replay_and_verify(lib: ct.CDLL, traces: dict[str, list[str]]) -> None:
         f"mutant CircularCursorModel did not report VIOL_CURSOR_OVERLAP: {mut_res.violationCode}"
     )
 
+    cap_pairs = parse_tlc_actions_with_args(traces["capture_overrun"], CAPTURE_ACTIONS)
+    assert cap_pairs, "parsed empty capture counterexample sequence"
+    cap_ops = (ct.c_uint8 * len(cap_pairs))(*[op for op, _ in cap_pairs])
+    cap_args = (ct.c_uint32 * len(cap_pairs))(*[arg if arg is not None else 4 for _, arg in cap_pairs])
+    assert lib.dxca_ephyra_capture_run_trace(4, 8, 0, cap_ops, cap_args, len(cap_pairs), ct.byref(safe_res)) == 0
+    assert safe_res.ok == 1, f"safe CaptureRingModel failed on trace: {cap_pairs}"
+    assert lib.dxca_ephyra_capture_run_trace(4, 8, 1, cap_ops, cap_args, len(cap_pairs), ct.byref(mut_res)) == 0
+    assert mut_res.ok == 0 and mut_res.violationCode == 5, (
+        f"mutant CaptureRingModel did not report VIOL_CAPTURE_OVERFLOW: {mut_res.violationCode}"
+    )
+
+    hs_seq = parse_hotswitch_actions(traces["hotswitch_stale_rate"])
+    assert hs_seq, "parsed empty hot-switch counterexample sequence"
+    hs_buf = (ct.c_uint8 * len(hs_seq))(*hs_seq)
+    assert lib.dxca_ephyra_hotswitch_run_trace(2, 0, hs_buf, len(hs_seq), ct.byref(safe_res)) == 0
+    assert safe_res.ok == 1, f"safe HotSwitchModel failed on trace: {hs_seq}"
+    assert lib.dxca_ephyra_hotswitch_run_trace(2, 1, hs_buf, len(hs_seq), ct.byref(mut_res)) == 0
+    assert mut_res.ok == 0 and mut_res.violationCode == 6, (
+        f"mutant HotSwitchModel did not report VIOL_STALE_RATE_MIX: {mut_res.violationCode}"
+    )
+
+    wasapi_seq = parse_tlc_actions(traces["wasapi_padding_overflow"], WASAPI_ACTIONS)
+    assert wasapi_seq, "parsed empty wasapi counterexample sequence"
+    wasapi_buf = (ct.c_uint8 * len(wasapi_seq))(*wasapi_seq)
+    assert lib.dxca_ephyra_wasapi_run_trace(2, 4, 0, wasapi_buf, len(wasapi_seq), ct.byref(safe_res)) == 0
+    assert safe_res.ok == 1, f"safe WasapiEventRingModel failed on trace: {wasapi_seq}"
+    assert lib.dxca_ephyra_wasapi_run_trace(2, 4, 1, wasapi_buf, len(wasapi_seq), ct.byref(mut_res)) == 0
+    assert mut_res.ok == 0 and mut_res.violationCode == 7, (
+        f"mutant WasapiEventRingModel did not report VIOL_WASAPI_PADDING: {mut_res.violationCode}"
+    )
+
+    asio_seq = parse_tlc_actions(traces["asio_switch_race"], ASIO_ACTIONS)
+    assert asio_seq, "parsed empty asio counterexample sequence"
+    asio_buf = (ct.c_uint8 * len(asio_seq))(*asio_seq)
+    assert lib.dxca_ephyra_asio_run_trace(2, 0, asio_buf, len(asio_seq), ct.byref(safe_res)) == 0
+    assert safe_res.ok == 1, f"safe AsioPumpModel failed on trace: {asio_seq}"
+    assert lib.dxca_ephyra_asio_run_trace(2, 1, asio_buf, len(asio_seq), ct.byref(mut_res)) == 0
+    assert mut_res.ok == 0 and mut_res.violationCode == 8, (
+        f"mutant AsioPumpModel did not report VIOL_ASIO_DISPOSE_RACE: {mut_res.violationCode}"
+    )
+
+    midi_seq = parse_tlc_actions(traces["midi_fifo_overflow"], MIDI_ACTIONS)
+    assert midi_seq, "parsed empty midi counterexample sequence"
+    midi_buf = (ct.c_uint8 * len(midi_seq))(*midi_seq)
+    assert lib.dxca_ephyra_midi_in_run_trace(2, 4, 0, midi_buf, len(midi_seq), ct.byref(safe_res)) == 0
+    assert safe_res.ok == 1, f"safe MidiInFifoModel failed on trace: {midi_seq}"
+    assert lib.dxca_ephyra_midi_in_run_trace(2, 4, 1, midi_buf, len(midi_seq), ct.byref(mut_res)) == 0
+    assert mut_res.ok == 0 and mut_res.violationCode == 9, (
+        f"mutant MidiInFifoModel did not report VIOL_MIDI_FIFO_OVERFLOW: {mut_res.violationCode}"
+    )
+
+    xa2_seq = parse_tlc_actions(traces["xa2_dag_violation"], XA2_ACTIONS)
+    assert xa2_seq, "parsed empty xaudio2 counterexample sequence"
+    xa2_buf = (ct.c_uint8 * len(xa2_seq))(*xa2_seq)
+    assert lib.dxca_ephyra_xaudio2_run_trace(2, 2, 0, xa2_buf, len(xa2_seq), ct.byref(safe_res)) == 0
+    assert safe_res.ok == 1, f"safe XAudio2GraphModel failed on trace: {xa2_seq}"
+    assert lib.dxca_ephyra_xaudio2_run_trace(2, 2, 1, xa2_buf, len(xa2_seq), ct.byref(mut_res)) == 0
+    assert mut_res.ok == 0 and mut_res.violationCode == 10, (
+        f"mutant XAudio2GraphModel did not report VIOL_XA2_DANGLING_SEND: {mut_res.violationCode}"
+    )
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -209,6 +445,12 @@ def main(argv: list[str] | None = None) -> int:
     assert parse_tlc_actions(EMBEDDED_TRACES["ring_lost_wakeup"], RING_ACTIONS) == [3, 0, 1, 4]
     assert parse_tlc_actions(EMBEDDED_TRACES["epoch_early_reclaim"], EPOCH_ACTIONS) == [0, 2, 3]
     assert parse_tlc_actions(EMBEDDED_TRACES["cursor_overlap"], CURSOR_ACTIONS) == [2]
+    assert parse_tlc_actions_with_args(EMBEDDED_TRACES["capture_overrun"], CAPTURE_ACTIONS) == [(0, 4), (0, 1)]
+    assert parse_hotswitch_actions(EMBEDDED_TRACES["hotswitch_stale_rate"]) == [0, 2]
+    assert parse_tlc_actions(EMBEDDED_TRACES["wasapi_padding_overflow"], WASAPI_ACTIONS) == [3, 3, 3]
+    assert parse_tlc_actions(EMBEDDED_TRACES["asio_switch_race"], ASIO_ACTIONS) == [0, 1, 2, 5]
+    assert parse_tlc_actions(EMBEDDED_TRACES["midi_fifo_overflow"], MIDI_ACTIONS) == [0, 3, 3, 3]
+    assert parse_tlc_actions(EMBEDDED_TRACES["xa2_dag_violation"], XA2_ACTIONS) == [2, 5]
 
     if args.lib is None or not args.lib.is_file():
         if args.allow_missing_lib:
@@ -232,11 +474,29 @@ def main(argv: list[str] | None = None) -> int:
                 "cursor_overlap": capture_tlc_trace(
                     "AudioCircularCursor", "AudioCircularCursor.overlap.counterexample.cfg", jar
                 ),
+                "capture_overrun": capture_tlc_trace(
+                    "SharedCaptureRing", "SharedCaptureRing.overrun-corruption.counterexample.cfg", jar
+                ),
+                "hotswitch_stale_rate": capture_tlc_trace(
+                    "AudioHotSwitch", "AudioHotSwitch.stale-rate.counterexample.cfg", jar
+                ),
+                "wasapi_padding_overflow": capture_tlc_trace(
+                    "WasapiEventRing", "WasapiEventRing.padding-overflow.counterexample.cfg", jar
+                ),
+                "asio_switch_race": capture_tlc_trace(
+                    "AsioDoubleBufferPump", "AsioDoubleBufferPump.switch-race.counterexample.cfg", jar
+                ),
+                "midi_fifo_overflow": capture_tlc_trace(
+                    "MidiInFifo", "MidiInFifo.fifo-overflow.counterexample.cfg", jar
+                ),
+                "xa2_dag_violation": capture_tlc_trace(
+                    "XAudio2VoiceGraph", "XAudio2VoiceGraph.dag-violation.counterexample.cfg", jar
+                ),
             }
 
     lib = load_protocol_lib(args.lib)
     replay_and_verify(lib, traces)
-    print("TLA<->C++ counterexample replay ok: 3/3 models matched safe vs mutant")
+    print("TLA<->C++ counterexample replay ok: 9/9 models matched safe vs mutant")
     return 0
 
 

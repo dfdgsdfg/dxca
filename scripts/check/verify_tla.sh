@@ -28,11 +28,16 @@ normal_models=(
   AudioCircularCursor
   SharedCaptureRing
   AudioHotSwitch
+  WasapiEventRing
+  AsioDoubleBufferPump
+  MidiInFifo
+  XAudio2VoiceGraph
 )
 
 progress_configs=(
   SharedControlRing.progress
   AudioEpochLifetime.progress
+  WasapiEventRing.progress
 )
 
 counterexample_models=(
@@ -43,11 +48,15 @@ counterexample_models=(
   "AudioCircularCursor|.overlap.counterexample|Invariant NoReadWhileWriteOverlap is violated"
   "SharedCaptureRing|.overrun-corruption.counterexample|Invariant NoCaptureRingOverflow is violated"
   "AudioHotSwitch|.stale-rate.counterexample|Invariant NoStaleRateMix is violated"
+  "WasapiEventRing|.padding-overflow.counterexample|Invariant PaddingBounded is violated"
+  "AsioDoubleBufferPump|.switch-race.counterexample|Invariant NoUseDuringDispose is violated"
+  "MidiInFifo|.fifo-overflow.counterexample|Invariant QueueBounded is violated"
+  "XAudio2VoiceGraph|.dag-violation.counterexample|Invariant NoDanglingSendTarget is violated"
 )
 
-expected_normal_count=5
-expected_progress_count=2
-expected_counterexample_count=7
+expected_normal_count=9
+expected_progress_count=3
+expected_counterexample_count=11
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||

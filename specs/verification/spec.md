@@ -11,7 +11,7 @@ tags: [specs, verification, spec]
 
 Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, cursor tearing, or mutex stalls inside `AUHAL`) are difficult to catch by listening tests alone. `dxca` models its lock-free concurrency protocols in TLA+ and enforces RT-safety in builds. See [requirements](requirements.md), [log](log.md), and [gap](gap.md).
 
-## Active TLA+ Model Matrix (`5 safety + 2 progress + 7 counterexamples`)
+## Active TLA+ Model Matrix (`9 safety + 3 progress + 11 counterexamples`)
 
 | Model | Protocol Verified | Key Invariants / Liveness |
 |---|---|---|
@@ -20,6 +20,10 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 | `AudioEpochLifetime.tla` | Control-thread retirement vs IOProc `completedRenderEpoch` | `NoUseAfterFree`, `EventuallyReclaimed` |
 | `SharedCaptureRing.tla` | Lock-free input ring drop-oldest overrun handling | `ReaderNotAheadOfWriter`, `NoCaptureRingOverflow` |
 | `AudioHotSwitch.tla` | CoreAudio device switch barrier & rate handoff | `NoStaleRateMix` |
+| `WasapiEventRing.tla` | WASAPI event-driven buffer padding, rewind, and wake signaling | `PaddingBounded`, `EventuallyDrained` |
+| `AsioDoubleBufferPump.tla` | ASIO double-buffer host callback lifecycle & dispose barrier | `NoUseDuringDispose`, `NoBufferSwitchRace` |
+| `MidiInFifo.tla` | Bounded CoreMIDI In 1024-event FIFO, SysEx state, & drop-oldest guard | `QueueBounded` |
+| `XAudio2VoiceGraph.tla` | Source->Submix voice routing, buffer queue depth, & teardown order | `NoDanglingSendTarget`, `QueueDepthBounded` |
 
 ## Hard-RT Enforcement Pipeline
 
@@ -30,5 +34,5 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 
 | Requirement | Verification Target |
 |---|---|
-| `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (14 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py`, `check_ephyra_manifest.py`, `hunt_ephyra.py` |
+| `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (23 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py` (9/9 models), `check_ephyra_manifest.py` (9 targets), `hunt_ephyra.py`, `hunt_temporal.py`, `dxca-frontends-prop-spec` |
 | `R-VERIF-2.1`–`2.2` | `dxca-rt-symbols-audit` (`--require-symbol _dxcaAudioHalRenderCallback`) + debug `dxca_rt_alloc_guard` tests |

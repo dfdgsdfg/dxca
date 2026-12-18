@@ -59,7 +59,20 @@ class HuntEphyraTest(unittest.TestCase):
             self.assertTrue(report_path.is_file())
             report = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(report["status"], "passed")
-            self.assertEqual(set(report["results"].keys()), {"control_ring", "epoch_lifetime", "circular_cursor"})
+            self.assertEqual(
+                set(report["results"].keys()),
+                {
+                    "control_ring",
+                    "epoch_lifetime",
+                    "circular_cursor",
+                    "capture_ring",
+                    "hot_switch",
+                    "wasapi_ring",
+                    "asio_pump",
+                    "midi_in_fifo",
+                    "xaudio2_graph",
+                },
+            )
 
             replay_proc = subprocess.run(
                 [
@@ -74,6 +87,12 @@ class HuntEphyraTest(unittest.TestCase):
             )
             self.assertEqual(replay_proc.returncode, 0, msg=replay_proc.stderr)
             self.assertIn("replay ok: circular_cursor/unsafe_divergence", replay_proc.stdout)
+            self.assertIn("replay ok: capture_ring/overrun_churn", replay_proc.stdout)
+            self.assertIn("replay ok: hot_switch/reconfig_churn", replay_proc.stdout)
+            self.assertIn("replay ok: wasapi_ring/event_signals", replay_proc.stdout)
+            self.assertIn("replay ok: asio_pump/buffer_switches", replay_proc.stdout)
+            self.assertIn("replay ok: midi_in_fifo/midi_drops", replay_proc.stdout)
+            self.assertIn("replay ok: xaudio2_graph/xa2_buffers", replay_proc.stdout)
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ def main() -> int:
     runtime_bin = sys.argv[1] if len(sys.argv) > 1 else None
     targets = ["ring-doorbell", "epoch-reclaim"]
     if runtime_bin:
-        targets.extend(["runtime-ring-wrap", "runtime-epoch-efx"])
+        targets.extend(["runtime-ring-wrap", "runtime-epoch-efx", "runtime-asio-pump", "runtime-wasapi-xaudio2"])
 
     with tempfile.TemporaryDirectory(prefix="dxca-hunt-test-") as tmp:
         tmp_dir = pathlib.Path(tmp)

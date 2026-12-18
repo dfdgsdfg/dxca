@@ -368,6 +368,25 @@ evidence = [
   "specs/verification/tla/SharedControlRing.tla",
   "specs/verification/tla/AudioEpochLifetime.tla",
   "specs/verification/tla/AudioCircularCursor.tla",
+  "specs/verification/tla/SharedCaptureRing.tla",
+  "specs/verification/tla/AudioHotSwitch.tla",
+  "specs/verification/tla/WasapiEventRing.tla",
+  "specs/verification/tla/AsioDoubleBufferPump.tla",
+  "specs/verification/tla/MidiInFifo.tla",
+  "specs/verification/tla/XAudio2VoiceGraph.tla",
   "scripts/check/verify_tla_prop_binding.py",
 ]
-next = ["Add SharedCaptureRing and output hot-switch TLA+ models."]
+next = ["Maintain TLA+ model parity as new transport features are introduced."]
+
+[[harness]]
+id = "native-frontends-pbt"
+name = "Production C++ requireAll PBT across WASAPI, XAudio2, ASIO, AVRT, CoreMIDI In, and protocols"
+path = "tests/native/frontends"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-WASAPI-2.1", "R-XA2-2.1", "R-ASIO-2.1", "R-WINMM-3.2", "R-VERIF-1.1"]
+meson_targets = ["dxca-frontends-prop-spec"]
+evidence = ["tests/native/frontends/frontends_prop_spec.cpp"]
+next = ["Expand coverage if additional DAW hosts or codecs are introduced."]

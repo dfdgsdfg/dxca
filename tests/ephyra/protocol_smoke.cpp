@@ -57,5 +57,111 @@ int main(void) {
     return 1;
   }
 
+  // CaptureRingModel
+  const std::array<uint8_t, 3> capActions = {
+      DXCA_EP_CAPTURE_PRODUCE_CHUNK,
+      DXCA_EP_CAPTURE_PRODUCE_CHUNK,
+      DXCA_EP_CAPTURE_CONSUME_CHUNK,
+  };
+  const std::array<uint32_t, 3> capArgs = {4u, 2u, 2u};
+  DxcaEphyraRunResult capSafe{};
+  DxcaEphyraRunResult capMut{};
+  if (dxca_ephyra_capture_run_trace(4u, 8u, 0u, capActions.data(), capArgs.data(), 3u, &capSafe) !=
+          0 ||
+      capSafe.ok != 1u || capSafe.captureOverruns != 1u) {
+    return 1;
+  }
+  if (dxca_ephyra_capture_run_trace(4u, 8u, 1u, capActions.data(), capArgs.data(), 3u, &capMut) !=
+          0 ||
+      capMut.ok != 0u || capMut.violationCode != DXCA_EP_VIOL_CAPTURE_OVERFLOW) {
+    return 1;
+  }
+
+  // HotSwitchModel
+  const std::array<uint8_t, 3> hsActions = {
+      DXCA_EP_HS_ENTER_CALLBACK,
+      DXCA_EP_HS_REQUEST_44100,
+      DXCA_EP_HS_EXIT_CALLBACK,
+  };
+  DxcaEphyraRunResult hsSafe{};
+  DxcaEphyraRunResult hsMut{};
+  if (dxca_ephyra_hotswitch_run_trace(2u, 0u, hsActions.data(), 3u, &hsSafe) != 0 ||
+      hsSafe.ok != 1u) {
+    return 1;
+  }
+  if (dxca_ephyra_hotswitch_run_trace(2u, 1u, hsActions.data(), 3u, &hsMut) != 0 ||
+      hsMut.ok != 0u || hsMut.violationCode != DXCA_EP_VIOL_STALE_RATE_MIX) {
+    return 1;
+  }
+
+  // WasapiEventRingModel
+  const std::array<uint8_t, 3> wasapiActions = {
+      DXCA_EP_WASAPI_WRITE_FRAMES,
+      DXCA_EP_WASAPI_WRITE_FRAMES,
+      DXCA_EP_WASAPI_WRITE_FRAMES,
+  };
+  DxcaEphyraRunResult wasapiSafe{};
+  DxcaEphyraRunResult wasapiMut{};
+  if (dxca_ephyra_wasapi_run_trace(2u, 4u, 0u, wasapiActions.data(), 3u, &wasapiSafe) != 0 ||
+      wasapiSafe.ok != 1u) {
+    return 1;
+  }
+  if (dxca_ephyra_wasapi_run_trace(2u, 4u, 1u, wasapiActions.data(), 3u, &wasapiMut) != 0 ||
+      wasapiMut.ok != 0u || wasapiMut.violationCode != DXCA_EP_VIOL_WASAPI_PADDING) {
+    return 1;
+  }
+
+  // AsioPumpModel
+  const std::array<uint8_t, 4> asioActions = {
+      DXCA_EP_ASIO_CREATE_BUFFERS,
+      DXCA_EP_ASIO_START_PUMP,
+      DXCA_EP_ASIO_BEGIN_SWITCH,
+      DXCA_EP_ASIO_DISPOSE_BUFFERS,
+  };
+  DxcaEphyraRunResult asioSafe{};
+  DxcaEphyraRunResult asioMut{};
+  if (dxca_ephyra_asio_run_trace(2u, 0u, asioActions.data(), 4u, &asioSafe) != 0 ||
+      asioSafe.ok != 1u) {
+    return 1;
+  }
+  if (dxca_ephyra_asio_run_trace(2u, 1u, asioActions.data(), 4u, &asioMut) != 0 ||
+      asioMut.ok != 0u || asioMut.violationCode != DXCA_EP_VIOL_ASIO_DISPOSE_RACE) {
+    return 1;
+  }
+
+  // MidiInFifoModel
+  const std::array<uint8_t, 4> midiActions = {
+      DXCA_EP_MIDI_START,
+      DXCA_EP_MIDI_INGEST_SHORT,
+      DXCA_EP_MIDI_INGEST_SHORT,
+      DXCA_EP_MIDI_INGEST_SHORT,
+  };
+  DxcaEphyraRunResult midiSafe{};
+  DxcaEphyraRunResult midiMut{};
+  if (dxca_ephyra_midi_in_run_trace(2u, 4u, 0u, midiActions.data(), 4u, &midiSafe) != 0 ||
+      midiSafe.ok != 1u || midiSafe.midiEventsDropped != 1u) {
+    return 1;
+  }
+  if (dxca_ephyra_midi_in_run_trace(2u, 4u, 1u, midiActions.data(), 4u, &midiMut) != 0 ||
+      midiMut.ok != 0u || midiMut.violationCode != DXCA_EP_VIOL_MIDI_FIFO_OVERFLOW) {
+    return 1;
+  }
+
+  // XAudio2GraphModel
+  const std::array<uint8_t, 2> xa2Actions = {
+      DXCA_EP_XA2_ROUTE_SUBMIX,
+      DXCA_EP_XA2_DESTROY_SUBMIX,
+  };
+  DxcaEphyraRunResult xa2Safe{};
+  DxcaEphyraRunResult xa2Mut{};
+  if (dxca_ephyra_xaudio2_run_trace(2u, 2u, 0u, xa2Actions.data(), 2u, &xa2Safe) != 0 ||
+      xa2Safe.ok != 1u) {
+    return 1;
+  }
+  if (dxca_ephyra_xaudio2_run_trace(2u, 2u, 1u, xa2Actions.data(), 2u, &xa2Mut) != 0 ||
+      xa2Mut.ok != 0u || xa2Mut.violationCode != DXCA_EP_VIOL_XA2_DANGLING_SEND) {
+    return 1;
+  }
+
   return 0;
 }

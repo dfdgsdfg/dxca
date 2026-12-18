@@ -20,5 +20,29 @@ path = "src/bin/epoch_lifetime_pbt.rs"
 name = "circular_cursor_pbt"
 path = "src/bin/circular_cursor_pbt.rs"
 
+[[bin]]
+name = "capture_ring_pbt"
+path = "src/bin/capture_ring_pbt.rs"
+
+[[bin]]
+name = "hot_switch_pbt"
+path = "src/bin/hot_switch_pbt.rs"
+
+[[bin]]
+name = "wasapi_ring_pbt"
+path = "src/bin/wasapi_ring_pbt.rs"
+
+[[bin]]
+name = "asio_pump_pbt"
+path = "src/bin/asio_pump_pbt.rs"
+
+[[bin]]
+name = "midi_in_fifo_pbt"
+path = "src/bin/midi_in_fifo_pbt.rs"
+
+[[bin]]
+name = "xaudio2_graph_pbt"
+path = "src/bin/xaudio2_graph_pbt.rs"
+
 # Intentionally zero external crate dependencies for offline deterministic replay.
 [workspace]

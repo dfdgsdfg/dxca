@@ -33,6 +33,12 @@ class DxcaEphyraRunResult(ct.Structure):
         ("safeLockCommits", ct.c_uint32),
         ("rejectedOverlapLocks", ct.c_uint32),
         ("playCursorBytes", ct.c_uint32),
+        ("captureOverruns", ct.c_uint32),
+        ("hotSwitchReconfigs", ct.c_uint32),
+        ("wasapiEventsSignaled", ct.c_uint32),
+        ("asioBufferSwitches", ct.c_uint32),
+        ("midiEventsDropped", ct.c_uint32),
+        ("xa2BuffersProcessed", ct.c_uint32),
     ]
 
 
@@ -74,6 +80,72 @@ TARGETS: dict[str, dict[str, Any]] = {
             (1, 0, 3, 0, 1, 0, 3, 0),
             # Control 2: overlap lock while playing (unsafe mutant triggers overlap fault).
             (0, 2),
+        ),
+    },
+    "capture_ring": {
+        "actions": (0, 1),
+        "min_len": 2,
+        "max_len": 48,
+        "objectives": ("overrun_churn", "unsafe_divergence"),
+        "expected_violation": 5,
+        "seeds": (
+            (0, 0, 0, 0, 1, 0),
+            (0, 0, 0),
+        ),
+    },
+    "hot_switch": {
+        "actions": (0, 1, 2, 3, 4, 5, 6),
+        "min_len": 3,
+        "max_len": 48,
+        "objectives": ("reconfig_churn", "unsafe_divergence"),
+        "expected_violation": 6,
+        "seeds": (
+            (2, 5, 6, 3, 5, 6, 0, 1),
+            (0, 2, 1),
+        ),
+    },
+    "wasapi_ring": {
+        "actions": (0, 1, 2, 3, 4, 5),
+        "min_len": 3,
+        "max_len": 48,
+        "objectives": ("event_signals", "unsafe_divergence"),
+        "expected_violation": 7,
+        "seeds": (
+            (0, 3, 4, 5, 3, 4, 5),
+            (3, 3, 3),
+        ),
+    },
+    "asio_pump": {
+        "actions": (0, 1, 2, 3, 4, 5, 6),
+        "min_len": 4,
+        "max_len": 48,
+        "objectives": ("buffer_switches", "unsafe_divergence"),
+        "expected_violation": 8,
+        "seeds": (
+            (0, 1, 2, 3, 2, 3, 4, 5, 6),
+            (0, 1, 2, 5),
+        ),
+    },
+    "midi_in_fifo": {
+        "actions": (0, 1, 2, 3, 4, 5, 6),
+        "min_len": 4,
+        "max_len": 48,
+        "objectives": ("midi_drops", "unsafe_divergence"),
+        "expected_violation": 9,
+        "seeds": (
+            (0, 3, 3, 3, 3, 6, 2),
+            (0, 3, 3, 3),
+        ),
+    },
+    "xaudio2_graph": {
+        "actions": (0, 1, 2, 3, 4, 5, 6),
+        "min_len": 2,
+        "max_len": 48,
+        "objectives": ("xa2_buffers", "unsafe_divergence"),
+        "expected_violation": 10,
+        "seeds": (
+            (0, 4, 0, 4, 2, 3, 5),
+            (2, 5),
         ),
     },
 }
@@ -122,6 +194,65 @@ def load_ephyra_lib(lib_path: Path) -> ct.CDLL:
         ct.POINTER(DxcaEphyraRunResult),
     ]
     lib.dxca_ephyra_cursor_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_capture_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.POINTER(ct.c_uint32),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_capture_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_hotswitch_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_hotswitch_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_wasapi_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_wasapi_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_asio_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_asio_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_midi_in_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_midi_in_run_trace.restype = ct.c_int32
+
+    lib.dxca_ephyra_xaudio2_run_trace.argtypes = [
+        ct.c_uint32,
+        ct.c_uint32,
+        ct.c_uint8,
+        ct.POINTER(ct.c_uint8),
+        ct.c_uint32,
+        ct.POINTER(DxcaEphyraRunResult),
+    ]
+    lib.dxca_ephyra_xaudio2_run_trace.restype = ct.c_int32
     return lib
 
 
@@ -140,10 +271,29 @@ def make_evaluator(lib: ct.CDLL, target: str):
         elif target == "epoch_lifetime":
             rc0 = lib.dxca_ephyra_epoch_run_trace(6, 0, 0, buf, n, ct.byref(safe_res))
             rc1 = lib.dxca_ephyra_epoch_run_trace(6, 1, 0, buf, n, ct.byref(mut_res))
-        else:
+        elif target == "circular_cursor":
             args = (ct.c_uint32 * n)(*([1] * n))
             rc0 = lib.dxca_ephyra_cursor_run_trace(8, 2, 0, buf, args, n, ct.byref(safe_res))
             rc1 = lib.dxca_ephyra_cursor_run_trace(8, 2, 1, buf, args, n, ct.byref(mut_res))
+        elif target == "capture_ring":
+            args = (ct.c_uint32 * n)(*([2] * n))
+            rc0 = lib.dxca_ephyra_capture_run_trace(4, 128, 0, buf, args, n, ct.byref(safe_res))
+            rc1 = lib.dxca_ephyra_capture_run_trace(4, 128, 1, buf, args, n, ct.byref(mut_res))
+        elif target == "hot_switch":
+            rc0 = lib.dxca_ephyra_hotswitch_run_trace(64, 0, buf, n, ct.byref(safe_res))
+            rc1 = lib.dxca_ephyra_hotswitch_run_trace(64, 1, buf, n, ct.byref(mut_res))
+        elif target == "wasapi_ring":
+            rc0 = lib.dxca_ephyra_wasapi_run_trace(2, 64, 0, buf, n, ct.byref(safe_res))
+            rc1 = lib.dxca_ephyra_wasapi_run_trace(2, 64, 1, buf, n, ct.byref(mut_res))
+        elif target == "asio_pump":
+            rc0 = lib.dxca_ephyra_asio_run_trace(64, 0, buf, n, ct.byref(safe_res))
+            rc1 = lib.dxca_ephyra_asio_run_trace(64, 1, buf, n, ct.byref(mut_res))
+        elif target == "midi_in_fifo":
+            rc0 = lib.dxca_ephyra_midi_in_run_trace(2, 64, 0, buf, n, ct.byref(safe_res))
+            rc1 = lib.dxca_ephyra_midi_in_run_trace(2, 64, 1, buf, n, ct.byref(mut_res))
+        else:
+            rc0 = lib.dxca_ephyra_xaudio2_run_trace(4, 64, 0, buf, n, ct.byref(safe_res))
+            rc1 = lib.dxca_ephyra_xaudio2_run_trace(4, 64, 1, buf, n, ct.byref(mut_res))
         if rc0 != 0 or rc1 != 0:
             raise RuntimeError(f"ephyra ABI returned error rc0={rc0} rc1={rc1}")
         return {"safe": result_to_dict(safe_res), "mutant": result_to_dict(mut_res)}
@@ -180,6 +330,18 @@ def score_pair(target: str, metric: str, trace_len: int, pair: dict[str, dict[st
             + safe["stepsExecuted"]
         )
         return Fraction(churn, max(1, trace_len))
+    if metric == "overrun_churn":
+        return Fraction(safe["captureOverruns"], max(1, trace_len))
+    if metric == "reconfig_churn":
+        return Fraction(safe["hotSwitchReconfigs"], max(1, trace_len))
+    if metric == "event_signals":
+        return Fraction(safe["wasapiEventsSignaled"], max(1, trace_len))
+    if metric == "buffer_switches":
+        return Fraction(safe["asioBufferSwitches"], max(1, trace_len))
+    if metric == "midi_drops":
+        return Fraction(safe["midiEventsDropped"], max(1, trace_len))
+    if metric == "xa2_buffers":
+        return Fraction(safe["xa2BuffersProcessed"], max(1, trace_len))
     raise ValueError(f"unknown metric '{metric}'")
 
 
