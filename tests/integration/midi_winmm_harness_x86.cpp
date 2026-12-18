@@ -244,6 +244,97 @@ int main() {
   (void)midiOutClose(hMidi);
   CloseHandle(hMidiEv);
 
+  // 1b. CoreMIDI Out loopback test (MOD_MIDIPORT destination created by host or macOS device).
+  {
+    char expectExtBuf[16]{};
+    const bool expectCoreMidiOut =
+        (GetEnvironmentVariableA("DXCA_EXPECT_COREMIDI_OUT", expectExtBuf, sizeof(expectExtBuf)) >
+             0 &&
+         expectExtBuf[0] == '1');
+    const UINT latestDevs = midiOutGetNumDevs();
+    UINT extId = UINT_MAX;
+    MIDIOUTCAPSW extCaps{};
+    for (UINT id = 1u; id < latestDevs; ++id) {
+      MIDIOUTCAPSW c{};
+      if (midiOutGetDevCapsW(id, &c, sizeof(c)) == MMSYSERR_NOERROR &&
+          c.wTechnology == MOD_MIDIPORT) {
+        if (std::wcsstr(c.szPname, L"dxca Virtual MT-32 Loopback") != nullptr) {
+          extId = id;
+          extCaps = c;
+          break;
+        }
+        if (extId == UINT_MAX) {
+          extId = id;
+          extCaps = c;
+        }
+      }
+    }
+    if (extId != UINT_MAX) {
+      HANDLE hExtEv = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+      HMIDIOUT hExt = nullptr;
+      if (!check(hExtEv != nullptr &&
+                     midiOutOpen(&hExt, extId, reinterpret_cast<DWORD_PTR>(hExtEv), 0u,
+                                 CALLBACK_EVENT) == MMSYSERR_NOERROR &&
+                     hExt != nullptr,
+                 "midiOutOpen(CoreMIDI MOD_MIDIPORT) failed")) {
+        if (hExtEv) CloseHandle(hExtEv);
+        return 1;
+      }
+      if (isDxca) {
+        DWORD extVol = 0u;
+        if (!check(midiOutSetVolume(hExt, 0x80008000u) == MMSYSERR_NOTSUPPORTED &&
+                       midiOutGetVolume(hExt, &extVol) == MMSYSERR_NOTSUPPORTED,
+                   "CoreMIDI MOD_MIDIPORT volume should return MMSYSERR_NOTSUPPORTED")) {
+          midiOutClose(hExt);
+          CloseHandle(hExtEv);
+          return 1;
+        }
+      }
+      if (!check(midiOutShortMsg(hExt, packShortMsg(0x90u, 60u, 100u)) == MMSYSERR_NOERROR &&
+                     midiOutShortMsg(hExt, packShortMsg(0xC1u, 24u, 0u)) == MMSYSERR_NOERROR &&
+                     midiOutShortMsg(hExt, packShortMsg(0x80u, 60u, 0u)) == MMSYSERR_NOERROR,
+                 "CoreMIDI MOD_MIDIPORT short messages failed")) {
+        midiOutClose(hExt);
+        CloseHandle(hExtEv);
+        return 1;
+      }
+      static char mt32SysEx[] = {
+          static_cast<char>(0xF0u), static_cast<char>(0x41u), static_cast<char>(0x10u),
+          static_cast<char>(0x16u), static_cast<char>(0x12u), static_cast<char>(0x20u),
+          static_cast<char>(0x00u), static_cast<char>(0x00u), 'H', 'e', 'l', 'l', 'o',
+          ' ', 'M', 'T', '3', '2', '9', static_cast<char>(0xF7u),
+      };
+      MIDIHDR extHdr{};
+      extHdr.lpData = mt32SysEx;
+      extHdr.dwBufferLength = sizeof(mt32SysEx);
+      if (!check(midiOutPrepareHeader(hExt, &extHdr, sizeof(extHdr)) == MMSYSERR_NOERROR &&
+                     midiOutLongMsg(hExt, &extHdr, sizeof(extHdr)) == MMSYSERR_NOERROR,
+                 "CoreMIDI MOD_MIDIPORT MT-32 SysEx failed")) {
+        midiOutClose(hExt);
+        CloseHandle(hExtEv);
+        return 1;
+      }
+      (void)WaitForSingleObject(hExtEv, 200u);
+      if (!check((extHdr.dwFlags & MHDR_DONE) != 0u &&
+                     midiOutUnprepareHeader(hExt, &extHdr, sizeof(extHdr)) == MMSYSERR_NOERROR,
+                 "CoreMIDI MOD_MIDIPORT SysEx MHDR_DONE/Unprepare failed")) {
+        midiOutClose(hExt);
+        CloseHandle(hExtEv);
+        return 1;
+      }
+      (void)midiOutReset(hExt);
+      Sleep(50u);
+      (void)midiOutClose(hExt);
+      CloseHandle(hExtEv);
+      std::printf("[midi-winmm-harness] CoreMIDI Out OK dev=%u name=%ls\n", extId, extCaps.szPname);
+    } else if (!check(!expectCoreMidiOut,
+                      "DXCA_EXPECT_COREMIDI_OUT=1 but no MOD_MIDIPORT destination found")) {
+      return 1;
+    } else {
+      std::printf("[midi-winmm-harness] CoreMIDI Out skipped (no MOD_MIDIPORT devices)\n");
+    }
+  }
+
   // Test midiStream* lifecycle when supported by driver/winmm.
   {
     HMIDISTRM hStrm = nullptr;

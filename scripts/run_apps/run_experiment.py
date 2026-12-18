@@ -4,14 +4,17 @@
 from __future__ import annotations
 
 import argparse
+import ctypes
 from datetime import datetime, timezone
 import json
 import os
+import platform
 import re
 import resource
 import struct
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import xml.etree.ElementTree as ET
@@ -96,6 +99,8 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: stage_dmusic must be boolean")
         if "stage_xact" in app and not isinstance(app.get("stage_xact"), bool):
             errors.append(f"{name}: stage_xact must be boolean")
+        if "virtual_midi_dest" in app and not isinstance(app.get("virtual_midi_dest"), bool):
+            errors.append(f"{name}: virtual_midi_dest must be boolean")
         if "extra_dll_overrides" in app and not isinstance(app.get("extra_dll_overrides"), str):
             errors.append(f"{name}: extra_dll_overrides must be string")
         timeout = app.get("timeout_sec")
@@ -345,6 +350,132 @@ def _finalize_truncated_wav(wav_path: Path) -> None:
             f.write(struct.pack("<I", size - 44))
 
 
+class _VirtualCoreMidiDest:
+    """Temporary macOS CoreMIDI destination capturing real MIDISend packets across Wine."""
+
+    def __init__(self, enabled: bool, name: str = "dxca Virtual MT-32 Loopback") -> None:
+        self.enabled = enabled and sys.platform == "darwin"
+        self.name = name
+        self.active = False
+        self._lock = threading.Lock()
+        self._packets: list[bytes] = []
+        self._cf = None
+        self._cm = None
+        self._client = ctypes.c_uint32(0)
+        self._dest = ctypes.c_uint32(0)
+        self._cf_strs: list[Any] = []
+        self._cb_ref = None
+
+    def __enter__(self) -> _VirtualCoreMidiDest:
+        if not self.enabled:
+            return self
+        try:
+            cf = ctypes.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+            cm = ctypes.CDLL("/System/Library/Frameworks/CoreMIDI.framework/CoreMIDI")
+            cf.CFStringCreateWithCString.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_char_p,
+                ctypes.c_uint32,
+            ]
+            cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+            cf.CFRelease.argtypes = [ctypes.c_void_p]
+            midi_read_proc = ctypes.CFUNCTYPE(
+                None, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p
+            )
+            cm.MIDIClientCreate.argtypes = [
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            cm.MIDIClientCreate.restype = ctypes.c_int32
+            cm.MIDIDestinationCreate.argtypes = [
+                ctypes.c_uint32,
+                ctypes.c_void_p,
+                midi_read_proc,
+                ctypes.c_void_p,
+                ctypes.POINTER(ctypes.c_uint32),
+            ]
+            cm.MIDIDestinationCreate.restype = ctypes.c_int32
+            cm.MIDIEndpointDispose.argtypes = [ctypes.c_uint32]
+            cm.MIDIClientDispose.argtypes = [ctypes.c_uint32]
+
+            is_arm64 = platform.machine().lower() in ("arm64", "aarch64")
+
+            def _on_read(pktlist_ptr: int, _read_rc: Any, _src_rc: Any) -> None:
+                if not pktlist_ptr:
+                    return
+                num = ctypes.c_uint32.from_address(pktlist_ptr).value
+                cur = pktlist_ptr + 4
+                chunk: list[bytes] = []
+                for _ in range(min(num, 4096)):
+                    length = ctypes.c_uint16.from_address(cur + 8).value
+                    if length > 65535:
+                        break
+                    chunk.append(bytes(ctypes.string_at(cur + 10, length)))
+                    nxt = cur + 10 + length
+                    cur = ((nxt + 3) & ~3) if is_arm64 else nxt
+                if chunk:
+                    with self._lock:
+                        self._packets.extend(chunk)
+
+            cb = midi_read_proc(_on_read)
+            cf_client = cf.CFStringCreateWithCString(None, b"dxca Virtual MIDI Client", 0x08000100)
+            cf_dest = cf.CFStringCreateWithCString(None, self.name.encode("utf-8"), 0x08000100)
+            if not cf_client or not cf_dest:
+                return self
+            self._cf_strs = [cf_client, cf_dest]
+            if cm.MIDIClientCreate(cf_client, None, None, ctypes.byref(self._client)) != 0:
+                return self
+            if (
+                cm.MIDIDestinationCreate(
+                    self._client, cf_dest, cb, None, ctypes.byref(self._dest)
+                )
+                != 0
+            ):
+                cm.MIDIClientDispose(self._client)
+                self._client = ctypes.c_uint32(0)
+                return self
+            self._cf = cf
+            self._cm = cm
+            self._cb_ref = cb
+            self.active = True
+            time.sleep(0.15)
+        except Exception:  # noqa: BLE001
+            self.active = False
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        if self._cm is not None:
+            if self._dest.value:
+                self._cm.MIDIEndpointDispose(self._dest)
+            if self._client.value:
+                self._cm.MIDIClientDispose(self._client)
+        if self._cf is not None:
+            for s in self._cf_strs:
+                if s:
+                    self._cf.CFRelease(s)
+        self._cf_strs = []
+        self._cb_ref = None
+
+    def summary(self) -> dict[str, Any]:
+        with self._lock:
+            pkts = list(self._packets)
+        joined = b"".join(pkts)
+        sysex_count = sum(1 for p in pkts if p.startswith(b"\xf0"))
+        has_note_on = (b"\x90\x3c\x64\xc1\x18\x80\x3c\x00" in joined) or any(
+            p == b"\x90\x3c\x64" for p in pkts
+        )
+        has_mt32_sysex = any(p.startswith(b"\xf0\x41\x10\x16\x12") for p in pkts)
+        return {
+            "endpoint_name": self.name,
+            "packet_count": len(pkts),
+            "sysex_count": sysex_count,
+            "has_note_on": has_note_on,
+            "has_mt32_sysex": has_mt32_sysex,
+        }
+
+
 def _export_xctrace(trace_bundle: Path, xml_out: Path) -> None:
     if not trace_bundle.exists():
         return
@@ -453,58 +584,66 @@ def run_leg(
     staged = False
     timed_out = False
     exit_code = -1
+    midi_summary: dict[str, Any] | None = None
     t0 = time.monotonic()
     r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
     try:
-        if requires_wine and leg == "dxca":
-            assert wine_root is not None
-            subprocess.run(
-                _stage_cmd(
-                    False,
-                    wine_root,
-                    prefix,
-                    unix_arch,
-                    unix_build_dir,
-                    pe_build_dir,
-                    include_mmdevapi=bool(app.get("stage_mmdevapi", False)),
-                    include_xaudio2=bool(app.get("stage_xaudio2", False)),
-                    include_dmusic=bool(app.get("stage_dmusic", False)),
-                    include_xact=bool(app.get("stage_xact", False)),
-                ),
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            staged = True
-            # Snapshot child rusage again so staging script cost is excluded from workload CPU.
-            t0 = time.monotonic()
-            r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
-
-        with stdout_path.open("w", encoding="utf-8") as fout, stderr_path.open("w", encoding="utf-8") as ferr:
-            try:
-                proc = subprocess.run(
-                    exec_cmd,
-                    cwd=app_cwd if app_cwd.is_dir() else REPO_ROOT,
-                    env=env,
-                    stdout=fout,
-                    stderr=ferr,
-                    timeout=timeout_sec,
-                    check=False,
+        with _VirtualCoreMidiDest(
+            enabled=bool(app.get("virtual_midi_dest", False)) and requires_wine
+        ) as vdest:
+            if vdest.active and leg == "dxca":
+                env["DXCA_EXPECT_COREMIDI_OUT"] = "1"
+            if requires_wine and leg == "dxca":
+                assert wine_root is not None
+                subprocess.run(
+                    _stage_cmd(
+                        False,
+                        wine_root,
+                        prefix,
+                        unix_arch,
+                        unix_build_dir,
+                        pe_build_dir,
+                        include_mmdevapi=bool(app.get("stage_mmdevapi", False)),
+                        include_xaudio2=bool(app.get("stage_xaudio2", False)),
+                        include_dmusic=bool(app.get("stage_dmusic", False)),
+                        include_xact=bool(app.get("stage_xact", False)),
+                    ),
+                    check=True,
+                    capture_output=True,
+                    text=True,
                 )
-                exit_code = proc.returncode
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                exit_code = 124
-                if requires_wine and wine_root is not None:
-                    wineserver_bin = wine_root / "bin" / "wineserver"
-                    if wineserver_bin.is_file():
-                        subprocess.run(
-                            [str(wineserver_bin), "-k"],
-                            env=env,
-                            check=False,
-                            capture_output=True,
-                            text=True,
-                        )
+                staged = True
+                # Snapshot child rusage again so staging script cost is excluded from workload CPU.
+                t0 = time.monotonic()
+                r0 = resource.getrusage(resource.RUSAGE_CHILDREN)
+
+            with stdout_path.open("w", encoding="utf-8") as fout, stderr_path.open("w", encoding="utf-8") as ferr:
+                try:
+                    proc = subprocess.run(
+                        exec_cmd,
+                        cwd=app_cwd if app_cwd.is_dir() else REPO_ROOT,
+                        env=env,
+                        stdout=fout,
+                        stderr=ferr,
+                        timeout=timeout_sec,
+                        check=False,
+                    )
+                    exit_code = proc.returncode
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    exit_code = 124
+                    if requires_wine and wine_root is not None:
+                        wineserver_bin = wine_root / "bin" / "wineserver"
+                        if wineserver_bin.is_file():
+                            subprocess.run(
+                                [str(wineserver_bin), "-k"],
+                                env=env,
+                                check=False,
+                                capture_output=True,
+                                text=True,
+                            )
+            if vdest.active:
+                midi_summary = vdest.summary()
     finally:
         if staged and not keep_staged and requires_wine:
             assert wine_root is not None
@@ -534,6 +673,17 @@ def run_leg(
     )
 
     artifacts: dict[str, Any] = {}
+    if midi_summary is not None:
+        artifacts["coremidi_out"] = midi_summary
+        if leg == "dxca" and exit_code == 0:
+            if midi_summary["packet_count"] < 3:
+                threshold_failures.append(
+                    f"coremidi_out packet_count {midi_summary['packet_count']} < 3"
+                )
+            if not midi_summary["has_note_on"]:
+                threshold_failures.append("coremidi_out missing NoteOn 90 3C 64")
+            if not midi_summary["has_mt32_sysex"]:
+                threshold_failures.append("coremidi_out missing Roland MT-32 SysEx F0 41 10 16 12")
     if tap_path is not None and tap_path.is_file():
         if timed_out:
             _finalize_truncated_wav(tap_path)

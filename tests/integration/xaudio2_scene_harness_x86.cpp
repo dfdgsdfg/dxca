@@ -454,6 +454,41 @@ int main() {
       if (!check(ok29Clsid, "xaudio2_9 CreateAudioReverb / CreateAudioVolumeMeter CLSID check failed")) {
         return 1;
       }
+
+      // Exercise xaudio2_8.dll and xaudio2_9redist.dll XAudio2Create + MasteringVoice + 2_9redist XAPO factories.
+      for (const char* redistDll : {"xaudio2_8.dll", "xaudio2_9redist.dll"}) {
+        HMODULE hm = LoadLibraryA(redistDll);
+        auto fnCr =
+            hm ? reinterpret_cast<FnXAudio2Create>(GetProcAddress(hm, "XAudio2Create")) : nullptr;
+        IXAudio2* xaRedist = nullptr;
+        IXAudio2MasteringVoice* mvRedist = nullptr;
+        float gotVol = 0.0f;
+        bool okRedist =
+            fnCr != nullptr &&
+            SUCCEEDED(fnCr(&xaRedist, 0u, XAUDIO2_DEFAULT_PROCESSOR)) && xaRedist != nullptr &&
+            SUCCEEDED(xaRedist->CreateMasteringVoice(&mvRedist, 2u, 48000u, 0u, nullptr, nullptr,
+                                                     AudioCategory_GameEffects)) &&
+            mvRedist != nullptr && SUCCEEDED(mvRedist->SetVolume(0.8f, XAUDIO2_COMMIT_NOW)) &&
+            (mvRedist->GetVolume(&gotVol), std::fabs(gotVol - 0.8f) < 0.01f);
+        if (mvRedist) mvRedist->DestroyVoice();
+        if (xaRedist) xaRedist->Release();
+        if (okRedist && std::strcmp(redistDll, "xaudio2_9redist.dll") == 0) {
+          auto fnR = reinterpret_cast<FnCreateAudioXapo>(GetProcAddress(hm, "CreateAudioReverb"));
+          auto fnM =
+              reinterpret_cast<FnCreateAudioXapo>(GetProcAddress(hm, "CreateAudioVolumeMeter"));
+          IUnknown* rObj = nullptr;
+          IUnknown* mObj = nullptr;
+          okRedist = fnR && fnM && SUCCEEDED(fnR(&rObj)) &&
+                     verifyXapoRegClsid(rObj, kClsidAudioReverb29) && SUCCEEDED(fnM(&mObj)) &&
+                     verifyXapoRegClsid(mObj, kClsidAudioVolumeMeter27);
+          if (mObj) mObj->Release();
+          if (rObj) rObj->Release();
+        }
+        if (hm) FreeLibrary(hm);
+        if (!check(okRedist, "xaudio2_8 / xaudio2_9redist XAudio2Create check failed")) {
+          return 1;
+        }
+      }
     }
 
     for (int v = 0; v <= 5; ++v) {

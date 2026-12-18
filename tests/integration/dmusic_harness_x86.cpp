@@ -23,6 +23,14 @@ constexpr GUID kClsidDirectMusicPerformance = {
     0xd2ac2881u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kClsidDirectMusicSegment = {
     0xd2ac2882u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kClsidDirectMusicBand = {
+    0x79ba9e00u, 0xb6eeu, 0x11d1u, {0x86u, 0xbeu, 0x00u, 0xc0u, 0x4fu, 0xbfu, 0x8fu, 0xefu}};
+constexpr GUID kClsidDirectMusicChordMap = {
+    0xd2ac288fu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kClsidDirectMusicScript = {
+    0x810b5013u, 0xe88du, 0x11d2u, {0x8bu, 0xc1u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xb6u}};
+constexpr GUID kClsidDirectMusicStyle = {
+    0xd2ac288au, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
 constexpr GUID kIidIDirectMusic = {
     0x6536115au, 0x7b2du, 0x11d2u, {0xbau, 0x18u, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
@@ -676,6 +684,53 @@ int main() {
   DWORD patchNum = 0u;
   (void)coll->EnumInstrument(0u, &patchNum, nullptr, 0u);
   coll->Release();
+
+  // Exercise satellite DirectMusic DLLs (dmband, dmcompos, dmscript, dmstyle) COM registration & instantiation.
+  {
+    using GetClassObjFn = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+    using CanUnloadFn = HRESULT(WINAPI*)();
+    const struct {
+      const char* dll;
+      GUID clsid;
+    } satDlls[] = {
+        {"dmband.dll", kClsidDirectMusicBand},
+        {"dmcompos.dll", kClsidDirectMusicChordMap},
+        {"dmscript.dll", kClsidDirectMusicScript},
+        {"dmstyle.dll", kClsidDirectMusicStyle},
+    };
+    for (const auto& s : satDlls) {
+      HMODULE hm = LoadLibraryA(s.dll);
+      auto regSat = hm ? reinterpret_cast<RegFn>(GetProcAddress(hm, "DllRegisterServer")) : nullptr;
+      auto gcoSat = hm ? reinterpret_cast<GetClassObjFn>(GetProcAddress(hm, "DllGetClassObject"))
+                       : nullptr;
+      auto canSat = hm ? reinterpret_cast<CanUnloadFn>(GetProcAddress(hm, "DllCanUnloadNow"))
+                       : nullptr;
+      IClassFactory* cf = nullptr;
+      IUnknown* obj = nullptr;
+      const bool satOk =
+          hm != nullptr && regSat != nullptr && SUCCEEDED(regSat()) && gcoSat != nullptr &&
+          canSat != nullptr &&
+          SUCCEEDED(gcoSat(s.clsid, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
+          cf != nullptr &&
+          SUCCEEDED(cf->CreateInstance(nullptr, IID_IUnknown, reinterpret_cast<void**>(&obj))) &&
+          obj != nullptr;
+      if (obj) obj->Release();
+      if (cf) cf->Release();
+      const bool canUnloadOk = satOk && (canSat() == S_OK);
+      if (hm) FreeLibrary(hm);
+      if (!check(canUnloadOk, "DirectMusic satellite DLL COM lifecycle failed")) {
+        perf->CloseDown();
+        perf->Release();
+        loader->Release();
+        FreeLibrary(modSynth);
+        FreeLibrary(modDmusic);
+        FreeLibrary(modIme);
+        FreeLibrary(modLoader);
+        CoUninitialize();
+        return 1;
+      }
+    }
+  }
 
   (void)perf->CloseDown();
   perf->Release();

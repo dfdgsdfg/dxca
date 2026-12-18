@@ -201,9 +201,10 @@ binary = "build-win32-x86-builtin/tests/integration/midi_winmm_harness_x86.exe"
 requires_wine = true
 supports_ab = true
 stage_mmdevapi = true
+virtual_midi_dest = true
 status = "passing"
 timeout_sec = 45
-features = ["winmm-midi", "dlssynth", "winmm-waveout", "cachepatches", "workload-harness"]
+features = ["winmm-midi", "dlssynth", "coremidi-out", "winmm-waveout", "cachepatches", "workload-harness"]
 baseline_dll_overrides = "mmdevapi=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
 

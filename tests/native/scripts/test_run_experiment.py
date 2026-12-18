@@ -33,6 +33,12 @@ class RunExperimentTest(unittest.TestCase):
         self.assertIn("probe-openal-x86", proc.stdout)
         self.assertIn("bench-openal-efx-32", proc.stdout)
         self.assertIn("app-openal-stkcop-bench", proc.stdout)
+        midi_app = next(a for a in data["app"] if a["name"] == "harness-midi-winmm-x86")
+        self.assertTrue(midi_app.get("virtual_midi_dest"))
+
+        bad_data = json.loads(json.dumps(data))
+        bad_data["app"][0]["virtual_midi_dest"] = "yes"
+        self.assertTrue(any("virtual_midi_dest" in e for e in mod.validate_catalogue(bad_data)))
 
     def test_parsers_thresholds_and_ab_summary(self) -> None:
         metrics = mod.parse_dxca_metrics(
