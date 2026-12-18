@@ -31,6 +31,6 @@ All wild benchmarks (`app-d3d9-stkcop-bench`) MUST hold renderer, preset, resolu
 
 | Requirement | Verification Target |
 |---|---|
-| `R-BENCH-1.1` | `dxca-bench` Meson benchmark target (`32`/`64`/`128` voice matrix) |
+| `R-BENCH-1.1` | `dxca-bench` (`32`/`64`/`128` voice matrix) and `dxca-fuzz-bench` + `dxca-fuzz-bench-gate` (seeded property/fuzz timing across DSP/EFX, session ring, codecs, CoreMIDI/WASAPI) |
 | `R-BENCH-2.1`–`2.2` | Zero-syscall cursor poll counter assertion test |
 | `R-BENCH-3.1` | CoP `snd_targets=32` ABBA benchmark report vs Creative & PE OpenAL Soft |

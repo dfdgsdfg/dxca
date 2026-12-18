@@ -209,9 +209,12 @@ requirements = ["R-TEST-1.1"]
 meson_targets = [
   "dxca-bench",
   "dxca-bench-gate",
+  "dxca-fuzz-bench",
+  "dxca-fuzz-bench-gate",
 ]
 evidence = [
   "tests/native/bench/dxca_bench.cpp",
+  "tests/native/bench/dxca_fuzz_bench.cpp",
 ]
 next = ["Track 64-voice EFX/reverb mix headroom alongside optimization patches."]
 

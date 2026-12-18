@@ -340,3 +340,28 @@ test(
   args: ['--iters', '300'],
   suite: ['bench', 'dsp'],
 )
+
+dxca_fuzz_bench_exe = executable(
+  'dxca-fuzz-bench',
+  files('bench/dxca_fuzz_bench.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib, dxca_trace_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+benchmark(
+  'dxca-fuzz-bench',
+  dxca_fuzz_bench_exe,
+  suite: ['bench', 'dsp', 'fuzz'],
+)
+
+test(
+  'dxca-fuzz-bench-gate',
+  dxca_fuzz_bench_exe,
+  args: ['--cases', '16', '--steps', '32'],
+  suite: ['bench', 'dsp', 'fuzz'],
+)
