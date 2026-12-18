@@ -33,6 +33,7 @@ DLL_REL_PATHS = {
     "xaudio2_7.dll": Path("src/xaudio2/xaudio2_7.dll"),
     "xaudio2_8.dll": Path("src/xaudio2/xaudio2_8.dll"),
     "xaudio2_9.dll": Path("src/xaudio2/xaudio2_9.dll"),
+    "xaudio2_9redist.dll": Path("src/xaudio2/xaudio2_9redist.dll"),
     "x3daudio1_0.dll": Path("src/xaudio2/x3daudio1_0.dll"),
     "x3daudio1_1.dll": Path("src/xaudio2/x3daudio1_1.dll"),
     "x3daudio1_2.dll": Path("src/xaudio2/x3daudio1_2.dll"),

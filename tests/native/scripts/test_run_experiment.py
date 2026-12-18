@@ -124,14 +124,14 @@ class RunExperimentTest(unittest.TestCase):
         self.assertEqual(
             env_xa["WINEDLLOVERRIDES"],
             "avrt,dxcaasio,openal32,dsound,dsdmo,xaudio2_0,xaudio2_1,xaudio2_2,xaudio2_3,xaudio2_4,"
-            "xaudio2_5,xaudio2_6,xaudio2_7,xaudio2_8,xaudio2_9,"
+            "xaudio2_5,xaudio2_6,xaudio2_7,xaudio2_8,xaudio2_9,xaudio2_9redist,"
             "x3daudio1_0,x3daudio1_1,x3daudio1_2,x3daudio1_3,x3daudio1_4,x3daudio1_5,x3daudio1_6,x3daudio1_7,"
             "xapofx1_0,xapofx1_1,xapofx1_2,xapofx1_3,xapofx1_4,xapofx1_5,winedxca=b",
         )
 
     def test_stage_dxca_preserves_and_restores_wine_xaudio2(self) -> None:
         stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
-        xaudio2_dlls = ("xaudio2_7.dll", "xaudio2_9.dll", "x3daudio1_0.dll", "x3daudio1_7.dll", "xapofx1_0.dll", "xapofx1_5.dll")
+        xaudio2_dlls = ("xaudio2_7.dll", "xaudio2_9.dll", "xaudio2_9redist.dll", "x3daudio1_0.dll", "x3daudio1_7.dll", "xapofx1_0.dll", "xapofx1_5.dll")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             wine_root = root / "wine"

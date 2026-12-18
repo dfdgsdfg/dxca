@@ -95,6 +95,25 @@ xaudio2_9_dll = shared_library(
   install_dir: winedxca_install_dir,
 )
 
+xaudio2_9redist_dll = shared_library(
+  'xaudio2_9redist',
+  files('xaudio2_9.cpp'),
+  name_prefix: '',
+  name_suffix: 'dll',
+  vs_module_defs: files('xaudio2_9redist.def')[0],
+  include_directories: [
+    dxca_inc,
+    include_directories('..'),
+    include_directories('../winedxca/pe'),
+  ],
+  dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: xaudio2_link_args,
+  link_depends: dxca_pe_builtin_link_depends,
+  install: true,
+  install_dir: winedxca_install_dir,
+)
+
 xaudio2_8_dll = shared_library(
   'xaudio2_8',
   files('xaudio2_9.cpp'),
@@ -203,6 +222,17 @@ if wine_builtin_dll
       'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
     ],
     depends: xaudio2_9_dll,
+    build_by_default: true,
+  )
+  custom_target(
+    'xaudio2_9redist_builtin_postprocess',
+    input: xaudio2_9redist_dll,
+    output: 'xaudio2_9redist.dll.postproc',
+    command: [
+      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
+      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
+    ],
+    depends: xaudio2_9redist_dll,
     build_by_default: true,
   )
   foreach pair : xaudio2_7_series
