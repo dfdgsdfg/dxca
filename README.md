@@ -1,44 +1,171 @@
 # dxca
 
-**dxca** (*DirectX Audio to CoreAudio*) is an LGPL-2.1-or-later-licensed, clean-room Wine translation layer that offloads Windows audio APIs (`OpenAL32.dll`, `dsound.dll`, and planned Phase 3–4 `mmdevapi.dll` WASAPI / `xaudio2_7`–`2_9` / `midiOut`) directly to macOS native **CoreAudio (`AUHAL`)** on the host Unix side. **Initial implementation focuses strictly on Phase 1 (`openal32.dll` + core bridge + `AUHAL`)**.
+Windows Audio → CoreAudio (`AUHAL`) translation layer for Wine on macOS.
 
-## Why dxca
+dxca offloads Windows audio APIs running under Wine directly into macOS native
+**CoreAudio (`AUHAL`)**, **AudioToolbox (`DLSSynth`)**, and **`CoreMIDI`** on
+the host Unix side. It keeps voice mixing, resampling, spatialization, and
+EFX/EAX effects out of x86/PE emulation, and ships cleanly alongside graphics
+translators such as [dxmt9](https://github.com/dfdgsdfg/dxmt9) or DXVK.
 
-Legacy Windows D3D9/OpenGL games on Apple Silicon often run as 32-bit x86 (`WoW64`) binaries under Rosetta 2 or native ARM64 Wine (`FEX`). Under stock Wine:
+## How it works
 
-- Creative's legacy `OpenAL32.dll` (`wrap_oal.dll`) routes back into `dsound.dll` -> `mmdevapi` -> `winecoreaudio.drv`, stacking software mixing, resampling, and lock contention inside x86 emulation (e.g., *S.T.A.L.K.E.R.: Call of Pripyat* with `snd_targets 32`).
-- Wine's builtin `dsound` lacks full DS3D spatialization and EAX 1.0–5.0 reverb, and timer-driven `mmdevapi` polling can introduce cursor jitter and crackling.
+```
+game.exe / daw.exe
+  └─ openal32 / dsound / dxcaasio / mmdevapi / xaudio2_* / avrt (PE)
+       ├─ SharedControlRing, SharedPcmPool, SharedCursorTable, SharedCaptureRing
+       └─ winedxca.dll (PE)    Wine unixcall bridge & QoS/focus telemetry
+            └─ winedxca.so (unix)  DSP mixer / resampler / EFX-EAX → CoreAudio AUHAL
+                 └─ CoreAudio (AUHAL) / AudioToolbox (DLSSynth) / CoreMIDI
+```
 
-**dxca** moves voice mixing, resampling, 3D spatialization, and EFX/EAX reverb out of x86/PE into a lock-free native host Unix library (`winedxca.so`) driving CoreAudio `AUHAL` directly, while keeping hot cursor/status reads (`GetCurrentPosition`, `alGetSourcei`) zero-syscall through shared memory.
+Design points, stated plainly:
 
-## Architecture (4-Binary Split)
+- **Hard-RT CoreAudio `AUHAL` offload.** Moves mixing, cubic/sinc resampling,
+  distance attenuation, headphone HRTF, Night Mode DRC, and 13 EFX/EAX effects
+  into `winedxca.so`. The `AUHAL` IOProc performs zero heap allocations, locks,
+  Objective-C calls, or syscalls.
+- **Lock-free shared-memory planes.** `SharedControlRing` streams POD audio
+  commands, `SharedPcmPool` backs WoW64-safe sample buffers, and
+  `SharedCursorTable` serves hot cursor/state reads (`GetCurrentPosition`,
+  `alGetSourcei`) without `wine_unix_call` round-trips. Resource reclamation is
+  epoch-waterline gated and verified in TLA+.
+- **Focus & Bluetooth QoL.** Automatically enables headphone HRTF
+  (`DXCA_HRTF=auto`), enforces a `>=512`-frame floor and 10 ms de-click
+  fade-in on Bluetooth output (`DXCA_BT_POP_GUARD=1`), and smoothly ramps down
+  audio when unfocused (`mute_on_focus_lost=1`).
+- **Out-of-process monitoring.** Non-RT control loops publish a 256-byte seqlock
+  status snapshot read by `dxca-mon`, keeping audio telemetry completely
+  decoupled from graphics swapchains.
 
-| Binary | Kind | Target Roles |
-|---|---|---|
-| `openal32.dll` | PE DLL (`i386`, `x86_64`, `arm64ec`, `aarch64`) | **Phase 1:** OpenAL 1.1 + `ALC_EXT_EFX` + capture + extensions |
-| `dsound.dll` | PE DLL (`i386`, `x86_64`, `arm64ec`, `aarch64`) | **Phase 2:** DirectSound 8 COM, circular buffers, DS3D, EAX 1.0–5.0, capture |
-| `mmdevapi.dll` | PE DLL (opt-in Phase 3) | **Phase 3:** WASAPI shared-mode ring, rate conversion, `IAudioClock` (covers `winmm waveOut` & middleware) |
-| `xaudio2_7/9.dll` + MIDI | PE DLLs / driver (opt-in Phase 4) | **Phase 4:** XAudio2 2.7/2.9 + `x3daudio1_7` + isolated `DLSSynth` MIDI |
-| `winedxca.dll` | PE bridge DLL | Shared `wine_unix_call` bridge + shared-memory region mapper |
-| `winedxca.so` | Wine unixlib (Mach-O `x86_64` / `arm64`) | Unified DSP IR, lock-free mixer/resampler/EFX-EAX, CoreAudio `AUHAL` |
+## Supported DLLs
 
-## Roadmap
+Built for PE targets `i386`, `x86_64`, `arm64ec`, and `aarch64`, paired with
+native macOS `winedxca.so` (`arm64` and `x86_64`):
 
-1. **Phase 1 (Active Focus):** Shared bridge + CoreAudio `AUHAL` + unified DSP mixer + `openal32.dll` (primary target: 32-bit WoW64 *S.T.A.L.K.E.R.: Call of Pripyat* at `snd_targets 32` with EFX).
-2. **Phase 2 (M2):** `dsound.dll` (DirectSound 8 + DS3D + circular `Lock`/`Unlock` + `IDirectSoundNotify` + EAX 1.0–5.0) + capture (`SharedCaptureRing`).
-3. **Phase 3 (M3):** `mmdevapi.dll` (WASAPI for FMOD/Wwise/FAudio/`winmm waveOut`), native ARM64 Wine (`WoW64`/`FEX` + `ARM64EC`), TLA+ concurrency verification, and wild benchmark qualification.
-4. **Phase 4 (M4):** Scoped XAudio2 (`xaudio2_7.dll`, `xaudio2_9.dll`, `x3daudio1_7.dll`) + isolated macOS `DLSSynth` MIDI (`midiOut*`).
+| Binary | Staging | Implemented surface |
+| --- | --- | --- |
+| `winedxca.dll`, `winedxca.so` | Default | `wine_unix_call` bridge, shared-memory transport, DSP engine, `AUHAL` I/O |
+| `avrt.dll` | Default | MMCSS thread priority tasks mapped to macOS thread QoS / RT policy |
+| `openal32.dll` | Default | OpenAL 1.1, `ALC_EXT_EFX` (13 effects), EAX 2.0, `AL_SOFT_*`, capture, loopback |
+| `dsound.dll`, `dsdmo.dll` | Default | DirectSound 8 COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, `SetFX`, EAX 1.0–5.0, capture |
+| `dxcaasio.dll` | Default | Clean-room COM ASIO driver (`Int32LSB`, Win32 `controlPanel()` dialog, QPC pump) |
+| `mmdevapi.dll` | `--include-mmdevapi` | WASAPI shared/exclusive/loopback, `IAudioClock`, `winmm waveOut` delegation, `DLSSynth` MIDI Out, `CoreMIDI` In |
+| `xaudio2_0..9.dll`, `xaudio2_9redist.dll` | `--include-xaudio2` | XAudio2 2.0–2.9 voice graphs, submix/mastering voices, `xWMA`, ADPCM, custom `IXAPO` |
+| `x3daudio1_0..7.dll`, `xapofx1_0..5.dll` | `--include-xaudio2` | X3DAudio spatial math and XAPOFX built-in effects |
+| `dxca-mon` | Host macOS CLI | Live status monitor (`--once`, `--json`, `--dir`, `--interval-ms`) |
 
-## Quickstart (Current Bootstrap)
+## Performance
+
+Measured on Apple M1 (macOS 27.0.1) against a 48 kHz / 256-frame (`5.33 ms`)
+callback budget:
+
+### Native DSP & session microbenchmarks
+
+| Benchmark | Workload / lane | Mean | Budget (`5.33 ms`) | p99 |
+| --- | --- | ---: | ---: | ---: |
+| `dxca-bench` | 32 active voices | `83.3 us` | `1.56%` | `88.5 us` |
+| `dxca-bench` | 64 active voices | `159.6 us` | `2.99%` | `166.8 us` |
+| `dxca-bench` | 128 active voices | `322.4 us` | `6.04%` | `388.3 us` |
+| `dxca-fuzz-bench` | `dsp-efx-fuzz` | `162.6 us` | `3.05%` | `187.8 us` |
+| `dxca-fuzz-bench` | `session-ring-render` | `1.4 us` | `0.03%` | `3.2 us` |
+| `dxca-fuzz-bench` | `session-control-drain` | `0.6 us` | `0.01%` | `2.5 us` |
+| `dxca-fuzz-bench` | `asio-xaudio2-codec-fuzz` | `1.3 us` | `0.02%` | `3.7 us` |
+| `dxca-fuzz-bench` | `coremidi-wasapi-fuzz` | `7.7 us` | `0.15%` | `24.3 us` |
+
+### Wine workloads (x86 / FEX / ARM64 host)
+
+| Workload | Notes | Underruns | AUHAL p99 |
+| --- | --- | ---: | ---: |
+| 7 Wine API harnesses | OpenAL, `dsound` FX, WASAPI MMCSS, XAudio2 (32v), MIDI In/Out, ASIO | `0` | `11.71–183.50 us` |
+| `harness-asio-x86` | 48 kHz / 256 frames / 406 buffer switches | `0` | `18.88 us` |
+| *Street Fighter IV* (45 s) | `dsound` A/B capture (`42.77 s` WAV) | `0` | `12.42 us` |
+| *S.T.A.L.K.E.R.: Call of Pripyat* | `snd_efx on`, `FEX_DISKCACHE=0` | `0` | `12.88 us` |
+
+## Requirements
+
+- **macOS on Apple Silicon** (native ARM64 Wine with WoW64/FEX/ARM64EC, or x86_64 Wine under Rosetta 2 / Sikarugir).
+- Audio-only Wine builtin/app-local DLLs — does not replace `d3d9.dll` or graphics layers, so it coexists cleanly with `dxmt9`, DXVK, or WineD3D.
+
+## Installation
+
+Extract a packaged bundle (or assemble one with `scripts/tools/package_release.py`)
+and stage into your Wine distribution and/or prefix using [install.sh](packaging/install.sh):
 
 ```sh
+# Core audio DLLs (winedxca, avrt, dxcaasio, openal32, dsound, dsdmo)
+./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx
+
+# Include WASAPI / WinMM waveOut + DLSSynth MIDI / CoreMIDI In and XAudio2
+./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx \
+  --include-mmdevapi --include-xaudio2
+```
+
+If using `dxcaasio.dll` with Windows ASIO hosts, register the COM server once in
+the prefix:
+
+```sh
+wine regsvr32 dxcaasio.dll
+```
+
+When running alongside `dxmt9` or forcing Wine builtins explicitly:
+
+```sh
+WINEDLLOVERRIDES="d3d9,winemetal_dxmt9,openal32,dsound,winedxca=b"
+```
+
+### Verifying installation
+
+Inspect active sessions from another terminal using `dxca-mon`, or enable cold
+diagnostic logs:
+
+```sh
+./build/dxca-mon --once
+DXCA_LOG_LEVEL=info
+```
+
+### Uninstalling
+
+Restore `.dxca_orig` backups and remove staged `dxca` files:
+
+```sh
+./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx --uninstall
+```
+
+### Configuration
+
+Runtime options (HRTF, Bluetooth pop guard, Night Mode DRC, focus mute, MIDI
+gain, SoundFont auto-discovery) can be configured via
+[packaging/dxca.conf](packaging/dxca.conf) or `DXCA_*` environment variables. See
+[agents/rules/environment_variables.rules.md](agents/rules/environment_variables.rules.md).
+
+## Building from source
+
+Requires Meson, Ninja, uv-managed Python, and `llvm-mingw` for PE cross-builds:
+
+```sh
+# Native unit, property, RT-audit, and dxca-mon build + tests
 meson setup build
 meson compile -C build
 meson test -C build --print-errorlogs
+
+# Unix providers
+meson setup build-arm64-builtin --cross-file cross/arm64-macos.ini
+meson compile -C build-arm64-builtin
+meson setup build-x86_64-builtin --cross-file cross/x86_64-macos.ini
+meson compile -C build-x86_64-builtin
+
+# Windows PE DLLs (append llvm-mingw/bin to PATH)
+meson setup build-win32-x86-builtin --cross-file cross/i686-windows.ini
+meson compile -C build-win32-x86-builtin
+
+# Assemble distributable bundle + SHA256SUMS
+scripts/run_python.sh scripts/tools/package_release.py --out dist/dxca-bundle
 ```
 
-See [AGENTS.md](AGENTS.md) for repo orientation and [specs/index.md](specs/index.md) for the full specification tree.
+See [AGENTS.md](AGENTS.md) and [specs/index.md](specs/index.md) for the full
+build layout and domain specifications.
 
 ## License
 
-LGPL-2.1-or-later License ([LICENSE](LICENSE)). Clean-room implementation: Wine `dlls/dsound/tests/*` is used strictly as a behavioral oracle; no LGPL code from Wine or OpenAL Soft is copied into `dxca`.
+[LGPL-2.1-or-later](LICENSE)

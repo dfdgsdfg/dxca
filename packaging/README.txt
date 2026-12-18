@@ -15,30 +15,35 @@ Included Audio Frontends
 ------------------------
   Core (always staged):
     - winedxca.dll / winedxca.so     Shared-memory transport & CoreAudio AUHAL
+    - avrt.dll                       MMCSS thread QoS / RT priority bridge
+    - dxcaasio.dll                   Clean-room ASIO COM driver (run regsvr32)
     - openal32.dll                   OpenAL 1.1 + ALC_EXT_EFX + EAX 2.0 + capture
-    - dsound.dll                     DirectSound 8 + DS3D + Notify + EAX 2.0 + capture
+    - dsound.dll / dsdmo.dll         DirectSound 8 + DS3D + Notify + EAX 1-5 + capture
 
   Opt-in Frontends:
-    --include-mmdevapi               mmdevapi.dll (WASAPI shared mode + waveOut + DLSSynth MIDI)
-    --include-xaudio2                xaudio2_7.dll, xaudio2_9.dll, x3daudio1_7.dll
+    --include-mmdevapi               mmdevapi.dll (WASAPI shared/exclusive + waveOut + DLSSynth MIDI + CoreMIDI)
+    --include-xaudio2                xaudio2_0..9.dll, xaudio2_9redist.dll, x3daudio1_0..7.dll, xapofx1_0..5.dll
 
 Installation
 ------------
-  Install OpenAL + DirectSound into a Wine installation / prefix:
+  Install core audio DLLs into a Wine installation / prefix:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx]
 
   Include WASAPI / WinMM waveOut+MIDI and XAudio2:
     ./install.sh --wine-root /path/to/wine/dist --include-mmdevapi --include-xaudio2
+
+  Register ASIO COM server in a Wine prefix (optional):
+    wine regsvr32 dxcaasio.dll
 
   Uninstall & restore original Wine builtins:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx] --uninstall
 
 Coexistence with Graphics Translators (dxmt9 / DXMT)
 ----------------------------------------------------
-  dxca touches only audio DLLs (winedxca, openal32, dsound, and optional
-  mmdevapi / xaudio2_7 / xaudio2_9 / x3daudio1_7). Graphics translators such as
-  dxmt9 (d3d9.dll, winemetal_dxmt9.dll/so) remain untouched and can be toggled
-  independently via WINEDLLOVERRIDES.
+  dxca touches only audio DLLs (winedxca, avrt, dxcaasio, openal32, dsound,
+  dsdmo, and optional mmdevapi / xaudio2_* / x3daudio1_* / xapofx1_*). Graphics
+  translators such as dxmt9 (d3d9.dll, winemetal_dxmt9.dll/so) remain untouched
+  and can be toggled independently via WINEDLLOVERRIDES.
 
   Suggested WINEDLLOVERRIDES example alongside dxmt9:
     WINEDLLOVERRIDES="d3d9,winemetal_dxmt9,openal32,dsound,winedxca=b"
