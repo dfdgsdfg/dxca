@@ -33,6 +33,16 @@ def main() -> int:
         action="store_true",
         help="Also stage opt-in xaudio2_7.dll, xaudio2_9.dll, and x3daudio1_7.dll overrides",
     )
+    parser.add_argument(
+        "--include-dmusic",
+        action="store_true",
+        help="Also stage opt-in DirectMusic DLL overrides (dmusic/dmime/dmloader/dmsynth/...)",
+    )
+    parser.add_argument(
+        "--include-xact",
+        action="store_true",
+        help="Also stage opt-in XACT Engine DLL overrides (xactengine2_0..3_7)",
+    )
     parser.add_argument("--unstage", action="store_true")
     args = parser.parse_args()
 
@@ -48,6 +58,17 @@ def main() -> int:
         "xapofx1_0.dll", "xapofx1_1.dll", "xapofx1_2.dll", "xapofx1_3.dll",
         "xapofx1_4.dll", "xapofx1_5.dll",
     )
+    dmusic_dlls = (
+        "dmusic.dll", "dmime.dll", "dmloader.dll", "dmsynth.dll",
+        "dmband.dll", "dmstyle.dll", "dmcompos.dll", "dmscript.dll",
+    )
+    xact_dlls = (
+        "xactengine2_0.dll", "xactengine2_1.dll", "xactengine2_2.dll", "xactengine2_3.dll",
+        "xactengine2_4.dll", "xactengine2_5.dll", "xactengine2_6.dll", "xactengine2_7.dll",
+        "xactengine2_8.dll", "xactengine2_9.dll", "xactengine2_10.dll",
+        "xactengine3_0.dll", "xactengine3_1.dll", "xactengine3_2.dll", "xactengine3_3.dll",
+        "xactengine3_4.dll", "xactengine3_5.dll", "xactengine3_6.dll", "xactengine3_7.dll",
+    )
     targets = [
         unix_dir / "winedxca.so",
         pe_dir / "winedxca.dll",
@@ -58,6 +79,8 @@ def main() -> int:
         pe_dir / "dsdmo.dll",
         pe_dir / "mmdevapi.dll",
         *(pe_dir / d for d in xaudio2_dlls),
+        *(pe_dir / d for d in dmusic_dlls),
+        *(pe_dir / d for d in xact_dlls),
     ]
     syswow64_dir = (args.prefix / "drive_c" / "windows" / "syswow64") if args.prefix else None
     system32_dir = (args.prefix / "drive_c" / "windows" / "system32") if args.prefix else None
@@ -72,6 +95,8 @@ def main() -> int:
                 extra_pe / "dsdmo.dll",
                 extra_pe / "mmdevapi.dll",
                 *(extra_pe / d for d in xaudio2_dlls),
+                *(extra_pe / d for d in dmusic_dlls),
+                *(extra_pe / d for d in xact_dlls),
             ])
 
     if args.unstage:
@@ -128,6 +153,16 @@ def main() -> int:
             src_xa = args.wow64_pe_build_dir / "src" / "xaudio2" / dll
             if src_xa.is_file():
                 pairs.append((src_xa, pe_dir / dll))
+    if args.include_dmusic:
+        for dll in dmusic_dlls:
+            src_dm = args.wow64_pe_build_dir / "src" / "dmusic" / dll
+            if src_dm.is_file():
+                pairs.append((src_dm, pe_dir / dll))
+    if args.include_xact:
+        for dll in xact_dlls:
+            src_xact = args.wow64_pe_build_dir / "src" / "xact" / dll
+            if src_xact.is_file():
+                pairs.append((src_xact, pe_dir / dll))
     if syswow64_dir is not None:
         if not syswow64_dir.is_dir():
             print(f"stage_dxca.py: missing prefix syswow64 {syswow64_dir}", file=sys.stderr)
@@ -151,6 +186,16 @@ def main() -> int:
                 src_xa = args.wow64_pe_build_dir / "src" / "xaudio2" / dll
                 if src_xa.is_file():
                     pairs.append((src_xa, syswow64_dir / dll))
+        if args.include_dmusic:
+            for dll in dmusic_dlls:
+                src_dm = args.wow64_pe_build_dir / "src" / "dmusic" / dll
+                if src_dm.is_file():
+                    pairs.append((src_dm, syswow64_dir / dll))
+        if args.include_xact:
+            for dll in xact_dlls:
+                src_xact = args.wow64_pe_build_dir / "src" / "xact" / dll
+                if src_xact.is_file():
+                    pairs.append((src_xact, syswow64_dir / dll))
 
     def append_pe_set(src_build: Path | None, dst_dir: Path | None) -> None:
         if src_build is None or dst_dir is None or not dst_dir.is_dir():
@@ -177,6 +222,16 @@ def main() -> int:
                 xa = src_build / "src" / "xaudio2" / dll
                 if xa.is_file():
                     pairs.append((xa, dst_dir / dll))
+        if args.include_dmusic:
+            for dll in dmusic_dlls:
+                dm = src_build / "src" / "dmusic" / dll
+                if dm.is_file():
+                    pairs.append((dm, dst_dir / dll))
+        if args.include_xact:
+            for dll in xact_dlls:
+                xact = src_build / "src" / "xact" / dll
+                if xact.is_file():
+                    pairs.append((xact, dst_dir / dll))
 
     append_pe_set(args.pe_x64_build_dir, wine_lib / "x86_64-windows")
     append_pe_set(args.pe_x64_build_dir, system32_dir)

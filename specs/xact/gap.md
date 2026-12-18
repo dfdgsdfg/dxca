@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Commercial XNA / XACT game qualification | `R-XACT-1.1`–`3.2` | partial | 19 clean-room COM DLLs (`xactengine2_0`–`3_7`), XWB/XSB/XGS parsers, ADPCM, category stealing, `MixerRt` lowering, and `dxca-xact-core-spec` verified; wild XNA/XACT titles pending. |
+| Commercial XNA / XACT game qualification | `R-XACT-1.1`–`3.2` | partial | 19 COM DLLs (`xactengine2_0`–`3_7`), `dxca-xact-core-spec`, and Wine `harness-xact-x86` (`WBND`/`SDBK`/`XGSF`, ADPCM, notifications, `rt_underruns=0`, `0.960s` WAV `peak=0.3018`, AUHAL `p99=13.71us`) verified; wild XNA/XACT titles pending. |

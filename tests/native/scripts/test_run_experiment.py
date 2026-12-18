@@ -128,6 +128,14 @@ class RunExperimentTest(unittest.TestCase):
             "x3daudio1_0,x3daudio1_1,x3daudio1_2,x3daudio1_3,x3daudio1_4,x3daudio1_5,x3daudio1_6,x3daudio1_7,"
             "xapofx1_0,xapofx1_1,xapofx1_2,xapofx1_3,xapofx1_4,xapofx1_5,winedxca=b",
         )
+        env_dm = mod.build_wine_env({"stage_dmusic": True}, "dxca", None, None, None, metrics=False)
+        self.assertEqual(
+            env_dm["WINEDLLOVERRIDES"],
+            "avrt,dxcaasio,openal32,dsound,dsdmo,dmusic,dmime,dmloader,dmsynth,dmband,dmstyle,dmcompos,dmscript,winedxca=b",
+        )
+        env_xact = mod.build_wine_env({"stage_xact": True}, "dxca", None, None, None, metrics=False)
+        self.assertIn("xactengine3_7", env_xact["WINEDLLOVERRIDES"])
+        self.assertIn("xactengine2_0", env_xact["WINEDLLOVERRIDES"])
 
     def test_stage_dxca_preserves_and_restores_wine_xaudio2(self) -> None:
         stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
@@ -266,6 +274,70 @@ class RunExperimentTest(unittest.TestCase):
             self.assertFalse((pe_dst / "mmdevapi.dll.dxca_staged").exists())
             self.assertFalse((pe_dst / "winedxca.dll").exists())
             self.assertFalse((unix_dst / "winedxca.so").exists())
+
+    def test_stage_dxca_preserves_and_restores_dmusic_and_xact(self) -> None:
+        stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
+        dm_dlls = ("dmusic.dll", "dmime.dll", "dmloader.dll", "dmsynth.dll")
+        xact_dlls = ("xactengine2_0.dll", "xactengine3_7.dll")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wine_root = root / "wine"
+            unix_dst = wine_root / "lib" / "wine" / "aarch64-unix"
+            pe_dst = wine_root / "lib" / "wine" / "i386-windows"
+            unix_dst.mkdir(parents=True)
+            pe_dst.mkdir(parents=True)
+            for dll in (*dm_dlls, *xact_dlls):
+                (pe_dst / dll).write_bytes(f"ORIG-{dll}".encode("ascii"))
+
+            unix_build = root / "ub"
+            pe_build = root / "pb"
+            (unix_build / "src" / "winedxca" / "unix").mkdir(parents=True)
+            (pe_build / "src" / "winedxca" / "pe").mkdir(parents=True)
+            (pe_build / "src" / "openal").mkdir(parents=True)
+            (pe_build / "src" / "dmusic").mkdir(parents=True)
+            (pe_build / "src" / "xact").mkdir(parents=True)
+            (unix_build / "src" / "winedxca" / "unix" / "winedxca.so").write_bytes(b"SO")
+            (pe_build / "src" / "winedxca" / "pe" / "winedxca.dll").write_bytes(b"DXCA")
+            (pe_build / "src" / "openal" / "openal32.dll").write_bytes(b"OAL")
+            for dll in dm_dlls:
+                (pe_build / "src" / "dmusic" / dll).write_bytes(f"DXCA-{dll}".encode("ascii"))
+            for dll in xact_dlls:
+                (pe_build / "src" / "xact" / dll).write_bytes(f"DXCA-{dll}".encode("ascii"))
+
+            p1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(stage_script),
+                    "--wine-root",
+                    str(wine_root),
+                    "--unix-build-dir",
+                    str(unix_build),
+                    "--wow64-pe-build-dir",
+                    str(pe_build),
+                    "--include-dmusic",
+                    "--include-xact",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p1.returncode, 0, msg=p1.stderr)
+            for dll in (*dm_dlls, *xact_dlls):
+                self.assertEqual((pe_dst / dll).read_bytes(), f"DXCA-{dll}".encode("ascii"))
+                self.assertTrue((pe_dst / f"{dll}.dxca_orig").is_file())
+                self.assertTrue((pe_dst / f"{dll}.dxca_staged").is_file())
+
+            p2 = subprocess.run(
+                [sys.executable, str(stage_script), "--wine-root", str(wine_root), "--unstage"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p2.returncode, 0, msg=p2.stderr)
+            for dll in (*dm_dlls, *xact_dlls):
+                self.assertEqual((pe_dst / dll).read_bytes(), f"ORIG-{dll}".encode("ascii"))
+                self.assertFalse((pe_dst / f"{dll}.dxca_orig").exists())
+                self.assertFalse((pe_dst / f"{dll}.dxca_staged").exists())
 
 
 if __name__ == "__main__":

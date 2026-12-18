@@ -1,0 +1,522 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <objbase.h>
+
+#include "dmusic/dmusic_core.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+constexpr GUID kClsidDirectMusicCollection = {
+    0x480ff4b0u, 0x28b2u, 0x11d1u, {0xbeu, 0xf7u, 0x00u, 0xc0u, 0x4fu, 0xbfu, 0x8fu, 0xefu}};
+constexpr GUID kClsidDirectMusicLoader = {
+    0xd2ac2892u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kClsidDirectMusicPerformance = {
+    0xd2ac2881u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kClsidDirectMusicSegment = {
+    0xd2ac2882u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+
+constexpr GUID kIidIDirectMusicLoader8 = {
+    0x19e7c08cu, 0x0a44u, 0x4e6au, {0xa1u, 0x16u, 0x59u, 0x5au, 0x7cu, 0xd5u, 0xdeu, 0x8cu}};
+constexpr GUID kIidIDirectMusicSegment8 = {
+    0xc6784488u, 0x41a3u, 0x418fu, {0xaau, 0x15u, 0xb3u, 0x50u, 0x93u, 0xbau, 0x42u, 0xd4u}};
+constexpr GUID kIidIDirectMusicPerformance8 = {
+    0x679c4137u, 0xc62eu, 0x4147u, {0xb2u, 0xb4u, 0x9du, 0x56u, 0x9au, 0xcbu, 0x25u, 0x4cu}};
+constexpr GUID kIidIDirectMusicCollection = {
+    0xd2ac287cu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+
+constexpr GUID kGuidPerfMasterTempo = {
+    0xd2ac28b0u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kGuidPerfMasterVolume = {
+    0xd2ac28b1u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+
+constexpr DWORD kDmusObjMemory = 1u << 10;
+
+struct DmusObjectDesc {
+  DWORD dwSize;
+  DWORD dwValidData;
+  GUID guidObject;
+  GUID guidClass;
+  FILETIME ftDate;
+  uint64_t vVersion;
+  wchar_t wszName[64];
+  wchar_t wszCategory[64];
+  wchar_t wszFileName[MAX_PATH];
+  int64_t llMemLength;
+  uint8_t* pbMemData;
+  IStream* pStream;
+};
+
+struct IDirectMusicSegment8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetLength(int32_t* pmtLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetLength(int32_t mtLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetRepeats(DWORD* pdwRepeats) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetRepeats(DWORD dwRepeats) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDefaultResolution(DWORD* pdwResolution) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDefaultResolution(DWORD dwResolution) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetTrack(REFGUID, DWORD, DWORD, void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetTrackGroup(IUnknown*, DWORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE InsertTrack(IUnknown*, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemoveTrack(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE InitPlay(IUnknown**, IUnknown*, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetGraph(IUnknown**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetGraph(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AddNotificationType(REFGUID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemoveNotificationType(REFGUID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Clone(int32_t, int32_t, IDirectMusicSegment8Com**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetStartPoint(int32_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStartPoint(int32_t*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetLoopPoints(int32_t, int32_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetLoopPoints(int32_t*, int32_t*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPChannelsUsed(DWORD, DWORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetTrackConfig(REFGUID, DWORD, DWORD, DWORD, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetAudioPathConfig(IUnknown**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Compose(int32_t, IUnknown*, IUnknown*, IUnknown**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Download(IUnknown* pAudioPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Unload(IUnknown* pAudioPath) = 0;
+};
+
+struct IDirectMusicSegmentState8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetRepeats(DWORD* pdwRepeats) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSegment(IDirectMusicSegment8Com** ppSegment) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStartTime(int32_t* pmtStart) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSeek(int32_t* pmtSeek) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStartPoint(int32_t* pmtStart) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetTrackConfig(REFGUID, DWORD, DWORD, DWORD, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetObjectInPath(
+      DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID, void**) = 0;
+};
+
+struct IDirectMusicAudioPath8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetObjectInPath(
+      DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID, void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Activate(BOOL fActivate) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVolume(LONG lVolume, DWORD dwDuration) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ConvertPChannel(DWORD, DWORD*) = 0;
+};
+
+struct IDirectMusicLoader8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetObject(DmusObjectDesc* pDesc, REFIID riid, void** ppv) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetObject(DmusObjectDesc*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetSearchDirectory(REFGUID, const wchar_t*, BOOL) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ScanDirectory(REFGUID, const wchar_t*, const wchar_t*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CacheObject(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ReleaseObject(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ClearCache(REFGUID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnableCache(REFGUID, BOOL) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumObject(REFGUID, DWORD, DmusObjectDesc*) = 0;
+  virtual void STDMETHODCALLTYPE CollectGarbage() = 0;
+  virtual HRESULT STDMETHODCALLTYPE ReleaseObjectByUnknown(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE LoadObjectFromFile(
+      REFGUID, REFIID, const wchar_t*, void**) = 0;
+};
+
+struct IDirectMusicPerformance8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE Init(void** ppDirectMusic, void*, HWND hWnd) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlaySegment(
+      IDirectMusicSegment8Com* pSegment, DWORD dwFlags, int64_t i64StartTime,
+      IDirectMusicSegmentState8Com** ppSegmentState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(
+      IDirectMusicSegment8Com* pSegment, IDirectMusicSegmentState8Com* pSegState, int32_t mtTime,
+      DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSegmentState(IDirectMusicSegmentState8Com**, int32_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPrepareTime(DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetPrepareTime(DWORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetBumperLength(DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetBumperLength(DWORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SendPMsg(void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MusicToReferenceTime(int32_t mtTime, int64_t* prtTime) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ReferenceToMusicTime(int64_t rtTime, int32_t* pmtTime) = 0;
+  virtual HRESULT STDMETHODCALLTYPE IsPlaying(
+      IDirectMusicSegment8Com* pSegment, IDirectMusicSegmentState8Com* pSegState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetTime(int64_t* prtNow, int32_t* pmtNow) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AllocPMsg(ULONG, void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE FreePMsg(void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetGraph(IUnknown**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetGraph(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetNotificationHandle(HANDLE, int64_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetNotificationPMsg(void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AddNotificationType(REFGUID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemoveNotificationType(REFGUID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AddPort(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemovePort(IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AssignPChannelBlock(DWORD, IUnknown*, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PChannelInfo(DWORD, IUnknown**, DWORD*, DWORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DownloadInstrument(
+      IUnknown*, DWORD, void*, void*, IUnknown**, DWORD*, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID, void* pParam, DWORD dwSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID, const void* pParam, DWORD dwSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetLatencyTime(int64_t* prtTime) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetQueueTime(int64_t* prtTime) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AdjustTime(int64_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CloseDown() = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetResolvedTime(int64_t, int64_t*, DWORD) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, WORD, int32_t*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MusicToMIDI(int32_t, void*, BYTE, BYTE, BYTE*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t, void*, WORD*, BYTE*, BYTE*, short*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RhythmToTime(WORD, BYTE, BYTE, short, void*, int32_t*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE InitAudio(
+      void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD dwDefaultPathType,
+      DWORD dwPChannelCount, DWORD dwFlags, void* pParams) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlaySegmentEx(
+      IUnknown* pSource, const wchar_t*, IUnknown*, DWORD dwFlags, int64_t i64StartTime,
+      IDirectMusicSegmentState8Com** ppSegmentState, IUnknown* pFrom, IUnknown* pAudioPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE StopEx(
+      IUnknown* pObjectToStop, int64_t i64StopTime, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ClonePMsg(void*, void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateAudioPath(IUnknown*, BOOL, IDirectMusicAudioPath8Com**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateStandardAudioPath(
+      DWORD dwType, DWORD dwPChannelCount, BOOL fActivate,
+      IDirectMusicAudioPath8Com** ppNewPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDefaultAudioPath(IDirectMusicAudioPath8Com* pPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDefaultAudioPath(IDirectMusicAudioPath8Com** ppPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetParamEx(
+      REFGUID, DWORD, DWORD, DWORD, void*, int32_t*, void*) = 0;
+};
+
+struct IDirectMusicCollection8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetInstrument(DWORD, IUnknown**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumInstrument(DWORD, DWORD*, wchar_t*, DWORD) = 0;
+};
+
+bool check(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[dmusic-harness] FAIL: %s\n", msg);
+    return false;
+  }
+  return true;
+}
+
+void appendU16Le(std::vector<uint8_t>& buf, uint16_t v) {
+  buf.push_back(static_cast<uint8_t>(v & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 8u) & 0xFFu));
+}
+
+void appendU32Le(std::vector<uint8_t>& buf, uint32_t v) {
+  buf.push_back(static_cast<uint8_t>(v & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 8u) & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 16u) & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 24u) & 0xFFu));
+}
+
+std::vector<uint8_t> buildWaveSegmentBytes(uint32_t frames) {
+  std::vector<uint8_t> wav;
+  wav.insert(wav.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'});
+  wav.insert(wav.end(), {'f', 'm', 't', ' '});
+  appendU32Le(wav, 16u);
+  appendU16Le(wav, 1u);       // PCM
+  appendU16Le(wav, 2u);       // stereo
+  appendU32Le(wav, 48000u);   // sample rate
+  appendU32Le(wav, 192000u);  // byte rate
+  appendU16Le(wav, 4u);       // block align
+  appendU16Le(wav, 16u);      // bits per sample
+  wav.insert(wav.end(), {'d', 'a', 't', 'a'});
+  appendU32Le(wav, frames * 4u);
+
+  constexpr double kPi2 = 6.28318530717958647692;
+  for (uint32_t i = 0u; i < frames; ++i) {
+    const double s = std::sin(kPi2 * 440.0 * static_cast<double>(i) / 48000.0);
+    const int16_t sample = static_cast<int16_t>(s * 12000.0);
+    appendU16Le(wav, static_cast<uint16_t>(sample));
+    appendU16Le(wav, static_cast<uint16_t>(sample));
+  }
+  const uint32_t riffLen = static_cast<uint32_t>(wav.size() - 8u);
+  std::memcpy(wav.data() + 4u, &riffLen, 4u);
+  return wav;
+}
+
+std::vector<uint8_t> buildSmfSegmentBytes() {
+  // Format 0 SMF: ppq=480, tempo=120 BPM, short C4-E4-G4 arpeggio (750 ms total).
+  const std::vector<uint8_t> track = {
+      0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20,  // tempo 500000 us
+      0x00, 0xC0, 0x00,                          // Program Change 0
+      0x00, 0x90, 0x3C, 0x64,                    // NoteOn C4
+      0x81, 0x70, 0x80, 0x3C, 0x00,              // dt=240 (250ms) NoteOff C4
+      0x00, 0x90, 0x40, 0x64,                    // NoteOn E4
+      0x81, 0x70, 0x80, 0x40, 0x00,              // dt=240 (250ms) NoteOff E4
+      0x00, 0x90, 0x43, 0x64,                    // NoteOn G4
+      0x81, 0x70, 0x80, 0x43, 0x00,              // dt=240 (250ms) NoteOff G4
+      0x00, 0xFF, 0x2F, 0x00,                    // End of track
+  };
+  std::vector<uint8_t> smf = {
+      'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0,
+      'M', 'T', 'r', 'k', 0, 0, 0, 0,
+  };
+  const uint32_t trLen = static_cast<uint32_t>(track.size());
+  smf[18] = static_cast<uint8_t>((trLen >> 24u) & 0xFFu);
+  smf[19] = static_cast<uint8_t>((trLen >> 16u) & 0xFFu);
+  smf[20] = static_cast<uint8_t>((trLen >> 8u) & 0xFFu);
+  smf[21] = static_cast<uint8_t>(trLen & 0xFFu);
+  smf.insert(smf.end(), track.begin(), track.end());
+  return smf;
+}
+
+std::vector<uint8_t> buildRiffDmsgBytes() {
+  std::vector<uint8_t> dmsg;
+  dmsg.insert(dmsg.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'D', 'M', 'S', 'G'});
+  dmsg.insert(dmsg.end(), {'s', 'e', 'g', 'h'});
+  appendU32Le(dmsg, 16u);
+  appendU32Le(dmsg, 0u);     // repeats
+  appendU32Le(dmsg, 1536u);  // lengthMusicTime (2 beats)
+  appendU32Le(dmsg, 0u);
+  appendU32Le(dmsg, 0u);
+  dmsg.insert(dmsg.end(), {'s', 'e', 'q', 't'});
+  appendU32Le(dmsg, 16u);
+  appendU32Le(dmsg, 12u);
+  appendU32Le(dmsg, 384u);
+  appendU32Le(dmsg, 240u);
+  dmsg.push_back(0x90u);
+  dmsg.push_back(0x40u);
+  dmsg.push_back(0x50u);
+  dmsg.push_back(0x00u);
+  const uint32_t riffLen = static_cast<uint32_t>(dmsg.size() - 8u);
+  std::memcpy(dmsg.data() + 4u, &riffLen, 4u);
+  return dmsg;
+}
+
+DmusObjectDesc makeMemDesc(const GUID& clsid, std::vector<uint8_t>& buf) {
+  DmusObjectDesc d{};
+  d.dwSize = sizeof(d);
+  d.dwValidData = kDmusObjMemory;
+  d.guidClass = clsid;
+  d.llMemLength = static_cast<int64_t>(buf.size());
+  d.pbMemData = buf.data();
+  return d;
+}
+
+}  // namespace
+
+int main() {
+  const HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  if (!check(SUCCEEDED(coHr) || coHr == RPC_E_CHANGED_MODE, "CoInitializeEx failed")) {
+    return 1;
+  }
+
+  HMODULE modLoader = LoadLibraryA("dmloader.dll");
+  HMODULE modIme = LoadLibraryA("dmime.dll");
+  HMODULE modDmusic = LoadLibraryA("dmusic.dll");
+  HMODULE modSynth = LoadLibraryA("dmsynth.dll");
+  if (!check(modLoader && modIme && modDmusic && modSynth, "LoadLibraryA DirectMusic DLLs failed")) {
+    if (modSynth) FreeLibrary(modSynth);
+    if (modDmusic) FreeLibrary(modDmusic);
+    if (modIme) FreeLibrary(modIme);
+    if (modLoader) FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+
+  using RegFn = HRESULT(WINAPI*)();
+  auto regLoader = reinterpret_cast<RegFn>(GetProcAddress(modLoader, "DllRegisterServer"));
+  auto regIme = reinterpret_cast<RegFn>(GetProcAddress(modIme, "DllRegisterServer"));
+  if (!check(regLoader && SUCCEEDED(regLoader()) && regIme && SUCCEEDED(regIme()),
+             "DllRegisterServer failed for dmloader/dmime")) {
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+
+  IDirectMusicLoader8Com* loader = nullptr;
+  IDirectMusicPerformance8Com* perf = nullptr;
+  if (!check(SUCCEEDED(CoCreateInstance(kClsidDirectMusicLoader, nullptr, CLSCTX_INPROC_SERVER,
+                                        kIidIDirectMusicLoader8, reinterpret_cast<void**>(&loader))) &&
+                 loader != nullptr,
+             "CoCreateInstance(IDirectMusicLoader8) failed") ||
+      !check(SUCCEEDED(CoCreateInstance(kClsidDirectMusicPerformance, nullptr, CLSCTX_INPROC_SERVER,
+                                        kIidIDirectMusicPerformance8,
+                                        reinterpret_cast<void**>(&perf))) &&
+                 perf != nullptr,
+             "CoCreateInstance(IDirectMusicPerformance8) failed")) {
+    if (perf) perf->Release();
+    if (loader) loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+
+  if (!check(SUCCEEDED(perf->InitAudio(nullptr, nullptr, nullptr, 1u, 64u, 0u, nullptr)),
+             "IDirectMusicPerformance8::InitAudio failed")) {
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+
+  const int32_t volMb = -300;
+  const float tempoScale = 1.25f;
+  float gotTempo = 0.0f;
+  int32_t gotVolMb = 0;
+  if (!check(SUCCEEDED(perf->SetGlobalParam(kGuidPerfMasterVolume, &volMb, sizeof(volMb))) &&
+                 SUCCEEDED(perf->SetGlobalParam(kGuidPerfMasterTempo, &tempoScale,
+                                                sizeof(tempoScale))) &&
+                 SUCCEEDED(perf->GetGlobalParam(kGuidPerfMasterTempo, &gotTempo,
+                                                sizeof(gotTempo))) &&
+                 SUCCEEDED(perf->GetGlobalParam(kGuidPerfMasterVolume, &gotVolMb,
+                                                sizeof(gotVolMb))) &&
+                 std::fabs(gotTempo - 1.25f) < 0.01f && gotVolMb == -300,
+             "SetGlobalParam/GetGlobalParam failed")) {
+    perf->CloseDown();
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+
+  // Test 1: RIFF WAVE segment (36,000 frames = 0.75 s 440 Hz stereo sine) -> AUHAL / WAV tap.
+  constexpr uint32_t kWaveFrames = 36000u;
+  auto wavBytes = buildWaveSegmentBytes(kWaveFrames);
+  DmusObjectDesc wavDesc = makeMemDesc(kClsidDirectMusicSegment, wavBytes);
+  IDirectMusicSegment8Com* waveSeg = nullptr;
+  IDirectMusicSegmentState8Com* waveState = nullptr;
+  if (!check(SUCCEEDED(loader->GetObject(&wavDesc, kIidIDirectMusicSegment8,
+                                         reinterpret_cast<void**>(&waveSeg))) &&
+                 waveSeg != nullptr &&
+                 SUCCEEDED(perf->PlaySegmentEx(waveSeg, nullptr, nullptr, 0u, 0, &waveState,
+                                               nullptr, nullptr)) &&
+                 waveState != nullptr && perf->IsPlaying(waveSeg, waveState) == S_OK,
+             "PlaySegmentEx(RIFF WAVE) failed")) {
+    if (waveState) waveState->Release();
+    if (waveSeg) waveSeg->Release();
+    perf->CloseDown();
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+  Sleep(650u);
+  (void)perf->StopEx(waveSeg, 0, 0u);
+  if (!check(perf->IsPlaying(waveSeg, waveState) == S_FALSE, "StopEx(WAVE) left playing")) {
+    waveState->Release();
+    waveSeg->Release();
+    perf->CloseDown();
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+  waveState->Release();
+  waveSeg->Release();
+
+  // Test 2: SMF MIDI segment -> DLSSynth sequencer.
+  auto smfBytes = buildSmfSegmentBytes();
+  DmusObjectDesc smfDesc = makeMemDesc(kClsidDirectMusicSegment, smfBytes);
+  IDirectMusicSegment8Com* midiSeg = nullptr;
+  IDirectMusicSegmentState8Com* midiState = nullptr;
+  if (!check(SUCCEEDED(loader->GetObject(&smfDesc, kIidIDirectMusicSegment8,
+                                         reinterpret_cast<void**>(&midiSeg))) &&
+                 midiSeg != nullptr && SUCCEEDED(midiSeg->Download(perf)) &&
+                 SUCCEEDED(perf->PlaySegmentEx(midiSeg, nullptr, nullptr, 0u, 0, &midiState,
+                                               nullptr, nullptr)) &&
+                 midiState != nullptr && perf->IsPlaying(midiSeg, midiState) == S_OK,
+             "PlaySegmentEx(SMF MIDI) failed")) {
+    if (midiState) midiState->Release();
+    if (midiSeg) midiSeg->Release();
+    perf->CloseDown();
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+  Sleep(350u);
+  (void)perf->StopEx(midiSeg, 0, 0u);
+  (void)midiSeg->Unload(perf);
+  midiState->Release();
+  midiSeg->Release();
+
+  // Test 3: RIFF DMSG segment + RIFF DLS collection.
+  auto dmsgBytes = buildRiffDmsgBytes();
+  DmusObjectDesc dmsgDesc = makeMemDesc(kClsidDirectMusicSegment, dmsgBytes);
+  IDirectMusicSegment8Com* dmsgSeg = nullptr;
+  int32_t dmsgLen = 0;
+  if (!check(SUCCEEDED(loader->GetObject(&dmsgDesc, kIidIDirectMusicSegment8,
+                                         reinterpret_cast<void**>(&dmsgSeg))) &&
+                 dmsgSeg != nullptr && SUCCEEDED(dmsgSeg->GetLength(&dmsgLen)) &&
+                 dmsgLen == 1536,
+             "RIFF DMSG segment load/GetLength failed")) {
+    if (dmsgSeg) dmsgSeg->Release();
+    perf->CloseDown();
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+  dmsgSeg->Release();
+
+  std::vector<uint8_t> dlsBytes = {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'D', 'L', 'S', ' ',
+                                   'c', 'o', 'l', 'h', 4,  0, 0, 0, 2,   0,   0,   0};
+  DmusObjectDesc dlsDesc = makeMemDesc(kClsidDirectMusicCollection, dlsBytes);
+  IDirectMusicCollection8Com* coll = nullptr;
+  if (!check(SUCCEEDED(loader->GetObject(&dlsDesc, kIidIDirectMusicCollection,
+                                         reinterpret_cast<void**>(&coll))) &&
+                 coll != nullptr,
+             "RIFF DLS collection load failed")) {
+    perf->CloseDown();
+    perf->Release();
+    loader->Release();
+    FreeLibrary(modSynth);
+    FreeLibrary(modDmusic);
+    FreeLibrary(modIme);
+    FreeLibrary(modLoader);
+    CoUninitialize();
+    return 1;
+  }
+  DWORD patchNum = 0u;
+  (void)coll->EnumInstrument(0u, &patchNum, nullptr, 0u);
+  coll->Release();
+
+  (void)perf->CloseDown();
+  perf->Release();
+  loader->Release();
+  FreeLibrary(modSynth);
+  FreeLibrary(modDmusic);
+  FreeLibrary(modIme);
+  FreeLibrary(modLoader);
+  CoUninitialize();
+
+  std::printf("[dmusic-harness] PASS wave_frames=%u midi_events=ok dmsg_len=%d tempo=%.2f\n",
+              static_cast<unsigned>(kWaveFrames),
+              static_cast<int>(dmsgLen),
+              static_cast<double>(gotTempo));
+  return 0;
+}

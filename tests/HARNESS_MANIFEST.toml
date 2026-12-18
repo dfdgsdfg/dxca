@@ -347,6 +347,8 @@ meson_targets = [
   "openal_ext_harness_x86",
   "asio_harness_x86",
   "midi_in_harness_x86",
+  "xact_harness_x86",
+  "dmusic_harness_x86",
 ]
 evidence = [
   "tests/integration/openal_probe_x86.cpp",
@@ -363,6 +365,8 @@ evidence = [
   "tests/integration/openal_ext_harness_x86.cpp",
   "tests/integration/asio_harness_x86.cpp",
   "tests/integration/midi_in_harness_x86.cpp",
+  "tests/integration/xact_harness_x86.cpp",
+  "tests/integration/dmusic_harness_x86.cpp",
 ]
 next = ["Add Phase 2 dsound Wine conformance manifest and PE test executables."]
 

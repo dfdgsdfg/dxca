@@ -6,6 +6,7 @@
 
 #include "dxca/audio_c.h"
 #include "dxca/shared_planes.h"
+#include "pe_com_reg.hpp"
 #include "winedxca_pe.h"
 #include "xact/xact_core.hpp"
 
@@ -1196,25 +1197,6 @@ class DxcaXactClassFactory final : public IClassFactory {
   LONG refCount_ = 1;
 };
 
-void formatGuidStr(const GUID& g, wchar_t* dst, size_t cap) noexcept {
-  std::swprintf(dst, cap, L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
-                static_cast<unsigned long>(g.Data1), g.Data2, g.Data3, g.Data4[0], g.Data4[1],
-                g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
-}
-
-bool writeRegSz(HKEY root, const wchar_t* subkey, const wchar_t* name, const wchar_t* val) {
-  HKEY hKey = nullptr;
-  if (RegCreateKeyExW(root, subkey, 0u, nullptr, 0u, KEY_SET_VALUE, nullptr, &hKey, nullptr) !=
-      ERROR_SUCCESS) {
-    return false;
-  }
-  const DWORD bytes = static_cast<DWORD>((std::wcslen(val) + 1u) * sizeof(wchar_t));
-  const LSTATUS st =
-      RegSetValueExW(hKey, name, 0u, REG_SZ, reinterpret_cast<const BYTE*>(val), bytes);
-  RegCloseKey(hKey);
-  return st == ERROR_SUCCESS;
-}
-
 }  // namespace
 
 extern "C" {
@@ -1245,12 +1227,10 @@ HRESULT WINAPI DllCanUnloadNow(void) {
 }
 
 HRESULT WINAPI DllRegisterServer(void) {
-  wchar_t clsidStr[64]{};
-  formatGuidStr(currentEngineClsid(), clsidStr, 64u);
   wchar_t clsidSubkey[128]{};
   wchar_t inprocSubkey[128]{};
-  std::swprintf(clsidSubkey, 128u, L"CLSID\\%ls", clsidStr);
-  std::swprintf(inprocSubkey, 128u, L"CLSID\\%ls\\InprocServer32", clsidStr);
+  dxca::pe::makeClsidSubkeyW(currentEngineClsid(), nullptr, clsidSubkey, 128u);
+  dxca::pe::makeClsidSubkeyW(currentEngineClsid(), L"\\InprocServer32", inprocSubkey, 128u);
 
   wchar_t modPath[MAX_PATH] = L"C:\\windows\\system32\\xactengine3_7.dll";
   if (gModuleHandle) {
@@ -1262,17 +1242,15 @@ HRESULT WINAPI DllRegisterServer(void) {
     }
   }
   bool ok = true;
-  ok &= writeRegSz(HKEY_CLASSES_ROOT, clsidSubkey, nullptr, L"dxca XACT Engine");
-  ok &= writeRegSz(HKEY_CLASSES_ROOT, inprocSubkey, nullptr, modPath);
-  ok &= writeRegSz(HKEY_CLASSES_ROOT, inprocSubkey, L"ThreadingModel", L"Both");
+  ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, clsidSubkey, nullptr, L"dxca XACT Engine");
+  ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inprocSubkey, nullptr, modPath);
+  ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inprocSubkey, L"ThreadingModel", L"Both");
   return ok ? S_OK : E_FAIL;
 }
 
 HRESULT WINAPI DllUnregisterServer(void) {
-  wchar_t clsidStr[64]{};
-  formatGuidStr(currentEngineClsid(), clsidStr, 64u);
   wchar_t clsidSubkey[128]{};
-  std::swprintf(clsidSubkey, 128u, L"CLSID\\%ls", clsidStr);
+  dxca::pe::makeClsidSubkeyW(currentEngineClsid(), nullptr, clsidSubkey, 128u);
   (void)RegDeleteTreeW(HKEY_CLASSES_ROOT, clsidSubkey);
   return S_OK;
 }

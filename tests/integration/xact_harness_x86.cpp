@@ -1,0 +1,566 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <mmreg.h>
+#include <objbase.h>
+
+#include "xact/xact_core.hpp"
+
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+using namespace dxca::xact;
+
+constexpr GUID kClsidXact37 = {
+    0xbcc782bcu, 0x6492u, 0x4c22u, {0x8cu, 0x35u, 0xf5u, 0xd7u, 0x2fu, 0xe7u, 0x3cu, 0x6eu}};
+constexpr GUID kIidIXact3Engine = {
+    0xb1ee676au, 0xd9cdu, 0x4d2au, {0x89u, 0xa8u, 0xfau, 0x53u, 0xebu, 0x9eu, 0x48u, 0x0bu}};
+
+constexpr uint32_t kXactStatePlaying = 0x00000008u;
+
+constexpr uint8_t kNotifyCueDestroyed = 1u;
+constexpr uint8_t kNotifyCueStop = 5u;
+constexpr uint8_t kNotifyWaveBankPrepared = 7u;
+
+struct XactNotificationDesc {
+  uint8_t type;
+  uint8_t flags;
+  uint16_t cueIndex;
+  void* pSoundBank;
+  void* pWaveBank;
+  void* pCue;
+  void* pWave;
+  void* pvContext;
+};
+
+struct XactNotification {
+  uint8_t type;
+  uint8_t flags;
+  void* pvContext;
+  uint64_t timeStamp;
+  uint8_t payload[32];
+};
+
+using XactNotificationCallback = void(CALLBACK*)(const XactNotification*);
+
+struct XactRuntimeParams {
+  uint32_t lookAheadTime;
+  const void* pGlobalSettingsBuffer;
+  uint32_t globalSettingsBufferSize;
+  uint32_t globalSettingsFlags;
+  uint32_t globalSettingsAllocAttributes;
+  uint32_t fnComputeEventTimestamp;
+  XactNotificationCallback fnNotificationCallback;
+  const wchar_t* pRendererID;
+};
+
+struct XactRendererDetails {
+  wchar_t rendererID[256];
+  wchar_t displayName[256];
+  BOOL defaultDevice;
+};
+
+struct XactCueProperties {
+  char friendlyName[256];
+  BOOL interactive;
+  uint16_t iaVariableIndex;
+  uint16_t numVariations;
+  uint8_t maxInstances;
+  uint8_t currentInstances;
+};
+
+struct IXact3WaveCom {
+  virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
+  virtual HRESULT STDMETHODCALLTYPE Play() = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Pause(BOOL fPause) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPitch(int16_t pitch) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVolume(float volume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
+      uint32_t uSrcChannelCount, uint32_t uDstChannelCount, float* pMatrixCoefficients) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) = 0;
+};
+
+struct IXact3CueCom {
+  virtual HRESULT STDMETHODCALLTYPE Play() = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetChannelMap(void* pChannelMap,
+                                                  DWORD bufferSize,
+                                                  DWORD* pRequiredSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetChannelMap(const void* pChannelMap) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetChannelVolume(void* pVolume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetChannelVolume(const void* pVolume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
+      uint32_t uSrcChannelCount, uint32_t uDstChannelCount, float* pMatrixCoefficients) = 0;
+  virtual uint16_t STDMETHODCALLTYPE GetVariableIndex(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Pause(BOOL fPause) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetProperties(XactCueProperties* pProperties) = 0;
+};
+
+struct IXact3WaveBankCom {
+  virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetNumWaves(uint16_t* pnNumWaves) = 0;
+  virtual uint16_t STDMETHODCALLTYPE GetWaveIndex(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetWaveProperties(uint16_t nWaveIndex, void* pWaveProps) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Prepare(
+      uint16_t nWaveIndex, DWORD dwFlags, DWORD dwPlayOffset, uint8_t nLoopCount,
+      IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Play(
+      uint16_t nWaveIndex, DWORD dwFlags, DWORD dwPlayOffset, uint8_t nLoopCount,
+      IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nWaveIndex, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
+};
+
+struct IXact3SoundBankCom {
+  virtual uint16_t STDMETHODCALLTYPE GetCueIndex(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetNumCues(uint16_t* pnNumCues) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetCueProperties(uint16_t nCueIndex,
+                                                     XactCueProperties* pProperties) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Prepare(uint16_t nCueIndex,
+                                            DWORD dwFlags,
+                                            LONG timeOffset,
+                                            IXact3CueCom** ppCue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Play(uint16_t nCueIndex,
+                                         DWORD dwFlags,
+                                         LONG timeOffset,
+                                         IXact3CueCom** ppCue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nCueIndex, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
+};
+
+struct IXact3EngineCom : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetRendererCount(uint16_t* pnRendererCount) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetRendererDetails(uint16_t nRendererIndex,
+                                                       XactRendererDetails* pRendererDetails) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetFinalMixFormat(WAVEFORMATEXTENSIBLE* pFinalMixFormat) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Initialize(const XactRuntimeParams* pParams) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ShutDown() = 0;
+  virtual HRESULT STDMETHODCALLTYPE DoWork() = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSoundBank(
+      const void* pvBuffer, DWORD dwSize, DWORD dwFlags, DWORD dwAllocAttributes,
+      IXact3SoundBankCom** ppSoundBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateInMemoryWaveBank(
+      const void* pvBuffer, DWORD dwSize, DWORD dwFlags, DWORD dwAllocAttributes,
+      IXact3WaveBankCom** ppWaveBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(
+      const void* pvParms, IXact3WaveBankCom** ppWaveBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareWave(
+      DWORD dwFlags, const char* szWavePath, WORD wStreamingPacketAlignment, DWORD dwAlignment,
+      DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(
+      DWORD dwFlags, const WAVEFORMATEX* pWaveFormat, const uint8_t* pbSampleData,
+      DWORD dwDataSize, DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RegisterNotification(
+      const XactNotificationDesc* pNotificationDesc) = 0;
+  virtual HRESULT STDMETHODCALLTYPE UnRegisterNotification(
+      const XactNotificationDesc* pNotificationDesc) = 0;
+  virtual uint16_t STDMETHODCALLTYPE GetCategory(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nCategory, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVolume(uint16_t nCategory, float nVolume) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Pause(uint16_t nCategory, BOOL fPause) = 0;
+  virtual uint16_t STDMETHODCALLTYPE GetGlobalVariableIndex(const char* szFriendlyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetGlobalVariable(uint16_t nIndex, float nValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetGlobalVariable(uint16_t nIndex, float* nValue) = 0;
+};
+
+std::atomic<uint32_t> gWaveBankPrepNotifies{0u};
+std::atomic<uint32_t> gCueStopNotifies{0u};
+std::atomic<uint32_t> gCueDestroyNotifies{0u};
+
+void CALLBACK onXactNotification(const XactNotification* pNotif) {
+  if (!pNotif) return;
+  if (pNotif->type == kNotifyWaveBankPrepared) {
+    gWaveBankPrepNotifies.fetch_add(1u, std::memory_order_relaxed);
+  } else if (pNotif->type == kNotifyCueStop) {
+    gCueStopNotifies.fetch_add(1u, std::memory_order_relaxed);
+  } else if (pNotif->type == kNotifyCueDestroyed) {
+    gCueDestroyNotifies.fetch_add(1u, std::memory_order_relaxed);
+  }
+}
+
+bool check(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[xact-harness] FAIL: %s\n", msg);
+    return false;
+  }
+  return true;
+}
+
+void writeU16(std::vector<uint8_t>& buf, size_t off, uint16_t v) {
+  buf[off + 0u] = static_cast<uint8_t>(v & 0xFFu);
+  buf[off + 1u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+}
+
+void writeU32(std::vector<uint8_t>& buf, size_t off, uint32_t v) {
+  buf[off + 0u] = static_cast<uint8_t>(v & 0xFFu);
+  buf[off + 1u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+  buf[off + 2u] = static_cast<uint8_t>((v >> 16u) & 0xFFu);
+  buf[off + 3u] = static_cast<uint8_t>((v >> 24u) & 0xFFu);
+}
+
+void writeF32(std::vector<uint8_t>& buf, size_t off, float v) {
+  uint32_t raw = 0u;
+  std::memcpy(&raw, &v, sizeof(raw));
+  writeU32(buf, off, raw);
+}
+
+std::vector<uint8_t> buildTestWaveBank() {
+  // Entry 0: 36,000 samples (0.75 s) of 440 Hz mono 16-bit PCM @ 48 kHz.
+  constexpr uint32_t kPcmSamples = 36000u;
+  std::vector<uint8_t> pcmBytes(kPcmSamples * 2u, 0u);
+  constexpr double kPi2 = 6.28318530717958647692;
+  for (uint32_t i = 0u; i < kPcmSamples; ++i) {
+    const double s = std::sin(kPi2 * 440.0 * static_cast<double>(i) / 48000.0);
+    const int16_t v = static_cast<int16_t>(s * 12000.0);
+    writeU16(pcmBytes, i * 2u, static_cast<uint16_t>(v));
+  }
+
+  // Entry 1: 128 mono MS-ADPCM blocks (29 bytes/block => 46 samples/block = 5,888 samples).
+  constexpr uint32_t kAdpcmBlocks = 128u;
+  constexpr uint32_t kAdpcmBlockBytes = 29u;
+  std::vector<uint8_t> adpcmBytes(kAdpcmBlocks * kAdpcmBlockBytes, 0u);
+  for (uint32_t b = 0u; b < kAdpcmBlocks; ++b) {
+    const size_t off = static_cast<size_t>(b) * kAdpcmBlockBytes;
+    adpcmBytes[off + 0u] = 0u;
+    writeU16(adpcmBytes, off + 1u, 128u);
+    writeU16(adpcmBytes, off + 3u, static_cast<uint16_t>(static_cast<int16_t>(1800)));
+    writeU16(adpcmBytes, off + 5u, static_cast<uint16_t>(static_cast<int16_t>(900)));
+    for (uint32_t j = 7u; j < kAdpcmBlockBytes; ++j) {
+      adpcmBytes[off + j] = static_cast<uint8_t>(((b + j) & 1u) ? 0x22u : 0xEEu);
+    }
+  }
+
+  const uint32_t bankDataOff = 52u;
+  const uint32_t bankDataLen = 88u;
+  const uint32_t metaOff = bankDataOff + bankDataLen;
+  const uint32_t metaLen = 48u;
+  const uint32_t namesOff = metaOff + metaLen;
+  const uint32_t namesLen = 128u;
+  const uint32_t waveOff = namesOff + namesLen;
+  const uint32_t waveLen = static_cast<uint32_t>(pcmBytes.size() + adpcmBytes.size());
+
+  std::vector<uint8_t> out(waveOff + waveLen, 0u);
+  std::memcpy(out.data(), "WBND", 4u);
+  writeU32(out, 4u, 44u);
+  writeU32(out, 8u, 44u);
+  writeU32(out, 12u, bankDataOff);
+  writeU32(out, 16u, bankDataLen);
+  writeU32(out, 20u, metaOff);
+  writeU32(out, 24u, metaLen);
+  writeU32(out, 28u, namesOff);
+  writeU32(out, 32u, namesLen);
+  writeU32(out, 44u, waveOff);
+  writeU32(out, 48u, waveLen);
+
+  writeU32(out, bankDataOff + 0u, 0u);
+  writeU32(out, bankDataOff + 4u, 2u);
+  std::memcpy(out.data() + bankDataOff + 8u, "TestBank", 8u);
+  writeU32(out, bankDataOff + 72u, 24u);
+  writeU32(out, bankDataOff + 76u, 64u);
+
+  // Entry 0: BeepPcm (PCM 1ch 48kHz)
+  writeU32(out, metaOff + 0u, kPcmSamples << 4u);
+  writeU32(out, metaOff + 4u, encodePackedWaveFormat(CodecTag::Pcm, 1u, 48000u, 2u, true));
+  writeU32(out, metaOff + 8u, 0u);
+  writeU32(out, metaOff + 12u, static_cast<uint32_t>(pcmBytes.size()));
+
+  // Entry 1: HitAdpcm (MS-ADPCM 1ch 44.1kHz, blockAlign=29)
+  writeU32(out, metaOff + 24u, (kAdpcmBlocks * 46u) << 4u);
+  writeU32(out, metaOff + 28u, encodePackedWaveFormat(CodecTag::Adpcm, 1u, 44100u, 7u, true));
+  writeU32(out, metaOff + 32u, static_cast<uint32_t>(pcmBytes.size()));
+  writeU32(out, metaOff + 36u, static_cast<uint32_t>(adpcmBytes.size()));
+
+  std::memcpy(out.data() + namesOff + 0u, "BeepPcm", 7u);
+  std::memcpy(out.data() + namesOff + 64u, "HitAdpcm", 8u);
+  std::memcpy(out.data() + waveOff, pcmBytes.data(), pcmBytes.size());
+  std::memcpy(out.data() + waveOff + pcmBytes.size(), adpcmBytes.data(), adpcmBytes.size());
+  return out;
+}
+
+std::vector<uint8_t> buildTestSoundBank() {
+  const uint32_t simpleOff = 128u;
+  const uint32_t complexOff = simpleOff + 12u;
+  const uint32_t varOff = complexOff + 16u;
+  const uint32_t namesOff = varOff + 12u;
+  const uint32_t wbNamesOff = namesOff + 32u;
+  std::vector<uint8_t> out(wbNamesOff + 64u, 0u);
+  std::memcpy(out.data(), "SDBK", 4u);
+  writeU16(out, 6u, 46u);
+  writeU16(out, 18u, 1u);   // 1 simple cue
+  writeU16(out, 20u, 1u);   // 1 complex cue
+  writeU16(out, 22u, 2u);   // total cues
+  out[24u] = 1u;            // 1 wavebank
+  writeU32(out, 28u, simpleOff);
+  writeU32(out, 32u, complexOff);
+  writeU32(out, 36u, namesOff);
+  writeU32(out, 40u, wbNamesOff);
+  std::memcpy(out.data() + 44u, "MainSnd", 7u);
+
+  // Cue 0 (UiClick): simple -> wave 0 (BeepPcm), bank 0, cat 1, -2.0 dB, maxInst 4
+  writeU16(out, simpleOff + 0u, 0u);
+  out[simpleOff + 2u] = 0u;
+  writeU16(out, simpleOff + 4u, 1u);
+  writeU16(out, simpleOff + 6u, static_cast<uint16_t>(static_cast<int16_t>(-200)));
+  writeU16(out, simpleOff + 8u, 0u);
+  out[simpleOff + 10u] = 4u;
+
+  // Cue 1 (Impact): complex -> variation 0 picks wave 1 (HitAdpcm)
+  writeU16(out, complexOff + 0u, 2u);
+  writeU16(out, complexOff + 2u, 1u);
+  writeU16(out, complexOff + 4u, 0u);
+  writeU16(out, complexOff + 6u, 0u);
+  out[complexOff + 8u] = 2u;
+  writeU32(out, complexOff + 12u, varOff);
+
+  writeU16(out, varOff + 0u, 1u);
+  out[varOff + 2u] = 0u;
+  out[varOff + 4u] = 0u;
+  out[varOff + 5u] = 127u;
+  writeU16(out, varOff + 6u, 0u);
+  out[varOff + 8u] = 0u;
+  out[varOff + 10u] = 128u;
+  out[varOff + 11u] = 255u;
+
+  std::memcpy(out.data() + namesOff, "UiClick\0Impact\0", 15u);
+  std::memcpy(out.data() + wbNamesOff, "TestBank", 8u);
+  return out;
+}
+
+std::vector<uint8_t> buildTestXgs() {
+  const uint32_t catsOff = 48u;
+  const uint32_t varsOff = catsOff + 24u;
+  const uint32_t rpcsOff = varsOff + 16u;
+  const uint32_t ptsOff = rpcsOff + 8u;
+  const uint32_t namesOff = ptsOff + 24u;
+  std::vector<uint8_t> out(namesOff + 32u, 0u);
+  std::memcpy(out.data(), "XGSF", 4u);
+  writeU16(out, 6u, 46u);
+  writeU16(out, 8u, 2u);   // 2 cats
+  writeU16(out, 10u, 1u);  // 1 var
+  writeU16(out, 12u, 1u);  // 1 rpc
+  writeU32(out, 16u, catsOff);
+  writeU32(out, 20u, varsOff);
+  writeU32(out, 24u, rpcsOff);
+  writeU32(out, 28u, namesOff);
+
+  out[catsOff + 0u] = 255u;
+  out[catsOff + 12u] = 2u;
+  out[catsOff + 13u] = static_cast<uint8_t>(StealPolicy::ReplaceQuietest);
+
+  writeF32(out, varsOff + 4u, 25.0f);
+  writeF32(out, varsOff + 8u, 0.0f);
+  writeF32(out, varsOff + 12u, 100.0f);
+
+  writeU16(out, rpcsOff + 0u, 0u);
+  out[rpcsOff + 3u] = 2u;
+  writeU32(out, rpcsOff + 4u, ptsOff);
+  writeF32(out, ptsOff + 0u, 0.0f);
+  writeF32(out, ptsOff + 4u, 0.0f);
+  writeF32(out, ptsOff + 12u, 100.0f);
+  writeF32(out, ptsOff + 16u, -24.0f);
+
+  std::memcpy(out.data() + namesOff, "Global\0SFX\0Distance\0", 20u);
+  return out;
+}
+
+}  // namespace
+
+int main() {
+  const HRESULT coHr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+  if (!check(SUCCEEDED(coHr) || coHr == RPC_E_CHANGED_MODE, "CoInitializeEx failed")) {
+    return 1;
+  }
+
+  HMODULE modXact = LoadLibraryA("xactengine3_7.dll");
+  if (!check(modXact != nullptr, "LoadLibraryA(xactengine3_7.dll) failed")) {
+    CoUninitialize();
+    return 1;
+  }
+
+  using RegFn = HRESULT(WINAPI*)();
+  auto regFn = reinterpret_cast<RegFn>(GetProcAddress(modXact, "DllRegisterServer"));
+  if (!check(regFn != nullptr && SUCCEEDED(regFn()), "DllRegisterServer failed")) {
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  IXact3EngineCom* engine = nullptr;
+  if (!check(SUCCEEDED(CoCreateInstance(kClsidXact37, nullptr, CLSCTX_INPROC_SERVER,
+                                        kIidIXact3Engine, reinterpret_cast<void**>(&engine))) &&
+                 engine != nullptr,
+             "CoCreateInstance(IXACT3Engine) failed")) {
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  uint16_t rendCount = 0u;
+  XactRendererDetails details{};
+  WAVEFORMATEXTENSIBLE mixFmt{};
+  if (!check(SUCCEEDED(engine->GetRendererCount(&rendCount)) && rendCount >= 1u &&
+                 SUCCEEDED(engine->GetRendererDetails(0u, &details)) &&
+                 SUCCEEDED(engine->GetFinalMixFormat(&mixFmt)) &&
+                 mixFmt.Format.nSamplesPerSec == 48000u,
+             "Renderer details / mix format check failed")) {
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  const auto xgsBytes = buildTestXgs();
+  XactRuntimeParams rtp{};
+  rtp.lookAheadTime = 250u;
+  rtp.pGlobalSettingsBuffer = xgsBytes.data();
+  rtp.globalSettingsBufferSize = static_cast<uint32_t>(xgsBytes.size());
+  rtp.fnNotificationCallback = &onXactNotification;
+  if (!check(SUCCEEDED(engine->Initialize(&rtp)), "IXACT3Engine::Initialize failed")) {
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  for (uint8_t nType : {kNotifyWaveBankPrepared, kNotifyCueStop, kNotifyCueDestroyed}) {
+    XactNotificationDesc desc{};
+    desc.type = nType;
+    desc.flags = 0u;
+    desc.cueIndex = 0xFFFFu;
+    if (!check(SUCCEEDED(engine->RegisterNotification(&desc)), "RegisterNotification failed")) {
+      engine->ShutDown();
+      engine->Release();
+      FreeLibrary(modXact);
+      CoUninitialize();
+      return 1;
+    }
+  }
+
+  const auto wbBytes = buildTestWaveBank();
+  const auto sbBytes = buildTestSoundBank();
+
+  IXact3WaveBankCom* wb = nullptr;
+  IXact3SoundBankCom* sb = nullptr;
+  uint16_t numWaves = 0u;
+  uint16_t numCues = 0u;
+  if (!check(SUCCEEDED(engine->CreateInMemoryWaveBank(wbBytes.data(),
+                                                      static_cast<DWORD>(wbBytes.size()), 0u, 0u,
+                                                      &wb)) &&
+                 wb != nullptr && SUCCEEDED(wb->GetNumWaves(&numWaves)) && numWaves == 2u &&
+                 wb->GetWaveIndex("BeepPcm") == 0u && wb->GetWaveIndex("HitAdpcm") == 1u,
+             "CreateInMemoryWaveBank / wave lookup failed") ||
+      !check(SUCCEEDED(engine->CreateSoundBank(sbBytes.data(), static_cast<DWORD>(sbBytes.size()),
+                                               0u, 0u, &sb)) &&
+                 sb != nullptr && SUCCEEDED(sb->GetNumCues(&numCues)) && numCues == 2u &&
+                 sb->GetCueIndex("UiClick") == 0u && sb->GetCueIndex("Impact") == 1u,
+             "CreateSoundBank / cue lookup failed")) {
+    if (sb) sb->Destroy();
+    if (wb) wb->Destroy();
+    engine->ShutDown();
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  const uint16_t sfxCat = engine->GetCategory("SFX");
+  const uint16_t distVar = engine->GetGlobalVariableIndex("Distance");
+  float gotDist = 0.0f;
+  if (!check(sfxCat == 1u && SUCCEEDED(engine->SetVolume(sfxCat, 0.85f)) && distVar == 0u &&
+                 SUCCEEDED(engine->SetGlobalVariable(distVar, 50.0f)) &&
+                 SUCCEEDED(engine->GetGlobalVariable(distVar, &gotDist)) &&
+                 std::fabs(gotDist - 50.0f) < 0.1f,
+             "XACT category/variable check failed")) {
+    sb->Destroy();
+    wb->Destroy();
+    engine->ShutDown();
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  IXact3CueCom* cue0 = nullptr;
+  IXact3CueCom* cue1 = nullptr;
+  DWORD st0 = 0u;
+  if (!check(SUCCEEDED(sb->Play(0u, 0u, 0, &cue0)) && cue0 != nullptr &&
+                 SUCCEEDED(cue0->GetState(&st0)) && (st0 & kXactStatePlaying) != 0u,
+             "Play cue0 (BeepPcm) failed")) {
+    sb->Destroy();
+    wb->Destroy();
+    engine->ShutDown();
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  Sleep(250u);
+  (void)cue0->Pause(TRUE);
+  Sleep(80u);
+  (void)cue0->Pause(FALSE);
+  Sleep(400u);
+  (void)engine->DoWork();
+
+  if (!check(SUCCEEDED(sb->Play(1u, 0u, 0, &cue1)) && cue1 != nullptr,
+             "Play cue1 (Impact / ADPCM) failed")) {
+    (void)cue0->Stop(0u);
+    (void)cue0->Destroy();
+    sb->Destroy();
+    wb->Destroy();
+    engine->ShutDown();
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+  Sleep(200u);
+  (void)cue1->Stop(0u);
+  (void)cue0->Stop(0u);
+  (void)engine->DoWork();
+
+  const uint32_t stopNotifies = gCueStopNotifies.load(std::memory_order_acquire);
+  const uint32_t prepNotifies = gWaveBankPrepNotifies.load(std::memory_order_acquire);
+  if (!check(stopNotifies >= 1u && prepNotifies >= 1u,
+             "Expected WaveBankPrepared and CueStop notifications")) {
+    (void)cue1->Destroy();
+    (void)cue0->Destroy();
+    sb->Destroy();
+    wb->Destroy();
+    engine->ShutDown();
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
+
+  (void)cue1->Destroy();
+  (void)cue0->Destroy();
+  (void)engine->DoWork();
+  (void)sb->Destroy();
+  (void)wb->Destroy();
+  (void)engine->ShutDown();
+  engine->Release();
+  FreeLibrary(modXact);
+  CoUninitialize();
+
+  std::printf("[xact-harness] PASS waves=%u cues=%u stop_notifies=%u prep_notifies=%u\n",
+              static_cast<unsigned>(numWaves),
+              static_cast<unsigned>(numCues),
+              static_cast<unsigned>(stopNotifies),
+              static_cast<unsigned>(prepNotifies));
+  return 0;
+}

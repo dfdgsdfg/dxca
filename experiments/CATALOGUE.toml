@@ -296,3 +296,33 @@ stage_mmdevapi = true
 status = "passing"
 timeout_sec = 45
 features = ["winmm-midi-in", "coremidi", "sysex", "mmdevapi", "workload-harness"]
+
+[[app]]
+name = "harness-xact-x86"
+source = "tests/integration/xact_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/xact_harness_x86.exe"
+requires_wine = true
+supports_ab = false
+stage_xact = true
+status = "passing"
+timeout_sec = 45
+features = ["xact3", "wbnd", "sdbk", "xgs", "ms-adpcm", "notifications", "workload-harness"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "harness-dmusic-x86"
+source = "tests/integration/dmusic_harness_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/dmusic_harness_x86.exe"
+requires_wine = true
+supports_ab = false
+stage_dmusic = true
+status = "passing"
+timeout_sec = 45
+features = ["directmusic", "dmime", "dmloader", "riff-wave", "smf", "dmsg", "dls", "workload-harness"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }

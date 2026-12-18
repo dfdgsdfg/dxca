@@ -80,6 +80,8 @@ callback budget:
 | Workload | Notes | Underruns | AUHAL p99 |
 | --- | --- | ---: | ---: |
 | 7 Wine API harnesses | OpenAL, `dsound` FX, WASAPI MMCSS, XAudio2 (32v), MIDI In/Out, ASIO | `0` | `11.71–183.50 us` |
+| `harness-xact-x86` | `WBND`/`SDBK`/`XGSF`, MS-ADPCM, notifications (`0.960 s` WAV) | `0` | `13.71 us` |
+| `harness-dmusic-x86` | `WAVE` + SMF MIDI + `DMSG` + `DLS` (`1.040 s` WAV) | `0` | `28.54 us` |
 | `harness-asio-x86` | 48 kHz / 256 frames / 406 buffer switches | `0` | `18.88 us` |
 | *Street Fighter IV* (45 s) | `dsound` A/B capture (`42.77 s` WAV) | `0` | `12.42 us` |
 | *S.T.A.L.K.E.R.: Call of Pripyat* | `snd_efx on`, `FEX_DISKCACHE=0` | `0` | `12.88 us` |

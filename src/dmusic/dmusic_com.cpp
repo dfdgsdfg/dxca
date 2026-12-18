@@ -6,6 +6,7 @@
 #include "dmusic/dmusic_core.hpp"
 #include "dxca/audio_c.h"
 #include "dxca/shared_planes.h"
+#include "pe_com_reg.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>
@@ -67,6 +68,10 @@ constexpr GUID kIidIDirectMusicCollection = {
     0xd2ac287cu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kIidIDirectMusic8 = {
     0x2d3629f7u, 0x813du, 0x4939u, {0x85u, 0x08u, 0xf0u, 0x5cu, 0x6bu, 0x75u, 0xfdu, 0x97u}};
+constexpr GUID kGuidPerfMasterTempo = {
+    0xd2ac28b0u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kGuidPerfMasterVolume = {
+    0xd2ac28b1u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
 constexpr DWORD kDmusObjFilename = 1u << 9;
 constexpr DWORD kDmusObjMemory = 1u << 10;
@@ -877,10 +882,15 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     if (pmtNow) (void)ReferenceToMusicTime(rt, pmtNow);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID, const void* pParam, DWORD dwSize) override {
-    if (pParam && dwSize == sizeof(int32_t)) {
+  HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID rguidType, const void* pParam, DWORD dwSize) override {
+    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo) && pParam && dwSize == sizeof(float)) {
+      float scale = 1.0f;
+      std::memcpy(&scale, pParam, sizeof(scale));
+      masterTempoScale_ = std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f);
+    } else if (pParam && dwSize == sizeof(int32_t)) {
       int32_t mb = 0;
       std::memcpy(&mb, pParam, sizeof(mb));
+      masterVolMb_ = mb;
       masterVolLinear_ = dmusAttenuationMbToLinear(mb);
       (void)winedxca_midi_command(DXCA_MIDI_ACT_SET_VOLUME, dmusAttenuationMbToWinmmVol(mb),
                                   nullptr, 0u, nullptr);
@@ -891,8 +901,13 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     }
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID, void* pParam, DWORD dwSize) override {
-    if (pParam && dwSize == sizeof(float)) {
+  HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID rguidType, void* pParam, DWORD dwSize) override {
+    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo) && pParam && dwSize == sizeof(float)) {
+      std::memcpy(pParam, &masterTempoScale_, sizeof(float));
+    } else if (IsEqualGUID(rguidType, kGuidPerfMasterVolume) && pParam &&
+               dwSize == sizeof(int32_t)) {
+      std::memcpy(pParam, &masterVolMb_, sizeof(int32_t));
+    } else if (pParam && dwSize == sizeof(float)) {
       std::memcpy(pParam, &masterTempoScale_, sizeof(float));
     }
     return S_OK;
@@ -1077,6 +1092,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   bool initialized_ = false;
   bool sessionOpen_ = false;
   bool waveVoiceActive_ = false;
+  int32_t masterVolMb_ = 0;
   float masterVolLinear_ = 1.0f;
   float masterTempoScale_ = 1.0f;
   DxcaAudioPath* defaultPath_ = nullptr;
@@ -1176,25 +1192,6 @@ bool isKnownDmusClsid(REFCLSID r) noexcept {
          IsEqualGUID(r, kClsidDirectMusicChordMap) || IsEqualGUID(r, kClsidDirectMusicScript);
 }
 
-void formatGuidStr(const GUID& g, wchar_t* dst, size_t cap) noexcept {
-  std::swprintf(dst, cap, L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
-                static_cast<unsigned long>(g.Data1), g.Data2, g.Data3, g.Data4[0], g.Data4[1],
-                g.Data4[2], g.Data4[3], g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
-}
-
-bool writeRegSz(HKEY root, const wchar_t* subkey, const wchar_t* name, const wchar_t* val) {
-  HKEY hKey = nullptr;
-  if (RegCreateKeyExW(root, subkey, 0u, nullptr, 0u, KEY_SET_VALUE, nullptr, &hKey, nullptr) !=
-      ERROR_SUCCESS) {
-    return false;
-  }
-  const DWORD bytes = static_cast<DWORD>((std::wcslen(val) + 1u) * sizeof(wchar_t));
-  const LSTATUS st =
-      RegSetValueExW(hKey, name, 0u, REG_SZ, reinterpret_cast<const BYTE*>(val), bytes);
-  RegCloseKey(hKey);
-  return st == ERROR_SUCCESS;
-}
-
 const GUID* primaryModuleClsids(size_t* outCount) noexcept {
 #if defined(DXCA_DMUS_MOD_DMIME)
   static constexpr GUID kIds[] = {kClsidDirectMusicPerformance, kClsidDirectMusicSegment};
@@ -1274,15 +1271,13 @@ HRESULT WINAPI DllRegisterServer(void) {
   const GUID* ids = primaryModuleClsids(&count);
   bool ok = true;
   for (size_t i = 0u; i < count; ++i) {
-    wchar_t clsidStr[64]{};
     wchar_t sub[128]{};
     wchar_t inproc[128]{};
-    formatGuidStr(ids[i], clsidStr, 64u);
-    std::swprintf(sub, 128u, L"CLSID\\%ls", clsidStr);
-    std::swprintf(inproc, 128u, L"CLSID\\%ls\\InprocServer32", clsidStr);
-    ok &= writeRegSz(HKEY_CLASSES_ROOT, sub, nullptr, L"dxca DirectMusic");
-    ok &= writeRegSz(HKEY_CLASSES_ROOT, inproc, nullptr, modPath);
-    ok &= writeRegSz(HKEY_CLASSES_ROOT, inproc, L"ThreadingModel", L"Both");
+    dxca::pe::makeClsidSubkeyW(ids[i], nullptr, sub, 128u);
+    dxca::pe::makeClsidSubkeyW(ids[i], L"\\InprocServer32", inproc, 128u);
+    ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, sub, nullptr, L"dxca DirectMusic");
+    ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inproc, nullptr, modPath);
+    ok &= dxca::pe::writeRegSzW(HKEY_CLASSES_ROOT, inproc, L"ThreadingModel", L"Both");
   }
   return ok ? S_OK : E_FAIL;
 }
@@ -1291,10 +1286,8 @@ HRESULT WINAPI DllUnregisterServer(void) {
   size_t count = 0u;
   const GUID* ids = primaryModuleClsids(&count);
   for (size_t i = 0u; i < count; ++i) {
-    wchar_t clsidStr[64]{};
     wchar_t sub[128]{};
-    formatGuidStr(ids[i], clsidStr, 64u);
-    std::swprintf(sub, 128u, L"CLSID\\%ls", clsidStr);
+    dxca::pe::makeClsidSubkeyW(ids[i], nullptr, sub, 128u);
     (void)RegDeleteTreeW(HKEY_CLASSES_ROOT, sub);
   }
   return S_OK;

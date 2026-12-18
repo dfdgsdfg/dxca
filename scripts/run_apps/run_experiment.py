@@ -92,6 +92,10 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: stage_mmdevapi must be boolean")
         if "stage_xaudio2" in app and not isinstance(app.get("stage_xaudio2"), bool):
             errors.append(f"{name}: stage_xaudio2 must be boolean")
+        if "stage_dmusic" in app and not isinstance(app.get("stage_dmusic"), bool):
+            errors.append(f"{name}: stage_dmusic must be boolean")
+        if "stage_xact" in app and not isinstance(app.get("stage_xact"), bool):
+            errors.append(f"{name}: stage_xact must be boolean")
         if "extra_dll_overrides" in app and not isinstance(app.get("extra_dll_overrides"), str):
             errors.append(f"{name}: extra_dll_overrides must be string")
         timeout = app.get("timeout_sec")
@@ -224,6 +228,19 @@ def build_wine_env(
                 "xapofx1_0", "xapofx1_1", "xapofx1_2", "xapofx1_3",
                 "xapofx1_4", "xapofx1_5",
             ])
+        if app.get("stage_dmusic"):
+            dlls.extend([
+                "dmusic", "dmime", "dmloader", "dmsynth",
+                "dmband", "dmstyle", "dmcompos", "dmscript",
+            ])
+        if app.get("stage_xact"):
+            dlls.extend([
+                "xactengine2_0", "xactengine2_1", "xactengine2_2", "xactengine2_3",
+                "xactengine2_4", "xactengine2_5", "xactengine2_6", "xactengine2_7",
+                "xactengine2_8", "xactengine2_9", "xactengine2_10",
+                "xactengine3_0", "xactengine3_1", "xactengine3_2", "xactengine3_3",
+                "xactengine3_4", "xactengine3_5", "xactengine3_6", "xactengine3_7",
+            ])
         dlls.append("winedxca")
         overrides = ",".join(dlls) + "=b"
         extra_ov = str(app.get("extra_dll_overrides", "")).strip()
@@ -276,6 +293,8 @@ def _stage_cmd(
     pe_build_dir: Path,
     include_mmdevapi: bool = False,
     include_xaudio2: bool = False,
+    include_dmusic: bool = False,
+    include_xact: bool = False,
 ) -> list[str]:
     cmd = [
         str(REPO_ROOT / "scripts" / "run_python.sh"),
@@ -294,6 +313,10 @@ def _stage_cmd(
             cmd.append("--include-mmdevapi")
         if include_xaudio2:
             cmd.append("--include-xaudio2")
+        if include_dmusic:
+            cmd.append("--include-dmusic")
+        if include_xact:
+            cmd.append("--include-xact")
         cmd.extend([
             "--unix-build-dir",
             str(unix_build_dir),
@@ -445,6 +468,8 @@ def run_leg(
                     pe_build_dir,
                     include_mmdevapi=bool(app.get("stage_mmdevapi", False)),
                     include_xaudio2=bool(app.get("stage_xaudio2", False)),
+                    include_dmusic=bool(app.get("stage_dmusic", False)),
+                    include_xact=bool(app.get("stage_xact", False)),
                 ),
                 check=True,
                 capture_output=True,

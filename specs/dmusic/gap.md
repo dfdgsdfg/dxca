@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Commercial DirectMusic game qualification | `R-DMUS-1.1`–`3.2` | partial | 8 clean-room COM DLLs (`dmusic`, `dmime`, `dmloader`, `dmsynth`, `dmband/dmstyle/dmcompos/dmscript`), `DXCA_MIDI_ACT_LOAD_BANK`, and `dxca-dmusic-core-spec` verified; wild DX8/DX9 game runs pending. |
+| Commercial DirectMusic game qualification | `R-DMUS-1.1`–`3.2` | partial | 8 COM DLLs, `dxca-dmusic-core-spec`, and Wine `harness-dmusic-x86` (`WAVE`+SMF+`DMSG`+`DLS`, `rt_underruns=0`, `1.040s` WAV `peak=0.2603`, AUHAL `p99=28.54us`) verified; wild DX8/DX9 game runs pending. |

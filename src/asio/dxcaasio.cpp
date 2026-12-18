@@ -123,8 +123,12 @@ LRESULT CALLBACK asioPanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 14, 118, 160,
                    kCtrlBufComboId);
       for (long opt : kPanelBufferOptions) {
+        char ascii[32]{};
         wchar_t label[32]{};
-        std::swprintf(label, 32u, L"%ld frames", opt);
+        std::snprintf(ascii, sizeof(ascii), "%ld frames", opt);
+        for (size_t i = 0u; ascii[i] != '\0' && i + 1u < 32u; ++i) {
+          label[i] = static_cast<wchar_t>(ascii[i]);
+        }
         SendMessageW(st->bufCombo, CB_ADDSTRING, 0u, reinterpret_cast<LPARAM>(label));
       }
       SendMessageW(st->bufCombo, CB_SETCURSEL,
@@ -135,8 +139,12 @@ LRESULT CALLBACK asioPanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
           makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 48, 118, 140,
                    kCtrlRateComboId);
       for (double rate : kPanelSampleRateOptions) {
+        char ascii[32]{};
         wchar_t label[32]{};
-        std::swprintf(label, 32u, L"%ld Hz", static_cast<long>(std::lround(rate)));
+        std::snprintf(ascii, sizeof(ascii), "%ld Hz", static_cast<long>(std::lround(rate)));
+        for (size_t i = 0u; ascii[i] != '\0' && i + 1u < 32u; ++i) {
+          label[i] = static_cast<wchar_t>(ascii[i]);
+        }
         SendMessageW(st->rateCombo, CB_ADDSTRING, 0u, reinterpret_cast<LPARAM>(label));
       }
       SendMessageW(st->rateCombo, CB_SETCURSEL,
