@@ -14,3 +14,9 @@ Append accepted decisions only. Newest at the bottom. See [gap](gap.md) for acti
 - Context: `winmm.dll` mixes audio (`waveOut`/`midiOut`) with critical non-audio game timing (`timeGetTime`, `timeBeginPeriod`), joystick, and MCI APIs; replacing the entire DLL risks widespread timer regressions.
 - Decision: Never ship a custom `winmm.dll`; route `waveOut` automatically through Phase 3 `mmdevapi.dll` (WASAPI) and support `midiOut` via an isolated macOS `kAudioUnitSubType_DLSSynth` driver hook in Phase 4.
 - Consequences: Keeps Wine's timer and MCI logic untouched while delivering zero-setup General MIDI playback and WASAPI audio improvements to legacy titles.
+
+## [2026-12-18] decision | Expose macOS CoreMIDI output destinations alongside DLSSynth in modMessage
+
+- Context: macOS `DLSSynth` covers General MIDI / GS / SoundFont playback well, whereas Roland MT-32/CM-32L games and hardware synthesizers require routing raw short MIDI messages and `F0 41 ... F7` SysEx messages out to external synths such as Munt (`mt32emu-qt`), FluidSynth, or USB MIDI interfaces.
+- Decision: Keep `dxca macOS DLSSynth` as port `0` (`DXCA_MIDI_SYNTH=1`) and enumerate `MIDIGetNumberOfDestinations()` as `MOD_MIDIPORT` devices (`1..N`) in `mmdevapi.dll::modMessage`, backed by `CoreMidiOutput` (`DXCA_MIDI_ACT_OUT_*`) in `winedxca.so`.
+- Consequences: Preserves plug-and-play GM/SF2 playback by default while letting MT-32 titles and DAWs target external/virtual macOS MIDI ports with intact SysEx delivery and zero `AUHAL` RT involvement.

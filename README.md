@@ -50,7 +50,7 @@ native macOS `winedxca.so` (`arm64` and `x86_64`):
 | `openal32.dll` | Default | OpenAL 1.1, `ALC_EXT_EFX` (13 effects), EAX 2.0, `AL_SOFT_*`, capture, loopback |
 | `dsound.dll`, `dsdmo.dll` | Default | DirectSound 8 COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, `SetFX`, EAX 1.0–5.0, capture |
 | `dxcaasio.dll` | Default | Clean-room COM ASIO driver (`Int32LSB`, Win32 `controlPanel()` dialog, QPC pump) |
-| `mmdevapi.dll` | `--include-mmdevapi` | WASAPI shared/exclusive/loopback, `IAudioClock`, `winmm waveOut` delegation, `DLSSynth` MIDI Out, `CoreMIDI` In |
+| `mmdevapi.dll` | `--include-mmdevapi` | WASAPI shared/exclusive/loopback, `IAudioClock`, `winmm waveOut` delegation, `DLSSynth` MIDI Out, `CoreMIDI` Out/In |
 | `xaudio2_0..9.dll`, `xaudio2_9redist.dll` | `--include-xaudio2` | XAudio2 2.0–2.9 voice graphs, submix/mastering voices, `xWMA`, ADPCM, custom `IXAPO` |
 | `x3daudio1_0..7.dll`, `xapofx1_0..5.dll` | `--include-xaudio2` | X3DAudio spatial math and XAPOFX built-in effects |
 | `dxca-mon` | Host macOS CLI | Live status monitor (`--once`, `--json`, `--dir`, `--interval-ms`) |

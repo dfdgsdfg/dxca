@@ -11,4 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Wild `waveOut`, MIDI Out/In commercial titles & physical controller | `R-WINMM-1.1`–`3.2` | partial | `harness-midi-winmm-x86` (`wave_p99=2635.5us`, `midi_p99=370.9us`, `rt_underruns=0`) & `harness-midi-in-x86` (`CoreMIDI` `"dxca CoreMIDI In"`, `short=16`, `sysex=2`) pass; physical MIDI hardware & wild titles pending. |
+| Wild `waveOut`, MIDI Out/In & MT-32 external synths | `R-WINMM-1.1`–`4.2` | partial | `harness-midi-winmm-x86`, `harness-midi-in-x86`, `dxca-coremidi-in-spec`, and `dxca-coremidi-out-spec` pass; physical MIDI/MT-32/Munt hardware & wild titles pending. |

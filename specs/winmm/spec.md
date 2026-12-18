@@ -19,9 +19,11 @@ flowchart LR
     Game --> Midi["midiOut* (Wine winmm / MIDI drv)"]
     Wave --> WASAPI["dxca mmdevapi.dll (Phase 3)"]
     WASAPI --> Mix["winedxca.so AUHAL Mixer"]
-    Midi --> MBridge["winedxca MIDI Pod Ring (Phase 4)"]
-    MBridge --> DLS["AudioToolbox kAudioUnitSubType_DLSSynth"]
+    Midi --> MBridge["winedxca MIDI Cmd Ring (Phase 4)"]
+    MBridge --> DLS["AudioToolbox DLSSynth (Port 0)"]
+    MBridge --> CMOut["CoreMIDI Output Destinations (Ports 1..N)"]
     DLS --> Out["CoreAudio Output Unit"]
+    CMOut --> Ext["External Synths (Munt MT-32 / USB MIDI)"]
 ```
 
 ## API Routing Matrix
@@ -29,7 +31,7 @@ flowchart LR
 | `winmm` Surface | Owner | Execution Path |
 |---|---|---|
 | `waveOut*` (`waveOutOpen`, `waveOutWrite`, `waveOutGetPosition`, ...) | Wine `winmm.dll` -> `dxca` Phase 3 | Delegated to `dxca` `mmdevapi.dll` (`SharedPcmPool` + `AUHAL`) |
-| `midiOut*` (`midiOutOpen`, `midiOutShortMsg`, `midiOutLongMsg`, ...) | `dxca` Phase 4 `mmdevapi::modMessage` | Isolated MIDI ring -> `AudioToolbox` `kAudioUnitSubType_DLSSynth` |
+| `midiOut*` (`midiOutOpen`, `midiOutShortMsg`, `midiOutLongMsg`, ...) | `dxca` Phase 4 `mmdevapi::modMessage` | Port 0: isolated `DLSSynth`; Ports `1..N`: `CoreMIDI` destinations (`DXCA_MIDI_ACT_OUT_*`) |
 | `midiIn*` (`midiInOpen`, `midiInStart`, `midiInAddBuffer`, ...) | `dxca` `mmdevapi::midMessage` | `DXCA_OP_MIDI_COMMAND` (`DXCA_MIDI_ACT_IN_*`) -> `CoreMIDI.framework` + bounded 1024-event FIFO |
 | `timeGetTime`, `timeBeginPeriod`, `joy*`, MCI | Wine `winmm.dll` (untouched) | Never intercepted or replaced by `dxca` |
 
@@ -48,3 +50,4 @@ flowchart LR
 | `R-WINMM-1.1`–`1.3` | Boundary verification that `dxca` builds no `winmm.dll`; `waveOut` `WOM_DONE`/`MMTIME` plays via Phase 3 WASAPI |
 | `R-WINMM-2.1`–`2.3` | Offline `DLSSynth` MIDI-to-PCM smoke test + `DXCA_SOUNDFONT_PATH` load test + `harness-midi-winmm-x86` |
 | `R-WINMM-3.1`–`3.2` | `dxca-coremidi-in-spec` (`CoreMidiInput` short/SysEx/fallback tests) + Wine `harness-midi-in-x86` |
+| `R-WINMM-4.1`–`4.2` | `dxca-coremidi-out-spec` (`encodeShortMsgBytes`, SysEx, reset, `CoreMIDI` destination tests) |

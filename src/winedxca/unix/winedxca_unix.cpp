@@ -4,6 +4,7 @@
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/coreaudio/coremidi_input.hpp"
+#include "dxca/coreaudio/coremidi_output.hpp"
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
@@ -228,6 +229,11 @@ dxca::coreaudio::CoreMidiInput& globalMidiInput() {
   return midiIn;
 }
 
+dxca::coreaudio::CoreMidiOutput& globalMidiOutput() {
+  static dxca::coreaudio::CoreMidiOutput midiOut;
+  return midiOut;
+}
+
 NTSTATUS unixMidiCommand(void* rawArgs) {
   if (!rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
@@ -235,6 +241,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
   auto* args = static_cast<DxcaArgsMidiCommand*>(rawArgs);
   auto& midi = globalMidiSynth();
   auto& midiIn = globalMidiInput();
+  auto& midiOut = globalMidiOutput();
   bool ok = false;
   switch (args->cmd.action) {
     case DXCA_MIDI_ACT_OPEN: {
@@ -347,6 +354,50 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       ok = midiIn.injectTestEvent(args->cmd.shortMsg, ptr, args->cmd.dataBytes);
       break;
     }
+    case DXCA_MIDI_ACT_OUT_GET_NUM_DEVS:
+      args->cmd.outValue = midiOut.getNumDevices();
+      ok = true;
+      break;
+    case DXCA_MIDI_ACT_OUT_GET_NAME: {
+      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 512u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      auto* dst = reinterpret_cast<char*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      ok = midiOut.getDeviceName(args->cmd.shortMsg, dst, args->cmd.dataBytes);
+      break;
+    }
+    case DXCA_MIDI_ACT_OUT_OPEN: {
+      uint32_t slot = 0u;
+      ok = midiOut.open(args->cmd.shortMsg, &slot);
+      if (ok) {
+        args->cmd.outValue = slot;
+      }
+      break;
+    }
+    case DXCA_MIDI_ACT_OUT_CLOSE:
+      midiOut.close(args->cmd.shortMsg);
+      ok = true;
+      break;
+    case DXCA_MIDI_ACT_OUT_SHORT_MSG: {
+      const uint32_t slot = (args->cmd.shortMsg >> 24u) & 0xFFu;
+      const uint32_t msg = args->cmd.shortMsg & 0x00FFFFFFu;
+      ok = midiOut.sendShortMsg(slot, msg);
+      break;
+    }
+    case DXCA_MIDI_ACT_OUT_SYSEX: {
+      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 65536u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      const auto* ptr =
+          reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      ok = midiOut.sendSysEx(args->cmd.shortMsg, ptr, args->cmd.dataBytes);
+      break;
+    }
+    case DXCA_MIDI_ACT_OUT_RESET:
+      ok = midiOut.reset(args->cmd.shortMsg);
+      break;
     default:
       ok = false;
       break;

@@ -30,3 +30,9 @@ Defines how `dxca` handles legacy `winmm` audio (`waveOut`) and MIDI (`midiOut`)
 **R-WINMM-3.1** `mmdevapi.dll` MUST export `midMessage` handling `MIDM_GETNUMDEVS`, `MIDM_GETDEVCAPS`, `MIDM_OPEN`, `MIDM_CLOSE`, `MIDM_PREPARE`, `MIDM_UNPREPARE`, `MIDM_ADDBUFFER`, `MIDM_START`, `MIDM_STOP`, and `MIDM_RESET` over `DXCA_OP_MIDI_COMMAND` (`DXCA_MIDI_ACT_IN_*`).
 
 **R-WINMM-3.2** `CoreMidiInput` (`winedxca.so`) MUST connect to macOS `CoreMIDI.framework` sources (exposing virtual fallback `"dxca CoreMIDI In"` when zero hardware sources are attached), accumulate SysEx into bounded `MIDIHDR` buffers, and dispatch `MIM_OPEN`/`MIM_CLOSE`/`MIM_DATA`/`MIM_LONGDATA` via an off-RT PE polling thread.
+
+## 4. Native macOS `CoreMIDI` Output (`modMessage` External Ports)
+
+**R-WINMM-4.1** `mmdevapi.dll::modMessage` MUST enumerate `dxca macOS DLSSynth` (`MOD_SYNTH`) at device index `0` when `DXCA_MIDI_SYNTH != 0`, followed by all live macOS `CoreMIDI` output destinations (`MIDIGetNumberOfDestinations()`) as `MOD_MIDIPORT` devices via `DXCA_MIDI_ACT_OUT_*`.
+
+**R-WINMM-4.2** `CoreMidiOutput` (`winedxca.so`) MUST convert `MODM_DATA` into exact 1–3 byte MIDI 1.0 packets, forward arbitrary `MODM_LONGDATA` SysEx payloads intact (including Roland MT-32/GS `F0 41 ... F7` messages up to 64 KiB) via `MIDISend`, and transmit 16-channel All Sound Off / Reset All Controllers / All Notes Off on `MODM_RESET`, strictly off the hard-RT `AUHAL` IOProc.

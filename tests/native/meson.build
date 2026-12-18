@@ -209,6 +209,23 @@ test(
   suite: ['midi', 'cpu'],
 )
 
+coremidi_out_exe = executable(
+  'dxca-coremidi-out-spec',
+  files('midi/coremidi_out_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+test(
+  'dxca-coremidi-out-spec',
+  coremidi_out_exe,
+  suite: ['midi', 'cpu'],
+)
+
 frontends_prop_exe = executable(
   'dxca-frontends-prop-spec',
   files('frontends/frontends_prop_spec.cpp'),

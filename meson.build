@@ -147,6 +147,7 @@ if host_machine.system() == 'darwin'
       'src/dxca/coreaudio/auhal_output.cpp',
       'src/dxca/coreaudio/auhal_capture.cpp',
       'src/dxca/coreaudio/coremidi_input.cpp',
+      'src/dxca/coreaudio/coremidi_output.cpp',
       'src/dxca/coreaudio/dlssynth_midi.cpp',
       'src/dxca/runtime/audio_session.cpp',
     ),

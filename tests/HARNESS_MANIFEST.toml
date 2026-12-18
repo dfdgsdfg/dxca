@@ -31,16 +31,20 @@ next = ["Extend with CoreAudio hot-switch endpoint simulation tests."]
 
 [[harness]]
 id = "native-midi"
-name = "Isolated macOS AudioToolbox DLSSynth MIDI and CoreMIDI input specs"
+name = "Isolated macOS AudioToolbox DLSSynth MIDI, CoreMIDI Out, and CoreMIDI In specs"
 path = "tests/native/midi"
 kind = "native-unit"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
-requirements = ["R-WINMM-2.1", "R-WINMM-2.2", "R-WINMM-2.3"]
-meson_targets = ["dxca-dlssynth-midi-spec", "dxca-coremidi-in-spec"]
-evidence = ["tests/native/midi/dlssynth_midi_spec.cpp", "tests/native/midi/coremidi_in_spec.cpp"]
-next = ["Add optional custom SF2 bank rendering test."]
+requirements = ["R-WINMM-2.1", "R-WINMM-2.2", "R-WINMM-2.3", "R-WINMM-4.1", "R-WINMM-4.2"]
+meson_targets = ["dxca-dlssynth-midi-spec", "dxca-coremidi-in-spec", "dxca-coremidi-out-spec"]
+evidence = [
+  "tests/native/midi/dlssynth_midi_spec.cpp",
+  "tests/native/midi/coremidi_in_spec.cpp",
+  "tests/native/midi/coremidi_out_spec.cpp",
+]
+next = ["Add optional custom SF2 bank rendering and Munt MT-32 live SysEx check."]
 
 [[harness]]
 id = "native-asio"
