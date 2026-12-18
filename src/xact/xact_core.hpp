@@ -1,0 +1,610 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+
+#include "xaudio2/xaudio2_math.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace dxca::xact {
+
+inline constexpr uint32_t kMaxCategories = 64u;
+inline constexpr uint32_t kMaxVariables = 256u;
+
+enum class CodecTag : uint8_t {
+  Pcm = 0u,
+  Xma = 1u,
+  Adpcm = 2u,
+  Wma = 3u,
+};
+
+enum class StealPolicy : uint8_t {
+  FailToPlay = 0u,
+  Queue = 1u,
+  ReplaceOldest = 2u,
+  ReplaceQuietest = 3u,
+  ReplaceLowestPriority = 4u,
+};
+
+enum class RpcCurveType : uint8_t {
+  Linear = 0u,
+  Fast = 1u,
+  Slow = 2u,
+  SinCos = 3u,
+};
+
+struct WaveFormatInfo {
+  CodecTag codec = CodecTag::Pcm;
+  uint16_t channels = 1u;
+  uint32_t sampleRate = 48000u;
+  uint16_t bitsPerSample = 16u;
+  uint16_t blockAlign = 2u;
+  uint32_t durationSamples = 0u;
+};
+
+struct WaveEntry {
+  std::string name{};
+  WaveFormatInfo format{};
+  uint32_t playOffset = 0u;
+  uint32_t playLength = 0u;
+  uint32_t loopStart = 0u;
+  uint32_t loopLength = 0u;
+};
+
+struct ParsedWaveBank {
+  uint32_t version = 0u;
+  bool isStreaming = false;
+  bool compactFormat = false;
+  std::string name{};
+  uint32_t waveDataBaseOffset = 0u;
+  uint32_t waveDataLength = 0u;
+  std::vector<WaveEntry> entries{};
+};
+
+struct SoundVariation {
+  uint16_t waveIndex = 0u;
+  uint8_t waveBankIndex = 0u;
+  uint8_t weightMin = 0u;
+  uint8_t weightMax = 255u;
+};
+
+struct ParsedSound {
+  uint8_t flags = 0u;
+  uint16_t category = 0u;
+  float volumeDb = 0.0f;
+  float pitchCents = 0.0f;
+  std::vector<SoundVariation> variations{};
+};
+
+struct ParsedCue {
+  std::string name{};
+  bool isComplex = false;
+  uint16_t category = 0u;
+  uint8_t maxInstances = 255u;
+  int32_t soundIndex = -1;
+  float volumeDb = 0.0f;
+  float pitchCents = 0.0f;
+  std::vector<SoundVariation> variations{};
+};
+
+struct ParsedSoundBank {
+  uint32_t version = 0u;
+  std::string name{};
+  std::vector<std::string> waveBankNames{};
+  std::vector<ParsedSound> sounds{};
+  std::vector<ParsedCue> cues{};
+};
+
+struct XgsCategory {
+  std::string name{};
+  uint8_t maxInstances = 255u;
+  uint16_t fadeInMs = 0u;
+  uint16_t fadeOutMs = 0u;
+  StealPolicy stealPolicy = StealPolicy::ReplaceOldest;
+  float volumeDb = 0.0f;
+};
+
+struct XgsVariable {
+  std::string name{};
+  uint8_t flags = 0u;
+  float initValue = 0.0f;
+  float minValue = 0.0f;
+  float maxValue = 1.0f;
+};
+
+struct RpcPoint {
+  float x = 0.0f;
+  float y = 0.0f;
+  RpcCurveType type = RpcCurveType::Linear;
+};
+
+struct RpcCurve {
+  uint16_t variableIndex = 0u;
+  uint8_t property = 0u;  // 0=Volume(dB), 1=Pitch(cents), 2=ReverbSend(dB), 3=FilterFreq(Hz)
+  std::vector<RpcPoint> points{};
+};
+
+struct ParsedGlobalSettings {
+  uint32_t version = 0u;
+  std::vector<XgsCategory> categories{};
+  std::vector<XgsVariable> variables{};
+  std::vector<RpcCurve> rpcCurves{};
+};
+
+inline uint16_t readU16Le(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 2u > s.size()) return 0u;
+  return static_cast<uint16_t>(s[off]) | (static_cast<uint16_t>(s[off + 1u]) << 8u);
+}
+
+inline int16_t readI16Le(std::span<const uint8_t> s, size_t off) noexcept {
+  return static_cast<int16_t>(readU16Le(s, off));
+}
+
+inline uint32_t readU32Le(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 4u > s.size()) return 0u;
+  return static_cast<uint32_t>(s[off]) | (static_cast<uint32_t>(s[off + 1u]) << 8u) |
+         (static_cast<uint32_t>(s[off + 2u]) << 16u) |
+         (static_cast<uint32_t>(s[off + 3u]) << 24u);
+}
+
+inline float readF32Le(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 4u > s.size()) return 0.0f;
+  const uint32_t raw = readU32Le(s, off);
+  float out = 0.0f;
+  std::memcpy(&out, &raw, sizeof(out));
+  return std::isfinite(out) ? out : 0.0f;
+}
+
+inline std::string readFixedAscii(std::span<const uint8_t> s, size_t off, size_t maxLen) {
+  if (off >= s.size() || maxLen == 0u) return {};
+  const size_t avail = std::min(maxLen, s.size() - off);
+  size_t len = 0u;
+  while (len < avail && s[off + len] != 0u) {
+    ++len;
+  }
+  return std::string(reinterpret_cast<const char*>(s.data() + off), len);
+}
+
+inline std::string readNullTerminatedAscii(std::span<const uint8_t> s, size_t off, size_t cap = 128u) {
+  if (off >= s.size()) return {};
+  return readFixedAscii(s, off, std::min(cap, s.size() - off));
+}
+
+inline float xactDbToLinear(float db) noexcept {
+  if (db <= -96.0f) return 0.0f;
+  const float clamped = std::clamp(db, -96.0f, 12.0f);
+  return std::pow(10.0f, clamped / 20.0f);
+}
+
+inline float xactPitchCentsToRatio(float cents) noexcept {
+  const float clamped = std::clamp(cents, -2400.0f, 2400.0f);
+  return std::pow(2.0f, clamped / 1200.0f);
+}
+
+inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed, uint32_t durationSamples = 0u) noexcept {
+  WaveFormatInfo f{};
+  f.codec = static_cast<CodecTag>(packed & 0x3u);
+  f.channels = static_cast<uint16_t>(std::max<uint32_t>(1u, (packed >> 2u) & 0x7u));
+  f.sampleRate = (packed >> 5u) & 0x3FFFFu;
+  if (f.sampleRate == 0u) f.sampleRate = 48000u;
+  const uint32_t alignField = (packed >> 23u) & 0xFFu;
+  f.bitsPerSample = ((packed >> 31u) & 0x1u) ? 16u : 8u;
+  if (f.codec == CodecTag::Pcm) {
+    f.blockAlign = static_cast<uint16_t>(
+        alignField != 0u ? alignField : (f.channels * (f.bitsPerSample / 8u)));
+  } else if (f.codec == CodecTag::Adpcm) {
+    f.blockAlign = static_cast<uint16_t>((alignField + 22u) * f.channels);
+    f.bitsPerSample = 4u;
+  } else {
+    f.blockAlign = static_cast<uint16_t>(std::max<uint32_t>(alignField, f.channels * 2u));
+  }
+  f.durationSamples = durationSamples;
+  return f;
+}
+
+inline uint32_t encodePackedWaveFormat(CodecTag codec,
+                                       uint16_t channels,
+                                       uint32_t sampleRate,
+                                       uint16_t alignField,
+                                       bool is16Bit) noexcept {
+  return (static_cast<uint32_t>(codec) & 0x3u) |
+         ((static_cast<uint32_t>(channels) & 0x7u) << 2u) |
+         ((sampleRate & 0x3FFFFu) << 5u) |
+         ((static_cast<uint32_t>(alignField) & 0xFFu) << 23u) |
+         (is16Bit ? (1u << 31u) : 0u);
+}
+
+inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
+  out = ParsedWaveBank{};
+  if (data.size() < 52u || std::memcmp(data.data(), "WBND", 4u) != 0) {
+    return false;
+  }
+  out.version = readU32Le(data, 4u);
+  if (out.version < 40u || out.version > 64u) {
+    return false;
+  }
+  // XACT3 (v42+) inserts headerVersion at offset 8 before 5 segments (each offset+length = 8B).
+  const size_t segBase = (out.version >= 42u) ? 12u : 8u;
+  if (segBase + 5u * 8u > data.size()) {
+    return false;
+  }
+
+  const uint32_t bankDataOff = readU32Le(data, segBase + 0u);
+  const uint32_t bankDataLen = readU32Le(data, segBase + 4u);
+  const uint32_t entryMetaOff = readU32Le(data, segBase + 8u);
+  const uint32_t entryMetaLen = readU32Le(data, segBase + 12u);
+  const uint32_t entryNamesOff = readU32Le(data, segBase + 16u);
+  const uint32_t entryNamesLen = readU32Le(data, segBase + 20u);
+  const uint32_t waveDataOff = readU32Le(data, segBase + 32u);
+  const uint32_t waveDataLen = readU32Le(data, segBase + 36u);
+
+  if (bankDataLen < 80u || static_cast<uint64_t>(bankDataOff) + bankDataLen > data.size() ||
+      static_cast<uint64_t>(waveDataOff) + waveDataLen > data.size()) {
+    return false;
+  }
+
+  const uint32_t bankFlags = readU32Le(data, bankDataOff + 0u);
+  const uint32_t entryCount = readU32Le(data, bankDataOff + 4u);
+  if (entryCount > 65536u) {
+    return false;
+  }
+  out.isStreaming = (bankFlags & 0x00000001u) != 0u;
+  out.compactFormat = (bankFlags & 0x00020000u) != 0u;
+  out.name = readFixedAscii(data, bankDataOff + 8u, 64u);
+  const uint32_t elemMetaSize = readU32Le(data, bankDataOff + 72u);
+  const uint32_t elemNameSize = readU32Le(data, bankDataOff + 76u);
+  const uint32_t compactFmt = (bankDataLen >= 88u) ? readU32Le(data, bankDataOff + 84u) : 0u;
+
+  out.waveDataBaseOffset = waveDataOff;
+  out.waveDataLength = waveDataLen;
+  out.entries.reserve(entryCount);
+
+  if (out.compactFormat) {
+    if (static_cast<uint64_t>(entryMetaOff) + static_cast<uint64_t>(entryCount) * 4u > data.size() ||
+        entryMetaLen < entryCount * 4u) {
+      return false;
+    }
+    const WaveFormatInfo fmt = decodePackedWaveFormat(compactFmt);
+    for (uint32_t i = 0u; i < entryCount; ++i) {
+      const uint32_t packedEntry = readU32Le(data, entryMetaOff + i * 4u);
+      const uint32_t relOffset = (packedEntry & 0x001FFFFFu) * 2048u;
+      uint32_t nextRelOffset = waveDataLen;
+      if (i + 1u < entryCount) {
+        const uint32_t nextPacked = readU32Le(data, entryMetaOff + (i + 1u) * 4u);
+        nextRelOffset = (nextPacked & 0x001FFFFFu) * 2048u;
+      }
+      WaveEntry entry{};
+      entry.format = fmt;
+      entry.playOffset = relOffset;
+      entry.playLength = (nextRelOffset > relOffset) ? (nextRelOffset - relOffset) : 0u;
+      if (elemNameSize > 0u &&
+          static_cast<uint64_t>(entryNamesOff) + static_cast<uint64_t>(i + 1u) * elemNameSize <=
+              data.size() &&
+          (i + 1u) * elemNameSize <= entryNamesLen) {
+        entry.name = readFixedAscii(data, entryNamesOff + i * elemNameSize, elemNameSize);
+      }
+      out.entries.push_back(std::move(entry));
+    }
+    return true;
+  }
+
+  const uint32_t stride = (elemMetaSize >= 24u) ? elemMetaSize : 24u;
+  if (static_cast<uint64_t>(entryMetaOff) + static_cast<uint64_t>(entryCount) * stride > data.size() ||
+      entryMetaLen < static_cast<uint64_t>(entryCount) * stride) {
+    return false;
+  }
+
+  for (uint32_t i = 0u; i < entryCount; ++i) {
+    const size_t eOff = entryMetaOff + static_cast<size_t>(i) * stride;
+    const uint32_t flagsAndDur = readU32Le(data, eOff + 0u);
+    const uint32_t packedFmt = readU32Le(data, eOff + 4u);
+    const uint32_t playOff = readU32Le(data, eOff + 8u);
+    const uint32_t playLen = readU32Le(data, eOff + 12u);
+    const uint32_t loopOff = readU32Le(data, eOff + 16u);
+    const uint32_t loopLen = readU32Le(data, eOff + 20u);
+
+    WaveEntry entry{};
+    entry.format = decodePackedWaveFormat(packedFmt, flagsAndDur >> 4u);
+    entry.playOffset = playOff;
+    entry.playLength = playLen;
+    entry.loopStart = loopOff;
+    entry.loopLength = loopLen;
+    if (elemNameSize > 0u &&
+        static_cast<uint64_t>(entryNamesOff) + static_cast<uint64_t>(i + 1u) * elemNameSize <=
+            data.size() &&
+        (i + 1u) * elemNameSize <= entryNamesLen) {
+      entry.name = readFixedAscii(data, entryNamesOff + i * elemNameSize, elemNameSize);
+    }
+    out.entries.push_back(std::move(entry));
+  }
+  return true;
+}
+
+inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
+                                 const ParsedWaveBank& bank,
+                                 uint32_t entryIdx,
+                                 std::vector<int16_t>& outPcm16) {
+  outPcm16.clear();
+  if (entryIdx >= bank.entries.size()) {
+    return false;
+  }
+  const WaveEntry& e = bank.entries[entryIdx];
+  const uint64_t absOff = static_cast<uint64_t>(bank.waveDataBaseOffset) + e.playOffset;
+  if (absOff + e.playLength > bankBytes.size() || e.playLength == 0u) {
+    return false;
+  }
+  const auto payload = bankBytes.subspan(static_cast<size_t>(absOff), e.playLength);
+
+  if (e.format.codec == CodecTag::Pcm) {
+    if (e.format.bitsPerSample == 8u) {
+      outPcm16.resize(payload.size());
+      for (size_t i = 0u; i < payload.size(); ++i) {
+        outPcm16[i] = static_cast<int16_t>((static_cast<int32_t>(payload[i]) - 128) << 8);
+      }
+      return true;
+    }
+    const size_t sampleCount = payload.size() / sizeof(int16_t);
+    outPcm16.resize(sampleCount);
+    for (size_t i = 0u; i < sampleCount; ++i) {
+      outPcm16[i] = readI16Le(payload, i * 2u);
+    }
+    return true;
+  }
+
+  if (e.format.codec == CodecTag::Adpcm) {
+    dxca::xaudio2::MsAdpcmConfig cfg{};
+    cfg.channels = e.format.channels;
+    cfg.blockAlign = e.format.blockAlign;
+    const uint32_t hdrBytes = cfg.channels * 7u;
+    if (cfg.blockAlign <= hdrBytes) {
+      return false;
+    }
+    cfg.samplesPerBlock =
+        static_cast<uint16_t>(2u + ((cfg.blockAlign - hdrBytes) * 2u) / cfg.channels);
+    return dxca::xaudio2::decodeMsAdpcmToS16(payload, cfg, outPcm16);
+  }
+
+  return false;
+}
+
+inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) {
+  out = ParsedSoundBank{};
+  if (data.size() < 48u || std::memcmp(data.data(), "SDBK", 4u) != 0) {
+    return false;
+  }
+  out.version = readU16Le(data, 6u);
+  if (out.version < 35u || out.version > 64u) {
+    return false;
+  }
+  const uint16_t simpleCount = readU16Le(data, 18u);
+  const uint16_t complexCount = readU16Le(data, 20u);
+  const uint8_t wbCount = (24u < data.size()) ? data[24u] : 0u;
+  const uint16_t soundCount = readU16Le(data, 26u);
+  if (static_cast<uint32_t>(simpleCount) + complexCount > 65536u) {
+    return false;
+  }
+
+  const uint32_t simpleCuesOff = readU32Le(data, 28u);
+  const uint32_t complexCuesOff = readU32Le(data, 32u);
+  const uint32_t cueNamesOff = readU32Le(data, 36u);
+  const uint32_t wbNamesOff = readU32Le(data, 40u);
+  out.name = readFixedAscii(data, 44u, std::min<size_t>(64u, data.size() - 44u));
+
+  // Parse wavebank name entries (64 bytes each).
+  for (uint32_t i = 0u; i < wbCount; ++i) {
+    const size_t off = static_cast<size_t>(wbNamesOff) + i * 64u;
+    if (off + 64u > data.size()) break;
+    out.waveBankNames.push_back(readFixedAscii(data, off, 64u));
+  }
+
+  // Parse simple cues (12 bytes: u32 soundOrWavePacked: u16 waveIdx, u8 wbIdx, u8 flags, u16 cat, i16 volCentiDb, i16 pitchCents, u8 maxInst, u8 pad).
+  for (uint16_t i = 0u; i < simpleCount; ++i) {
+    const size_t off = static_cast<size_t>(simpleCuesOff) + i * 12u;
+    if (off + 12u > data.size()) break;
+    ParsedCue cue{};
+    cue.isComplex = false;
+    SoundVariation var{};
+    var.waveIndex = readU16Le(data, off + 0u);
+    var.waveBankIndex = data[off + 2u];
+    cue.category = readU16Le(data, off + 4u);
+    cue.volumeDb = static_cast<float>(readI16Le(data, off + 6u)) * 0.01f;
+    cue.pitchCents = static_cast<float>(readI16Le(data, off + 8u));
+    cue.maxInstances = data[off + 10u];
+    cue.variations.push_back(var);
+    out.cues.push_back(std::move(cue));
+  }
+
+  // Parse complex cues (16 bytes header + inline variation table offset).
+  for (uint16_t i = 0u; i < complexCount; ++i) {
+    const size_t off = static_cast<size_t>(complexCuesOff) + i * 16u;
+    if (off + 16u > data.size()) break;
+    ParsedCue cue{};
+    cue.isComplex = true;
+    const uint16_t varCount = readU16Le(data, off + 0u);
+    cue.category = readU16Le(data, off + 2u);
+    cue.volumeDb = static_cast<float>(readI16Le(data, off + 4u)) * 0.01f;
+    cue.pitchCents = static_cast<float>(readI16Le(data, off + 6u));
+    cue.maxInstances = data[off + 8u];
+    const uint32_t varOff = readU32Le(data, off + 12u);
+    for (uint16_t v = 0u; v < varCount && v < 256u; ++v) {
+      const size_t vOff = static_cast<size_t>(varOff) + v * 6u;
+      if (vOff + 6u > data.size()) break;
+      SoundVariation var{};
+      var.waveIndex = readU16Le(data, vOff + 0u);
+      var.waveBankIndex = data[vOff + 2u];
+      var.weightMin = data[vOff + 4u];
+      var.weightMax = data[vOff + 5u];
+      cue.variations.push_back(var);
+    }
+    out.cues.push_back(std::move(cue));
+  }
+
+  // Bind cue names from packed zero-terminated table when present.
+  size_t nameCursor = cueNamesOff;
+  for (size_t i = 0u; i < out.cues.size() && nameCursor < data.size(); ++i) {
+    out.cues[i].name = readNullTerminatedAscii(data, nameCursor, 64u);
+    nameCursor += out.cues[i].name.size() + 1u;
+  }
+  (void)soundCount;
+  return true;
+}
+
+inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSettings& out) {
+  out = ParsedGlobalSettings{};
+  if (data.size() < 32u || std::memcmp(data.data(), "XGSF", 4u) != 0) {
+    return false;
+  }
+  out.version = readU16Le(data, 6u);
+  if (out.version < 35u || out.version > 64u) {
+    return false;
+  }
+  const uint16_t catCount = readU16Le(data, 8u);
+  const uint16_t varCount = readU16Le(data, 10u);
+  const uint16_t rpcCount = readU16Le(data, 12u);
+  if (catCount > kMaxCategories || varCount > kMaxVariables || rpcCount > 1024u) {
+    return false;
+  }
+  const uint32_t catsOff = readU32Le(data, 16u);
+  const uint32_t varsOff = readU32Le(data, 20u);
+  const uint32_t rpcsOff = readU32Le(data, 24u);
+  const uint32_t namesOff = readU32Le(data, 28u);
+
+  for (uint16_t i = 0u; i < catCount; ++i) {
+    const size_t off = static_cast<size_t>(catsOff) + i * 12u;
+    if (off + 12u > data.size()) break;
+    XgsCategory c{};
+    c.maxInstances = data[off + 0u];
+    c.stealPolicy = static_cast<StealPolicy>(std::min<uint8_t>(data[off + 1u], 4u));
+    c.fadeInMs = readU16Le(data, off + 2u);
+    c.fadeOutMs = readU16Le(data, off + 4u);
+    c.volumeDb = static_cast<float>(readI16Le(data, off + 6u)) * 0.01f;
+    out.categories.push_back(std::move(c));
+  }
+
+  for (uint16_t i = 0u; i < varCount; ++i) {
+    const size_t off = static_cast<size_t>(varsOff) + i * 16u;
+    if (off + 16u > data.size()) break;
+    XgsVariable v{};
+    v.flags = data[off + 0u];
+    v.initValue = readF32Le(data, off + 4u);
+    v.minValue = readF32Le(data, off + 8u);
+    v.maxValue = readF32Le(data, off + 12u);
+    out.variables.push_back(std::move(v));
+  }
+
+  for (uint16_t i = 0u; i < rpcCount; ++i) {
+    const size_t off = static_cast<size_t>(rpcsOff) + i * 8u;
+    if (off + 8u > data.size()) break;
+    RpcCurve r{};
+    r.variableIndex = readU16Le(data, off + 0u);
+    r.property = data[off + 2u];
+    const uint8_t ptCount = data[off + 3u];
+    const uint32_t ptsOff = readU32Le(data, off + 4u);
+    for (uint8_t p = 0u; p < ptCount && p < 64u; ++p) {
+      const size_t pOff = static_cast<size_t>(ptsOff) + p * 12u;
+      if (pOff + 12u > data.size()) break;
+      RpcPoint pt{};
+      pt.x = readF32Le(data, pOff + 0u);
+      pt.y = readF32Le(data, pOff + 4u);
+      pt.type = static_cast<RpcCurveType>(std::min<uint8_t>(data[pOff + 8u], 3u));
+      r.points.push_back(pt);
+    }
+    out.rpcCurves.push_back(std::move(r));
+  }
+
+  size_t nameCursor = namesOff;
+  for (auto& c : out.categories) {
+    if (nameCursor >= data.size()) break;
+    c.name = readNullTerminatedAscii(data, nameCursor, 64u);
+    nameCursor += c.name.size() + 1u;
+  }
+  for (auto& v : out.variables) {
+    if (nameCursor >= data.size()) break;
+    v.name = readNullTerminatedAscii(data, nameCursor, 64u);
+    nameCursor += v.name.size() + 1u;
+  }
+  return true;
+}
+
+inline float evaluateRpcCurve(const RpcCurve& curve, float varValue) noexcept {
+  if (curve.points.empty()) {
+    return 0.0f;
+  }
+  if (varValue <= curve.points.front().x) {
+    return curve.points.front().y;
+  }
+  for (size_t i = 1u; i < curve.points.size(); ++i) {
+    const RpcPoint& a = curve.points[i - 1u];
+    const RpcPoint& b = curve.points[i];
+    if (varValue <= b.x || i + 1u == curve.points.size()) {
+      const float dx = b.x - a.x;
+      if (std::fabs(dx) < 1.0e-6f) {
+        return b.y;
+      }
+      float t = std::clamp((varValue - a.x) / dx, 0.0f, 1.0f);
+      if (a.type == RpcCurveType::Fast) {
+        t = std::sqrt(t);
+      } else if (a.type == RpcCurveType::Slow) {
+        t = t * t;
+      } else if (a.type == RpcCurveType::SinCos) {
+        t = 0.5f - 0.5f * std::cos(t * 3.14159265f);
+      }
+      return a.y + (b.y - a.y) * t;
+    }
+  }
+  return curve.points.back().y;
+}
+
+struct CategorySlotState {
+  uint32_t cueInstanceId = 0u;
+  float gainLinear = 1.0f;
+  uint64_t startSeq = 0u;
+};
+
+struct CategoryAcquireResult {
+  bool allowed = true;
+  uint32_t stolenCueId = 0u;
+};
+
+inline CategoryAcquireResult acquireCategorySlot(std::vector<CategorySlotState>& active,
+                                                 uint8_t maxInstances,
+                                                 StealPolicy policy,
+                                                 uint32_t newCueId,
+                                                 float newGainLinear,
+                                                 uint64_t startSeq) {
+  if (maxInstances == 0u) {
+    return {false, 0u};
+  }
+  if (active.size() < maxInstances) {
+    active.push_back({newCueId, newGainLinear, startSeq});
+    return {true, 0u};
+  }
+  if (policy == StealPolicy::FailToPlay || policy == StealPolicy::Queue) {
+    return {false, 0u};
+  }
+  size_t victimIdx = 0u;
+  if (policy == StealPolicy::ReplaceQuietest) {
+    for (size_t i = 1u; i < active.size(); ++i) {
+      if (active[i].gainLinear < active[victimIdx].gainLinear) {
+        victimIdx = i;
+      }
+    }
+  } else {
+    for (size_t i = 1u; i < active.size(); ++i) {
+      if (active[i].startSeq < active[victimIdx].startSeq) {
+        victimIdx = i;
+      }
+    }
+  }
+  const uint32_t victimId = active[victimIdx].cueInstanceId;
+  active[victimIdx] = {newCueId, newGainLinear, startSeq};
+  return {true, victimId};
+}
+
+}  // namespace dxca::xact

@@ -1,10 +1,14 @@
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -123,6 +127,13 @@ bool DlsSynthMidi::open(bool offlineGenericOutput,
                         float gainDb,
                         bool autoDiscoverSoundFont) {
   std::lock_guard<std::mutex> lock(mu_);
+  return openLocked(offlineGenericOutput, soundFontPath, gainDb, autoDiscoverSoundFont);
+}
+
+bool DlsSynthMidi::openLocked(bool offlineGenericOutput,
+                              const char* soundFontPath,
+                              float gainDb,
+                              bool autoDiscoverSoundFont) {
   teardownLocked();
 
   AUGraph graph = nullptr;
@@ -252,6 +263,70 @@ bool DlsSynthMidi::sendSysEx(const uint8_t* data, uint32_t byteLength) {
   return MusicDeviceSysEx(synthUnit_, data, byteLength) == noErr;
 }
 
+bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength) {
+  constexpr uint32_t kMaxBankBytes = 64u * 1024u * 1024u;
+  if (!data || byteLength < 12u || byteLength > kMaxBankBytes) {
+    return false;
+  }
+  if (std::memcmp(data, "RIFF", 4u) != 0 ||
+      (std::memcmp(data + 8, "DLS ", 4u) != 0 && std::memcmp(data + 8, "sfbk", 4u) != 0)) {
+    return false;
+  }
+
+  std::lock_guard<std::mutex> lock(mu_);
+  if (!open_) {
+    if (!openLocked(false, nullptr, gainDb_, false)) {
+      return false;
+    }
+  }
+  if (!synthUnit_) {
+    return false;
+  }
+
+  static std::atomic<uint32_t> sBankSeq{0u};
+  const uint32_t seq = sBankSeq.fetch_add(1u, std::memory_order_relaxed);
+  char pathBuf[256]{};
+  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-%u.dls",
+                static_cast<long>(::getpid()), seq);
+
+  const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) {
+    return false;
+  }
+  size_t written = 0u;
+  while (written < byteLength) {
+    const ssize_t n = ::write(fd, data + written, byteLength - written);
+    if (n <= 0) {
+      ::close(fd);
+      ::unlink(pathBuf);
+      return false;
+    }
+    written += static_cast<size_t>(n);
+  }
+  ::close(fd);
+
+  CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+      kCFAllocatorDefault, reinterpret_cast<const UInt8*>(pathBuf),
+      static_cast<CFIndex>(std::strlen(pathBuf)), false);
+  if (!url) {
+    ::unlink(pathBuf);
+    return false;
+  }
+  const OSStatus st = AudioUnitSetProperty(synthUnit_, kMusicDeviceProperty_SoundBankURL,
+                                           kAudioUnitScope_Global, 0u, &url, sizeof(url));
+  CFRelease(url);
+  if (st != noErr) {
+    ::unlink(pathBuf);
+    return false;
+  }
+  if (!tempBankPath_.empty() && tempBankPath_ != pathBuf) {
+    ::unlink(tempBankPath_.c_str());
+  }
+  tempBankPath_ = pathBuf;
+  loadedSoundFontPath_ = pathBuf;
+  return true;
+}
+
 bool DlsSynthMidi::reset() {
   std::lock_guard<std::mutex> lock(mu_);
   if (!open_ || !synthUnit_) {
@@ -351,6 +426,10 @@ void DlsSynthMidi::teardownLocked() {
   offline_ = false;
   gainDb_ = 0.0f;
   loadedSoundFontPath_.clear();
+  if (!tempBankPath_.empty()) {
+    ::unlink(tempBankPath_.c_str());
+    tempBankPath_.clear();
+  }
   sampleCursor_ = 0u;
 }
 

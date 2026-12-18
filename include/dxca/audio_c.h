@@ -92,6 +92,7 @@ enum DxcaMidiAction {
   DXCA_MIDI_ACT_OUT_SHORT_MSG = 21u,
   DXCA_MIDI_ACT_OUT_SYSEX = 22u,
   DXCA_MIDI_ACT_OUT_RESET = 23u,
+  DXCA_MIDI_ACT_LOAD_BANK = 24u,
 };
 
 typedef struct DxcaMidiInEvent {

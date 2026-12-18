@@ -11,6 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| DirectMusic COM DLLs (`dmusic`/`dmime`/`dmloader`/`dmsynth`) | `R-DMUS-1.1`–`2.2` | missing | Clean-room PE COM servers, RIFF `DMSG`/SMF/DLS/WAVE loader, QPC sequencer, and `dxca-dmusic-core-spec` not yet implemented. |
-| Custom `.dls` bank offload & `AudioPath` bridge | `R-DMUS-3.1`–`3.2` | missing | Per-collection `.dls` upload to `DlsSynthMidi`, wave track routing to `MixerRt`, and `harness-dmusic-x86` not yet implemented. |
-| Commercial DirectMusic game qualification | `R-DMUS-1.1`–`3.2` | missing | Wild validation against DirectMusic DX8/DX9 games pending after DLL implementation. |
+| Commercial DirectMusic game qualification | `R-DMUS-1.1`–`3.2` | partial | 8 clean-room COM DLLs (`dmusic`, `dmime`, `dmloader`, `dmsynth`, `dmband/dmstyle/dmcompos/dmscript`), `DXCA_MIDI_ACT_LOAD_BANK`, and `dxca-dmusic-core-spec` verified; wild DX8/DX9 game runs pending. |

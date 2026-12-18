@@ -23,14 +23,16 @@ Included Audio Frontends
   Opt-in Frontends:
     --include-mmdevapi               mmdevapi.dll (WASAPI shared/exclusive + waveOut + DLSSynth MIDI + CoreMIDI)
     --include-xaudio2                xaudio2_0..9.dll, xaudio2_9redist.dll, x3daudio1_0..7.dll, xapofx1_0..5.dll
+    --include-dmusic                 dmusic.dll, dmime.dll, dmloader.dll, dmsynth.dll, dmband/dmstyle/dmcompos/dmscript.dll
+    --include-xact                   xactengine2_0..2_10.dll, xactengine3_0..3_7.dll
 
 Installation
 ------------
   Install core audio DLLs into a Wine installation / prefix:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx]
 
-  Include WASAPI / WinMM waveOut+MIDI and XAudio2:
-    ./install.sh --wine-root /path/to/wine/dist --include-mmdevapi --include-xaudio2
+  Include WASAPI / WinMM waveOut+MIDI, XAudio2, DirectMusic, and XACT:
+    ./install.sh --wine-root /path/to/wine/dist --include-mmdevapi --include-xaudio2 --include-dmusic --include-xact
 
   Register ASIO COM server in a Wine prefix (optional):
     wine regsvr32 dxcaasio.dll
@@ -41,9 +43,10 @@ Installation
 Coexistence with Graphics Translators (dxmt9 / DXMT)
 ----------------------------------------------------
   dxca touches only audio DLLs (winedxca, avrt, dxcaasio, openal32, dsound,
-  dsdmo, and optional mmdevapi / xaudio2_* / x3daudio1_* / xapofx1_*). Graphics
-  translators such as dxmt9 (d3d9.dll, winemetal_dxmt9.dll/so) remain untouched
-  and can be toggled independently via WINEDLLOVERRIDES.
+  dsdmo, and optional mmdevapi / xaudio2_* / x3daudio1_* / xapofx1_* / dm* /
+  xactengine*). Graphics translators such as dxmt9 (d3d9.dll,
+  winemetal_dxmt9.dll/so) remain untouched and can be toggled independently via
+  WINEDLLOVERRIDES.
 
   Suggested WINEDLLOVERRIDES example alongside dxmt9:
     WINEDLLOVERRIDES="d3d9,winemetal_dxmt9,openal32,dsound,winedxca=b"

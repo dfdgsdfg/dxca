@@ -377,6 +377,8 @@ elif host_machine.system() == 'windows'
   subdir('src/dsound')
   subdir('src/wasapi')
   subdir('src/xaudio2')
+  subdir('src/dmusic')
+  subdir('src/xact')
   if get_option('build_tests')
     subdir('tests/integration')
     subdir('tests/conformance/dsound')

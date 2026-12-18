@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#include "xact/xact_core.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+using namespace dxca::xact;
+
+void writeU16(std::vector<uint8_t>& buf, size_t off, uint16_t v) {
+  buf[off + 0u] = static_cast<uint8_t>(v & 0xFFu);
+  buf[off + 1u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+}
+
+void writeU32(std::vector<uint8_t>& buf, size_t off, uint32_t v) {
+  buf[off + 0u] = static_cast<uint8_t>(v & 0xFFu);
+  buf[off + 1u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+  buf[off + 2u] = static_cast<uint8_t>((v >> 16u) & 0xFFu);
+  buf[off + 3u] = static_cast<uint8_t>((v >> 24u) & 0xFFu);
+}
+
+void writeF32(std::vector<uint8_t>& buf, size_t off, float v) {
+  uint32_t raw = 0u;
+  std::memcpy(&raw, &v, sizeof(raw));
+  writeU32(buf, off, raw);
+}
+
+std::vector<uint8_t> buildSyntheticWaveBank() {
+  // Layout: Header(52) + BankData(88) + EntryMeta(48) + EntryNames(128) + WaveData(PCM + ADPCM).
+  std::vector<uint8_t> adpcmBlock(29u, 0u);
+  adpcmBlock[0] = 0u;  // pred 0
+  writeU16(adpcmBlock, 1u, 64u);   // iDelta
+  writeU16(adpcmBlock, 3u, 100u);  // sample1
+  writeU16(adpcmBlock, 5u, 0u);    // sample2
+  std::vector<uint8_t> pcmBytes(64u, 0u);
+  for (size_t i = 0u; i < 32u; ++i) {
+    writeU16(pcmBytes, i * 2u, static_cast<uint16_t>(static_cast<int16_t>((i + 1) * 100)));
+  }
+
+  const uint32_t bankDataOff = 52u;
+  const uint32_t bankDataLen = 88u;
+  const uint32_t metaOff = bankDataOff + bankDataLen;
+  const uint32_t metaLen = 48u;
+  const uint32_t namesOff = metaOff + metaLen;
+  const uint32_t namesLen = 128u;
+  const uint32_t waveOff = namesOff + namesLen;
+  const uint32_t waveLen = static_cast<uint32_t>(pcmBytes.size() + adpcmBlock.size());
+
+  std::vector<uint8_t> out(waveOff + waveLen, 0u);
+  std::memcpy(out.data(), "WBND", 4u);
+  writeU32(out, 4u, 44u);   // version
+  writeU32(out, 8u, 44u);   // headerVersion
+  writeU32(out, 12u, bankDataOff);
+  writeU32(out, 16u, bankDataLen);
+  writeU32(out, 20u, metaOff);
+  writeU32(out, 24u, metaLen);
+  writeU32(out, 28u, namesOff);
+  writeU32(out, 32u, namesLen);
+  writeU32(out, 44u, waveOff);
+  writeU32(out, 48u, waveLen);
+
+  writeU32(out, bankDataOff + 0u, 0u);  // non-compact, in-memory
+  writeU32(out, bankDataOff + 4u, 2u);  // 2 entries
+  std::memcpy(out.data() + bankDataOff + 8u, "TestBank", 8u);
+  writeU32(out, bankDataOff + 72u, 24u);
+  writeU32(out, bankDataOff + 76u, 64u);
+
+  // Entry 0: Mono PCM 16-bit 48 kHz
+  writeU32(out, metaOff + 0u, 32u << 4u);
+  writeU32(out, metaOff + 4u, encodePackedWaveFormat(CodecTag::Pcm, 1u, 48000u, 2u, true));
+  writeU32(out, metaOff + 8u, 0u);
+  writeU32(out, metaOff + 12u, static_cast<uint32_t>(pcmBytes.size()));
+
+  // Entry 1: Mono MS-ADPCM 44.1 kHz (blockAlign = 7 + 22 => 29)
+  writeU32(out, metaOff + 24u, 46u << 4u);
+  writeU32(out, metaOff + 28u, encodePackedWaveFormat(CodecTag::Adpcm, 1u, 44100u, 7u, true));
+  writeU32(out, metaOff + 32u, static_cast<uint32_t>(pcmBytes.size()));
+  writeU32(out, metaOff + 36u, static_cast<uint32_t>(adpcmBlock.size()));
+
+  std::memcpy(out.data() + namesOff + 0u, "BeepPcm", 7u);
+  std::memcpy(out.data() + namesOff + 64u, "HitAdpcm", 8u);
+  std::memcpy(out.data() + waveOff, pcmBytes.data(), pcmBytes.size());
+  std::memcpy(out.data() + waveOff + pcmBytes.size(), adpcmBlock.data(), adpcmBlock.size());
+  return out;
+}
+
+std::vector<uint8_t> buildSyntheticSoundBank() {
+  const uint32_t simpleOff = 128u;
+  const uint32_t complexOff = simpleOff + 12u;
+  const uint32_t varOff = complexOff + 16u;
+  const uint32_t namesOff = varOff + 12u;
+  const uint32_t wbNamesOff = namesOff + 32u;
+  std::vector<uint8_t> out(wbNamesOff + 64u, 0u);
+  std::memcpy(out.data(), "SDBK", 4u);
+  writeU16(out, 6u, 46u);
+  writeU16(out, 18u, 1u);   // 1 simple cue
+  writeU16(out, 20u, 1u);   // 1 complex cue
+  writeU16(out, 22u, 2u);   // total cues
+  out[24u] = 1u;            // 1 wavebank
+  writeU32(out, 28u, simpleOff);
+  writeU32(out, 32u, complexOff);
+  writeU32(out, 36u, namesOff);
+  writeU32(out, 40u, wbNamesOff);
+  std::memcpy(out.data() + 44u, "MainSnd", 7u);
+
+  // Simple cue 0 -> wave 0 bank 0 cat 1 -6.0dB +0 cents maxInst 4
+  writeU16(out, simpleOff + 0u, 0u);
+  out[simpleOff + 2u] = 0u;
+  writeU16(out, simpleOff + 4u, 1u);
+  writeU16(out, simpleOff + 6u, static_cast<uint16_t>(static_cast<int16_t>(-600)));
+  writeU16(out, simpleOff + 8u, 0u);
+  out[simpleOff + 10u] = 4u;
+
+  // Complex cue 1 -> 2 variations
+  writeU16(out, complexOff + 0u, 2u);
+  writeU16(out, complexOff + 2u, 2u);
+  writeU16(out, complexOff + 4u, 0u);
+  writeU16(out, complexOff + 6u, static_cast<uint16_t>(static_cast<int16_t>(200)));
+  out[complexOff + 8u] = 2u;
+  writeU32(out, complexOff + 12u, varOff);
+
+  writeU16(out, varOff + 0u, 0u);
+  out[varOff + 2u] = 0u;
+  out[varOff + 4u] = 0u;
+  out[varOff + 5u] = 127u;
+  writeU16(out, varOff + 6u, 1u);
+  out[varOff + 8u] = 0u;
+  out[varOff + 10u] = 128u;
+  out[varOff + 11u] = 255u;
+
+  std::memcpy(out.data() + namesOff, "UiClick\0Impact\0", 15u);
+  std::memcpy(out.data() + wbNamesOff, "TestBank", 8u);
+  return out;
+}
+
+std::vector<uint8_t> buildSyntheticXgs() {
+  const uint32_t catsOff = 48u;
+  const uint32_t varsOff = catsOff + 24u;
+  const uint32_t rpcsOff = varsOff + 16u;
+  const uint32_t ptsOff = rpcsOff + 8u;
+  const uint32_t namesOff = ptsOff + 24u;
+  std::vector<uint8_t> out(namesOff + 32u, 0u);
+  std::memcpy(out.data(), "XGSF", 4u);
+  writeU16(out, 6u, 46u);
+  writeU16(out, 8u, 2u);   // 2 cats
+  writeU16(out, 10u, 1u);  // 1 var
+  writeU16(out, 12u, 1u);  // 1 rpc
+  writeU32(out, 16u, catsOff);
+  writeU32(out, 20u, varsOff);
+  writeU32(out, 24u, rpcsOff);
+  writeU32(out, 28u, namesOff);
+
+  // Cat 0 Global, Cat 1 SFX max=2 steal=ReplaceQuietest(3)
+  out[catsOff + 0u] = 255u;
+  out[catsOff + 12u] = 2u;
+  out[catsOff + 13u] = static_cast<uint8_t>(StealPolicy::ReplaceQuietest);
+
+  // Var 0 Distance [0..100], init 25
+  writeF32(out, varsOff + 4u, 25.0f);
+  writeF32(out, varsOff + 8u, 0.0f);
+  writeF32(out, varsOff + 12u, 100.0f);
+
+  // RPC 0 -> var 0 linear 0dB -> -24dB
+  writeU16(out, rpcsOff + 0u, 0u);
+  out[rpcsOff + 3u] = 2u;
+  writeU32(out, rpcsOff + 4u, ptsOff);
+  writeF32(out, ptsOff + 0u, 0.0f);
+  writeF32(out, ptsOff + 4u, 0.0f);
+  writeF32(out, ptsOff + 12u, 100.0f);
+  writeF32(out, ptsOff + 16u, -24.0f);
+
+  std::memcpy(out.data() + namesOff, "Global\0SFX\0Distance\0", 20u);
+  return out;
+}
+
+void testParsersAndDecoders() {
+  const auto wbBytes = buildSyntheticWaveBank();
+  ParsedWaveBank wb{};
+  assert(parseWaveBank(wbBytes, wb));
+  assert(wb.entries.size() == 2u && wb.name == "TestBank");
+  assert(wb.entries[0].name == "BeepPcm" && wb.entries[0].format.codec == CodecTag::Pcm);
+  assert(wb.entries[1].name == "HitAdpcm" && wb.entries[1].format.codec == CodecTag::Adpcm);
+
+  std::vector<int16_t> pcm;
+  assert(decodeWaveEntryPcm16(wbBytes, wb, 0u, pcm));
+  assert(pcm.size() == 32u && pcm[0] == 100 && pcm[31] == 3200);
+  assert(decodeWaveEntryPcm16(wbBytes, wb, 1u, pcm));
+  assert(pcm.size() >= 16u);
+
+  const auto sbBytes = buildSyntheticSoundBank();
+  ParsedSoundBank sb{};
+  assert(parseSoundBank(sbBytes, sb));
+  assert(sb.cues.size() == 2u && sb.waveBankNames.size() == 1u);
+  assert(sb.cues[0].name == "UiClick" && std::fabs(sb.cues[0].volumeDb + 6.0f) < 0.05f);
+  assert(sb.cues[1].name == "Impact" && sb.cues[1].isComplex && sb.cues[1].variations.size() == 2u);
+
+  const auto xgsBytes = buildSyntheticXgs();
+  ParsedGlobalSettings xgs{};
+  assert(parseGlobalSettings(xgsBytes, xgs));
+  assert(xgs.categories.size() == 2u && xgs.categories[1].name == "SFX");
+  assert(xgs.variables.size() == 1u && xgs.variables[0].name == "Distance");
+  assert(std::fabs(evaluateRpcCurve(xgs.rpcCurves[0], 50.0f) + 12.0f) < 0.01f);
+}
+
+void testCategoryStealingAndFuzzSafety() {
+  std::vector<CategorySlotState> slots;
+  assert(acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 10u, 0.8f, 1u).allowed);
+  assert(acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 11u, 0.2f, 2u).allowed);
+  const auto stolen = acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 12u, 0.6f, 3u);
+  assert(stolen.allowed && stolen.stolenCueId == 11u);
+  const auto rejected = acquireCategorySlot(slots, 2u, StealPolicy::FailToPlay, 13u, 1.0f, 4u);
+  assert(!rejected.allowed);
+
+  // Truncated / malformed fuzz payloads must never crash or OOB.
+  for (uint32_t seed = 1u; seed <= 64u; ++seed) {
+    std::vector<uint8_t> junk((seed * 19u) % 257u, static_cast<uint8_t>(seed * 37u));
+    if (junk.size() >= 4u) {
+      std::memcpy(junk.data(), (seed & 1u) ? "WBND" : "SDBK", 4u);
+    }
+    ParsedWaveBank wb{};
+    ParsedSoundBank sb{};
+    ParsedGlobalSettings xgs{};
+    (void)parseWaveBank(junk, wb);
+    (void)parseSoundBank(junk, sb);
+    (void)parseGlobalSettings(junk, xgs);
+  }
+}
+
+}  // namespace
+
+int main() {
+  testParsersAndDecoders();
+  testCategoryStealingAndFuzzSafety();
+  std::printf("[xact-core-spec] PASS\n");
+  return 0;
+}

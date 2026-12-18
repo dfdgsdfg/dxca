@@ -34,12 +34,17 @@ class DlsSynthMidi {
   std::string loadedSoundFontPath() const;
   bool sendShortMsg(uint32_t msg);
   bool sendSysEx(const uint8_t* data, uint32_t byteLength);
+  bool loadSoundBankMemory(const uint8_t* data, uint32_t byteLength);
   bool reset();
   bool setVolume(uint32_t winmmVolume);
   uint32_t getVolume() const;
   bool renderOfflineFrames(float* outStereoInterleaved, uint32_t frames);
 
  private:
+  bool openLocked(bool offlineGenericOutput,
+                  const char* soundFontPath,
+                  float gainDb,
+                  bool autoDiscoverSoundFont);
   void applyVolumeLocked();
   void teardownLocked();
 
@@ -52,6 +57,7 @@ class DlsSynthMidi {
   uint32_t winmmVolume_ = 0xFFFFFFFFu;
   float gainDb_ = 0.0f;
   std::string loadedSoundFontPath_{};
+  std::string tempBankPath_{};
   uint64_t sampleCursor_ = 0u;
 };
 

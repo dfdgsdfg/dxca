@@ -398,6 +398,17 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
     case DXCA_MIDI_ACT_OUT_RESET:
       ok = midiOut.reset(args->cmd.shortMsg);
       break;
+    case DXCA_MIDI_ACT_LOAD_BANK: {
+      constexpr uint32_t kMaxBankBytes = 64u * 1024u * 1024u;
+      if (!args->cmd.peDataAddr || args->cmd.dataBytes < 12u || args->cmd.dataBytes > kMaxBankBytes) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      const auto* ptr =
+          reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      ok = midi.loadSoundBankMemory(ptr, args->cmd.dataBytes);
+      break;
+    }
     default:
       ok = false;
       break;

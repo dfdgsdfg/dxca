@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace dxca::dmusic {
+
+inline constexpr int64_t kDmusPpq = 768;  // DirectMusic fixed 768 parts per quarter note.
+inline constexpr uint32_t kDmusRepeatInfinite = 0xFFFFFFFFu;
+inline constexpr uint32_t kMaxSmfTracks = 128u;
+inline constexpr uint32_t kMaxSegmentEvents = 262144u;
+
+enum class SegmentKind : uint8_t {
+  Unknown = 0u,
+  Smf = 1u,
+  RiffDmsg = 2u,
+  RiffWave = 3u,
+  RiffDls = 4u,
+};
+
+struct DmusMidiEvent {
+  uint64_t timeUs = 0ull;
+  int64_t musicTime = 0;
+  uint32_t shortMsg = 0u;  // status | (d1 << 8) | (d2 << 16) when sysEx.empty()
+  std::vector<uint8_t> sysEx{};
+};
+
+struct DmusSegmentData {
+  SegmentKind kind = SegmentKind::Unknown;
+  uint64_t durationUs = 0ull;
+  int64_t lengthMusicTime = 0;
+  uint32_t repeats = 0u;
+  double defaultTempoBpm = 120.0;
+  std::vector<DmusMidiEvent> midiEvents{};
+  // Wave payload when kind == RiffWave
+  uint16_t waveChannels = 0u;
+  uint32_t waveSampleRate = 0u;
+  uint16_t waveBitsPerSample = 0u;
+  std::vector<uint8_t> wavePcmBytes{};
+  // DLS payload when kind == RiffDls
+  uint32_t dlsInstruments = 0u;
+  std::vector<uint8_t> dlsBytes{};
+};
+
+inline uint16_t readU16Be(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 2u > s.size()) return 0u;
+  return (static_cast<uint16_t>(s[off]) << 8u) | static_cast<uint16_t>(s[off + 1u]);
+}
+
+inline uint32_t readU32Be(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 4u > s.size()) return 0u;
+  return (static_cast<uint32_t>(s[off]) << 24u) | (static_cast<uint32_t>(s[off + 1u]) << 16u) |
+         (static_cast<uint32_t>(s[off + 2u]) << 8u) | static_cast<uint32_t>(s[off + 3u]);
+}
+
+inline uint16_t readU16Le(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 2u > s.size()) return 0u;
+  return static_cast<uint16_t>(s[off]) | (static_cast<uint16_t>(s[off + 1u]) << 8u);
+}
+
+inline uint32_t readU32Le(std::span<const uint8_t> s, size_t off) noexcept {
+  if (off + 4u > s.size()) return 0u;
+  return static_cast<uint32_t>(s[off]) | (static_cast<uint32_t>(s[off + 1u]) << 8u) |
+         (static_cast<uint32_t>(s[off + 2u]) << 16u) |
+         (static_cast<uint32_t>(s[off + 3u]) << 24u);
+}
+
+inline int32_t readI32Le(std::span<const uint8_t> s, size_t off) noexcept {
+  return static_cast<int32_t>(readU32Le(s, off));
+}
+
+inline uint64_t musicTimeToMicros(int64_t musicTime, double bpm) noexcept {
+  if (musicTime <= 0) return 0ull;
+  const double safeBpm = std::clamp(std::isfinite(bpm) ? bpm : 120.0, 10.0, 1000.0);
+  const double usPerBeat = 60000000.0 / safeBpm;
+  const double us = (static_cast<double>(musicTime) / static_cast<double>(kDmusPpq)) * usPerBeat;
+  return static_cast<uint64_t>(std::llround(std::max(0.0, us)));
+}
+
+inline int64_t microsToMusicTime(int64_t micros, double bpm) noexcept {
+  if (micros <= 0) return 0;
+  const double safeBpm = std::clamp(std::isfinite(bpm) ? bpm : 120.0, 10.0, 1000.0);
+  const double usPerBeat = 60000000.0 / safeBpm;
+  const double mt = (static_cast<double>(micros) / usPerBeat) * static_cast<double>(kDmusPpq);
+  return static_cast<int64_t>(std::llround(mt));
+}
+
+inline float dmusAttenuationMbToLinear(int32_t millibels) noexcept {
+  // Windows DirectMusic uses 1/100 dB (millibels) where 0 = 0 dB, -9600 = -96 dB.
+  const float db = std::clamp(static_cast<float>(millibels) * 0.01f, -96.0f, 12.0f);
+  if (db <= -96.0f) return 0.0f;
+  return std::pow(10.0f, db / 20.0f);
+}
+
+inline uint32_t dmusAttenuationMbToWinmmVol(int32_t millibels) noexcept {
+  const float lin = std::clamp(dmusAttenuationMbToLinear(millibels), 0.0f, 1.0f);
+  const uint32_t ch = static_cast<uint32_t>(std::lround(lin * 65535.0f));
+  return (ch << 16u) | ch;
+}
+
+inline bool readVlq(std::span<const uint8_t> s, size_t& cursor, uint32_t& outVal) noexcept {
+  outVal = 0u;
+  for (int i = 0; i < 4; ++i) {
+    if (cursor >= s.size()) return false;
+    const uint8_t b = s[cursor++];
+    outVal = (outVal << 7u) | (b & 0x7Fu);
+    if ((b & 0x80u) == 0u) return true;
+  }
+  return false;
+}
+
+inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) {
+  out = DmusSegmentData{};
+  if (data.size() < 14u || std::memcmp(data.data(), "MThd", 4u) != 0) {
+    return false;
+  }
+  const uint32_t hdrLen = readU32Be(data, 4u);
+  if (hdrLen < 6u || 8u + hdrLen > data.size()) {
+    return false;
+  }
+  const uint16_t format = readU16Be(data, 8u);
+  const uint16_t numTracks = readU16Be(data, 10u);
+  const uint16_t division = readU16Be(data, 12u);
+  if (format > 2u || numTracks == 0u || numTracks > kMaxSmfTracks || division == 0u ||
+      (division & 0x8000u) != 0u) {
+    return false;
+  }
+
+  struct RawTickEvent {
+    uint64_t tick = 0ull;
+    uint32_t order = 0u;
+    bool isTempo = false;
+    uint32_t usPerQuarter = 500000u;
+    uint32_t shortMsg = 0u;
+    std::vector<uint8_t> sysEx{};
+  };
+
+  std::vector<RawTickEvent> rawEvents;
+  uint32_t seqOrder = 0u;
+  uint64_t maxTick = 0ull;
+  size_t pos = 8u + hdrLen;
+
+  for (uint16_t tr = 0u; tr < numTracks && pos + 8u <= data.size(); ++tr) {
+    if (std::memcmp(data.data() + pos, "MTrk", 4u) != 0) {
+      break;
+    }
+    const uint32_t trLen = readU32Be(data, pos + 4u);
+    pos += 8u;
+    if (trLen > data.size() - pos) {
+      break;
+    }
+    const auto track = data.subspan(pos, trLen);
+    pos += trLen;
+
+    size_t c = 0u;
+    uint64_t tick = 0ull;
+    uint8_t runningStatus = 0u;
+
+    while (c < track.size() && rawEvents.size() < kMaxSegmentEvents) {
+      uint32_t delta = 0u;
+      if (!readVlq(track, c, delta)) break;
+      tick += delta;
+      maxTick = std::max(maxTick, tick);
+      if (c >= track.size()) break;
+
+      uint8_t status = track[c];
+      if ((status & 0x80u) == 0u) {
+        if (runningStatus == 0u) break;
+        status = runningStatus;
+      } else {
+        ++c;
+        if (status < 0xF0u) {
+          runningStatus = status;
+        }
+      }
+
+      if (status == 0xFFu) {
+        if (c >= track.size()) break;
+        const uint8_t metaType = track[c++];
+        uint32_t metaLen = 0u;
+        if (!readVlq(track, c, metaLen) || metaLen > track.size() - c) break;
+        if (metaType == 0x51u && metaLen == 3u) {
+          const uint32_t uspq = (static_cast<uint32_t>(track[c]) << 16u) |
+                                (static_cast<uint32_t>(track[c + 1u]) << 8u) |
+                                static_cast<uint32_t>(track[c + 2u]);
+          if (uspq > 0u) {
+            rawEvents.push_back({tick, seqOrder++, true, uspq, 0u, {}});
+          }
+        }
+        c += metaLen;
+      } else if (status == 0xF0u || status == 0xF7u) {
+        uint32_t sysLen = 0u;
+        if (!readVlq(track, c, sysLen) || sysLen > track.size() - c) break;
+        if (status == 0xF0u && sysLen > 0u) {
+          std::vector<uint8_t> sx;
+          sx.reserve(sysLen + 1u);
+          sx.push_back(0xF0u);
+          sx.insert(sx.end(), track.data() + c, track.data() + c + sysLen);
+          rawEvents.push_back({tick, seqOrder++, false, 0u, 0u, std::move(sx)});
+        }
+        c += sysLen;
+      } else {
+        const uint8_t hi = status & 0xF0u;
+        const uint8_t need = (hi == 0xC0u || hi == 0xD0u) ? 1u : 2u;
+        if (c + need > track.size()) break;
+        const uint8_t d1 = track[c++];
+        const uint8_t d2 = (need == 2u) ? track[c++] : 0u;
+        const uint32_t packed = static_cast<uint32_t>(status) | (static_cast<uint32_t>(d1) << 8u) |
+                                (static_cast<uint32_t>(d2) << 16u);
+        rawEvents.push_back({tick, seqOrder++, false, 0u, packed, {}});
+      }
+    }
+  }
+
+  std::sort(rawEvents.begin(), rawEvents.end(),
+            [](const RawTickEvent& a, const RawTickEvent& b) {
+              return (a.tick != b.tick) ? (a.tick < b.tick) : (a.order < b.order);
+            });
+
+  out.kind = SegmentKind::Smf;
+  out.lengthMusicTime =
+      static_cast<int64_t>((maxTick * static_cast<uint64_t>(kDmusPpq)) / division);
+
+  uint64_t lastTick = 0ull;
+  double curUs = 0.0;
+  uint32_t curUspq = 500000u;  // 120 BPM
+  for (const auto& ev : rawEvents) {
+    const uint64_t dt = ev.tick - lastTick;
+    curUs += (static_cast<double>(dt) * static_cast<double>(curUspq)) /
+             static_cast<double>(division);
+    lastTick = ev.tick;
+    if (ev.isTempo) {
+      curUspq = ev.usPerQuarter;
+      if (ev.tick == 0ull) {
+        out.defaultTempoBpm = 60000000.0 / static_cast<double>(curUspq);
+      }
+      continue;
+    }
+    DmusMidiEvent outEv{};
+    outEv.timeUs = static_cast<uint64_t>(std::llround(curUs));
+    outEv.musicTime =
+        static_cast<int64_t>((ev.tick * static_cast<uint64_t>(kDmusPpq)) / division);
+    outEv.shortMsg = ev.shortMsg;
+    outEv.sysEx = ev.sysEx;
+    out.midiEvents.push_back(std::move(outEv));
+  }
+
+  curUs += (static_cast<double>(maxTick - lastTick) * static_cast<double>(curUspq)) /
+           static_cast<double>(division);
+  out.durationUs = static_cast<uint64_t>(std::llround(curUs));
+  return true;
+}
+
+inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out) {
+  size_t pos = 0u;
+  while (pos + 8u <= span.size()) {
+    const uint32_t chunkSize = readU32Le(span, pos + 4u);
+    if (chunkSize > span.size() - (pos + 8u)) {
+      break;
+    }
+    const auto body = span.subspan(pos + 8u, chunkSize);
+    if (std::memcmp(span.data() + pos, "LIST", 4u) == 0 && body.size() >= 4u) {
+      scanDmsgChunks(body.subspan(4u), out);
+    } else if (std::memcmp(span.data() + pos, "segh", 4u) == 0 && body.size() >= 16u) {
+      out.repeats = readU32Le(body, 0u);
+      const int32_t mtLen = readI32Le(body, 4u);
+      if (mtLen > 0) {
+        out.lengthMusicTime = mtLen;
+      }
+    } else if (std::memcmp(span.data() + pos, "tetr", 4u) == 0 && body.size() >= 16u) {
+      const uint32_t itemSize = readU32Le(body, 0u);
+      if (itemSize >= 16u && 4u + itemSize <= body.size()) {
+        double bpm = 120.0;
+        std::memcpy(&bpm, body.data() + 12u, sizeof(bpm));
+        if (std::isfinite(bpm) && bpm >= 10.0 && bpm <= 1000.0) {
+          out.defaultTempoBpm = bpm;
+        }
+      }
+    } else if (std::memcmp(span.data() + pos, "seqt", 4u) == 0 && body.size() >= 4u) {
+      // DirectMusic sequence track list: count(4) or packed itemSize(4) + 12B events
+      // (mtTime i32, duration i32, bStatus u8, bByte1 u8, bByte2 u8, bPad u8).
+      const uint32_t itemSize = readU32Le(body, 0u);
+      if (itemSize == 12u || itemSize == 16u) {
+        for (size_t off = 4u; off + itemSize <= body.size() && out.midiEvents.size() < kMaxSegmentEvents;
+             off += itemSize) {
+          const int32_t mt = readI32Le(body, off + 0u);
+          const size_t msgOff = off + (itemSize - 4u);
+          const uint8_t status = body[msgOff + 0u];
+          const uint8_t d1 = body[msgOff + 1u];
+          const uint8_t d2 = body[msgOff + 2u];
+          if ((status & 0x80u) != 0u) {
+            DmusMidiEvent ev{};
+            ev.musicTime = std::max<int32_t>(0, mt);
+            ev.timeUs = musicTimeToMicros(ev.musicTime, out.defaultTempoBpm);
+            ev.shortMsg = static_cast<uint32_t>(status) | (static_cast<uint32_t>(d1) << 8u) |
+                          (static_cast<uint32_t>(d2) << 16u);
+            out.midiEvents.push_back(std::move(ev));
+          }
+        }
+      }
+    } else if (std::memcmp(span.data() + pos, "MThd", 4u) == 0) {
+      DmusSegmentData smf{};
+      if (parseSmfEvents(span.subspan(pos, 8u + chunkSize), smf)) {
+        out.midiEvents = std::move(smf.midiEvents);
+        if (out.lengthMusicTime == 0) out.lengthMusicTime = smf.lengthMusicTime;
+        out.durationUs = smf.durationUs;
+      }
+    }
+    const size_t advance = 8u + ((chunkSize + 1u) & ~size_t{1u});
+    if (advance > span.size() - pos) break;
+    pos += advance;
+  }
+}
+
+inline bool parseRiffContent(std::span<const uint8_t> data, DmusSegmentData& out) {
+  out = DmusSegmentData{};
+  if (data.size() < 12u || std::memcmp(data.data(), "RIFF", 4u) != 0) {
+    return false;
+  }
+  const uint32_t riffSize = readU32Le(data, 4u);
+  const size_t total = std::min<size_t>(data.size(), static_cast<size_t>(riffSize) + 8u);
+  if (total < 12u) return false;
+  const auto form = data.subspan(8u, 4u);
+
+  if (std::memcmp(form.data(), "WAVE", 4u) == 0) {
+    out.kind = SegmentKind::RiffWave;
+    size_t pos = 12u;
+    bool gotFmt = false;
+    while (pos + 8u <= total) {
+      const uint32_t cSize = readU32Le(data, pos + 4u);
+      if (cSize > total - (pos + 8u)) break;
+      const auto body = data.subspan(pos + 8u, cSize);
+      if (std::memcmp(data.data() + pos, "fmt ", 4u) == 0 && body.size() >= 16u) {
+        const uint16_t tag = readU16Le(body, 0u);
+        if (tag == 1u) {
+          out.waveChannels = readU16Le(body, 2u);
+          out.waveSampleRate = readU32Le(body, 4u);
+          out.waveBitsPerSample = readU16Le(body, 14u);
+          gotFmt = (out.waveChannels > 0u && out.waveSampleRate > 0u);
+        }
+      } else if (std::memcmp(data.data() + pos, "data", 4u) == 0) {
+        out.wavePcmBytes.assign(body.begin(), body.end());
+      }
+      const size_t adv = 8u + ((cSize + 1u) & ~size_t{1u});
+      if (adv > total - pos) break;
+      pos += adv;
+    }
+    if (gotFmt && !out.wavePcmBytes.empty()) {
+      const uint32_t bpf = std::max<uint32_t>(1u, out.waveChannels * (out.waveBitsPerSample / 8u));
+      const uint64_t frames = out.wavePcmBytes.size() / bpf;
+      out.durationUs = (frames * 1000000ull) / std::max<uint32_t>(1u, out.waveSampleRate);
+      return true;
+    }
+    return false;
+  }
+
+  if (std::memcmp(form.data(), "DLS ", 4u) == 0) {
+    out.kind = SegmentKind::RiffDls;
+    out.dlsBytes.assign(data.data(), data.data() + total);
+    if (total >= 24u && std::memcmp(data.data() + 12u, "colh", 4u) == 0) {
+      out.dlsInstruments = readU32Le(data, 20u);
+    }
+    return true;
+  }
+
+  if (std::memcmp(form.data(), "DMSG", 4u) == 0) {
+    out.kind = SegmentKind::RiffDmsg;
+    scanDmsgChunks(data.subspan(12u, total - 12u), out);
+    std::sort(out.midiEvents.begin(), out.midiEvents.end(),
+              [](const DmusMidiEvent& a, const DmusMidiEvent& b) { return a.timeUs < b.timeUs; });
+    if (out.durationUs == 0ull && out.lengthMusicTime > 0) {
+      out.durationUs = musicTimeToMicros(out.lengthMusicTime, out.defaultTempoBpm);
+    } else if (out.durationUs == 0ull && !out.midiEvents.empty()) {
+      out.durationUs = out.midiEvents.back().timeUs + 100000ull;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+inline bool parseSegmentContent(std::span<const uint8_t> data, DmusSegmentData& out) {
+  if (data.size() >= 4u && std::memcmp(data.data(), "MThd", 4u) == 0) {
+    return parseSmfEvents(data, out);
+  }
+  return parseRiffContent(data, out);
+}
+
+class DmusTimelinePlayer {
+ public:
+  void load(const DmusSegmentData* seg, uint32_t repeatOverride) {
+    seg_ = seg;
+    repeatsMax_ = repeatOverride;
+    completedRepeats_ = 0u;
+    nextEventIdx_ = 0u;
+    cursorUs_ = 0ull;
+    finished_ = (!seg_ || (seg_->midiEvents.empty() && seg_->durationUs == 0ull));
+  }
+
+  bool isFinished() const noexcept { return finished_; }
+  uint32_t completedRepeats() const noexcept { return completedRepeats_; }
+
+  template <typename EmitFn>
+  void advanceTo(uint64_t newCursorUs, EmitFn&& emit) {
+    if (!seg_ || finished_) {
+      return;
+    }
+    cursorUs_ = newCursorUs;
+    while (!finished_) {
+      while (nextEventIdx_ < seg_->midiEvents.size()) {
+        const auto& ev = seg_->midiEvents[nextEventIdx_];
+        if (ev.timeUs > cursorUs_) {
+          return;
+        }
+        emit(ev);
+        ++nextEventIdx_;
+      }
+      const uint64_t loopDur =
+          (seg_->durationUs > 0ull)
+              ? seg_->durationUs
+              : (seg_->midiEvents.empty() ? 0ull : seg_->midiEvents.back().timeUs + 1ull);
+      if (cursorUs_ < loopDur) {
+        return;
+      }
+      if (repeatsMax_ != kDmusRepeatInfinite && completedRepeats_ >= repeatsMax_) {
+        finished_ = true;
+        return;
+      }
+      ++completedRepeats_;
+      cursorUs_ -= loopDur;
+      nextEventIdx_ = 0u;
+    }
+  }
+
+ private:
+  const DmusSegmentData* seg_ = nullptr;
+  uint32_t repeatsMax_ = 0u;
+  uint32_t completedRepeats_ = 0u;
+  size_t nextEventIdx_ = 0u;
+  uint64_t cursorUs_ = 0ull;
+  bool finished_ = true;
+};
+
+}  // namespace dxca::dmusic

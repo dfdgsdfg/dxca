@@ -53,6 +53,8 @@ native macOS `winedxca.so` (`arm64` and `x86_64`):
 | `mmdevapi.dll` | `--include-mmdevapi` | WASAPI shared/exclusive/loopback, `IAudioClock`, `winmm waveOut` delegation, `DLSSynth` MIDI Out, `CoreMIDI` Out/In |
 | `xaudio2_0..9.dll`, `xaudio2_9redist.dll` | `--include-xaudio2` | XAudio2 2.0–2.9 voice graphs, submix/mastering voices, `xWMA`, ADPCM, custom `IXAPO` |
 | `x3daudio1_0..7.dll`, `xapofx1_0..5.dll` | `--include-xaudio2` | X3DAudio spatial math and XAPOFX built-in effects |
+| `dmusic.dll`, `dmime.dll`, `dmloader.dll`, `dmsynth.dll`, `dmband/dmstyle/dmcompos/dmscript.dll` | `--include-dmusic` | Clean-room DirectMusic 8 COM, SMF/DMSG/WAVE/DLS parsing, QPC sequencer -> `DLSSynth` / `MixerRt` |
+| `xactengine2_0..2_10.dll`, `xactengine3_0..3_7.dll` | `--include-xact` | Clean-room XACT2/XACT3 COM, XWB/XSB/XGS parsers, ADPCM, RPC/category stealing -> `MixerRt` |
 | `dxca-mon` | Host macOS CLI | Live status monitor (`--once`, `--json`, `--dir`, `--interval-ms`) |
 
 ## Performance
@@ -96,9 +98,9 @@ and stage into your Wine distribution and/or prefix using [install.sh](packaging
 # Core audio DLLs (winedxca, avrt, dxcaasio, openal32, dsound, dsdmo)
 ./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx
 
-# Include WASAPI / WinMM waveOut + DLSSynth MIDI / CoreMIDI In and XAudio2
+# Include WASAPI / WinMM waveOut+MIDI, XAudio2, DirectMusic, and XACT
 ./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx \
-  --include-mmdevapi --include-xaudio2
+  --include-mmdevapi --include-xaudio2 --include-dmusic --include-xact
 ```
 
 If using `dxcaasio.dll` with Windows ASIO hosts, register the COM server once in

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#include "dmusic/dmusic_core.hpp"
+#include "dxca/coreaudio/dlssynth_midi.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace {
+
+using namespace dxca::dmusic;
+
+void appendU16Le(std::vector<uint8_t>& buf, uint16_t v) {
+  buf.push_back(static_cast<uint8_t>(v & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 8u) & 0xFFu));
+}
+
+void appendU32Le(std::vector<uint8_t>& buf, uint32_t v) {
+  buf.push_back(static_cast<uint8_t>(v & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 8u) & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 16u) & 0xFFu));
+  buf.push_back(static_cast<uint8_t>((v >> 24u) & 0xFFu));
+}
+
+void testSmfParsingAndTimelinePlayer() {
+  // Format 0 SMF: 1 track, ppq=480, tempo=120 BPM (500000 us), NoteOn @ 0, NoteOff @ 480.
+  const std::vector<uint8_t> smf = {
+      'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0,
+      'M', 'T', 'r', 'k', 0, 0, 0, 20,
+      0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20,  // Set tempo 500000 us
+      0x00, 0x90, 0x3C, 0x64,                    // NoteOn C4
+      0x83, 0x60, 0x80, 0x3C, 0x00,              // dt=480 NoteOff C4
+      0x00, 0xFF, 0x2F, 0x00,                    // End of track
+  };
+
+  DmusSegmentData seg{};
+  assert(parseSegmentContent(smf, seg));
+  assert(seg.kind == SegmentKind::Smf);
+  assert(seg.midiEvents.size() == 2u);
+  assert(seg.midiEvents[0].timeUs == 0ull && seg.midiEvents[0].shortMsg == 0x00643C90u);
+  assert(seg.midiEvents[1].timeUs == 500000ull && seg.midiEvents[1].shortMsg == 0x00003C80u);
+  assert(seg.durationUs == 500000ull);
+
+  DmusTimelinePlayer player;
+  player.load(&seg, 1u);  // play twice (initial + 1 repeat)
+  std::vector<uint32_t> msgs;
+  auto emit = [&](const DmusMidiEvent& ev) { msgs.push_back(ev.shortMsg); };
+
+  player.advanceTo(250000ull, emit);
+  assert(msgs.size() == 1u && !player.isFinished());
+  player.advanceTo(600000ull, emit);  // completes pass 0 (500ms) -> wraps to 100ms in repeat 1
+  assert(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
+  player.advanceTo(600000ull, emit);  // finishes repeat 1
+  assert(msgs.size() == 4u && player.isFinished());
+}
+
+void testRiffDmsgWaveDlsAndConversions() {
+  // 1. RIFF DMSG with segh (repeats=2, len=1536) + seqt 12-byte event.
+  std::vector<uint8_t> dmsg;
+  dmsg.insert(dmsg.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'D', 'M', 'S', 'G'});
+  dmsg.insert(dmsg.end(), {'s', 'e', 'g', 'h'});
+  appendU32Le(dmsg, 16u);
+  appendU32Le(dmsg, 2u);     // repeats
+  appendU32Le(dmsg, 1536u);  // lengthMusicTime (2 beats)
+  appendU32Le(dmsg, 0u);
+  appendU32Le(dmsg, 0u);
+
+  dmsg.insert(dmsg.end(), {'s', 'e', 'q', 't'});
+  appendU32Le(dmsg, 16u);
+  appendU32Le(dmsg, 12u);    // itemSize
+  appendU32Le(dmsg, 768u);   // mtTime = 1 beat = 500ms @ 120 BPM
+  appendU32Le(dmsg, 240u);   // dur
+  dmsg.push_back(0x91u);
+  dmsg.push_back(0x40u);
+  dmsg.push_back(0x50u);
+  dmsg.push_back(0x00u);
+  const uint32_t riffLen = static_cast<uint32_t>(dmsg.size() - 8u);
+  std::memcpy(dmsg.data() + 4u, &riffLen, 4u);
+
+  DmusSegmentData dmsgSeg{};
+  assert(parseSegmentContent(dmsg, dmsgSeg));
+  assert(dmsgSeg.kind == SegmentKind::RiffDmsg && dmsgSeg.repeats == 2u);
+  assert(dmsgSeg.midiEvents.size() == 1u && dmsgSeg.midiEvents[0].timeUs == 500000ull);
+  assert(dmsgSeg.durationUs == 1000000ull);
+
+  // 2. RIFF WAVE.
+  std::vector<uint8_t> wav;
+  wav.insert(wav.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'});
+  wav.insert(wav.end(), {'f', 'm', 't', ' '});
+  appendU32Le(wav, 16u);
+  appendU16Le(wav, 1u);
+  appendU16Le(wav, 2u);
+  appendU32Le(wav, 48000u);
+  appendU32Le(wav, 192000u);
+  appendU16Le(wav, 4u);
+  appendU16Le(wav, 16u);
+  wav.insert(wav.end(), {'d', 'a', 't', 'a'});
+  appendU32Le(wav, 4800u * 4u);
+  wav.resize(wav.size() + 4800u * 4u, 0u);
+  const uint32_t wavRiff = static_cast<uint32_t>(wav.size() - 8u);
+  std::memcpy(wav.data() + 4u, &wavRiff, 4u);
+
+  DmusSegmentData wavSeg{};
+  assert(parseSegmentContent(wav, wavSeg));
+  assert(wavSeg.kind == SegmentKind::RiffWave && wavSeg.waveChannels == 2u &&
+         wavSeg.waveSampleRate == 48000u && wavSeg.durationUs == 100000ull);
+
+  // 3. RIFF DLS bank parsing + DlsSynthMidi validation bounds.
+  std::vector<uint8_t> dls = {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'D', 'L', 'S', ' ',
+                              'c', 'o', 'l', 'h', 4,  0, 0, 0, 5,   0,   0,   0};
+  DmusSegmentData dlsSeg{};
+  assert(parseSegmentContent(dls, dlsSeg));
+  assert(dlsSeg.kind == SegmentKind::RiffDls && dlsSeg.dlsInstruments == 5u);
+
+  dxca::coreaudio::DlsSynthMidi synth;
+  const uint8_t badBank[] = {'N', 'O', 'P', 'E', 0, 0, 0, 0, 0, 0, 0, 0};
+  assert(!synth.loadSoundBankMemory(badBank, sizeof(badBank)));
+
+  // 4. Time & volume math.
+  assert(musicTimeToMicros(768, 120.0) == 500000ull);
+  assert(microsToMusicTime(500000, 120.0) == 768);
+  assert(std::fabs(dmusAttenuationMbToLinear(-600) - 0.5f) < 0.02f);
+  assert(dmusAttenuationMbToWinmmVol(0) == 0xFFFFFFFFu);
+
+  // 5. Fuzz / truncation safety.
+  for (uint32_t seed = 1u; seed <= 64u; ++seed) {
+    std::vector<uint8_t> junk((seed * 17u) % 200u, static_cast<uint8_t>(seed));
+    if (junk.size() >= 4u) {
+      std::memcpy(junk.data(), (seed & 1u) ? "MThd" : "RIFF", 4u);
+    }
+    DmusSegmentData junkOut{};
+    (void)parseSegmentContent(junk, junkOut);
+  }
+}
+
+}  // namespace
+
+int main() {
+  testSmfParsingAndTimelinePlayer();
+  testRiffDmsgWaveDlsAndConversions();
+  std::printf("[dmusic-core-spec] PASS\n");
+  return 0;
+}

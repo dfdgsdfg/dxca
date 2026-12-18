@@ -73,6 +73,32 @@ evidence = ["tests/native/xaudio2/xaudio2_core_spec.cpp"]
 next = ["Qualify against real Windows XAudio2 2.7/2.9 games."]
 
 [[harness]]
+id = "native-xact"
+name = "Native XACT WBND/SDBK/XGSF parsers, ADPCM decode, RPC curves, and category stealing specs"
+path = "tests/native/xact"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-XACT-2.1", "R-XACT-2.2"]
+meson_targets = ["dxca-xact-core-spec"]
+evidence = ["tests/native/xact/xact_core_spec.cpp"]
+next = ["Qualify against commercial XACT2/XACT3 XNA titles."]
+
+[[harness]]
+id = "native-dmusic"
+name = "Native DirectMusic SMF/DMSG/WAVE/DLS parsers, timeline repeats, and DLS memory validation specs"
+path = "tests/native/dmusic"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-DMUS-2.1", "R-DMUS-2.2", "R-DMUS-3.1"]
+meson_targets = ["dxca-dmusic-core-spec"]
+evidence = ["tests/native/dmusic/dmusic_core_spec.cpp"]
+next = ["Qualify against commercial DX8/DX9 DirectMusic titles."]
+
+[[harness]]
 id = "native-avrt"
 name = "Native avrt.dll MMCSS task-to-macOS-QoS mapping and monotonic priority tests"
 path = "tests/native/avrt"

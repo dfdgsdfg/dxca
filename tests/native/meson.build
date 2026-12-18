@@ -259,6 +259,38 @@ test(
   suite: ['asio', 'cpu'],
 )
 
+xact_core_exe = executable(
+  'dxca-xact-core-spec',
+  files('xact/xact_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-xact-core-spec',
+  xact_core_exe,
+  suite: ['xact', 'cpu'],
+)
+
+dmusic_core_exe = executable(
+  'dxca-dmusic-core-spec',
+  files('dmusic/dmusic_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+test(
+  'dxca-dmusic-core-spec',
+  dmusic_core_exe,
+  suite: ['dmusic', 'cpu'],
+)
+
 xaudio2_core_exe = executable(
   'dxca-xaudio2-core-spec',
   files('xaudio2/xaudio2_core_spec.cpp'),
