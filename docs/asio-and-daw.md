@@ -59,10 +59,8 @@ desired in a DAW. Add an `[app:<exe>]` section in
 [app:reaper.exe]
 # Keep playing when switching to macOS Finder, browser, or Terminal
 mute_on_focus_lost = 0
-# Disable headphone binaural HRTF and Night Mode compression for studio monitoring
+# Disable headphone binaural HRTF for flat studio monitoring
 hrtf = 0
-night_mode = 0
-master_gain_db = 0.0
 # Match low-latency AUHAL IO period (tune to 128 or 256 frames as needed)
 period_frames = 128
 # Enable CoreAudio mic/line-in only if recording audio inputs

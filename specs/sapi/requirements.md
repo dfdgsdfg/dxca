@@ -25,7 +25,7 @@ Defines contracts for clean-room LGPL-2.1-or-later **SAPI 5** (`sapi.dll`) text-
 
 **R-SAPI-3.1** Native macOS speech synthesis (`AVSpeechSynthesizer` output buffers by default via `tts_backend` / `DXCA_TTS_BACKEND=avspeech|auto`, or `/usr/bin/say` POSIX subprocess via `say`, or deterministic `tone` PCM synth) MUST execute strictly on non-RT Unix threads inside `winedxca.so`, producing 16-bit/float PCM frames and never running inside the `AUHAL` IOProc.
 
-**R-SAPI-3.2** Rendered PCM frames MUST submit either into `SharedPcmPool` + a dedicated `MixerRt` voice slot (inheriting `dxca` master gain, focus mute, Night Mode DRC, and WAV tap) or directly into a bound caller `ISpStreamFormat` (`SetOutput`), with `DXCA_TTS_BACKEND=tone` providing a deterministic offline PCM synthesizer for CI tests without TCC/speech-daemon dependencies.
+**R-SAPI-3.2** Rendered PCM frames MUST submit either into `SharedPcmPool` + a dedicated `MixerRt` voice slot (inheriting `dxca` SAPI bus gain `tts_gain_db`, focus mute, and WAV tap) or directly into a bound caller `ISpStreamFormat` (`SetOutput`), with `DXCA_TTS_BACKEND=tone` providing a deterministic offline PCM synthesizer for CI tests without TCC/speech-daemon dependencies.
 
 **R-SAPI-3.3** `winedxca.so` MUST organize speech backends behind a pluggable internal `ITtsBackend` interface covering both built-in engines (`avspeech`, `say`, `tone`) and an external **POSIX Unix Domain Socket (`AF_UNIX`, `SOCK_STREAM`) binary IPC backend** selectable via `tts_backend` / `DXCA_TTS_BACKEND=ipc` (socket path set via `tts_ipc_socket` / `DXCA_TTS_IPC_SOCKET`, default `/tmp/dxca-tts.sock`).
 

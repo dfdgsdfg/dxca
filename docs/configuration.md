@@ -21,7 +21,6 @@ commented template is included at [`packaging/dxca.conf`](../packaging/dxca.conf
 period_frames = 256
 hrtf = auto
 bt_pop_guard = 1
-night_mode = 0
 mute_on_focus_lost = 1
 bg_volume = 0.0
 
@@ -53,8 +52,8 @@ Configuration file selection order:
 ## Quick Start
 
 ```sh
-# Enable Night Mode compressor and attenuate master level by 3 dB
-DXCA_NIGHT_MODE=1 DXCA_MASTER_GAIN_DB=-3.0 wine Game.exe
+# Enable KEMAR HRTF and automatic AirPods/Beats CoreMotion head tracking
+DXCA_HRTF=auto DXCA_HRTF_PROFILE=kemar DXCA_HEAD_TRACKING=auto wine Game.exe
 
 # Keep audio playing quietly at 20% volume when Alt+Tabbed to background
 DXCA_MUTE_ON_FOCUS_LOST=1 DXCA_BG_VOLUME=0.2 wine Game.exe
@@ -89,12 +88,10 @@ DXCA_LOG_LEVEL=info DXCA_LOG_PATH=/tmp/dxca.log \
 | `hrtf` / `DXCA_HRTF` | `0` / `1` / `auto` | `auto` | Enables headphone HRTF binaural spatialization (`auto` enables on headphones/Bluetooth and updates on hot-switch). |
 | `hrtf_profile` / `DXCA_HRTF_PROFILE` | `fast` / `kemar` / `sofa` | `fast` | Selects zero-regression 1-pole head-shadow (`fast`), embedded 32-tap KEMAR HRIR (`kemar`), or custom prebaked `DXHR` binary HRIR table (`sofa`). |
 | `hrtf_sofa_path` / `DXCA_HRTF_SOFA_PATH` | `.dxhr` binary HRIR path | unset | Custom `DXHR` HRIR dataset path loaded cold when `hrtf_profile = sofa` (falls back to `kemar` if missing/invalid). |
-| `head_tracking` / `DXCA_HEAD_TRACKING` | `0` / `1` / `auto` | `off` | Enables non-RT `CoreMotion` (`CMHeadphoneMotionManager`) AirPods/Beats head tracking (`auto` tracks only on headphone output routes). |
+| `head_tracking` / `DXCA_HEAD_TRACKING` | `0` / `1` / `auto` / `ipc` | `off` | Enables non-RT 3D head tracking: built-in `CoreMotion` (`auto` on headphones / `on`) or external `DHTR` v1 `AF_UNIX` datagram receiver (`ipc`). |
+| `head_tracking_socket` / `DXCA_HEAD_TRACKING_SOCKET` | Unix socket path | `/tmp/dxca-headtrack.sock` | `AF_UNIX SOCK_DGRAM` socket bound when `head_tracking = ipc` (`scripts/tools/dxca_headtrack_bridge.py`). |
 | `bt_pop_guard` / `DXCA_BT_POP_GUARD` | `0` / `1` | `1` | Enforces `>=512` IO frames on Bluetooth output and applies a 10 ms de-click fade-in on start/hot-switch. |
 | `eax` / `DXCA_EAX` | `0` / `1` | `1` | Enables EAX 1.0–5.0, `ALC_EXT_EFX`, and XAPOFX reverb/effect processing. |
-| `night_mode` / `DXCA_NIGHT_MODE` | `0` / `1` | `0` | Enables soft-knee Night Mode dynamic range compressor (boosts quiet detail, tames loud peaks). |
-| `dialogue_boost_db` / `DXCA_DIALOGUE_BOOST_DB` | `0.0..12.0` (dB) | `0.0` | Peaking EQ boost centered at `2000 Hz` (`Q=0.85`) for speech/dialogue clarity (`0.0` stays in exact unity bypass). |
-| `master_gain_db` / `DXCA_MASTER_GAIN_DB` | `-48.0..12.0` (dB) | `0.0` | Master output trim in dB (`0.0` keeps the zero-overhead fast unity path active). |
 
 ## Background Focus & Capture
 
@@ -146,6 +143,7 @@ parser:
 | `trace_path` / `DXCA_TRACE_PATH` | file path | unset | Exports `RtTraceRing` events as Chrome/Perfetto JSON (`traces/*.json`). |
 
 See [`packaging/dxca.conf`](../packaging/dxca.conf) for a copy-paste template,
+[`head-tracking.md`](head-tracking.md) for `CoreMotion` / `DHTR` external head tracking,
 [`midi-and-mt32.md`](midi-and-mt32.md) for `CoreMIDI` / MT-32 / DirectMusic setup,
 [`sapi-tts.md`](sapi-tts.md) for SAPI 5 TTS backend and macOS voice selection,
 [`asio-and-daw.md`](asio-and-daw.md) for low-latency DAW profiles,

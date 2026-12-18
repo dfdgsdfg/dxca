@@ -1040,16 +1040,9 @@ void MixerRt::reset() noexcept {
   lastSampleRate_ = 48000u;
   dcEstL_ = 0.0f;
   dcEstR_ = 0.0f;
-  compEnv_ = 0.0f;
   focusCurrentGain_ = 1.0f;
   declickFramesTotal_ = 0u;
   declickFramesRemaining_ = 0u;
-  nightModeEnabled_.store(0u, std::memory_order_release);
-  dialogueBoostLinear_.store(1.0f, std::memory_order_release);
-  dialogueBoostBiquad_ = BiquadFilter{};
-  lastDialogueBoostLin_ = 1.0f;
-  lastDialogueBoostSr_ = 0u;
-  masterGainLinear_.store(1.0f, std::memory_order_release);
   focusTargetGain_.store(1.0f, std::memory_order_release);
   declickPendingFrames_.store(0u, std::memory_order_release);
   activeVoiceCount_.store(0u, std::memory_order_release);
@@ -2133,22 +2126,8 @@ void MixerRt::renderBlock(float* outStereo,
       declickFramesTotal_ = pendingFade;
       declickFramesRemaining_ = pendingFade;
     }
-    const bool nightOn = (nightModeEnabled_.load(std::memory_order_relaxed) != 0u);
-    const float dlgLin = dialogueBoostLinear_.load(std::memory_order_relaxed);
-    const bool dlgActive = (dlgLin > 1.005f);
-    if (dlgActive && (dlgLin != lastDialogueBoostLin_ || outputSampleRate != lastDialogueBoostSr_)) {
-      configurePeakEq(dialogueBoostBiquad_, 2000.0f, 0.85f, dlgLin,
-                      static_cast<float>(outputSampleRate > 0u ? outputSampleRate : 48000u));
-      lastDialogueBoostLin_ = dlgLin;
-      lastDialogueBoostSr_ = outputSampleRate;
-    } else if (!dlgActive && lastDialogueBoostLin_ != 1.0f) {
-      dialogueBoostBiquad_.active = false;
-      lastDialogueBoostLin_ = 1.0f;
-    }
-    const float userGain = masterGainLinear_.load(std::memory_order_relaxed);
     const float focusTarget = focusTargetGain_.load(std::memory_order_relaxed);
-    const bool fastUnityPath = !nightOn && !dlgActive && (userGain == 1.0f) &&
-                               (focusTarget == 1.0f) && (focusCurrentGain_ == 1.0f) &&
+    const bool fastUnityPath = (focusTarget == 1.0f) && (focusCurrentGain_ == 1.0f) &&
                                (declickFramesRemaining_ == 0u);
 
     float curDcL = prevDcL;
@@ -2167,22 +2146,8 @@ void MixerRt::renderBlock(float* outStereo,
       for (uint32_t i = 0u; i < chunkFrames; ++i) {
         curDcL += stepDcL;
         curDcR += stepDcR;
-        float valL = dryChunk[i * 2u] * masterGain - curDcL;
-        float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
-
-        if (dlgActive) {
-          stepBiquadStereo(dialogueBoostBiquad_, valL, valR);
-        }
-
-        if (nightOn) {
-          const float peak = std::max(std::fabs(valL), std::fabs(valR));
-          const float alpha = (peak > compEnv_) ? 0.01f : 0.0005f;
-          compEnv_ = flushDenormal(compEnv_ + alpha * (peak - compEnv_));
-          const float compGain =
-              (compEnv_ > 0.25f) ? ((0.25f + (compEnv_ - 0.25f) * 0.25f) / compEnv_) : 1.0f;
-          valL *= compGain * 1.45f;
-          valR *= compGain * 1.45f;
-        }
+        const float valL = dryChunk[i * 2u] * masterGain - curDcL;
+        const float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
 
         if (focusCurrentGain_ < focusTarget) {
           focusCurrentGain_ = std::min(focusTarget, focusCurrentGain_ + rampStep);
@@ -2197,7 +2162,7 @@ void MixerRt::renderBlock(float* outStereo,
           --declickFramesRemaining_;
         }
 
-        const float totalOutGain = userGain * focusCurrentGain_ * fade;
+        const float totalOutGain = focusCurrentGain_ * fade;
         dryChunk[i * 2u] = softClip(valL * totalOutGain);
         dryChunk[i * 2u + 1u] = softClip(valR * totalOutGain);
       }
@@ -2273,22 +2238,6 @@ void MixerRt::setHeadTrackQuaternion(float w, float x, float y, float z) noexcep
   headQuatY_.store(y, std::memory_order_relaxed);
   headQuatZ_.store(z, std::memory_order_release);
   headQuatSeq_.store(s + 2u, std::memory_order_release);
-}
-
-void MixerRt::setDialogueBoostDb(float gainDb) noexcept {
-  const float clampedDb = std::isfinite(gainDb) ? std::clamp(gainDb, 0.0f, 12.0f) : 0.0f;
-  if (clampedDb <= 0.01f) {
-    dialogueBoostLinear_.store(1.0f, std::memory_order_release);
-    return;
-  }
-  const float lin = std::pow(10.0f, clampedDb / 20.0f);
-  dialogueBoostLinear_.store(std::clamp(lin, 1.0f, 4.0f), std::memory_order_release);
-}
-
-void MixerRt::setMasterGainDb(float gainDb) noexcept {
-  const float clampedDb = std::isfinite(gainDb) ? std::clamp(gainDb, -48.0f, 12.0f) : 0.0f;
-  const float lin = std::pow(10.0f, clampedDb / 20.0f);
-  masterGainLinear_.store(std::clamp(lin, 0.0f, 4.0f), std::memory_order_release);
 }
 
 void MixerRt::setFocusGain(float gain) noexcept {

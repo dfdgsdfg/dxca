@@ -207,23 +207,6 @@ struct MixerRt {
 
   void setHeadTrackQuaternion(float w, float x, float y, float z) noexcept;
 
-  void setNightMode(bool enabled) noexcept {
-    nightModeEnabled_.store(enabled ? 1u : 0u, std::memory_order_release);
-  }
-  bool nightMode() const noexcept {
-    return nightModeEnabled_.load(std::memory_order_acquire) != 0u;
-  }
-
-  void setDialogueBoostDb(float gainDb) noexcept;
-  float dialogueBoostLinear() const noexcept {
-    return dialogueBoostLinear_.load(std::memory_order_acquire);
-  }
-
-  void setMasterGainDb(float gainDb) noexcept;
-  float masterGainLinear() const noexcept {
-    return masterGainLinear_.load(std::memory_order_acquire);
-  }
-
   void setFocusGain(float gain) noexcept;
   float focusGain() const noexcept {
     return focusTargetGain_.load(std::memory_order_acquire);
@@ -350,16 +333,9 @@ struct MixerRt {
 
   float dcEstL_ = 0.0f;
   float dcEstR_ = 0.0f;
-  float compEnv_ = 0.0f;
   float focusCurrentGain_ = 1.0f;
   uint32_t declickFramesTotal_ = 0u;
   uint32_t declickFramesRemaining_ = 0u;
-  std::atomic<uint32_t> nightModeEnabled_{0u};
-  std::atomic<float> dialogueBoostLinear_{1.0f};
-  BiquadFilter dialogueBoostBiquad_{};
-  float lastDialogueBoostLin_ = 1.0f;
-  uint32_t lastDialogueBoostSr_ = 0u;
-  std::atomic<float> masterGainLinear_{1.0f};
   std::atomic<float> focusTargetGain_{1.0f};
   std::atomic<uint32_t> declickPendingFrames_{0u};
 

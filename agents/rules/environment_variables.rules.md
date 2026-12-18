@@ -19,11 +19,9 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | `DXCA_HRTF` | `0` \| `1` \| `auto` | `auto` | `specs/backend/` | Enable headphone HRTF binaural spatialization (`auto` enables on headphones/Bluetooth). |
 | `DXCA_HRTF_PROFILE` | `fast` \| `kemar` \| `sofa` | `fast` | `specs/backend/` | Spec'd HRTF impulse backend (`fast` = lightweight ITD/head-shadow, `kemar` = compact KEMAR HRIR FIR, `sofa` = custom table). |
 | `DXCA_HRTF_SOFA_PATH` | file path | unset | `specs/backend/` | Spec'd external HRIR/SOFA dataset path when `DXCA_HRTF_PROFILE=sofa`. |
-| `DXCA_HEAD_TRACKING` | `0` \| `1` \| `auto` | `0` | `specs/backend/` | Spec'd AirPods/Beats `CoreMotion` 3D listener head tracking on non-RT helper thread. |
+| `DXCA_HEAD_TRACKING` | `0` \| `1` \| `auto` \| `ipc` | `0` | `specs/backend/` | 3D listener head tracking via built-in `CoreMotion` (`auto` on headphones / `1`) or external `DHTR` v1 `AF_UNIX` datagram receiver (`ipc`). |
+| `DXCA_HEAD_TRACKING_SOCKET` | file path | `/tmp/dxca-headtrack.sock` | `specs/backend/` | `AF_UNIX SOCK_DGRAM` socket bound when `DXCA_HEAD_TRACKING=ipc`. |
 | `DXCA_BT_POP_GUARD` | `0` \| `1` | `1` | `specs/backend/` | Bluetooth safe period floor (>=512 frames) + 10ms de-click fade-in on start/hot-switch. |
-| `DXCA_NIGHT_MODE` | `0` \| `1` | `0` | `specs/backend/` | Enable Night Mode dynamic range compressor on final mix output (`night_mode` in `dxca.conf`). |
-| `DXCA_MASTER_GAIN_DB` | `-48.0..12.0` | `0.0` | `specs/backend/` | Master output trim in dB (`master_gain_db` in `dxca.conf`). |
-| `DXCA_DIALOGUE_BOOST_DB` | `0.0..12.0` | `0.0` | `specs/backend/` | Spec'd vocal presence peaking biquad boost around 1.8–2.2 kHz (`0.0` = bypass). |
 | `DXCA_MUTE_ON_FOCUS_LOST` | `0` \| `1` | `1` | `specs/bridge/` | Automatically attenuate/mute game audio when owned Win32 window loses focus. |
 | `DXCA_BG_VOLUME` | `0.0..1.0` | `0.0` | `specs/bridge/` | Linear gain multiplier applied when backgrounded (`0.0` = mute). |
 | `DXCA_MAX_VOICES` | `16..512` | `128` | `specs/backend/` | Hard voice slot cap in the unified DSP mixer. |

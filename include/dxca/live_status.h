@@ -15,7 +15,7 @@ enum DxcaLiveStatusFlags {
   DXCA_STATUS_FLAG_HRTF_ACTIVE = 1u << 0,
   DXCA_STATUS_FLAG_HEADPHONE = 1u << 1,
   DXCA_STATUS_FLAG_BLUETOOTH = 1u << 2,
-  DXCA_STATUS_FLAG_NIGHT_MODE = 1u << 3,
+  DXCA_STATUS_FLAG_HEAD_TRACKING = 1u << 3,
   DXCA_STATUS_FLAG_FOCUS_MUTED = 1u << 4,
   DXCA_STATUS_FLAG_FALLBACK_CLK = 1u << 5,
   DXCA_STATUS_FLAG_CAPTURE_ACTIVE = 1u << 6,
@@ -32,7 +32,7 @@ typedef struct DxcaLiveStatusSnapshot {
   uint32_t activeVoices;
   uint32_t maxVoices;
   uint32_t flags;
-  int32_t masterGainCentiDb;
+  uint32_t headTrackingMode;
   uint32_t focusAttenMilli;
   uint32_t hrtfConfigMode;
   uint64_t completedRenderEpoch;
@@ -67,7 +67,7 @@ inline void dxcaLiveStatusWrite(DxcaLiveStatusSnapshot* dst,
   dst->activeVoices = src.activeVoices;
   dst->maxVoices = src.maxVoices;
   dst->flags = src.flags;
-  dst->masterGainCentiDb = src.masterGainCentiDb;
+  dst->headTrackingMode = src.headTrackingMode;
   dst->focusAttenMilli = src.focusAttenMilli;
   dst->hrtfConfigMode = src.hrtfConfigMode;
   dst->completedRenderEpoch = src.completedRenderEpoch;

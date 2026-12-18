@@ -2,7 +2,7 @@
 
 `dxca` provides an opt-in, clean-room LGPL-2.1-or-later **Microsoft SAPI 5.4** (`sapi.dll`) COM server that translates Windows text-to-speech (`ISpVoice::Speak`, `ISpObjectTokenCategory`, SAPI XML tags, and stream capture) to native macOS speech synthesis on the host Unix side (`winedxca.so`).
 
-All rendered speech flows back into `dxca`'s unified `MixerRt` pipeline (or directly into a caller-supplied `ISpStreamFormat`), inheriting master gain trim, background focus muting, Night Mode DRC, and `DXCA_TAP_WAV_PATH` capture while keeping Objective-C and speech daemon work completely off the hard real-time CoreAudio `AUHAL` IOProc.
+All rendered speech flows back into `dxca`'s unified `MixerRt` pipeline (or directly into a caller-supplied `ISpStreamFormat`), inheriting independent SAPI bus gain (`tts_gain_db`), background focus muting, and `DXCA_TAP_WAV_PATH` capture while keeping Objective-C and speech daemon work completely off the hard real-time CoreAudio `AUHAL` IOProc.
 
 ---
 

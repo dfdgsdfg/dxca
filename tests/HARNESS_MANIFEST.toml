@@ -206,18 +206,20 @@ kind = "native-unit"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
-requirements = ["R-TEST-1.2", "R-TEST-3.1"]
+requirements = ["R-TEST-1.2", "R-TEST-3.1", "R-BACK-3.6"]
 meson_targets = [
   "dxca-audio-session-spec",
   "dxca-runtime-ring-prop-spec",
   "dxca-cop-xrsound-prop-spec",
   "dxca-runtime-hunt",
+  "dxca-headtrack-bridge-spec",
 ]
 evidence = [
   "tests/native/runtime/audio_session_spec.cpp",
   "tests/native/runtime/runtime_ring_prop_spec.cpp",
   "tests/native/runtime/cop_xrsound_prop_spec.cpp",
   "tests/native/runtime/runtime_hunt_driver.cpp",
+  "tests/native/scripts/test_dxca_headtrack_bridge.py",
 ]
 next = ["Add Phase 2 DirectSound circular Lock/Unlock runtime PBT target."]
 

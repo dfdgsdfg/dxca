@@ -35,11 +35,11 @@ Defines contracts for `winedxca.so`'s CoreAudio `AUHAL` driver, unified audio IR
 
 **R-BACK-3.5** Master output summing MUST pass through a soft limiter / DC-block guard and smoothly zero-fade voices on buffer underrun or stop transitions to prevent pops.
 
-**R-BACK-3.6** Optional spatial head tracking (`head_tracking` / `DXCA_HEAD_TRACKING = 0 | 1 | auto`, default `0`) MUST acquire headphone motion orientation via `CoreMotion` (`CMHeadphoneMotionManager`) on a dedicated non-RT helper thread and publish lock-free atomic orientation quaternions composed onto `MixerRt`'s 3D listener basis (recentering on route connect/change), with zero `CoreMotion` or Objective-C calls inside the `AUHAL` IOProc.
+**R-BACK-3.6** Optional spatial head tracking (`head_tracking` / `DXCA_HEAD_TRACKING = 0 | 1 | auto | ipc`, default `0`) MUST acquire headphone motion orientation via built-in `CoreMotion` (`CMHeadphoneMotionManager`) on non-RT threads or receive external 24-byte `DHTR` v1 `AF_UNIX SOCK_DGRAM` quaternion datagrams (`head_tracking_socket` / `DXCA_HEAD_TRACKING_SOCKET`, default `/tmp/dxca-headtrack.sock`) and publish lock-free atomic orientation quaternions composed onto `MixerRt`'s 3D listener basis (recentering on route connect/change), with zero `CoreMotion`, socket I/O, or Objective-C calls inside the `AUHAL` IOProc.
 
 **R-BACK-3.7** Binaural HRTF rendering (`DXCA_HRTF=1|auto`) MUST support selectable HRIR profiles via `hrtf_profile` / `DXCA_HRTF_PROFILE = fast | kemar | sofa` (default `fast`, preserving the low-cost ITD/head-shadow path) and optional `hrtf_sofa_path` / `DXCA_HRTF_SOFA_PATH`. `kemar` embeds a compact MIT/public-domain minimum-phase HRIR impulse table (azimuth and elevation interpolation for front/back and vertical localization); external tables load cold on the non-RT control thread and swap behind `completedRenderEpoch` with fixed-size RT convolution buffers and zero RT allocations.
 
-**R-BACK-3.8** Master output MUST support an optional speech-clarity peaking EQ (`dialogue_boost_db` / `DXCA_DIALOGUE_BOOST_DB = 0.0..12.0`, default `0.0` = zero-overhead bypass) targeting the 1.8–2.2 kHz vocal presence band alongside independent SAPI TTS bus gain (`tts_gain_db` / `DXCA_TTS_GAIN_DB = -48.0..12.0`, default `0.0`), mirroring `midi_gain_db` parity.
+**R-BACK-3.8** Independent pre-mix bus gain controls (`tts_gain_db` / `DXCA_TTS_GAIN_DB = -48.0..12.0`, default `0.0`, alongside `midi_gain_db`) MUST scale injected SAPI TTS voices relative to game PCM before master summing without introducing master-bus EQ or dynamic range post-processing.
 
 ## 4. CoreAudio Input / Capture Stream
 

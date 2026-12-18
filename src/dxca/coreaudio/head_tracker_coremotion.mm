@@ -4,7 +4,17 @@
 
 #include "dxca/coreaudio/head_tracker.hpp"
 
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
 #include <cmath>
+#include <cstring>
+#include <string>
+#include <thread>
 
 namespace dxca::coreaudio {
 
@@ -19,6 +29,11 @@ struct HeadTracker::Impl {
   double refX = 0.0;
   double refY = 0.0;
   double refZ = 0.0;
+
+  int ipcFd = -1;
+  std::string ipcPath{};
+  std::atomic<bool> ipcStop{false};
+  std::thread ipcThread{};
 };
 
 namespace {
@@ -117,9 +132,84 @@ void HeadTracker::recenter() {
   publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
 }
 
-bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute) {
+bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSocketPath) {
   mode_ = mode;
   stop();
+  if (mode == 3u) {
+    const char* rawPath =
+        (ipcSocketPath != nullptr && ipcSocketPath[0] != '\0') ? ipcSocketPath
+                                                               : "/tmp/dxca-headtrack.sock";
+    struct sockaddr_un addr{};
+    if (std::strlen(rawPath) >= sizeof(addr.sun_path)) {
+      return false;
+    }
+    const int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (fd < 0) {
+      return false;
+    }
+    const int flags = ::fcntl(fd, F_GETFL, 0);
+    if (flags >= 0) {
+      (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    }
+    ::unlink(rawPath);
+    addr.sun_family = AF_UNIX;
+    std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", rawPath);
+    if (::bind(fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) != 0) {
+      ::close(fd);
+      return false;
+    }
+    (void)::chmod(rawPath, 0600);
+
+    impl_->ipcFd = fd;
+    impl_->ipcPath = rawPath;
+    impl_->ipcStop.store(false, std::memory_order_release);
+    publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
+    active_.store(true, std::memory_order_release);
+    ipcActive_.store(true, std::memory_order_release);
+    impl_->ipcThread = std::thread([this, fd]() {
+      while (!impl_->ipcStop.load(std::memory_order_acquire)) {
+        struct pollfd pfd{};
+        pfd.fd = fd;
+        pfd.events = POLLIN;
+        const int pr = ::poll(&pfd, 1, 25);
+        if (pr <= 0) {
+          continue;
+        }
+        uint8_t buf[64]{};
+        const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0, nullptr, nullptr);
+        if (n < 24 || std::memcmp(buf, "DHTR", 4u) != 0) {
+          continue;
+        }
+        const uint16_t ver =
+            static_cast<uint16_t>(buf[4]) | (static_cast<uint16_t>(buf[5]) << 8u);
+        if (ver != 1u) {
+          continue;
+        }
+        const uint16_t pktFlags =
+            static_cast<uint16_t>(buf[6]) | (static_cast<uint16_t>(buf[7]) << 8u);
+        if (pktFlags == 1u) {
+          recenter();
+          continue;
+        }
+        if (pktFlags != 0u) {
+          continue;
+        }
+        float q[4]{};
+        std::memcpy(q, buf + 8u, sizeof(q));
+        if (!std::isfinite(q[0]) || !std::isfinite(q[1]) || !std::isfinite(q[2]) ||
+            !std::isfinite(q[3])) {
+          continue;
+        }
+        const float nsq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+        if (nsq < 1.0e-8f) {
+          continue;
+        }
+        publishQuaternion(q[0], q[1], q[2], q[3]);
+      }
+    });
+    return true;
+  }
+
   const bool wantActive = (mode == 1u) || (mode == 2u && isHeadphoneRoute);
   if (!wantActive) {
     publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
@@ -180,9 +270,15 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute) {
   return false;
 }
 
-void HeadTracker::updateRoute(bool isHeadphoneRoute) {
+void HeadTracker::updateRoute(bool isHeadphoneRoute, const char* ipcSocketPath) {
   if (mode_ == 0u) {
     stop();
+    return;
+  }
+  if (mode_ == 3u) {
+    if (!ipcActive_.load(std::memory_order_acquire)) {
+      (void)start(mode_, isHeadphoneRoute, ipcSocketPath);
+    }
     return;
   }
   if (mode_ == 2u && !isHeadphoneRoute) {
@@ -190,7 +286,7 @@ void HeadTracker::updateRoute(bool isHeadphoneRoute) {
     return;
   }
   if (!active_.load(std::memory_order_acquire)) {
-    (void)start(mode_, isHeadphoneRoute);
+    (void)start(mode_, isHeadphoneRoute, ipcSocketPath);
   } else {
     recenter();
   }
@@ -198,6 +294,21 @@ void HeadTracker::updateRoute(bool isHeadphoneRoute) {
 
 void HeadTracker::stop() {
   active_.store(false, std::memory_order_release);
+  ipcActive_.store(false, std::memory_order_release);
+  if (impl_) {
+    impl_->ipcStop.store(true, std::memory_order_release);
+    if (impl_->ipcThread.joinable()) {
+      impl_->ipcThread.join();
+    }
+    if (impl_->ipcFd >= 0) {
+      ::close(impl_->ipcFd);
+      impl_->ipcFd = -1;
+    }
+    if (!impl_->ipcPath.empty()) {
+      ::unlink(impl_->ipcPath.c_str());
+      impl_->ipcPath.clear();
+    }
+  }
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000
   if (@available(macOS 14.0, *)) {
     if (impl_ && impl_->manager) {

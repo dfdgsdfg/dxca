@@ -4,6 +4,8 @@
 
 #include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -634,8 +636,7 @@ int main() {
       liveDesc.config.periodFrames = 256u;
       liveDesc.config.sampleRate = 48000u;
       liveDesc.config.maxVoices = 64u;
-      liveDesc.config.nightModeEnabled = 1u;
-      liveDesc.config.masterGainCentiDb = -300;
+      liveDesc.config.headTrackingMode = 3u;
       liveDesc.controlRingBytes = static_cast<uint32_t>(controlRingMem.size());
       liveDesc.pcmPoolBytes = kPoolBytes;
       liveDesc.cursorSlotCount = kCursors;
@@ -670,8 +671,7 @@ int main() {
       if (fd >= 0) ::close(fd);
 
       if (!check(readOk && snap.pid == static_cast<uint32_t>(::getpid()) &&
-                     snap.sampleRate == 48000u && (snap.flags & DXCA_STATUS_FLAG_NIGHT_MODE) != 0u &&
-                     snap.masterGainCentiDb == -300,
+                     snap.sampleRate == 48000u && snap.headTrackingMode == 3u,
                  "Published DxcaLiveStatusSnapshot must reflect session state")) {
         ::unsetenv("DXCA_STATUS_DIR");
         std::filesystem::remove_all(statusDir);
@@ -746,7 +746,6 @@ int main() {
     hrirDesc.config.hrtfProfile = DXCA_HRTF_PROFILE_SOFA;
     hrirDesc.config.headTrackingMode = 2u;
     hrirDesc.config.captureVoiceProcessing = 1u;
-    hrirDesc.config.dialogueBoostCentiDb = 600;
     std::snprintf(hrirDesc.hrtfSofaPathUtf8, sizeof(hrirDesc.hrtfSofaPathUtf8), "%s",
                   dxhr1.c_str());
     hrirDesc.controlRingBytes = static_cast<uint32_t>(controlRingMem.size());
@@ -760,9 +759,8 @@ int main() {
       return 1;
     }
     if (!check(sess->voiceProcessingConfigured() &&
-                   sess->mixerForTest()->dialogueBoostLinear() > 1.5f &&
                    sess->mixerForTest()->hrtfProfile() == DXCA_HRTF_PROFILE_SOFA,
-               "AudioSession must propagate VoiceProcessingIO, DialogueBoost, and SOFA profile")) {
+               "AudioSession must propagate VoiceProcessingIO and SOFA profile")) {
       std::filesystem::remove_all(hrirDir);
       return 1;
     }
@@ -792,6 +790,83 @@ int main() {
 
     sess->headTracker().stop();
     sess->stepRenderBlock(renderOut.data(), 256u, 48000u);
+
+    // DHTR v1 AF_UNIX SOCK_DGRAM external head-tracking IPC test.
+    const std::filesystem::path htSockPath = hrirDir / "headtrack.sock";
+    if (!check(sess->headTracker().start(3u, true, htSockPath.c_str()) &&
+                   sess->headTracker().ipcActive() && std::filesystem::exists(htSockPath),
+               "HeadTracker IPC mode must bind AF_UNIX SOCK_DGRAM socket")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+    const int txFd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+    if (!check(txFd >= 0, "Failed to open client AF_UNIX DGRAM socket")) {
+      sess->headTracker().stop();
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+    struct sockaddr_un dstAddr{};
+    dstAddr.sun_family = AF_UNIX;
+    std::snprintf(dstAddr.sun_path, sizeof(dstAddr.sun_path), "%s", htSockPath.c_str());
+
+    auto sendDhtr = [&](uint16_t flags, float w, float x, float y, float z) {
+      uint8_t pkt[24]{};
+      std::memcpy(pkt + 0u, "DHTR", 4u);
+      pkt[4] = 1u;
+      pkt[5] = 0u;
+      pkt[6] = static_cast<uint8_t>(flags & 0xffu);
+      pkt[7] = static_cast<uint8_t>((flags >> 8u) & 0xffu);
+      const float q[4] = {w, x, y, z};
+      std::memcpy(pkt + 8u, q, sizeof(q));
+      ::sendto(txFd, pkt, sizeof(pkt), 0, reinterpret_cast<const struct sockaddr*>(&dstAddr),
+               sizeof(dstAddr));
+    };
+
+    // Malformed short packet must be ignored without corrupting identity.
+    const uint8_t badPkt[8] = {'B', 'A', 'D', '!', 1, 0, 0, 0};
+    ::sendto(txFd, badPkt, sizeof(badPkt), 0,
+             reinterpret_cast<const struct sockaddr*>(&dstAddr), sizeof(dstAddr));
+    sendDhtr(0u, 0.70710678f, 0.0f, 0.70710678f, 0.0f);
+
+    float qw = 1.0f, qx = 0.0f, qy = 0.0f, qz = 0.0f;
+    for (int i = 0; i < 40; ++i) {
+      sess->headTracker().getQuaternion(qw, qx, qy, qz);
+      if (std::fabs(qy - 0.70710678f) < 0.01f) {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    if (!check(std::fabs(qw - 0.70710678f) < 0.01f && std::fabs(qy - 0.70710678f) < 0.01f,
+               "HeadTracker IPC must update quaternion from valid DHTR v1 datagram")) {
+      ::close(txFd);
+      sess->headTracker().stop();
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
+    sendDhtr(1u, 0.0f, 0.0f, 0.0f, 0.0f);  // recenter
+    for (int i = 0; i < 40; ++i) {
+      sess->headTracker().getQuaternion(qw, qx, qy, qz);
+      if (std::fabs(qw - 1.0f) < 0.01f && std::fabs(qy) < 0.01f) {
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    ::close(txFd);
+    if (!check(std::fabs(qw - 1.0f) < 0.01f && std::fabs(qy) < 0.01f,
+               "HeadTracker IPC flags=1 must recenter to identity quaternion")) {
+      sess->headTracker().stop();
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
+    sess->headTracker().stop();
+    if (!check(!std::filesystem::exists(htSockPath),
+               "HeadTracker stop must unlink IPC socket file")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
     sess.reset();
     std::filesystem::remove_all(hrirDir);
   }

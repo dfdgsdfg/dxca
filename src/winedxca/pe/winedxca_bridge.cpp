@@ -52,6 +52,7 @@ struct PeBridgeState {
   char ttsVoice[128] = {};
   char ttsIpcSocket[256] = {};
   char hrtfSofaPath[256] = {};
+  char headTrackingSocket[256] = {};
   char logPath[256] = {};
   char tapWavPath[256] = {};
 
@@ -219,6 +220,8 @@ void initConfigCold() {
   dxca::config::copyStrBounded(gState.ttsVoice, sizeof(gState.ttsVoice), resolved.ttsVoice);
   dxca::config::copyStrBounded(gState.ttsIpcSocket, sizeof(gState.ttsIpcSocket), resolved.ttsIpcSocket);
   dxca::config::copyStrBounded(gState.hrtfSofaPath, sizeof(gState.hrtfSofaPath), resolved.hrtfSofaPath);
+  dxca::config::copyStrBounded(gState.headTrackingSocket, sizeof(gState.headTrackingSocket),
+                               resolved.headTrackingSocket);
   dxca::config::copyStrBounded(gState.logPath, sizeof(gState.logPath), resolved.logPath);
   dxca::config::copyStrBounded(gState.tapWavPath, sizeof(gState.tapWavPath), resolved.tapWavPath);
   gState.configResolved = true;
@@ -512,6 +515,8 @@ int32_t winedxca_session_open(void) {
   args.desc.captureRingBytes = static_cast<uint32_t>(captureBytes);
   std::memcpy(args.desc.tapWavPathUtf8, gState.tapWavPath, sizeof(args.desc.tapWavPathUtf8));
   std::memcpy(args.desc.hrtfSofaPathUtf8, gState.hrtfSofaPath, sizeof(args.desc.hrtfSofaPathUtf8));
+  std::memcpy(args.desc.headTrackingSocketUtf8, gState.headTrackingSocket,
+              sizeof(args.desc.headTrackingSocketUtf8));
 
   const NTSTATUS status = callUnix(DXCA_OP_SESSION_CREATE, &args);
   if (status != DXCA_STATUS_SUCCESS || args.result != 0 || args.outSession == 0u) {

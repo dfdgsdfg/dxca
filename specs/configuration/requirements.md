@@ -32,7 +32,7 @@ Defines configuration parsing, precedence, and cold bridge delivery for `dxca`.
 
 **R-CFG-2.5** SAPI 5 TTS and CoreMIDI virtual-port knobs (`tts_backend` / `DXCA_TTS_BACKEND` = `avspeech` | `say` | `tone` | `auto`, default `avspeech`, optional `tts_voice` / `DXCA_TTS_VOICE`, and `coremidi_virtual_ports` / `DXCA_COREMIDI_VIRTUAL_PORTS` = `0` | `1`, default `1`) MUST resolve cold into `DxcaRuntimeConfig` and `ResolvedConfig` using standard precedence (`R-CFG-1.1`).
 
-**R-CFG-2.6** Future spatial, voice-processing, dialogue-clarity, and external TTS IPC knobs (`tts_backend = ipc`, `tts_ipc_socket` / `DXCA_TTS_IPC_SOCKET`, `tts_gain_db` / `DXCA_TTS_GAIN_DB` clamped `-48.0..12.0`, `head_tracking` / `DXCA_HEAD_TRACKING` = `0|1|auto`, `hrtf_profile` / `DXCA_HRTF_PROFILE` = `fast|kemar|sofa`, `hrtf_sofa_path` / `DXCA_HRTF_SOFA_PATH`, `capture_voice_processing` / `DXCA_CAPTURE_VOICE_PROCESSING` = `0|1`, and `dialogue_boost_db` / `DXCA_DIALOGUE_BOOST_DB` clamped `0.0..12.0`) MUST follow cold snapshot parsing and precedence rules (`R-CFG-1.1`, `R-CFG-2.1`).
+**R-CFG-2.6** Spatial, voice-processing, pre-mix bus, and external IPC knobs (`tts_backend = ipc`, `tts_ipc_socket` / `DXCA_TTS_IPC_SOCKET`, `tts_gain_db` / `DXCA_TTS_GAIN_DB` clamped `-48.0..12.0`, `head_tracking` / `DXCA_HEAD_TRACKING` = `0|1|auto|ipc`, `head_tracking_socket` / `DXCA_HEAD_TRACKING_SOCKET`, `hrtf_profile` / `DXCA_HRTF_PROFILE` = `fast|kemar|sofa`, `hrtf_sofa_path` / `DXCA_HRTF_SOFA_PATH`, and `capture_voice_processing` / `DXCA_CAPTURE_VOICE_PROCESSING` = `0|1`) MUST follow cold snapshot parsing and precedence rules (`R-CFG-1.1`, `R-CFG-2.1`).
 
 ## 3. Diagnostic Knobs
 

@@ -94,14 +94,15 @@ int main(int argc, char** argv) {
     in.periodFrames = 256u;
     in.activeVoices = 7u;
     in.maxVoices = 128u;
-    in.flags = DXCA_STATUS_FLAG_HRTF_ACTIVE | DXCA_STATUS_FLAG_BLUETOOTH | DXCA_STATUS_FLAG_NIGHT_MODE;
-    in.masterGainCentiDb = -600;
+    in.flags =
+        DXCA_STATUS_FLAG_HRTF_ACTIVE | DXCA_STATUS_FLAG_BLUETOOTH | DXCA_STATUS_FLAG_HEAD_TRACKING;
+    in.headTrackingMode = 3u;
     std::snprintf(in.processName, sizeof(in.processName), "reaper.exe");
     dxcaLiveStatusWrite(&shm, in);
 
     DxcaLiveStatusSnapshot out{};
     if (!check(dxcaLiveStatusRead(&shm, &out), "seqlock read must succeed") ||
-        !check(out.pid == 4242u && out.activeVoices == 7u && out.masterGainCentiDb == -600,
+        !check(out.pid == 4242u && out.activeVoices == 7u && out.headTrackingMode == 3u,
                "seqlock read fields must match written snapshot")) {
       return 1;
     }
@@ -123,7 +124,7 @@ int main(int argc, char** argv) {
     live.maxVoices = 128u;
     live.flags = DXCA_STATUS_FLAG_HRTF_ACTIVE | DXCA_STATUS_FLAG_HEADPHONE |
                  DXCA_STATUS_FLAG_BT_POP_GUARD;
-    live.masterGainCentiDb = -350;
+    live.headTrackingMode = 2u;
     live.completedRenderEpoch = 88u;
     std::snprintf(live.processName, sizeof(live.processName), "dxca_game");
 

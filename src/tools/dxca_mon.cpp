@@ -102,20 +102,21 @@ void printJson(const std::vector<DxcaLiveStatusSnapshot>& snaps) {
     printJsonString(s.processName);
     std::printf(
         ",\"sampleRate\":%u,\"periodFrames\":%u,\"activeVoices\":%u,\"maxVoices\":%u,"
-        "\"hrtfActive\":%s,\"headphone\":%s,\"bluetooth\":%s,\"nightMode\":%s,"
-        "\"focusMuted\":%s,\"fallbackClock\":%s,\"captureActive\":%s,\"btPopGuard\":%s,"
-        "\"masterGainDb\":%.2f,\"focusGain\":%.3f,\"rtUnderruns\":%llu,\"renderBlockNsMax\":%llu,"
+        "\"hrtfActive\":%s,\"headphone\":%s,\"bluetooth\":%s,\"headTracking\":%s,"
+        "\"headTrackingMode\":%u,\"focusMuted\":%s,\"fallbackClock\":%s,"
+        "\"captureActive\":%s,\"btPopGuard\":%s,"
+        "\"focusGain\":%.3f,\"rtUnderruns\":%llu,\"renderBlockNsMax\":%llu,"
         "\"completedEpoch\":%llu,\"reconfigures\":%llu,\"droppedPackets\":%llu}%s\n",
         s.sampleRate, s.periodFrames, s.activeVoices, s.maxVoices,
         (s.flags & DXCA_STATUS_FLAG_HRTF_ACTIVE) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_HEADPHONE) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_BLUETOOTH) ? "true" : "false",
-        (s.flags & DXCA_STATUS_FLAG_NIGHT_MODE) ? "true" : "false",
+        (s.flags & DXCA_STATUS_FLAG_HEAD_TRACKING) ? "true" : "false",
+        s.headTrackingMode,
         (s.flags & DXCA_STATUS_FLAG_FOCUS_MUTED) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_FALLBACK_CLK) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_CAPTURE_ACTIVE) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_BT_POP_GUARD) ? "true" : "false",
-        static_cast<double>(s.masterGainCentiDb) * 0.01,
         1.0 - static_cast<double>(std::min<uint32_t>(s.focusAttenMilli, 1000u)) * 0.001,
         static_cast<unsigned long long>(s.rtUnderruns),
         static_cast<unsigned long long>(s.renderBlockNsMax),
@@ -130,7 +131,7 @@ void printTable(const std::filesystem::path& dir,
                 const std::vector<DxcaLiveStatusSnapshot>& snaps) {
   std::printf("dxca-mon  dir=%s  active=%zu\n", dir.c_str(), snaps.size());
   std::puts(
-      "PID      PROCESS          RATE    BUF   VOICES    DEV    HRTF NIGHT MUTE GAIN    "
+      "PID      PROCESS          RATE    BUF   VOICES    DEV    HRTF HTRK  MUTE "
       "URUN MAX_US   EPOCH");
   if (snaps.empty()) {
     std::puts("(no active dxca audio sessions)");
@@ -143,13 +144,14 @@ void printTable(const std::filesystem::path& dir,
     const char* hrtfTag = (s.flags & DXCA_STATUS_FLAG_HRTF_ACTIVE)
                               ? "on"
                               : (s.hrtfConfigMode == 2u ? "auto" : "off");
-    const char* nightTag = (s.flags & DXCA_STATUS_FLAG_NIGHT_MODE) ? "on" : "off";
+    const char* htrkTag = (s.flags & DXCA_STATUS_FLAG_HEAD_TRACKING)
+                              ? (s.headTrackingMode == 3u ? "ipc" : "on")
+                              : "off";
     const char* muteTag = (s.flags & DXCA_STATUS_FLAG_FOCUS_MUTED) ? "bg" : "fg";
     const double maxUs = static_cast<double>(s.renderBlockNsMax) / 1000.0;
-    std::printf("%-8u %-16.16s %-7u %-5u %3u/%-5u %-6s %-4s %-5s %-4s %+6.1f  %-4llu %-8.1f %llu\n",
+    std::printf("%-8u %-16.16s %-7u %-5u %3u/%-5u %-6s %-4s %-5s %-4s %-4llu %-8.1f %llu\n",
                 s.pid, s.processName[0] ? s.processName : "dxca", s.sampleRate, s.periodFrames,
-                s.activeVoices, s.maxVoices, devTag, hrtfTag, nightTag, muteTag,
-                static_cast<double>(s.masterGainCentiDb) * 0.01,
+                s.activeVoices, s.maxVoices, devTag, hrtfTag, htrkTag, muteTag,
                 static_cast<unsigned long long>(s.rtUnderruns), maxUs,
                 static_cast<unsigned long long>(s.completedRenderEpoch));
   }

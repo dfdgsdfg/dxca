@@ -24,6 +24,7 @@ struct ResolvedConfig {
   char ttsVoice[128] = {};
   char ttsIpcSocket[256] = {};
   char hrtfSofaPath[256] = {};
+  char headTrackingSocket[256] = {};
   char logPath[256] = {};
   char tapWavPath[256] = {};
   char tracePath[256] = {};
@@ -228,10 +229,6 @@ inline void applyKeyValue(
     copyStrBounded(out.tapWavPath, sizeof(out.tapWavPath), val);
   } else if (key == "trace_path" || key == "dxca_trace_path") {
     copyStrBounded(out.tracePath, sizeof(out.tracePath), val);
-  } else if (key == "night_mode" || key == "dxca_night_mode") {
-    out.pod.nightModeEnabled = parseBool(out.pod.nightModeEnabled);
-  } else if (key == "master_gain_db" || key == "dxca_master_gain_db") {
-    out.pod.masterGainCentiDb = parseScaledI32Clamped(out.pod.masterGainCentiDb, 100.0, -4800, 1200);
   } else if (key == "mute_on_focus_lost" || key == "dxca_mute_on_focus_lost") {
     out.pod.muteOnFocusLost = parseBool(out.pod.muteOnFocusLost);
   } else if (key == "bg_volume" || key == "dxca_bg_volume") {
@@ -270,9 +267,13 @@ inline void applyKeyValue(
       out.pod.headTrackingMode = 1u;
     } else if (low == "auto") {
       out.pod.headTrackingMode = 2u;
+    } else if (low == "ipc") {
+      out.pod.headTrackingMode = 3u;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid head_tracking '" + val + "'");
     }
+  } else if (key == "head_tracking_socket" || key == "dxca_head_tracking_socket") {
+    copyStrBounded(out.headTrackingSocket, sizeof(out.headTrackingSocket), val);
   } else if (key == "hrtf_profile" || key == "dxca_hrtf_profile") {
     if (low == "fast") {
       out.pod.hrtfProfile = DXCA_HRTF_PROFILE_FAST;
@@ -287,9 +288,6 @@ inline void applyKeyValue(
     copyStrBounded(out.hrtfSofaPath, sizeof(out.hrtfSofaPath), val);
   } else if (key == "capture_voice_processing" || key == "dxca_capture_voice_processing") {
     out.pod.captureVoiceProcessing = parseBool(out.pod.captureVoiceProcessing);
-  } else if (key == "dialogue_boost_db" || key == "dxca_dialogue_boost_db") {
-    out.pod.dialogueBoostCentiDb =
-        parseScaledI32Clamped(out.pod.dialogueBoostCentiDb, 100.0, 0, 1200);
   } else if (key == "coremidi_virtual_ports" || key == "dxca_coremidi_virtual_ports") {
     out.pod.coreMidiVirtualPorts = parseBool(out.pod.coreMidiVirtualPorts);
   }
@@ -376,8 +374,6 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.logLevel = 1u;  // err
   out.pod.metricsEnabled = 0u;
   out.pod.asyncSubmitEnabled = 1u;
-  out.pod.nightModeEnabled = 0u;
-  out.pod.masterGainCentiDb = 0;
   out.pod.muteOnFocusLost = 1u;
   out.pod.bgVolumeMilli = 0u;
   out.pod.midiGainCentiDb = 0;
@@ -389,9 +385,9 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.headTrackingMode = 0u;
   out.pod.hrtfProfile = DXCA_HRTF_PROFILE_FAST;
   out.pod.captureVoiceProcessing = 0u;
-  out.pod.dialogueBoostCentiDb = 0;
-  out.pod.reserved1 = 0u;
   copyStrBounded(out.ttsIpcSocket, sizeof(out.ttsIpcSocket), "/tmp/dxca-tts.sock");
+  copyStrBounded(out.headTrackingSocket, sizeof(out.headTrackingSocket),
+                 "/tmp/dxca-headtrack.sock");
 
   std::string chosenFile;
   if (const char* explicitCfg = env.get("DXCA_CONFIG")) {
@@ -456,8 +452,6 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_ASYNC_SUBMIT",
       "DXCA_TAP_WAV_PATH",
       "DXCA_TRACE_PATH",
-      "DXCA_NIGHT_MODE",
-      "DXCA_MASTER_GAIN_DB",
       "DXCA_MUTE_ON_FOCUS_LOST",
       "DXCA_BG_VOLUME",
       "DXCA_MIDI_GAIN_DB",
@@ -468,10 +462,10 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_TTS_IPC_SOCKET",
       "DXCA_TTS_GAIN_DB",
       "DXCA_HEAD_TRACKING",
+      "DXCA_HEAD_TRACKING_SOCKET",
       "DXCA_HRTF_PROFILE",
       "DXCA_HRTF_SOFA_PATH",
       "DXCA_CAPTURE_VOICE_PROCESSING",
-      "DXCA_DIALOGUE_BOOST_DB",
       "DXCA_COREMIDI_VIRTUAL_PORTS",
   };
   for (const char* name : kEnvVars) {

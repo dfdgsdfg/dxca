@@ -1027,19 +1027,16 @@ int main() {
     }
   }
 
-  // 11. QoL output stage: Night Mode DRC, Master Gain dB, Focus Ramp, and De-Click Fade-In.
+  // 11. Output stage: Focus Ramp and De-Click Fade-In.
   {
     auto mixer = std::make_unique<dxca::dsp::MixerRt>();
     mixer->reset();
     std::vector<DxcaSharedCursorSlot> cursors(4);
-    const std::vector<float> quietTone = dxca::test::generateSine(2048u, 440.0, kSampleRate, 0.08f);
     const std::vector<float> loudTone = dxca::test::generateSine(2048u, 440.0, kSampleRate, 0.85f);
 
-    auto measureToneRms = [&](const std::vector<float>& tone, bool nightMode, float masterDb,
-                              float focusGain, uint32_t declickFrames) -> std::pair<double, double> {
+    auto measureToneRms = [&](const std::vector<float>& tone, float focusGain,
+                              uint32_t declickFrames) -> std::pair<double, double> {
       mixer->reset();
-      mixer->setNightMode(nightMode);
-      mixer->setMasterGainDb(masterDb);
       mixer->setFocusGain(focusGain);
       if (declickFrames > 0u) {
         mixer->triggerDeclickFadeIn(declickFrames);
@@ -1089,33 +1086,13 @@ int main() {
       return {std::sqrt(sqHead / 64.0), std::sqrt(sqTail / 512.0)};
     };
 
-    const auto [qHeadOff, qTailOff] = measureToneRms(quietTone, false, 0.0f, 1.0f, 0u);
-    const auto [qHeadOn, qTailOn] = measureToneRms(quietTone, true, 0.0f, 1.0f, 0u);
-    const auto [lHeadOff, lTailOff] = measureToneRms(loudTone, false, 0.0f, 1.0f, 0u);
-    const auto [lHeadOn, lTailOn] = measureToneRms(loudTone, true, 0.0f, 1.0f, 0u);
-    (void)qHeadOff;
-    (void)qHeadOn;
-    (void)lHeadOff;
-    (void)lHeadOn;
-    if (!check(qTailOn > qTailOff * 1.25 && lTailOn < lTailOff * 0.90,
-               "Night Mode DRC must boost quiet signals and attenuate loud peaks")) {
-      return 1;
-    }
-
-    const auto [mHead, mTail] = measureToneRms(loudTone, false, -6.0f, 1.0f, 0u);
-    (void)mHead;
-    if (!check(mTail > 0.1 && mTail < lTailOff * 0.65,
-               "Master gain -6 dB must attenuate output cleanly")) {
-      return 1;
-    }
-
-    const auto [dHead, dTail] = measureToneRms(loudTone, false, 0.0f, 1.0f, 480u);
+    const auto [dHead, dTail] = measureToneRms(loudTone, 1.0f, 480u);
     if (!check(dHead < dTail * 0.25 && dTail > 0.3,
                "De-click fade-in must start near silence and ramp to unity")) {
       return 1;
     }
 
-    const auto [fHead, fTail] = measureToneRms(loudTone, false, 0.0f, 0.0f, 0u);
+    const auto [fHead, fTail] = measureToneRms(loudTone, 0.0f, 0u);
     std::vector<float> outPost20Ms(512u * 2u, 0.0f);
     mixer->renderBlock(outPost20Ms.data(), 512u, kSampleRate, cursors.data(),
                        static_cast<uint32_t>(cursors.size()));
@@ -1130,7 +1107,7 @@ int main() {
     }
   }
 
-  // R-BACK-3.6, R-BACK-3.7, R-BACK-3.8: Head tracking, KEMAR HRIR, and DialogueBoost.
+  // R-BACK-3.6, R-BACK-3.7: Head tracking and KEMAR HRIR.
   {
     std::vector<float> activeTone;
     auto setupVoiceTone = [&](double freqHz, float x, float y, float z) {
@@ -1242,49 +1219,6 @@ int main() {
       const auto [lL, lR] = measureLRRms();
       if (!check((hL + hR) > (lL + lR) * 1.08,
                  "KEMAR HRIR must distinguish +40 deg vs -40 deg elevation at 8.5 kHz")) {
-        return 1;
-      }
-    }
-
-    // R-BACK-3.8: DialogueBoost 2 kHz peaking EQ & 0.0 dB unity bypass.
-    {
-      setupVoiceTone(2000.0, 0.0f, 0.0f, -1.0f);
-      mixer->setDialogueBoostDb(0.0f);
-      std::vector<float> outUnityA(1024u * 2u, 0.0f);
-      mixer->renderBlock(outUnityA.data(), 1024u, kSampleRate, cursors.data(),
-                         static_cast<uint32_t>(cursors.size()));
-
-      setupVoiceTone(2000.0, 0.0f, 0.0f, -1.0f);
-      std::vector<float> outUnityB(1024u * 2u, 0.0f);
-      mixer->renderBlock(outUnityB.data(), 1024u, kSampleRate, cursors.data(),
-                         static_cast<uint32_t>(cursors.size()));
-      float maxDiff = 0.0f;
-      for (size_t i = 0u; i < outUnityA.size(); ++i) {
-        maxDiff = std::max(maxDiff, std::fabs(outUnityA[i] - outUnityB[i]));
-      }
-      if (!check(maxDiff < 1.0e-6f, "DialogueBoost 0 dB must match exact unity bypass")) {
-        return 1;
-      }
-
-      const auto [base2kL, base2kR] = measureLRRms();
-      mixer->setDialogueBoostDb(6.0f);
-      const auto [boost2kL, boost2kR] = measureLRRms();
-      (void)base2kR;
-      (void)boost2kR;
-      if (!check(boost2kL > base2kL * 1.5,
-                 "DialogueBoost +6 dB must significantly boost 2 kHz dialogue band")) {
-        return 1;
-      }
-
-      setupVoiceTone(100.0, 0.0f, 0.0f, -1.0f);
-      mixer->setDialogueBoostDb(0.0f);
-      const auto [base100L, base100R] = measureLRRms();
-      mixer->setDialogueBoostDb(6.0f);
-      const auto [boost100L, boost100R] = measureLRRms();
-      (void)base100R;
-      (void)boost100R;
-      if (!check(boost100L < base100L * 1.15,
-                 "DialogueBoost +6 dB must leave 100 Hz bass nearly unchanged")) {
         return 1;
       }
     }

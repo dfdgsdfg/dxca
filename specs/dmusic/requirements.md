@@ -25,4 +25,4 @@ Defines contracts for clean-room LGPL-2.1-or-later **DirectMusic** COM frontends
 
 **R-DMUS-3.1** MIDI note/controller/program/tempo tracks and loaded `.dls` instrument collections MUST route to isolated macOS `DLSSynth` (`DXCA_OP_MIDI_COMMAND` + custom bank load) rather than running software wavetable synthesis inside 32-bit x86 emulation.
 
-**R-DMUS-3.2** Wave tracks and `IDirectMusicAudioPath8` (`GetObjectInPath` resolving `IID_IDirectSoundBuffer` / `IDirectSoundBuffer8` volume, pan, and 3D buffers) MUST lower onto `SharedPcmPool` and `MixerRt` voices (`specs/backend/`), keeping DirectMusic playback synchronized with `dxca` master gain, focus mute, and `dxca-mon` telemetry.
+**R-DMUS-3.2** Wave tracks and `IDirectMusicAudioPath8` (`GetObjectInPath` resolving `IID_IDirectSoundBuffer` / `IDirectSoundBuffer8` volume, pan, and 3D buffers) MUST lower onto `SharedPcmPool` and `MixerRt` voices (`specs/backend/`), keeping DirectMusic playback synchronized with `dxca` focus mute and `dxca-mon` telemetry.

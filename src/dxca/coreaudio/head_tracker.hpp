@@ -16,12 +16,13 @@ class HeadTracker {
   HeadTracker(const HeadTracker&) = delete;
   HeadTracker& operator=(const HeadTracker&) = delete;
 
-  bool start(uint32_t mode, bool isHeadphoneRoute);
-  void updateRoute(bool isHeadphoneRoute);
+  bool start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSocketPath = nullptr);
+  void updateRoute(bool isHeadphoneRoute, const char* ipcSocketPath = nullptr);
   void stop();
   void recenter();
 
   bool active() const noexcept { return active_.load(std::memory_order_acquire); }
+  bool ipcActive() const noexcept { return ipcActive_.load(std::memory_order_acquire); }
   bool available() const noexcept;
 
   // Reads current relative orientation quaternion (w, x, y, z) lock-free.
@@ -37,6 +38,7 @@ class HeadTracker {
   Impl* impl_ = nullptr;
   uint32_t mode_ = 0u;
   std::atomic<bool> active_{false};
+  std::atomic<bool> ipcActive_{false};
   std::atomic<uint32_t> seq_{0u};
   std::array<std::atomic<float>, 4> quat_{};  // w, x, y, z
 };

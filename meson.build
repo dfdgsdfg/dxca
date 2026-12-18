@@ -264,6 +264,14 @@ if host_machine.system() == 'darwin'
       suite: ['scripts', 'sapi', 'audits'],
     )
     test(
+      'dxca-headtrack-bridge-spec',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_dxca_headtrack_bridge.py'),
+      ],
+      suite: ['scripts', 'audits'],
+    )
+    test(
       'dxca-install-name-audit-arm64',
       python3,
       args: [

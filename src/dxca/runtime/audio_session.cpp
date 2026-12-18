@@ -117,9 +117,6 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   mixer_->reset();
   mixer_->setHrtfMode(desc.config.hrtfMode == 1u ? 1u : 0u);
   mixer_->setHrtfProfile(desc.config.hrtfProfile);
-  mixer_->setNightMode(desc.config.nightModeEnabled != 0u);
-  mixer_->setDialogueBoostDb(static_cast<float>(desc.config.dialogueBoostCentiDb) * 0.01f);
-  mixer_->setMasterGainDb(static_cast<float>(desc.config.masterGainCentiDb) * 0.01f);
   if (desc.config.hrtfProfile == DXCA_HRTF_PROFILE_SOFA && desc.hrtfSofaPathUtf8[0] != '\0') {
     (void)reloadHrirTableFromPath(desc.hrtfSofaPathUtf8);
   }
@@ -361,7 +358,8 @@ void AudioSession::controlThreadLoop() {
       mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
     }
     if (desc_.config.headTrackingMode != 0u) {
-      (void)headTracker_.start(desc_.config.headTrackingMode, isHeadphone);
+      (void)headTracker_.start(desc_.config.headTrackingMode, isHeadphone,
+                               desc_.headTrackingSocketUtf8);
     }
     if (desc_.config.btPopGuardEnabled != 0u) {
       mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
@@ -386,7 +384,7 @@ void AudioSession::controlThreadLoop() {
         mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
       }
       if (desc_.config.headTrackingMode != 0u) {
-        headTracker_.updateRoute(isHeadphone);
+        headTracker_.updateRoute(isHeadphone, desc_.headTrackingSocketUtf8);
       }
       if (desc_.config.btPopGuardEnabled != 0u) {
         mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
@@ -1262,14 +1260,14 @@ void AudioSession::publishLiveStatus(bool force) noexcept {
   if (mixer_ && mixer_->hrtfMode() != 0u) flags |= DXCA_STATUS_FLAG_HRTF_ACTIVE;
   if (auhal_.isHeadphoneOutput()) flags |= DXCA_STATUS_FLAG_HEADPHONE;
   if (auhal_.isBluetoothOutput()) flags |= DXCA_STATUS_FLAG_BLUETOOTH;
-  if (mixer_ && mixer_->nightMode()) flags |= DXCA_STATUS_FLAG_NIGHT_MODE;
+  if (headTracker_.active()) flags |= DXCA_STATUS_FLAG_HEAD_TRACKING;
   if (atten > 0u) flags |= DXCA_STATUS_FLAG_FOCUS_MUTED;
   if (auhal_.usingFallbackClock()) flags |= DXCA_STATUS_FLAG_FALLBACK_CLK;
   if (capture_.active() || loopbackActive_) flags |= DXCA_STATUS_FLAG_CAPTURE_ACTIVE;
   if (desc_.config.btPopGuardEnabled != 0u) flags |= DXCA_STATUS_FLAG_BT_POP_GUARD;
 
   snap.flags = flags;
-  snap.masterGainCentiDb = desc_.config.masterGainCentiDb;
+  snap.headTrackingMode = desc_.config.headTrackingMode;
   snap.focusAttenMilli = atten;
   snap.hrtfConfigMode = desc_.config.hrtfMode;
   snap.completedRenderEpoch = completedRenderEpoch();

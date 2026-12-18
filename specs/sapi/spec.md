@@ -37,7 +37,7 @@ flowchart LR
 
 #### Approach: Render Speech to PCM on Non-RT Worker -> `MixerRt` vs. Direct macOS Speaker Playback
 
-- **Pros:** Keeps speech audio synchronized with `dxca`'s single `AUHAL` stream, respects Night Mode DRC, focus mute, WAV tap (`DXCA_TAP_WAV_PATH`), and `ISpStreamFormat` stream capture, and keeps Objective-C/Speech calls completely out of the IOProc.
+- **Pros:** Keeps speech audio synchronized with `dxca`'s single `AUHAL` stream, respects `tts_gain_db` bus scaling, focus mute, WAV tap (`DXCA_TAP_WAV_PATH`), and `ISpStreamFormat` stream capture, and keeps Objective-C/Speech calls completely out of the IOProc.
 - **Cons:** Adds slight buffering latency (~10–20 ms chunk granularity) while rendering the initial phrase frames.
 - **Why this won:** Screen-reader and game narration audio shares `dxca`'s focus/gain rules and enables deterministic CI verification via `DXCA_TTS_BACKEND=tone` without requiring GUI speech daemons.
 

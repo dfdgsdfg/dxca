@@ -22,7 +22,7 @@ game.exe / daw.exe
 Design points, stated plainly:
 
 - **Hard-RT CoreAudio `AUHAL` offload.** Moves mixing, cubic/sinc resampling,
-  distance attenuation, headphone HRTF, Night Mode DRC, and 13 EFX/EAX effects
+  distance attenuation, headphone HRTF / KEMAR HRIR, and 13 EFX/EAX effects
   into `winedxca.so`. The `AUHAL` IOProc performs zero heap allocations, locks,
   Objective-C calls, or syscalls.
 - **Lock-free shared-memory planes.** `SharedControlRing` streams POD audio
@@ -150,7 +150,8 @@ profiles (`[app:<exe>]`), and `DXCA_*` environment variables, or copy the
 commented template from [packaging/dxca.conf](packaging/dxca.conf):
 
 - [MIDI, SoundFonts & Roland MT-32](docs/midi-and-mt32.md) — `DLSSynth`, `.sf2`/`.dls` auto-discovery, `CoreMIDI` Out/In, Munt/hardware MT-32, DirectMusic
-- [SAPI 5 Text-to-Speech Guide](docs/sapi-tts.md) — `--include-sapi`, `avspeech` vs. `/usr/bin/say`, macOS voice selection, `dxca.conf`
+- [Spatial Head Tracking & `DHTR` IPC](docs/head-tracking.md) — built-in AirPods/Beats `CoreMotion` tracking, external `AF_UNIX` `DHTR` v1 OpenTrack bridge
+- [SAPI 5 Text-to-Speech Guide](docs/sapi-tts.md) — `--include-sapi`, `avspeech` vs. `/usr/bin/say`, external `DTTS` IPC/LLM bridge, macOS voice selection, `dxca.conf`
 - [Low-Latency ASIO & DAW Guide](docs/asio-and-daw.md) — `regsvr32`, control panel, DAW `dxca.conf` profile, `dxca-mon`
 - [Troubleshooting](docs/troubleshooting.md) — DLL overrides, quarantine, Bluetooth/HRTF, focus mute, capture permissions, WAV/trace diagnostics
 

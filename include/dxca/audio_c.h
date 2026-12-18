@@ -34,6 +34,7 @@ typedef struct DxcaSessionCreateDesc {
   uint32_t captureRingBytes;
   char tapWavPathUtf8[256];
   char hrtfSofaPathUtf8[256];
+  char headTrackingSocketUtf8[256];
 } DxcaSessionCreateDesc;
 
 typedef struct DxcaSlabAllocDesc {

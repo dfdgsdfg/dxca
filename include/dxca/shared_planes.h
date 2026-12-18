@@ -358,8 +358,6 @@ typedef struct DxcaRuntimeConfig {
   uint32_t logLevel;
   uint32_t metricsEnabled;
   uint32_t asyncSubmitEnabled;
-  uint32_t nightModeEnabled;
-  int32_t masterGainCentiDb;
   uint32_t muteOnFocusLost;
   uint32_t bgVolumeMilli;
   int32_t midiGainCentiDb;
@@ -371,8 +369,6 @@ typedef struct DxcaRuntimeConfig {
   uint32_t headTrackingMode;
   uint32_t hrtfProfile;
   uint32_t captureVoiceProcessing;
-  int32_t dialogueBoostCentiDb;
-  uint32_t reserved1;
 } DxcaRuntimeConfig;
 
 #ifdef __cplusplus
