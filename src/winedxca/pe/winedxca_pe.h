@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dxca/audio_c.h"
 #include "dxca/metrics.h"
 #include "dxca/shared_planes.h"
 
@@ -48,6 +49,8 @@ int32_t winedxca_midi_command(uint32_t action,
                               uint32_t dataBytes,
                               uint32_t* outValue);
 int32_t winedxca_set_thread_qos(uint32_t qosClass, int32_t relativePriority, uint32_t periodUs);
+int32_t winedxca_tts_command(DxcaTtsCommandDesc* inOutCmd);
+int32_t winedxca_get_tts_voice(char* outUtf8, uint32_t cap);
 
 #ifdef __cplusplus
 }

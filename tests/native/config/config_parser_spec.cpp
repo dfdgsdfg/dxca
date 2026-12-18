@@ -32,7 +32,7 @@ bool require(bool cond, const char* msg) {
   return true;
 }
 
-static_assert(sizeof(DxcaRuntimeConfig) == 80u, "DxcaRuntimeConfig POD size check");
+static_assert(sizeof(DxcaRuntimeConfig) == 88u, "DxcaRuntimeConfig POD size check");
 static_assert((sizeof(DxcaRuntimeConfig) % 8u) == 0u, "DxcaRuntimeConfig 8-byte aligned");
 
 bool testPrecedenceDiscoveryAndClamping() {
@@ -157,6 +157,46 @@ bool testPrecedenceDiscoveryAndClamping() {
   }
   if (!require(qolCfg.pod.masterGainCentiDb == 1200 && qolCfg.pod.midiGainCentiDb == -4800,
                "QoL gain knobs clamp cleanly to [-48, +12] dB")) {
+    return false;
+  }
+  if (!require(qolCfg.pod.ttsBackend == DXCA_TTS_BACKEND_AVSPEECH && qolCfg.ttsVoice[0] == '\0',
+               "default ttsBackend is avspeech (a) and ttsVoice is empty")) {
+    return false;
+  }
+
+  // Test SAPI TTS backend + voice selection via dxca.conf and env override.
+  {
+    const fs::path ttsConf = tempRoot / "app" / "dxca.conf";
+    std::ofstream tfs(ttsConf);
+    tfs << "[default]\n"
+        << "tts_backend = say\n"
+        << "tts_voice = \"Yuna\"\n";
+  }
+  MapEnvLookup ttsEnv;
+  ResolvedConfig ttsConfCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
+  if (!require(ttsConfCfg.pod.ttsBackend == DXCA_TTS_BACKEND_SAY &&
+                   std::string(ttsConfCfg.ttsVoice) == "Yuna",
+               "tts_backend=say and tts_voice=Yuna parsed from dxca.conf")) {
+    return false;
+  }
+  ttsEnv.vars["DXCA_TTS_BACKEND"] = "tone";
+  ttsEnv.vars["DXCA_TTS_VOICE"] = "Samantha";
+  ResolvedConfig ttsEnvCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
+  if (!require(ttsEnvCfg.pod.ttsBackend == DXCA_TTS_BACKEND_TONE &&
+                   std::string(ttsEnvCfg.ttsVoice) == "Samantha",
+               "DXCA_TTS_BACKEND and DXCA_TTS_VOICE env override dxca.conf")) {
+    return false;
+  }
+  ttsEnv.vars["DXCA_TTS_BACKEND"] = "avspeech";
+  ResolvedConfig ttsAvCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
+  if (!require(ttsAvCfg.pod.ttsBackend == DXCA_TTS_BACKEND_AVSPEECH,
+               "DXCA_TTS_BACKEND=avspeech maps to DXCA_TTS_BACKEND_AVSPEECH")) {
+    return false;
+  }
+  ttsEnv.vars["DXCA_TTS_BACKEND"] = "auto";
+  ResolvedConfig ttsAutoCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
+  if (!require(ttsAutoCfg.pod.ttsBackend == DXCA_TTS_BACKEND_AUTO,
+               "DXCA_TTS_BACKEND=auto maps to DXCA_TTS_BACKEND_AUTO")) {
     return false;
   }
 

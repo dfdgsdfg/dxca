@@ -17,6 +17,8 @@ ALLOWED_PREFIXES = (
     "/System/Library/Frameworks/AudioToolbox.framework/",
     "/System/Library/Frameworks/CoreFoundation.framework/",
     "/System/Library/Frameworks/CoreMIDI.framework/",
+    "/System/Library/Frameworks/AVFAudio.framework/",
+    "/System/Library/Frameworks/Foundation.framework/",
 )
 OTOOL_DEP_RE = re.compile(r"^\s+(.+?)\s+\(compatibility version ")
 

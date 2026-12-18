@@ -109,6 +109,13 @@ DXCA_LOG_LEVEL=info DXCA_LOG_PATH=/tmp/dxca.log \
 | `soundfont_auto` / `DXCA_SOUNDFONT_AUTO` | `0` / `1` | `1` | Auto-discovers `.sf2` / `.dls` banks in `~/Library/Audio/Sounds/Banks` then `/Library/Audio/Sounds/Banks` when no explicit path is set. |
 | `soundfont_path` / `DXCA_SOUNDFONT_PATH` | file path | auto / built-in DLS | Explicit `.sf2` or `.dls` soundbank path (overrides `soundfont_auto`). |
 
+## SAPI 5 Text-to-Speech (`sapi.dll`)
+
+| Key / Variable | Values / Format | Default | Purpose |
+| --- | --- | --- | --- |
+| `tts_backend` / `DXCA_TTS_BACKEND` | `avspeech` / `say` / `tone` / `auto` | `avspeech` | Speech synthesis engine (`avspeech` = `AVFAudio` `AVSpeechSynthesizer` with automatic headless fallback; `say` = `/usr/bin/say` subprocess; `tone` = deterministic offline PCM synth). |
+| `tts_voice` / `DXCA_TTS_VOICE` | voice name or ID | system English default | Preferred macOS voice name, ID, or language (e.g. `Samantha`, `Yuna`). |
+
 ## ASIO & Live Monitoring (Environment Only)
 
 These runtime controls apply before `dxca.conf` or outside the mixer config
@@ -132,6 +139,7 @@ parser:
 
 See [`packaging/dxca.conf`](../packaging/dxca.conf) for a copy-paste template,
 [`midi-and-mt32.md`](midi-and-mt32.md) for `CoreMIDI` / MT-32 / DirectMusic setup,
+[`sapi-tts.md`](sapi-tts.md) for SAPI 5 TTS backend and macOS voice selection,
 [`asio-and-daw.md`](asio-and-daw.md) for low-latency DAW profiles,
 [`troubleshooting.md`](troubleshooting.md) for diagnostics,
 [`README.md`](../README.md) for installation and verification, and

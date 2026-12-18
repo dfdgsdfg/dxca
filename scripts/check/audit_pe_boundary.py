@@ -16,6 +16,7 @@ PE_SCAN_DIRS = (
     REPO_ROOT / "src" / "dsound",
     REPO_ROOT / "src" / "wasapi",
     REPO_ROOT / "src" / "xaudio2",
+    REPO_ROOT / "src" / "sapi",
     REPO_ROOT / "src" / "winedxca" / "pe",
 )
 SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cpp", ".mm"}

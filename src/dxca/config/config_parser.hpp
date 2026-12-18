@@ -21,6 +21,7 @@ namespace dxca::config {
 struct ResolvedConfig {
   DxcaRuntimeConfig pod{};
   char soundFontPath[256] = {};
+  char ttsVoice[128] = {};
   char logPath[256] = {};
   char tapWavPath[256] = {};
   char tracePath[256] = {};
@@ -240,6 +241,20 @@ inline void applyKeyValue(
     out.pod.soundFontAutoEnabled = parseBool(out.pod.soundFontAutoEnabled);
   } else if (key == "bt_pop_guard" || key == "dxca_bt_pop_guard") {
     out.pod.btPopGuardEnabled = parseBool(out.pod.btPopGuardEnabled);
+  } else if (key == "tts_backend" || key == "dxca_tts_backend") {
+    if (low == "avspeech" || low == "a" || low == "macos") {
+      out.pod.ttsBackend = DXCA_TTS_BACKEND_AVSPEECH;
+    } else if (low == "say" || low == "b") {
+      out.pod.ttsBackend = DXCA_TTS_BACKEND_SAY;
+    } else if (low == "tone" || low == "offline") {
+      out.pod.ttsBackend = DXCA_TTS_BACKEND_TONE;
+    } else if (low == "auto") {
+      out.pod.ttsBackend = DXCA_TTS_BACKEND_AUTO;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid tts_backend '" + val + "'");
+    }
+  } else if (key == "tts_voice" || key == "dxca_tts_voice") {
+    copyStrBounded(out.ttsVoice, sizeof(out.ttsVoice), val);
   }
 }
 
@@ -331,6 +346,8 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.midiGainCentiDb = 0;
   out.pod.soundFontAutoEnabled = 1u;
   out.pod.btPopGuardEnabled = 1u;
+  out.pod.ttsBackend = DXCA_TTS_BACKEND_AVSPEECH;
+  out.pod.reserved0 = 0u;
 
   std::string chosenFile;
   if (const char* explicitCfg = env.get("DXCA_CONFIG")) {
@@ -402,6 +419,8 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_MIDI_GAIN_DB",
       "DXCA_SOUNDFONT_AUTO",
       "DXCA_BT_POP_GUARD",
+      "DXCA_TTS_BACKEND",
+      "DXCA_TTS_VOICE",
   };
   for (const char* name : kEnvVars) {
     if (const char* raw = env.get(name)) {

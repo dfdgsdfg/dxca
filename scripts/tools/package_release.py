@@ -23,6 +23,7 @@ DLL_REL_PATHS = {
     "dsound.dll": Path("src/dsound/dsound.dll"),
     "dsdmo.dll": Path("src/dsound/dsdmo.dll"),
     "mmdevapi.dll": Path("src/wasapi/mmdevapi.dll"),
+    "sapi.dll": Path("src/sapi/sapi.dll"),
     "xaudio2_0.dll": Path("src/xaudio2/xaudio2_0.dll"),
     "xaudio2_1.dll": Path("src/xaudio2/xaudio2_1.dll"),
     "xaudio2_2.dll": Path("src/xaudio2/xaudio2_2.dll"),

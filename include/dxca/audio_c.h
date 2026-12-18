@@ -128,6 +128,40 @@ typedef struct DxcaThreadQosDesc {
   uint32_t reserved;
 } DxcaThreadQosDesc;
 
+enum DxcaTtsAction {
+  DXCA_TTS_ACT_ENUM_VOICES = 0u,
+  DXCA_TTS_ACT_GET_VOICE_INFO = 1u,
+  DXCA_TTS_ACT_SYNTHESIZE = 2u,
+};
+
+typedef struct DxcaTtsVoiceInfo {
+  char idUtf8[96];
+  char nameUtf8[64];
+  char langUtf8[32];
+  uint32_t gender;
+  uint32_t reserved;
+} DxcaTtsVoiceInfo;
+
+typedef struct DxcaTtsCommandDesc {
+  uint32_t action;
+  uint32_t backend;
+  uint32_t index;
+  int32_t rate;
+  int32_t pitch;
+  uint32_t volume;
+  uint64_t peTextAddr;
+  uint32_t textBytes;
+  uint32_t flags;
+  uint64_t peVoiceAddr;
+  uint32_t voiceBytes;
+  uint32_t outCapacityBytes;
+  uint64_t peOutAddr;
+  uint32_t outBytes;
+  uint32_t outSampleRate;
+  uint32_t outChannels;
+  uint32_t outValue;
+} DxcaTtsCommandDesc;
+
 DxcaResult dxcac_handshake(const DxcaHandshakeInfo* clientInfo, DxcaHandshakeInfo* outServerInfo);
 DxcaResult dxcac_session_create(const DxcaSessionCreateDesc* desc, DxcaSessionHandle* outSession);
 DxcaResult dxcac_session_destroy(DxcaSessionHandle session);
@@ -139,6 +173,7 @@ DxcaResult dxcac_buffer_upload_sync(const DxcaBufferUploadDesc* desc);
 DxcaResult dxcac_session_get_metrics(DxcaSessionMetricsDesc* inOutMetrics);
 DxcaResult dxcac_midi_command(DxcaMidiCommandDesc* inOutCmd);
 DxcaResult dxcac_set_thread_qos(const DxcaThreadQosDesc* desc);
+DxcaResult dxcac_tts_command(DxcaTtsCommandDesc* inOutCmd);
 
 #ifdef __cplusplus
 }

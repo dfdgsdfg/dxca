@@ -43,6 +43,11 @@ def main() -> int:
         action="store_true",
         help="Also stage opt-in XACT Engine DLL overrides (xactengine2_0..3_7)",
     )
+    parser.add_argument(
+        "--include-sapi",
+        action="store_true",
+        help="Also stage opt-in SAPI 5 TTS DLL override (sapi.dll)",
+    )
     parser.add_argument("--unstage", action="store_true")
     args = parser.parse_args()
 
@@ -78,12 +83,15 @@ def main() -> int:
         pe_dir / "dsound.dll",
         pe_dir / "dsdmo.dll",
         pe_dir / "mmdevapi.dll",
+        pe_dir / "sapi.dll",
         *(pe_dir / d for d in xaudio2_dlls),
         *(pe_dir / d for d in dmusic_dlls),
         *(pe_dir / d for d in xact_dlls),
     ]
     syswow64_dir = (args.prefix / "drive_c" / "windows" / "syswow64") if args.prefix else None
     system32_dir = (args.prefix / "drive_c" / "windows" / "system32") if args.prefix else None
+    speech32_dir = (syswow64_dir / "Speech" / "Common") if syswow64_dir else None
+    speech64_dir = (system32_dir / "Speech" / "Common") if system32_dir else None
     for extra_pe in (wine_lib / "x86_64-windows", wine_lib / "aarch64-windows", syswow64_dir, system32_dir):
         if extra_pe is not None and extra_pe.is_dir():
             targets.extend([
@@ -94,10 +102,14 @@ def main() -> int:
                 extra_pe / "dsound.dll",
                 extra_pe / "dsdmo.dll",
                 extra_pe / "mmdevapi.dll",
+                extra_pe / "sapi.dll",
                 *(extra_pe / d for d in xaudio2_dlls),
                 *(extra_pe / d for d in dmusic_dlls),
                 *(extra_pe / d for d in xact_dlls),
             ])
+    for sp_dir in (speech32_dir, speech64_dir):
+        if sp_dir is not None and sp_dir.is_dir():
+            targets.append(sp_dir / "sapi.dll")
 
     if args.unstage:
         removed = 0
@@ -163,6 +175,9 @@ def main() -> int:
             src_xact = args.wow64_pe_build_dir / "src" / "xact" / dll
             if src_xact.is_file():
                 pairs.append((src_xact, pe_dir / dll))
+    sapi_src = args.wow64_pe_build_dir / "src" / "sapi" / "sapi.dll"
+    if args.include_sapi and sapi_src.is_file():
+        pairs.append((sapi_src, pe_dir / "sapi.dll"))
     if syswow64_dir is not None:
         if not syswow64_dir.is_dir():
             print(f"stage_dxca.py: missing prefix syswow64 {syswow64_dir}", file=sys.stderr)
@@ -196,6 +211,10 @@ def main() -> int:
                 src_xact = args.wow64_pe_build_dir / "src" / "xact" / dll
                 if src_xact.is_file():
                     pairs.append((src_xact, syswow64_dir / dll))
+        if args.include_sapi and sapi_src.is_file():
+            pairs.append((sapi_src, syswow64_dir / "sapi.dll"))
+            if speech32_dir is not None and speech32_dir.is_dir():
+                pairs.append((sapi_src, speech32_dir / "sapi.dll"))
 
     def append_pe_set(src_build: Path | None, dst_dir: Path | None) -> None:
         if src_build is None or dst_dir is None or not dst_dir.is_dir():
@@ -232,6 +251,11 @@ def main() -> int:
                 xact = src_build / "src" / "xact" / dll
                 if xact.is_file():
                     pairs.append((xact, dst_dir / dll))
+        sp = src_build / "src" / "sapi" / "sapi.dll"
+        if args.include_sapi and sp.is_file():
+            pairs.append((sp, dst_dir / "sapi.dll"))
+            if dst_dir == system32_dir and speech64_dir is not None and speech64_dir.is_dir():
+                pairs.append((sp, speech64_dir / "sapi.dll"))
 
     append_pe_set(args.pe_x64_build_dir, wine_lib / "x86_64-windows")
     append_pe_set(args.pe_x64_build_dir, system32_dir)

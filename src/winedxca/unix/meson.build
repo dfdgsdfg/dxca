@@ -21,11 +21,13 @@ winedxca_unix_module = shared_library(
   ],
   link_whole: [
     dxca_runtime_lib,
+    dxca_tts_lib,
     dxca_dsp_rt_lib,
     dxca_trace_rt_lib,
   ],
   dependencies: [
     dxca_apple_audio_dep,
+    dxca_apple_tts_dep,
   ],
   cpp_args: ['-DWINE_UNIX_LIB=1'],
   link_args: ['-Wl,-install_name,@rpath/winedxca.so'],

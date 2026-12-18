@@ -17,7 +17,7 @@ Screen readers, accessibility plugins, flight simulators, and narration-enabled 
 flowchart LR
     App["Windows App (ISpVoice::Speak)"] --> Sapi["sapi.dll (SAPI XML + Token COM)"]
     Sapi -->|DXCA_OP_TTS_COMMAND| Worker["winedxca.so Non-RT TTS Worker"]
-    Worker -->|auto: macOS Speech / tone: CI PCM| Pcm["Decoded PCM Slabs"]
+    Worker -->|avspeech (default) / say / tone| Pcm["Decoded PCM Slabs"]
     Pcm -->|Default playback| Mix["SharedPcmPool -> MixerRt -> AUHAL"]
     Pcm -->|ISpStreamFormat output| App
 ```

@@ -30,6 +30,8 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | `DXCA_MIDI_GAIN_DB` | `-48.0..12.0` | `0.0` | `specs/winmm/` | Gain trim in dB applied to `DLSSynth` MIDI output relative to game PCM (`midi_gain_db`). |
 | `DXCA_SOUNDFONT_AUTO` | `0` \| `1` | `1` | `specs/winmm/` | Auto-discover `.sf2`/`.dls` banks in `~/Library/Audio/Sounds/Banks` and `/Library/Audio/Sounds/Banks`. |
 | `DXCA_SOUNDFONT_PATH` | file path | built-in DLS | `specs/winmm/` | Optional DLS/SF2 soundbank path for `DLSSynth` MIDI output (overrides auto-discovery). |
+| `DXCA_TTS_BACKEND` | `avspeech` \| `say` \| `tone` \| `auto` | `avspeech` | `specs/sapi/` | SAPI 5 speech synthesis backend (`avspeech` = `AVFAudio` `AVSpeechSynthesizer` with headless auto-fallback; `say` = `/usr/bin/say`; `tone` = offline PCM). |
+| `DXCA_TTS_VOICE` | voice name / ID | system default | `specs/sapi/` | Optional macOS voice name, identifier, or BCP-47 tag override for `sapi.dll`. |
 | `DXCA_ASIO_HEADLESS` | `0` \| `1` | `0` | `specs/asio/` | Bypass interactive Win32 dialog inside `dxcaasio.dll::controlPanel()` for non-interactive runs. |
 | `DXCA_STATUS_ENABLE` | `0` \| `1` | `1` | `specs/tracing/` | Publish non-RT `DxcaLiveStatusSnapshot` mmap telemetry for `dxca-mon`. |
 | `DXCA_STATUS_DIR` | directory path | `/tmp` | `specs/tracing/` | Override directory where `dxca-status-<pid>-<inst>.bin` files are written. |

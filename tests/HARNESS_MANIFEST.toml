@@ -99,6 +99,19 @@ evidence = ["tests/native/dmusic/dmusic_core_spec.cpp"]
 next = ["Qualify against commercial DX8/DX9 DirectMusic titles."]
 
 [[harness]]
+id = "native-sapi"
+name = "Native SAPI 5 XML markup parser, utterance queue state, and AVSpeech/say/tone backend specs"
+path = "tests/native/sapi"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-SAPI-2.1", "R-SAPI-2.2", "R-SAPI-3.1", "R-SAPI-3.2"]
+meson_targets = ["dxca-sapi-core-spec"]
+evidence = ["tests/native/sapi/sapi_core_spec.cpp"]
+next = ["Qualify sapi.dll against commercial Windows TTS / screen-reader applications."]
+
+[[harness]]
 id = "native-avrt"
 name = "Native avrt.dll MMCSS task-to-macOS-QoS mapping and monotonic priority tests"
 path = "tests/native/avrt"
@@ -349,6 +362,7 @@ meson_targets = [
   "midi_in_harness_x86",
   "xact_harness_x86",
   "dmusic_harness_x86",
+  "sapi_harness_x86",
 ]
 evidence = [
   "tests/integration/openal_probe_x86.cpp",
@@ -367,6 +381,7 @@ evidence = [
   "tests/integration/midi_in_harness_x86.cpp",
   "tests/integration/xact_harness_x86.cpp",
   "tests/integration/dmusic_harness_x86.cpp",
+  "tests/integration/sapi_harness_x86.cpp",
 ]
 next = ["Add Phase 2 dsound Wine conformance manifest and PE test executables."]
 

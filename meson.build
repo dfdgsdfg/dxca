@@ -86,7 +86,9 @@ dxca_bridge_codegen = custom_target(
 )
 
 if host_machine.system() == 'darwin'
+  add_languages('objcpp', native: false, required: true)
   dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation', 'CoreMIDI'])
+  dxca_apple_tts_dep = dependency('appleframeworks', modules: ['AVFAudio', 'Foundation'])
 
   dxca_dsp_rt_lib = static_library(
     'dxca_dsp_rt',
@@ -154,6 +156,17 @@ if host_machine.system() == 'darwin'
     include_directories: [dxca_inc, include_directories('src')],
     link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib],
     dependencies: [dxca_apple_audio_dep],
+  )
+
+  dxca_tts_lib = static_library(
+    'dxca_tts',
+    files(
+      'src/dxca/coreaudio/macos_tts.cpp',
+      'src/dxca/coreaudio/macos_tts_avspeech.mm',
+    ),
+    include_directories: [dxca_inc, include_directories('src')],
+    objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
+    dependencies: [dxca_apple_tts_dep],
   )
 
   subdir('src/winedxca/unix')
@@ -379,6 +392,7 @@ elif host_machine.system() == 'windows'
   subdir('src/xaudio2')
   subdir('src/dmusic')
   subdir('src/xact')
+  subdir('src/sapi')
   if get_option('build_tests')
     subdir('tests/integration')
     subdir('tests/conformance/dsound')

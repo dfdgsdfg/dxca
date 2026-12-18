@@ -80,6 +80,12 @@ typedef struct DxcaArgsSetThreadQos {
   uint32_t reserved;
 } DxcaArgsSetThreadQos;
 
+typedef struct DxcaArgsTtsCommand {
+  DxcaTtsCommandDesc cmd;
+  DxcaResult result;
+  uint32_t reserved;
+} DxcaArgsTtsCommand;
+
 #ifdef __cplusplus
 }
 #endif

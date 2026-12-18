@@ -23,6 +23,6 @@ Defines contracts for clean-room LGPL-2.1-or-later **SAPI 5** (`sapi.dll`) text-
 
 ## 3. Non-RT Synthesis Worker & `MixerRt` Playback
 
-**R-SAPI-3.1** Native macOS speech synthesis (`AVSpeechSynthesizer` output buffer or `SpeechSynthesis` PCM rendering selected via `DXCA_TTS_BACKEND=auto|macos|tone`) MUST execute strictly on a dedicated non-RT Unix worker thread inside `winedxca.so`, producing 16-bit/float PCM frames and never running inside the `AUHAL` IOProc.
+**R-SAPI-3.1** Native macOS speech synthesis (`AVSpeechSynthesizer` output buffers by default via `tts_backend` / `DXCA_TTS_BACKEND=avspeech|auto`, or `/usr/bin/say` POSIX subprocess via `say`, or deterministic `tone` PCM synth) MUST execute strictly on non-RT Unix threads inside `winedxca.so`, producing 16-bit/float PCM frames and never running inside the `AUHAL` IOProc.
 
 **R-SAPI-3.2** Rendered PCM frames MUST submit either into `SharedPcmPool` + a dedicated `MixerRt` voice slot (inheriting `dxca` master gain, focus mute, Night Mode DRC, and WAV tap) or directly into a bound caller `ISpStreamFormat` (`SetOutput`), with `DXCA_TTS_BACKEND=tone` providing a deterministic offline PCM synthesizer for CI tests without TCC/speech-daemon dependencies.

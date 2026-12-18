@@ -27,6 +27,13 @@ enum DxcaCaptureMode {
   DXCA_CAPTURE_AUTO = 2u,
 };
 
+enum DxcaTtsBackend {
+  DXCA_TTS_BACKEND_AVSPEECH = 0u,
+  DXCA_TTS_BACKEND_SAY = 1u,
+  DXCA_TTS_BACKEND_TONE = 2u,
+  DXCA_TTS_BACKEND_AUTO = 3u,
+};
+
 enum DxcaVoiceState {
   DXCA_VOICE_INITIAL = 0u,
   DXCA_VOICE_PLAYING = 1u,
@@ -351,6 +358,8 @@ typedef struct DxcaRuntimeConfig {
   int32_t midiGainCentiDb;
   uint32_t soundFontAutoEnabled;
   uint32_t btPopGuardEnabled;
+  uint32_t ttsBackend;
+  uint32_t reserved0;
 } DxcaRuntimeConfig;
 
 #ifdef __cplusplus

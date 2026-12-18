@@ -48,6 +48,7 @@ struct PeBridgeState {
   uint64_t sessionHandle = 0u;
   DxcaRuntimeConfig config{};
   char soundFontPath[256] = {};
+  char ttsVoice[128] = {};
   char logPath[256] = {};
   char tapWavPath[256] = {};
 
@@ -212,6 +213,7 @@ void initConfigCold() {
     gState.config.maxVoices = 256u;
   }
   dxca::config::copyStrBounded(gState.soundFontPath, sizeof(gState.soundFontPath), resolved.soundFontPath);
+  dxca::config::copyStrBounded(gState.ttsVoice, sizeof(gState.ttsVoice), resolved.ttsVoice);
   dxca::config::copyStrBounded(gState.logPath, sizeof(gState.logPath), resolved.logPath);
   dxca::config::copyStrBounded(gState.tapWavPath, sizeof(gState.tapWavPath), resolved.tapWavPath);
   gState.configResolved = true;
@@ -750,6 +752,49 @@ int32_t winedxca_set_thread_qos(uint32_t qosClass, int32_t relativePriority, uin
   args.desc.periodUs = periodUs;
   const NTSTATUS status = callUnix(DXCA_OP_SET_THREAD_QOS, &args);
   return (status == DXCA_STATUS_SUCCESS && args.result == 0) ? 1 : 0;
+}
+
+int32_t winedxca_tts_command(DxcaTtsCommandDesc* inOutCmd) {
+  if (!gState.bridgeReady || !inOutCmd) {
+    return 0;
+  }
+  if (!gState.configResolved) {
+    EnterCriticalSection(&gState.cs);
+    if (!gState.configResolved) {
+      initConfigCold();
+    }
+    LeaveCriticalSection(&gState.cs);
+  }
+  DxcaArgsTtsCommand args{};
+  args.cmd = *inOutCmd;
+  if ((args.cmd.flags & 0x4u) != 0u) {
+    args.cmd.backend = gState.config.ttsBackend;
+  }
+  if (args.cmd.peVoiceAddr == 0u && args.cmd.voiceBytes == 0u && gState.ttsVoice[0] != '\0') {
+    args.cmd.peVoiceAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ttsVoice));
+    args.cmd.voiceBytes = static_cast<uint32_t>(std::strlen(gState.ttsVoice));
+  }
+  const NTSTATUS status = callUnix(DXCA_OP_TTS_COMMAND, &args);
+  if (status != DXCA_STATUS_SUCCESS || args.result != 0) {
+    return 0;
+  }
+  *inOutCmd = args.cmd;
+  return 1;
+}
+
+int32_t winedxca_get_tts_voice(char* outUtf8, uint32_t cap) {
+  if (!gState.bridgeReady || !outUtf8 || cap == 0u) {
+    return 0;
+  }
+  if (!gState.configResolved) {
+    EnterCriticalSection(&gState.cs);
+    if (!gState.configResolved) {
+      initConfigCold();
+    }
+    LeaveCriticalSection(&gState.cs);
+  }
+  std::snprintf(outUtf8, cap, "%s", gState.ttsVoice);
+  return gState.ttsVoice[0] != '\0' ? 1 : 0;
 }
 
 }  // extern "C"

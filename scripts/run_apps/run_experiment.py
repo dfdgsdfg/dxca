@@ -99,6 +99,8 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: stage_dmusic must be boolean")
         if "stage_xact" in app and not isinstance(app.get("stage_xact"), bool):
             errors.append(f"{name}: stage_xact must be boolean")
+        if "stage_sapi" in app and not isinstance(app.get("stage_sapi"), bool):
+            errors.append(f"{name}: stage_sapi must be boolean")
         if "virtual_midi_dest" in app and not isinstance(app.get("virtual_midi_dest"), bool):
             errors.append(f"{name}: virtual_midi_dest must be boolean")
         if "extra_dll_overrides" in app and not isinstance(app.get("extra_dll_overrides"), str):
@@ -246,6 +248,8 @@ def build_wine_env(
                 "xactengine3_0", "xactengine3_1", "xactengine3_2", "xactengine3_3",
                 "xactengine3_4", "xactengine3_5", "xactengine3_6", "xactengine3_7",
             ])
+        if app.get("stage_sapi"):
+            dlls.append("sapi")
         dlls.append("winedxca")
         overrides = ",".join(dlls) + "=b"
         extra_ov = str(app.get("extra_dll_overrides", "")).strip()
@@ -300,6 +304,7 @@ def _stage_cmd(
     include_xaudio2: bool = False,
     include_dmusic: bool = False,
     include_xact: bool = False,
+    include_sapi: bool = False,
 ) -> list[str]:
     cmd = [
         str(REPO_ROOT / "scripts" / "run_python.sh"),
@@ -322,6 +327,8 @@ def _stage_cmd(
             cmd.append("--include-dmusic")
         if include_xact:
             cmd.append("--include-xact")
+        if include_sapi:
+            cmd.append("--include-sapi")
         cmd.extend([
             "--unix-build-dir",
             str(unix_build_dir),
@@ -607,6 +614,7 @@ def run_leg(
                         include_xaudio2=bool(app.get("stage_xaudio2", False)),
                         include_dmusic=bool(app.get("stage_dmusic", False)),
                         include_xact=bool(app.get("stage_xact", False)),
+                        include_sapi=bool(app.get("stage_sapi", False)),
                     ),
                     check=True,
                     capture_output=True,

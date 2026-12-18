@@ -240,3 +240,21 @@ executable(
     '-luuid',
   ],
 )
+
+executable(
+  'sapi_harness_x86',
+  files('sapi_harness_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-luuid',
+  ],
+)

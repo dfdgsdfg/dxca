@@ -10,7 +10,7 @@
 
 static_assert(DXCA_WINEDXCA_CALL_ABI_HASH != 0u);
 static_assert(DXCA_WINEDXCA_CALL_ABI_HASH == DXCA_BRIDGE_TABLE_ABI_HASH);
-static_assert(DXCA_BRIDGE_OP_COUNT == 11u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 12u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSharedControlRingHeader>);
 static_assert(std::is_standard_layout_v<DxcaSharedControlRingHeader>);
@@ -90,17 +90,17 @@ static_assert(offsetof(DxcaSharedCaptureRingHeader, readByteOffset) == 16u);
 
 static_assert(std::is_trivially_copyable_v<DxcaRuntimeConfig>);
 static_assert(std::is_standard_layout_v<DxcaRuntimeConfig>);
-static_assert(sizeof(DxcaRuntimeConfig) == 80u);
+static_assert(sizeof(DxcaRuntimeConfig) == 88u);
 
 static_assert(std::is_trivially_copyable_v<DxcaHandshakeInfo>);
 static_assert(sizeof(DxcaHandshakeInfo) == 24u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSessionCreateDesc>);
-static_assert(sizeof(DxcaSessionCreateDesc) == 384u);
-static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 80u);
-static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 88u);
-static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 96u);
-static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 104u);
+static_assert(sizeof(DxcaSessionCreateDesc) == 392u);
+static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 88u);
+static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 96u);
+static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 104u);
+static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 112u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSlabAllocDesc>);
 static_assert(sizeof(DxcaSlabAllocDesc) == 32u);
@@ -124,6 +124,14 @@ static_assert(std::is_trivially_copyable_v<DxcaThreadQosDesc>);
 static_assert(std::is_standard_layout_v<DxcaThreadQosDesc>);
 static_assert(sizeof(DxcaThreadQosDesc) == 16u);
 
+static_assert(std::is_trivially_copyable_v<DxcaTtsVoiceInfo>);
+static_assert(std::is_standard_layout_v<DxcaTtsVoiceInfo>);
+static_assert(sizeof(DxcaTtsVoiceInfo) == 200u);
+
+static_assert(std::is_trivially_copyable_v<DxcaTtsCommandDesc>);
+static_assert(std::is_standard_layout_v<DxcaTtsCommandDesc>);
+static_assert(sizeof(DxcaTtsCommandDesc) == 80u);
+
 int main() {
   uint32_t opCount = 0u;
 #define COUNT_OP(ENUM_NAME, FUNC_NAME) ++opCount;
@@ -146,6 +154,9 @@ int main() {
     return 1;
   }
   if (std::strcmp(dxcaBridgeOpName(DXCA_OP_SET_THREAD_QOS), "dxcac_set_thread_qos") != 0) {
+    return 1;
+  }
+  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_TTS_COMMAND), "dxcac_tts_command") != 0) {
     return 1;
   }
   return 0;

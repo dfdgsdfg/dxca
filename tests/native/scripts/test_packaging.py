@@ -22,6 +22,7 @@ class TestPackaging(unittest.TestCase):
             "openal32.dll",
             "dsound.dll",
             "mmdevapi.dll",
+            "sapi.dll",
             "xaudio2_7.dll",
             "xaudio2_9.dll",
             "xaudio2_9redist.dll",
@@ -32,6 +33,7 @@ class TestPackaging(unittest.TestCase):
             "openal32.dll": Path("src/openal/openal32.dll"),
             "dsound.dll": Path("src/dsound/dsound.dll"),
             "mmdevapi.dll": Path("src/wasapi/mmdevapi.dll"),
+            "sapi.dll": Path("src/sapi/sapi.dll"),
             "xaudio2_7.dll": Path("src/xaudio2/xaudio2_7.dll"),
             "xaudio2_9.dll": Path("src/xaudio2/xaudio2_9.dll"),
             "xaudio2_9redist.dll": Path("src/xaudio2/xaudio2_9redist.dll"),
@@ -109,6 +111,7 @@ class TestPackaging(unittest.TestCase):
                     str(prefix),
                     "--include-mmdevapi",
                     "--include-xaudio2",
+                    "--include-sapi",
                 ],
                 text=True,
                 capture_output=True,
@@ -117,6 +120,7 @@ class TestPackaging(unittest.TestCase):
             self.assertEqual(p_inst.returncode, 0, msg=p_inst.stderr)
             self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "dsound.dll").read_bytes(), b"DXCA-dsound.dll")
             self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "mmdevapi.dll").read_bytes(), b"DXCA-mmdevapi.dll")
+            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "sapi.dll").read_bytes(), b"DXCA-sapi.dll")
             self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "xaudio2_7.dll").read_bytes(), b"DXCA-xaudio2_7.dll")
             self.assertEqual((prefix / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(), b"DXCA-dsound.dll")
             # Orthogonal dxmt9 coexistence check.

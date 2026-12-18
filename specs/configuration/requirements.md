@@ -30,6 +30,8 @@ Defines configuration parsing, precedence, and cold bridge delivery for `dxca`.
 
 **R-CFG-2.4** `DXCA_ASYNC_SUBMIT` (`0` | `1`, default `1`) MUST resolve cold into `DxcaRuntimeConfig` with the same precedence rules (`R-CFG-1.1`). Invalid values MUST fall back to `1` and log a single diagnostic warning.
 
+**R-CFG-2.5** SAPI 5 TTS knobs (`tts_backend` / `DXCA_TTS_BACKEND` = `avspeech` | `say` | `tone` | `auto`, default `avspeech`, and optional `tts_voice` / `DXCA_TTS_VOICE`) MUST resolve cold into `DxcaRuntimeConfig` and `ResolvedConfig::ttsVoice` using standard precedence (`R-CFG-1.1`).
+
 ## 3. Diagnostic Knobs
 
 **R-CFG-3.1** Diagnostic outputs (`DXCA_LOG_LEVEL`, `DXCA_LOG_PATH`, `DXCA_METRICS`, `DXCA_TAP_WAV_PATH`) MUST default to minimal/off (`err`, no WAV capture, zero runtime overhead) and MUST NEVER write files directly from the `AUHAL` RT IOProc.

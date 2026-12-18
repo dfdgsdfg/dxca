@@ -6,6 +6,7 @@
 #include "dxca/coreaudio/coremidi_input.hpp"
 #include "dxca/coreaudio/coremidi_output.hpp"
 #include "dxca/coreaudio/dlssynth_midi.hpp"
+#include "dxca/coreaudio/macos_tts.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
@@ -473,6 +474,102 @@ NTSTATUS unixSetThreadQos(void* rawArgs) {
   return DXCA_STATUS_SUCCESS;
 }
 
+dxca::coreaudio::MacosTtsEngine& ttsEngineRegistry() {
+  static dxca::coreaudio::MacosTtsEngine eng;
+  return eng;
+}
+
+NTSTATUS unixTtsCommand(void* rawArgs) {
+  auto* args = static_cast<DxcaArgsTtsCommand*>(rawArgs);
+  if (!args) {
+    return DXCA_STATUS_INVALID_PARAMETER;
+  }
+  auto& eng = ttsEngineRegistry();
+  switch (args->cmd.action) {
+    case DXCA_TTS_ACT_ENUM_VOICES: {
+      const auto voices = eng.enumerateVoices(args->cmd.backend);
+      args->cmd.outValue = static_cast<uint32_t>(voices.size());
+      args->result = 0;
+      return DXCA_STATUS_SUCCESS;
+    }
+    case DXCA_TTS_ACT_GET_VOICE_INFO: {
+      const auto voices = eng.enumerateVoices(args->cmd.backend);
+      if (args->cmd.index >= voices.size() || args->cmd.peOutAddr == 0u ||
+          args->cmd.outCapacityBytes < sizeof(DxcaTtsVoiceInfo)) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      const auto& v = voices[args->cmd.index];
+      DxcaTtsVoiceInfo info{};
+      std::snprintf(info.idUtf8, sizeof(info.idUtf8), "%s", v.id.c_str());
+      std::snprintf(info.nameUtf8, sizeof(info.nameUtf8), "%s", v.name.c_str());
+      std::snprintf(info.langUtf8, sizeof(info.langUtf8), "%s", v.lang.c_str());
+      info.gender = v.gender;
+      auto* dst = reinterpret_cast<DxcaTtsVoiceInfo*>(static_cast<uintptr_t>(args->cmd.peOutAddr));
+      std::memcpy(dst, &info, sizeof(info));
+      args->cmd.outBytes = sizeof(info);
+      args->cmd.outValue = static_cast<uint32_t>(voices.size());
+      args->result = 0;
+      return DXCA_STATUS_SUCCESS;
+    }
+    case DXCA_TTS_ACT_SYNTHESIZE: {
+      constexpr uint32_t kMaxTextBytes = 256u * 1024u;
+      if (args->cmd.textBytes > kMaxTextBytes ||
+          (args->cmd.textBytes > 0u && args->cmd.peTextAddr == 0u) ||
+          args->cmd.voiceBytes > 256u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      dxca::coreaudio::TtsSynthRequest req{};
+      if (args->cmd.peTextAddr != 0u && args->cmd.textBytes > 0u) {
+        const auto* txt =
+            reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peTextAddr));
+        req.textUtf8.assign(txt, args->cmd.textBytes);
+      }
+      if (args->cmd.peVoiceAddr != 0u && args->cmd.voiceBytes > 0u) {
+        const auto* vc =
+            reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peVoiceAddr));
+        req.voiceNameOrId.assign(vc, args->cmd.voiceBytes);
+      }
+      req.rate = args->cmd.rate;
+      req.pitch = args->cmd.pitch;
+      req.volume = args->cmd.volume;
+      req.backend = args->cmd.backend;
+      req.allowFallback = ((args->cmd.flags & 0x1u) == 0u);
+
+      const auto res = eng.synthesize(req);
+      if (!res.ok) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      const uint64_t needBytes64 =
+          static_cast<uint64_t>(res.pcmMono.size()) * sizeof(int16_t);
+      if (needBytes64 > 64ull * 1024ull * 1024ull) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
+      }
+      const uint32_t needBytes = static_cast<uint32_t>(needBytes64);
+      args->cmd.outBytes = needBytes;
+      args->cmd.outSampleRate = res.sampleRate;
+      args->cmd.outChannels = 1u;
+      args->cmd.outValue = res.activeBackend;
+      if (needBytes > 0u) {
+        if (args->cmd.peOutAddr == 0u || args->cmd.outCapacityBytes < needBytes) {
+          args->result = -2;
+          return DXCA_STATUS_SUCCESS;
+        }
+        auto* dst = reinterpret_cast<void*>(static_cast<uintptr_t>(args->cmd.peOutAddr));
+        std::memcpy(dst, res.pcmMono.data(), needBytes);
+      }
+      args->result = 0;
+      return DXCA_STATUS_SUCCESS;
+    }
+    default:
+      args->result = -1;
+      return DXCA_STATUS_SUCCESS;
+  }
+}
+
 }  // namespace
 
 static_assert(DXCA_OP_HANDSHAKE == 0u);
@@ -486,7 +583,8 @@ static_assert(DXCA_OP_BUFFER_UPLOAD_SYNC == 7u);
 static_assert(DXCA_OP_SESSION_GET_METRICS == 8u);
 static_assert(DXCA_OP_MIDI_COMMAND == 9u);
 static_assert(DXCA_OP_SET_THREAD_QOS == 10u);
-static_assert(DXCA_BRIDGE_OP_COUNT == 11u);
+static_assert(DXCA_OP_TTS_COMMAND == 11u);
+static_assert(DXCA_BRIDGE_OP_COUNT == 12u);
 
 extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
     &unixHandshake,
@@ -500,6 +598,7 @@ extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
     &unixSessionGetMetrics,
     &unixMidiCommand,
     &unixSetThreadQos,
+    &unixTtsCommand,
 };
 
 extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] = {
@@ -514,6 +613,7 @@ extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] 
     &unixSessionGetMetrics,
     &unixMidiCommand,
     &unixSetThreadQos,
+    &unixTtsCommand,
 };
 
 static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) ==

@@ -337,6 +337,23 @@ test(
   suite: ['config', 'cpu'],
 )
 
+sapi_core_exe = executable(
+  'dxca-sapi-core-spec',
+  files('sapi/sapi_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_tts_lib],
+  dependencies: [dxca_apple_tts_dep],
+)
+
+test(
+  'dxca-sapi-core-spec',
+  sapi_core_exe,
+  suite: ['sapi', 'cpu'],
+)
+
 runtime_ring_prop_exe = executable(
   'dxca-runtime-ring-prop-spec',
   files('runtime/runtime_ring_prop_spec.cpp'),
