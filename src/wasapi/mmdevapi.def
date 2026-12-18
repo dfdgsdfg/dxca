@@ -1,11 +1,11 @@
 LIBRARY mmdevapi.dll
 EXPORTS
-  ActivateAudioInterfaceAsync
-  DllCanUnloadNow PRIVATE
-  DllGetClassObject PRIVATE
-  DllRegisterServer PRIVATE
-  DllUnregisterServer PRIVATE
-  DriverProc
-  auxMessage
-  midMessage
-  modMessage
+  ActivateAudioInterfaceAsync @17
+  DllCanUnloadNow @18 PRIVATE
+  DllGetClassObject @19 PRIVATE
+  DllRegisterServer @20 PRIVATE
+  DllUnregisterServer @21 PRIVATE
+  DriverProc @22
+  auxMessage @23
+  midMessage @24
+  modMessage @25

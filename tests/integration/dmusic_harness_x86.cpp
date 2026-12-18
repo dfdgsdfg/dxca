@@ -22,12 +22,18 @@ constexpr GUID kClsidDirectMusicPerformance = {
 constexpr GUID kClsidDirectMusicSegment = {
     0xd2ac2882u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
+constexpr GUID kIidIDirectMusicLoader = {
+    0x2ffaaca2u, 0x5dcau, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
 constexpr GUID kIidIDirectMusicLoader8 = {
     0x19e7c08cu, 0x0a44u, 0x4e6au, {0xa1u, 0x16u, 0x59u, 0x5au, 0x7cu, 0xd5u, 0xdeu, 0x8cu}};
 constexpr GUID kIidIDirectMusicSegment8 = {
     0xc6784488u, 0x41a3u, 0x418fu, {0xaau, 0x15u, 0xb3u, 0x50u, 0x93u, 0xbau, 0x42u, 0xd4u}};
+constexpr GUID kIidIDirectMusicSegmentState8 = {
+    0xa50e4730u, 0x0ae4u, 0x48a7u, {0x98u, 0x39u, 0xbcu, 0x04u, 0xbfu, 0xe0u, 0x77u, 0x72u}};
 constexpr GUID kIidIDirectMusicPerformance8 = {
     0x679c4137u, 0xc62eu, 0x4147u, {0xb2u, 0xb4u, 0x9du, 0x56u, 0x9au, 0xcbu, 0x25u, 0x4cu}};
+constexpr GUID kIidIDirectMusicAudioPath = {
+    0xc87631f5u, 0x23beu, 0x4986u, {0x88u, 0x36u, 0x05u, 0x83u, 0x2fu, 0xccu, 0x48u, 0xf9u}};
 constexpr GUID kIidIDirectMusicCollection = {
     0xd2ac287cu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
@@ -152,7 +158,8 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE PChannelInfo(DWORD, IUnknown**, DWORD*, DWORD*) = 0;
   virtual HRESULT STDMETHODCALLTYPE DownloadInstrument(
-      IUnknown*, DWORD, void*, void*, IUnknown**, DWORD*, DWORD) = 0;
+      IUnknown* pInst, DWORD dwPChannel, IUnknown** ppDownInst, void* pNoteRanges,
+      DWORD dwNumNoteRanges, IUnknown** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel) = 0;
   virtual HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) = 0;
@@ -363,6 +370,41 @@ int main() {
     return 1;
   }
 
+  // Verify corrected IIDs and @36 DownloadInstrument stack balance.
+  {
+    IUnknown* legacyLoader = nullptr;
+    IDirectMusicAudioPath8Com* defPath = nullptr;
+    IUnknown* pathByIid = nullptr;
+    IUnknown* downInst = nullptr;
+    IUnknown* portOut = nullptr;
+    DWORD grpOut = 0u;
+    DWORD mchOut = 0u;
+    const bool abiOk =
+        SUCCEEDED(loader->QueryInterface(kIidIDirectMusicLoader,
+                                         reinterpret_cast<void**>(&legacyLoader))) &&
+        legacyLoader != nullptr &&
+        SUCCEEDED(perf->GetDefaultAudioPath(&defPath)) && defPath != nullptr &&
+        SUCCEEDED(defPath->QueryInterface(kIidIDirectMusicAudioPath,
+                                          reinterpret_cast<void**>(&pathByIid))) &&
+        pathByIid != nullptr &&
+        SUCCEEDED(perf->DownloadInstrument(nullptr, 0u, &downInst, nullptr, 0u, &portOut,
+                                           &grpOut, &mchOut));
+    if (pathByIid) pathByIid->Release();
+    if (defPath) defPath->Release();
+    if (legacyLoader) legacyLoader->Release();
+    if (!check(abiOk, "DirectMusic IID / DownloadInstrument@36 ABI check failed")) {
+      perf->CloseDown();
+      perf->Release();
+      loader->Release();
+      FreeLibrary(modSynth);
+      FreeLibrary(modDmusic);
+      FreeLibrary(modIme);
+      FreeLibrary(modLoader);
+      CoUninitialize();
+      return 1;
+    }
+  }
+
   const int32_t volMb = -300;
   const float tempoScale = 1.25f;
   float gotTempo = 0.0f;
@@ -413,6 +455,26 @@ int main() {
     return 1;
   }
   Sleep(650u);
+  {
+    IUnknown* stByIid = nullptr;
+    const bool stOk = SUCCEEDED(waveState->QueryInterface(
+                          kIidIDirectMusicSegmentState8, reinterpret_cast<void**>(&stByIid))) &&
+                      stByIid != nullptr;
+    if (stByIid) stByIid->Release();
+    if (!check(stOk, "QueryInterface(IID_IDirectMusicSegmentState8) failed")) {
+      waveState->Release();
+      waveSeg->Release();
+      perf->CloseDown();
+      perf->Release();
+      loader->Release();
+      FreeLibrary(modSynth);
+      FreeLibrary(modDmusic);
+      FreeLibrary(modIme);
+      FreeLibrary(modLoader);
+      CoUninitialize();
+      return 1;
+    }
+  }
   (void)perf->StopEx(waveSeg, 0, 0u);
   if (!check(perf->IsPlaying(waveSeg, waveState) == S_FALSE, "StopEx(WAVE) left playing")) {
     waveState->Release();

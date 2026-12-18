@@ -48,22 +48,32 @@ constexpr GUID kClsidDirectMusicChordMap = {
 constexpr GUID kClsidDirectMusicScript = {
     0x810b5013u, 0xe88du, 0x11d2u, {0x8bu, 0xc1u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xb6u}};
 
+constexpr GUID kIidIDirectMusic = {
+    0x6536115au, 0x7b2du, 0x11d2u, {0xbau, 0x18u, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
+constexpr GUID kIidIDirectMusic2 = {
+    0x6fc2cae1u, 0xbc78u, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
 constexpr GUID kIidIDirectMusicLoader = {
-    0x2ffaaca2u, 0x5dadu, 0x11d2u, {0x8bu, 0xc7u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xb6u}};
+    0x2ffaaca2u, 0x5dcau, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
 constexpr GUID kIidIDirectMusicLoader8 = {
     0x19e7c08cu, 0x0a44u, 0x4e6au, {0xa1u, 0x16u, 0x59u, 0x5au, 0x7cu, 0xd5u, 0xdeu, 0x8cu}};
 constexpr GUID kIidIDirectMusicSegment = {
     0xf96029a2u, 0x4282u, 0x11d2u, {0x87u, 0x17u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kIidIDirectMusicSegment2 = {
+    0xd38894d1u, 0xc052u, 0x11d2u, {0x87u, 0x2fu, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kIidIDirectMusicSegment8 = {
     0xc6784488u, 0x41a3u, 0x418fu, {0xaau, 0x15u, 0xb3u, 0x50u, 0x93u, 0xbau, 0x42u, 0xd4u}};
+constexpr GUID kIidIDirectMusicSegmentState = {
+    0xa3afdcc7u, 0xd3eeu, 0x11d1u, {0xbcu, 0x8du, 0x00u, 0xa0u, 0xc9u, 0x22u, 0xe6u, 0xebu}};
 constexpr GUID kIidIDirectMusicSegmentState8 = {
-    0xa50e4730u, 0x0ae4u, 0x48a7u, {0x98u, 0x39u, 0xbcu, 0x04u, 0xbdu, 0xe0u, 0x77u, 0x72u}};
+    0xa50e4730u, 0x0ae4u, 0x48a7u, {0x98u, 0x39u, 0xbcu, 0x04u, 0xbfu, 0xe0u, 0x77u, 0x72u}};
 constexpr GUID kIidIDirectMusicPerformance = {
     0x07d43d03u, 0x6523u, 0x11d2u, {0x87u, 0x1du, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kIidIDirectMusicPerformance2 = {
+    0x6fc2cae0u, 0xbc78u, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
 constexpr GUID kIidIDirectMusicPerformance8 = {
     0x679c4137u, 0xc62eu, 0x4147u, {0xb2u, 0xb4u, 0x9du, 0x56u, 0x9au, 0xcbu, 0x25u, 0x4cu}};
 constexpr GUID kIidIDirectMusicAudioPath = {
-    0xc87631f5u, 0x23beu, 0x4986u, {0x88u, 0x36u, 0x05u, 0x83u, 0x2fu, 0xdcu, 0x48u, 0x3eu}};
+    0xc87631f5u, 0x23beu, 0x4986u, {0x88u, 0x36u, 0x05u, 0x83u, 0x2fu, 0xccu, 0x48u, 0xf9u}};
 constexpr GUID kIidIDirectMusicCollection = {
     0xd2ac287cu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kIidIDirectMusic8 = {
@@ -73,7 +83,8 @@ constexpr GUID kGuidPerfMasterTempo = {
 constexpr GUID kGuidPerfMasterVolume = {
     0xd2ac28b1u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 
-constexpr DWORD kDmusObjFilename = 1u << 9;
+constexpr DWORD kDmusObjFilename = 1u << 4;
+constexpr DWORD kDmusObjFullpath = 1u << 5;
 constexpr DWORD kDmusObjMemory = 1u << 10;
 
 struct DmusObjectDesc {
@@ -196,7 +207,8 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE PChannelInfo(DWORD, IUnknown**, DWORD*, DWORD*) = 0;
   virtual HRESULT STDMETHODCALLTYPE DownloadInstrument(
-      IUnknown*, DWORD, void*, void*, IUnknown**, DWORD*, DWORD) = 0;
+      IUnknown* pInst, DWORD dwPChannel, IUnknown** ppDownInst, void* pNoteRanges,
+      DWORD dwNumNoteRanges, IUnknown** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel) = 0;
   virtual HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) = 0;
@@ -262,6 +274,7 @@ class DxcaSegment final : public IDirectMusicSegment8Com {
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
     if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicSegment) ||
+        IsEqualGUID(riid, kIidIDirectMusicSegment2) ||
         IsEqualGUID(riid, kIidIDirectMusicSegment8)) {
       *ppv = static_cast<IDirectMusicSegment8Com*>(this);
       AddRef();
@@ -383,7 +396,8 @@ class DxcaSegmentState final : public IDirectMusicSegmentState8Com {
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicSegmentState8)) {
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicSegmentState) ||
+        IsEqualGUID(riid, kIidIDirectMusicSegmentState8)) {
       *ppv = static_cast<IDirectMusicSegmentState8Com*>(this);
       AddRef();
       return S_OK;
@@ -536,7 +550,8 @@ class DxcaDirectMusic8 final : public IDirectMusic8Com {
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusic8) ||
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusic) ||
+        IsEqualGUID(riid, kIidIDirectMusic2) || IsEqualGUID(riid, kIidIDirectMusic8) ||
         IsEqualGUID(riid, kClsidDirectMusic)) {
       *ppv = static_cast<IDirectMusic8Com*>(this);
       AddRef();
@@ -614,7 +629,8 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
     if ((pDesc->dwValidData & kDmusObjMemory) != 0u && pDesc->pbMemData && pDesc->llMemLength > 0) {
       const size_t sz = static_cast<size_t>(std::min<int64_t>(pDesc->llMemLength, 64LL * 1024 * 1024));
       bytes.assign(pDesc->pbMemData, pDesc->pbMemData + sz);
-    } else if ((pDesc->dwValidData & kDmusObjFilename) != 0u && pDesc->wszFileName[0] != L'\0') {
+    } else if ((pDesc->dwValidData & (kDmusObjFilename | kDmusObjFullpath)) != 0u &&
+               pDesc->wszFileName[0] != L'\0') {
       if (!readFileBytes(pDesc->wszFileName, bytes)) {
         return E_FAIL;
       }
@@ -716,6 +732,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
     if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicPerformance) ||
+        IsEqualGUID(riid, kIidIDirectMusicPerformance2) ||
         IsEqualGUID(riid, kIidIDirectMusicPerformance8)) {
       *ppv = static_cast<IDirectMusicPerformance8Com*>(this);
       AddRef();
@@ -991,7 +1008,10 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE PChannelInfo(DWORD, IUnknown**, DWORD*, DWORD*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE DownloadInstrument(
-      IUnknown*, DWORD, void*, void*, IUnknown**, DWORD*, DWORD) override {
+      IUnknown*, DWORD, IUnknown** ppDownInst, void*, DWORD, IUnknown** ppPort, DWORD*,
+      DWORD*) override {
+    if (ppDownInst) *ppDownInst = nullptr;
+    if (ppPort) *ppPort = nullptr;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) override { return S_OK; }
