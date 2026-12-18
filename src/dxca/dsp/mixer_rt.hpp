@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dxca/dsp/hrtf_hrir.hpp"
 #include "dxca/shared_planes.h"
 
 #include <array>
@@ -195,11 +196,27 @@ struct MixerRt {
   void setHrtfMode(uint32_t mode) noexcept { hrtfMode_.store(mode, std::memory_order_release); }
   uint32_t hrtfMode() const noexcept { return hrtfMode_.load(std::memory_order_acquire); }
 
+  void setHrtfProfile(uint32_t profile) noexcept {
+    hrtfProfile_.store(profile, std::memory_order_release);
+  }
+  uint32_t hrtfProfile() const noexcept { return hrtfProfile_.load(std::memory_order_acquire); }
+
+  void setCustomHrirTable(const HrirTable* table) noexcept {
+    customHrirTable_.store(table, std::memory_order_release);
+  }
+
+  void setHeadTrackQuaternion(float w, float x, float y, float z) noexcept;
+
   void setNightMode(bool enabled) noexcept {
     nightModeEnabled_.store(enabled ? 1u : 0u, std::memory_order_release);
   }
   bool nightMode() const noexcept {
     return nightModeEnabled_.load(std::memory_order_acquire) != 0u;
+  }
+
+  void setDialogueBoostDb(float gainDb) noexcept;
+  float dialogueBoostLinear() const noexcept {
+    return dialogueBoostLinear_.load(std::memory_order_acquire);
   }
 
   void setMasterGainDb(float gainDb) noexcept;
@@ -269,6 +286,8 @@ struct MixerRt {
     float lastSampleR = 0.0f;
     float hrtfShadowL = 0.0f;
     float hrtfShadowR = 0.0f;
+    std::array<float, kHrirTaps * 2u> hrirHist_{};
+    uint32_t hrirHistIdx_ = 0u;
     uint32_t fadeRemaining = 0u;
     std::array<QueueEntry, kMaxVoiceQueue> queue{};
     uint32_t queueHead = 0u;
@@ -302,6 +321,8 @@ struct MixerRt {
   void mixVoiceChunk(VoiceSlot& voice,
                      uint32_t chunkFrames,
                      uint32_t outputSampleRate,
+                     const float* listenerForward,
+                     const float* listenerUp,
                      const float* listenerRight,
                      float* dryStereo,
                      std::array<float*, kMaxAuxSlots>& auxPtrs,
@@ -316,6 +337,15 @@ struct MixerRt {
   uint32_t resamplerMode_ = DXCA_RESAMPLER_LINEAR;
   uint32_t eaxEnabled_ = 1u;
   std::atomic<uint32_t> hrtfMode_{0u};
+  std::atomic<uint32_t> hrtfProfile_{DXCA_HRTF_PROFILE_FAST};
+  std::atomic<const HrirTable*> customHrirTable_{nullptr};
+  HrirTable defaultKemarTable_{};
+  uint32_t defaultKemarSampleRate_ = 0u;
+  std::atomic<uint32_t> headQuatSeq_{0u};
+  std::atomic<float> headQuatW_{1.0f};
+  std::atomic<float> headQuatX_{0.0f};
+  std::atomic<float> headQuatY_{0.0f};
+  std::atomic<float> headQuatZ_{0.0f};
   uint32_t lastSampleRate_ = 48000u;
 
   float dcEstL_ = 0.0f;
@@ -325,6 +355,10 @@ struct MixerRt {
   uint32_t declickFramesTotal_ = 0u;
   uint32_t declickFramesRemaining_ = 0u;
   std::atomic<uint32_t> nightModeEnabled_{0u};
+  std::atomic<float> dialogueBoostLinear_{1.0f};
+  BiquadFilter dialogueBoostBiquad_{};
+  float lastDialogueBoostLin_ = 1.0f;
+  uint32_t lastDialogueBoostSr_ = 0u;
   std::atomic<float> masterGainLinear_{1.0f};
   std::atomic<float> focusTargetGain_{1.0f};
   std::atomic<uint32_t> declickPendingFrames_{0u};

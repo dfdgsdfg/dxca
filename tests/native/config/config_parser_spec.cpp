@@ -32,7 +32,7 @@ bool require(bool cond, const char* msg) {
   return true;
 }
 
-static_assert(sizeof(DxcaRuntimeConfig) == 88u, "DxcaRuntimeConfig POD size check");
+static_assert(sizeof(DxcaRuntimeConfig) == 112u, "DxcaRuntimeConfig POD size check");
 static_assert((sizeof(DxcaRuntimeConfig) % 8u) == 0u, "DxcaRuntimeConfig 8-byte aligned");
 
 bool testPrecedenceDiscoveryAndClamping() {
@@ -204,9 +204,24 @@ bool testPrecedenceDiscoveryAndClamping() {
     return false;
   }
   ttsEnv.vars["DXCA_COREMIDI_VIRTUAL_PORTS"] = "0";
-  ResolvedConfig midiVirtCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
-  if (!require(midiVirtCfg.pod.coreMidiVirtualPorts == 0u,
-               "DXCA_COREMIDI_VIRTUAL_PORTS=0 disables virtual MIDI ports")) {
+  ttsEnv.vars["DXCA_TTS_BACKEND"] = "ipc";
+  ttsEnv.vars["DXCA_TTS_IPC_SOCKET"] = "/tmp/custom-tts.sock";
+  ttsEnv.vars["DXCA_TTS_GAIN_DB"] = "6.5";
+  ttsEnv.vars["DXCA_HEAD_TRACKING"] = "auto";
+  ttsEnv.vars["DXCA_HRTF_PROFILE"] = "kemar";
+  ttsEnv.vars["DXCA_HRTF_SOFA_PATH"] = "/tmp/hrir.sofa";
+  ttsEnv.vars["DXCA_CAPTURE_VOICE_PROCESSING"] = "1";
+  ttsEnv.vars["DXCA_DIALOGUE_BOOST_DB"] = "9.0";
+  ResolvedConfig extCfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), ttsEnv);
+  if (!require(extCfg.pod.coreMidiVirtualPorts == 0u &&
+                   extCfg.pod.ttsBackend == DXCA_TTS_BACKEND_IPC &&
+                   std::string(extCfg.ttsIpcSocket) == "/tmp/custom-tts.sock" &&
+                   extCfg.pod.ttsGainCentiDb == 650 && extCfg.pod.headTrackingMode == 2u &&
+                   extCfg.pod.hrtfProfile == DXCA_HRTF_PROFILE_KEMAR &&
+                   std::string(extCfg.hrtfSofaPath) == "/tmp/hrir.sofa" &&
+                   extCfg.pod.captureVoiceProcessing == 1u &&
+                   extCfg.pod.dialogueBoostCentiDb == 900,
+               "R-CFG-2.6 spatial/voice/dialogue/ipc knobs parsed cleanly")) {
     return false;
   }
 

@@ -43,12 +43,15 @@ struct PeBridgeState {
   unixlib_handle_t unixHandle = 0u;
 
   bool configResolved = false;
+  bool ttsSocketSynced = false;
   bool sessionOpen = false;
   uint32_t sessionRefCount = 0u;
   uint64_t sessionHandle = 0u;
   DxcaRuntimeConfig config{};
   char soundFontPath[256] = {};
   char ttsVoice[128] = {};
+  char ttsIpcSocket[256] = {};
+  char hrtfSofaPath[256] = {};
   char logPath[256] = {};
   char tapWavPath[256] = {};
 
@@ -214,6 +217,8 @@ void initConfigCold() {
   }
   dxca::config::copyStrBounded(gState.soundFontPath, sizeof(gState.soundFontPath), resolved.soundFontPath);
   dxca::config::copyStrBounded(gState.ttsVoice, sizeof(gState.ttsVoice), resolved.ttsVoice);
+  dxca::config::copyStrBounded(gState.ttsIpcSocket, sizeof(gState.ttsIpcSocket), resolved.ttsIpcSocket);
+  dxca::config::copyStrBounded(gState.hrtfSofaPath, sizeof(gState.hrtfSofaPath), resolved.hrtfSofaPath);
   dxca::config::copyStrBounded(gState.logPath, sizeof(gState.logPath), resolved.logPath);
   dxca::config::copyStrBounded(gState.tapWavPath, sizeof(gState.tapWavPath), resolved.tapWavPath);
   gState.configResolved = true;
@@ -506,6 +511,7 @@ int32_t winedxca_session_open(void) {
   args.desc.cursorSlotCount = kCursorSlotCount;
   args.desc.captureRingBytes = static_cast<uint32_t>(captureBytes);
   std::memcpy(args.desc.tapWavPathUtf8, gState.tapWavPath, sizeof(args.desc.tapWavPathUtf8));
+  std::memcpy(args.desc.hrtfSofaPathUtf8, gState.hrtfSofaPath, sizeof(args.desc.hrtfSofaPathUtf8));
 
   const NTSTATUS status = callUnix(DXCA_OP_SESSION_CREATE, &args);
   if (status != DXCA_STATUS_SUCCESS || args.result != 0 || args.outSession == 0u) {
@@ -716,6 +722,14 @@ int32_t winedxca_midi_command(uint32_t action,
     }
     LeaveCriticalSection(&gState.cs);
   }
+  if (!gState.ttsSocketSynced && gState.ttsIpcSocket[0] != '\0') {
+    DxcaArgsTtsCommand sockArgs{};
+    sockArgs.cmd.action = DXCA_TTS_ACT_SET_IPC_SOCKET;
+    sockArgs.cmd.peTextAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ttsIpcSocket));
+    sockArgs.cmd.textBytes = static_cast<uint32_t>(std::strlen(gState.ttsIpcSocket));
+    (void)callUnix(DXCA_OP_TTS_COMMAND, &sockArgs);
+    gState.ttsSocketSynced = true;
+  }
   DxcaArgsMidiCommand args{};
   args.cmd.action = action;
   args.cmd.shortMsg = shortMsg;
@@ -771,6 +785,14 @@ int32_t winedxca_tts_command(DxcaTtsCommandDesc* inOutCmd) {
     }
     LeaveCriticalSection(&gState.cs);
   }
+  if (!gState.ttsSocketSynced && gState.ttsIpcSocket[0] != '\0') {
+    DxcaArgsTtsCommand sockArgs{};
+    sockArgs.cmd.action = DXCA_TTS_ACT_SET_IPC_SOCKET;
+    sockArgs.cmd.peTextAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ttsIpcSocket));
+    sockArgs.cmd.textBytes = static_cast<uint32_t>(std::strlen(gState.ttsIpcSocket));
+    (void)callUnix(DXCA_OP_TTS_COMMAND, &sockArgs);
+    gState.ttsSocketSynced = true;
+  }
   DxcaArgsTtsCommand args{};
   args.cmd = *inOutCmd;
   if ((args.cmd.flags & 0x4u) != 0u) {
@@ -798,6 +820,14 @@ int32_t winedxca_get_tts_voice(char* outUtf8, uint32_t cap) {
       initConfigCold();
     }
     LeaveCriticalSection(&gState.cs);
+  }
+  if (!gState.ttsSocketSynced && gState.ttsIpcSocket[0] != '\0') {
+    DxcaArgsTtsCommand sockArgs{};
+    sockArgs.cmd.action = DXCA_TTS_ACT_SET_IPC_SOCKET;
+    sockArgs.cmd.peTextAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ttsIpcSocket));
+    sockArgs.cmd.textBytes = static_cast<uint32_t>(std::strlen(gState.ttsIpcSocket));
+    (void)callUnix(DXCA_OP_TTS_COMMAND, &sockArgs);
+    gState.ttsSocketSynced = true;
   }
   std::snprintf(outUtf8, cap, "%s", gState.ttsVoice);
   return gState.ttsVoice[0] != '\0' ? 1 : 0;

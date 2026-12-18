@@ -32,6 +32,13 @@ enum DxcaTtsBackend {
   DXCA_TTS_BACKEND_SAY = 1u,
   DXCA_TTS_BACKEND_TONE = 2u,
   DXCA_TTS_BACKEND_AUTO = 3u,
+  DXCA_TTS_BACKEND_IPC = 4u,
+};
+
+enum DxcaHrtfProfile {
+  DXCA_HRTF_PROFILE_FAST = 0u,
+  DXCA_HRTF_PROFILE_KEMAR = 1u,
+  DXCA_HRTF_PROFILE_SOFA = 2u,
 };
 
 enum DxcaVoiceState {
@@ -360,6 +367,12 @@ typedef struct DxcaRuntimeConfig {
   uint32_t btPopGuardEnabled;
   uint32_t ttsBackend;
   uint32_t coreMidiVirtualPorts;
+  int32_t ttsGainCentiDb;
+  uint32_t headTrackingMode;
+  uint32_t hrtfProfile;
+  uint32_t captureVoiceProcessing;
+  int32_t dialogueBoostCentiDb;
+  uint32_t reserved1;
 } DxcaRuntimeConfig;
 
 #ifdef __cplusplus

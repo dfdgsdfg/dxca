@@ -22,6 +22,8 @@ struct ResolvedConfig {
   DxcaRuntimeConfig pod{};
   char soundFontPath[256] = {};
   char ttsVoice[128] = {};
+  char ttsIpcSocket[256] = {};
+  char hrtfSofaPath[256] = {};
   char logPath[256] = {};
   char tapWavPath[256] = {};
   char tracePath[256] = {};
@@ -248,6 +250,8 @@ inline void applyKeyValue(
       out.pod.ttsBackend = DXCA_TTS_BACKEND_SAY;
     } else if (low == "tone" || low == "offline") {
       out.pod.ttsBackend = DXCA_TTS_BACKEND_TONE;
+    } else if (low == "ipc") {
+      out.pod.ttsBackend = DXCA_TTS_BACKEND_IPC;
     } else if (low == "auto") {
       out.pod.ttsBackend = DXCA_TTS_BACKEND_AUTO;
     } else {
@@ -255,6 +259,37 @@ inline void applyKeyValue(
     }
   } else if (key == "tts_voice" || key == "dxca_tts_voice") {
     copyStrBounded(out.ttsVoice, sizeof(out.ttsVoice), val);
+  } else if (key == "tts_ipc_socket" || key == "dxca_tts_ipc_socket") {
+    copyStrBounded(out.ttsIpcSocket, sizeof(out.ttsIpcSocket), val);
+  } else if (key == "tts_gain_db" || key == "dxca_tts_gain_db") {
+    out.pod.ttsGainCentiDb = parseScaledI32Clamped(out.pod.ttsGainCentiDb, 100.0, -4800, 1200);
+  } else if (key == "head_tracking" || key == "dxca_head_tracking") {
+    if (low == "0" || low == "false" || low == "off") {
+      out.pod.headTrackingMode = 0u;
+    } else if (low == "1" || low == "true" || low == "on") {
+      out.pod.headTrackingMode = 1u;
+    } else if (low == "auto") {
+      out.pod.headTrackingMode = 2u;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid head_tracking '" + val + "'");
+    }
+  } else if (key == "hrtf_profile" || key == "dxca_hrtf_profile") {
+    if (low == "fast") {
+      out.pod.hrtfProfile = DXCA_HRTF_PROFILE_FAST;
+    } else if (low == "kemar") {
+      out.pod.hrtfProfile = DXCA_HRTF_PROFILE_KEMAR;
+    } else if (low == "sofa") {
+      out.pod.hrtfProfile = DXCA_HRTF_PROFILE_SOFA;
+    } else {
+      out.warnings.push_back(std::string(origin) + ": invalid hrtf_profile '" + val + "'");
+    }
+  } else if (key == "hrtf_sofa_path" || key == "dxca_hrtf_sofa_path") {
+    copyStrBounded(out.hrtfSofaPath, sizeof(out.hrtfSofaPath), val);
+  } else if (key == "capture_voice_processing" || key == "dxca_capture_voice_processing") {
+    out.pod.captureVoiceProcessing = parseBool(out.pod.captureVoiceProcessing);
+  } else if (key == "dialogue_boost_db" || key == "dxca_dialogue_boost_db") {
+    out.pod.dialogueBoostCentiDb =
+        parseScaledI32Clamped(out.pod.dialogueBoostCentiDb, 100.0, 0, 1200);
   } else if (key == "coremidi_virtual_ports" || key == "dxca_coremidi_virtual_ports") {
     out.pod.coreMidiVirtualPorts = parseBool(out.pod.coreMidiVirtualPorts);
   }
@@ -350,6 +385,13 @@ inline ResolvedConfig resolveRuntimeConfig(
   out.pod.btPopGuardEnabled = 1u;
   out.pod.ttsBackend = DXCA_TTS_BACKEND_AVSPEECH;
   out.pod.coreMidiVirtualPorts = 1u;
+  out.pod.ttsGainCentiDb = 0;
+  out.pod.headTrackingMode = 0u;
+  out.pod.hrtfProfile = DXCA_HRTF_PROFILE_FAST;
+  out.pod.captureVoiceProcessing = 0u;
+  out.pod.dialogueBoostCentiDb = 0;
+  out.pod.reserved1 = 0u;
+  copyStrBounded(out.ttsIpcSocket, sizeof(out.ttsIpcSocket), "/tmp/dxca-tts.sock");
 
   std::string chosenFile;
   if (const char* explicitCfg = env.get("DXCA_CONFIG")) {
@@ -423,6 +465,13 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_BT_POP_GUARD",
       "DXCA_TTS_BACKEND",
       "DXCA_TTS_VOICE",
+      "DXCA_TTS_IPC_SOCKET",
+      "DXCA_TTS_GAIN_DB",
+      "DXCA_HEAD_TRACKING",
+      "DXCA_HRTF_PROFILE",
+      "DXCA_HRTF_SOFA_PATH",
+      "DXCA_CAPTURE_VOICE_PROCESSING",
+      "DXCA_DIALOGUE_BOOST_DB",
       "DXCA_COREMIDI_VIRTUAL_PORTS",
   };
   for (const char* name : kEnvVars) {

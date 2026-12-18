@@ -106,9 +106,9 @@ kind = "native-unit"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
-requirements = ["R-SAPI-2.1", "R-SAPI-2.2", "R-SAPI-3.1", "R-SAPI-3.2"]
-meson_targets = ["dxca-sapi-core-spec"]
-evidence = ["tests/native/sapi/sapi_core_spec.cpp"]
+requirements = ["R-SAPI-2.1", "R-SAPI-2.2", "R-SAPI-3.1", "R-SAPI-3.2", "R-SAPI-3.3", "R-SAPI-3.4", "R-SAPI-3.5"]
+meson_targets = ["dxca-sapi-core-spec", "dxca-tts-bridge-spec"]
+evidence = ["tests/native/sapi/sapi_core_spec.cpp", "tests/native/scripts/test_dxca_tts_bridge.py"]
 next = ["Qualify sapi.dll against commercial Windows TTS / screen-reader applications."]
 
 [[harness]]

@@ -570,6 +570,15 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
       args->result = 0;
       return DXCA_STATUS_SUCCESS;
     }
+    case DXCA_TTS_ACT_SET_IPC_SOCKET: {
+      if (args->cmd.peTextAddr != 0u && args->cmd.textBytes > 0u && args->cmd.textBytes < 256u) {
+        const auto* sock =
+            reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peTextAddr));
+        eng.setIpcSocketPath(std::string_view(sock, args->cmd.textBytes));
+      }
+      args->result = 0;
+      return DXCA_STATUS_SUCCESS;
+    }
     default:
       args->result = -1;
       return DXCA_STATUS_SUCCESS;

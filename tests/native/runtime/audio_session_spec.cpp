@@ -687,5 +687,114 @@ int main() {
     }
   }
 
+  // R-BACK-3.6, R-BACK-3.7, R-BACK-3.8, R-BACK-4.3: Epoch-gated HRIR swap, HeadTracker, VoiceProcessingIO.
+  {
+    const std::filesystem::path hrirDir =
+        std::filesystem::temp_directory_path() /
+        ("dxca_hrir_session_" + std::to_string(static_cast<long>(::getpid())));
+    std::filesystem::remove_all(hrirDir);
+    std::filesystem::create_directories(hrirDir);
+    const std::filesystem::path dxhr1 = hrirDir / "table1.dxhr";
+    const std::filesystem::path dxhr2 = hrirDir / "table2.dxhr";
+
+    auto writeDxhr = [](const std::filesystem::path& p, float tap0) {
+      std::ofstream ofs(p, std::ios::binary);
+      auto putU32 = [&](uint32_t v) {
+        const uint8_t b[4] = {
+            static_cast<uint8_t>(v & 0xffu),
+            static_cast<uint8_t>((v >> 8u) & 0xffu),
+            static_cast<uint8_t>((v >> 16u) & 0xffu),
+            static_cast<uint8_t>((v >> 24u) & 0xffu),
+        };
+        ofs.write(reinterpret_cast<const char*>(b), 4);
+      };
+      ofs.write("DXHR", 4);
+      putU32(48000u);
+      putU32(dxca::dsp::kHrirAzBins);
+      putU32(dxca::dsp::kHrirElBins);
+      putU32(dxca::dsp::kHrirTaps);
+      const size_t entries = dxca::dsp::kHrirAzBins * dxca::dsp::kHrirElBins;
+      for (size_t i = 0u; i < entries; ++i) {
+        const uint8_t delays[2] = {0u, 1u};
+        ofs.write(reinterpret_cast<const char*>(delays), 2);
+        std::array<float, dxca::dsp::kHrirTaps> taps{};
+        taps[0] = tap0;
+        ofs.write(reinterpret_cast<const char*>(taps.data()), taps.size() * sizeof(float));
+        ofs.write(reinterpret_cast<const char*>(taps.data()), taps.size() * sizeof(float));
+      }
+      return ofs.good();
+    };
+
+    if (!check(writeDxhr(dxhr1, 0.8f) && writeDxhr(dxhr2, 0.5f),
+               "Failed to write test DXHR fixtures")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+
+    DxcaSessionCreateDesc hrirDesc{};
+    hrirDesc.config.abiVersion = DXCA_ABI_VERSION;
+    hrirDesc.config.periodFrames = 256u;
+    hrirDesc.config.sampleRate = 48000u;
+    hrirDesc.config.maxVoices = 64u;
+    hrirDesc.config.hrtfMode = 1u;
+    hrirDesc.config.hrtfProfile = DXCA_HRTF_PROFILE_SOFA;
+    hrirDesc.config.headTrackingMode = 2u;
+    hrirDesc.config.captureVoiceProcessing = 1u;
+    hrirDesc.config.dialogueBoostCentiDb = 600;
+    std::snprintf(hrirDesc.hrtfSofaPathUtf8, sizeof(hrirDesc.hrtfSofaPathUtf8), "%s",
+                  dxhr1.c_str());
+    hrirDesc.controlRingBytes = static_cast<uint32_t>(controlRingMem.size());
+    hrirDesc.pcmPoolBytes = kPoolBytes;
+    hrirDesc.cursorSlotCount = kCursors;
+
+    auto sess = dxca::runtime::AudioSession::createSteppable(
+        hrirDesc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), nullptr);
+    if (!check(sess != nullptr, "hrirDesc createSteppable failed")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+    if (!check(sess->voiceProcessingConfigured() &&
+                   sess->mixerForTest()->dialogueBoostLinear() > 1.5f &&
+                   sess->mixerForTest()->hrtfProfile() == DXCA_HRTF_PROFILE_SOFA,
+               "AudioSession must propagate VoiceProcessingIO, DialogueBoost, and SOFA profile")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
+    if (!check(sess->reloadHrirTableFromPath(dxhr2.c_str()) &&
+                   sess->pendingRetiredHrirCount() == 1u,
+               "Swapping active DXHR table must retire old table safely")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+    sess->stepControlOnce();
+    if (!check(sess->pendingRetiredHrirCount() == 1u && sess->reclaimedHrirCount() == 0u,
+               "Retired HRIR table must NOT be freed before completedRenderEpoch advances")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
+    std::vector<float> renderOut(256u * 2u, 0.0f);
+    sess->headTracker().setSyntheticQuaternionForTest(0.70710678f, 0.0f, 0.70710678f, 0.0f);
+    sess->stepRenderBlock(renderOut.data(), 256u, 48000u);
+    sess->stepControlOnce();
+    if (!check(sess->pendingRetiredHrirCount() == 0u && sess->reclaimedHrirCount() == 1u,
+               "Retired HRIR table must be reclaimed after completedRenderEpoch advances")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+
+    sess->headTracker().stop();
+    sess->stepRenderBlock(renderOut.data(), 256u, 48000u);
+    sess.reset();
+    std::filesystem::remove_all(hrirDir);
+  }
+
   return 0;
 }

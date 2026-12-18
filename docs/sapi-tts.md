@@ -39,6 +39,7 @@ wine regsvr32 'C:\windows\system32\Speech\Common\sapi.dll'
 | --- | --- | --- | --- |
 | **`avspeech`** *(compiled default)* | `a`, `macos`, `auto` | **`AVFAudio` (`AVSpeechSynthesizer`)** rendering directly into in-memory `AVAudioPCMBuffer` frames | Interactive macOS Wine desktop sessions (GUI games, screen readers, TTS utilities). Fastest startup, no temp files. Automatically falls back to `say` in headless console Wine sessions where `NSRunLoop` is not pumped on the Unix main thread. |
 | **`say`** | `b` | **`/usr/bin/say`** POSIX subprocess (`LEI16@22050` WAV output) | Headless/CLI Wine sessions, batch tools, or when you specifically want the exact `/usr/bin/say` voice rendering without AppKit/main-thread dispatch. |
+| **`ipc`** | — | **External `AF_UNIX` (`DTTS` v1) socket bridge** (`tts_ipc_socket`, default `/tmp/dxca-tts.sock`) | Neural voices (`mlx-audio`, Kokoro, Piper, OpenAI `/v1/audio/speech`) and optional LLM translation hooks out-of-process. Falls back cleanly (`ipc` → `avspeech` → `say` → `tone`) when no companion daemon is listening. |
 | **`tone`** | `offline` | Deterministic clean-room formant/syllable PCM synthesizer | CI pipelines, offline regression testing, and environments without macOS speech daemons. |
 
 > [!NOTE]
@@ -72,9 +73,34 @@ DXCA_TTS_VOICE=Samantha wine app.exe
 # Force Backend b (/usr/bin/say) with Korean voice Yuna
 DXCA_TTS_BACKEND=say DXCA_TTS_VOICE=Yuna wine app.exe
 
+# Scale SAPI voice output independently (-3.0 dB) relative to game audio
+DXCA_TTS_GAIN_DB=-3.0 wine app.exe
+
 # Verify available macOS voice names from Terminal
 /usr/bin/say -v '?'
 ```
+
+---
+
+## External Neural TTS & LLM Translation Bridge (`tts_backend = ipc`)
+
+To keep `winedxca.so` dependency-minimal while supporting neural TTS engines (`mlx-audio`, Kokoro, Piper, OpenAI `/v1/audio/speech`) and local LLMs (Ollama, MLX-LM), `dxca` provides an out-of-process `AF_UNIX` companion bridge at [`scripts/tools/dxca_tts_bridge.py`](../scripts/tools/dxca_tts_bridge.py) speaking the zero-dependency `DTTS` v1 binary protocol:
+
+```sh
+# 1. Start companion bridge (translates English dialogue to Korean via local Ollama, then synthesizes via OpenAI-compatible TTS)
+./scripts/run_python.sh scripts/tools/dxca_tts_bridge.py \
+  --socket /tmp/dxca-tts.sock \
+  --endpoint http://127.0.0.1:8880/v1/audio/speech \
+  --tts-model kokoro --tts-voice af_heart \
+  --llm-endpoint http://127.0.0.1:11434/v1/chat/completions \
+  --llm-model qwen2.5:7b \
+  --translate-to Korean
+
+# 2. Point dxca at the companion socket
+DXCA_TTS_BACKEND=ipc DXCA_TTS_IPC_SOCKET=/tmp/dxca-tts.sock wine app.exe
+```
+
+If `--llm-endpoint` times out or returns an error, `dxca_tts_bridge.py` falls back cleanly to the untranslated input text; if the socket itself is unreachable, `dxca` falls back cleanly (`ipc → avspeech → say → tone`).
 
 Voice matching checks:
 1. Exact macOS identifier (e.g., `com.apple.voice.compact.en-US.Samantha`)
@@ -97,7 +123,7 @@ Voice matching checks:
 Run the native macOS unit suite (exercises XML parsing plus `avspeech`, `say`, and `tone` backends directly):
 
 ```sh
-meson test -C build dxca-sapi-core-spec --print-errorlogs
+meson test -C build dxca-sapi-core-spec dxca-tts-bridge-spec --print-errorlogs
 ```
 
 Run the live Wine 32-bit harness across each backend:

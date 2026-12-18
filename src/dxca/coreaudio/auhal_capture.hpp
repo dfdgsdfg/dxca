@@ -23,6 +23,10 @@ class AuhalCapture {
                   uint32_t captureMode,
                   bool forceSilenceClock = false) noexcept;
 
+  void setVoiceProcessing(bool enabled) noexcept { voiceProcessingEnabled_ = enabled; }
+  bool voiceProcessingEnabled() const noexcept { return voiceProcessingEnabled_; }
+  bool usingVoiceProcessing() const noexcept { return usingVoiceProcessing_; }
+
   void configure(uint32_t sampleRate, uint32_t channels, uint32_t sampleFormat) noexcept;
   bool start() noexcept;
   void stop() noexcept;
@@ -40,6 +44,7 @@ class AuhalCapture {
                               uint32_t inNumberFrames) noexcept;
 
  private:
+  bool tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept;
   bool openHardwareInput() noexcept;
   void closeHardwareInput() noexcept;
   void pushCapturedPcm(const uint8_t* bytes, uint32_t byteSize) noexcept;
@@ -51,6 +56,8 @@ class AuhalCapture {
   uint32_t capBytes_ = 0u;
   uint32_t captureMode_ = DXCA_CAPTURE_SILENCE;
   bool forceSilenceClock_ = false;
+  bool voiceProcessingEnabled_ = false;
+  bool usingVoiceProcessing_ = false;
 
   uint32_t sampleRate_ = 48000u;
   uint32_t channels_ = 1u;

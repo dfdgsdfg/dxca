@@ -1130,5 +1130,165 @@ int main() {
     }
   }
 
+  // R-BACK-3.6, R-BACK-3.7, R-BACK-3.8: Head tracking, KEMAR HRIR, and DialogueBoost.
+  {
+    std::vector<float> activeTone;
+    auto setupVoiceTone = [&](double freqHz, float x, float y, float z) {
+      mixer->reset();
+      activeTone.assign(4800u, 0.0f);
+      for (uint32_t i = 0u; i < activeTone.size(); ++i) {
+        activeTone[i] = 0.5f * std::sin(2.0 * 3.141592653589793 * freqHz * static_cast<double>(i) /
+                                        static_cast<double>(kSampleRate));
+      }
+      dxca::dsp::RtCommand cmd{};
+      cmd.op = dxca::dsp::RtOp::BindBuffer;
+      cmd.argU32 = 1u;
+      cmd.bufferView = {activeTone.data(), static_cast<uint32_t>(activeTone.size()), 1u,
+                        kSampleRate, static_cast<uint32_t>(activeTone.size() * 2u), 2u, 1u};
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = 1u;
+      cmd.argU32 = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+      cmd.voiceId = 1u;
+      cmd.voiceParams.gain = 1.0f;
+      cmd.voiceParams.pos[0] = x;
+      cmd.voiceParams.pos[1] = y;
+      cmd.voiceParams.pos[2] = z;
+      cmd.voiceParams.looping = 1u;
+      cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_POSITION | DXCA_VPARAM_LOOPING;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoicePlay;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+    };
+
+    auto measureLRRms = [&]() -> std::pair<double, double> {
+      std::vector<float> out(1024u * 2u, 0.0f);
+      mixer->renderBlock(out.data(), 1024u, kSampleRate, cursors.data(),
+                         static_cast<uint32_t>(cursors.size()));
+      double sqL = 0.0;
+      double sqR = 0.0;
+      for (uint32_t i = 512u; i < 1024u; ++i) {
+        sqL += static_cast<double>(out[i * 2u]) * out[i * 2u];
+        sqR += static_cast<double>(out[i * 2u + 1u]) * out[i * 2u + 1u];
+      }
+      return {std::sqrt(sqL / 512.0), std::sqrt(sqR / 512.0)};
+    };
+
+    // R-BACK-3.6: Head tracking yaw +-90 deg moves a straight-ahead voice to R / L ear.
+    {
+      setupVoiceTone(1000.0, 0.0f, 0.0f, -2.0f);
+      mixer->setHrtfMode(0u);
+      mixer->setHrtfProfile(DXCA_HRTF_PROFILE_FAST);
+      mixer->setHeadTrackQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
+      const auto [idL, idR] = measureLRRms();
+      if (!check(std::fabs(idL - idR) < 1.0e-4 && idL > 0.05,
+                 "Identity head-track quaternion must keep front voice centered")) {
+        return 1;
+      }
+
+      mixer->setHeadTrackQuaternion(0.70710678f, 0.0f, 0.70710678f, 0.0f);
+      const auto [pos90L, pos90R] = measureLRRms();
+      if (!check(pos90R > pos90L * 2.0,
+                 "+90 deg yaw quaternion must shift front voice to Right ear")) {
+        return 1;
+      }
+
+      mixer->setHeadTrackQuaternion(0.70710678f, 0.0f, -0.70710678f, 0.0f);
+      const auto [neg90L, neg90R] = measureLRRms();
+      if (!check(neg90L > neg90R * 2.0,
+                 "-90 deg yaw quaternion must shift front voice to Left ear")) {
+        return 1;
+      }
+    }
+
+    // R-BACK-3.7: KEMAR HRIR front vs rear pinna shading & +40 vs -40 elevation cues.
+    {
+      setupVoiceTone(7200.0, 0.0f, 0.0f, -2.0f);
+      mixer->setHrtfMode(1u);
+      mixer->setHrtfProfile(DXCA_HRTF_PROFILE_KEMAR);
+      const auto [fL, fR] = measureLRRms();
+
+      setupVoiceTone(7200.0, 0.0f, 0.0f, 2.0f);
+      mixer->setHrtfMode(1u);
+      mixer->setHrtfProfile(DXCA_HRTF_PROFILE_KEMAR);
+      const auto [rL, rR] = measureLRRms();
+      if (!check((fL + fR) > (rL + rR) * 1.15,
+                 "KEMAR HRIR must yield brighter 7.2 kHz energy in front than rear")) {
+        return 1;
+      }
+
+      setupVoiceTone(8500.0, 0.0f, 1.6782f, -2.0f);
+      mixer->setHrtfMode(1u);
+      mixer->setHrtfProfile(DXCA_HRTF_PROFILE_KEMAR);
+      const auto [hL, hR] = measureLRRms();
+
+      setupVoiceTone(8500.0, 0.0f, -1.6782f, -2.0f);
+      mixer->setHrtfMode(1u);
+      mixer->setHrtfProfile(DXCA_HRTF_PROFILE_KEMAR);
+      const auto [lL, lR] = measureLRRms();
+      if (!check((hL + hR) > (lL + lR) * 1.08,
+                 "KEMAR HRIR must distinguish +40 deg vs -40 deg elevation at 8.5 kHz")) {
+        return 1;
+      }
+    }
+
+    // R-BACK-3.8: DialogueBoost 2 kHz peaking EQ & 0.0 dB unity bypass.
+    {
+      setupVoiceTone(2000.0, 0.0f, 0.0f, -1.0f);
+      mixer->setDialogueBoostDb(0.0f);
+      std::vector<float> outUnityA(1024u * 2u, 0.0f);
+      mixer->renderBlock(outUnityA.data(), 1024u, kSampleRate, cursors.data(),
+                         static_cast<uint32_t>(cursors.size()));
+
+      setupVoiceTone(2000.0, 0.0f, 0.0f, -1.0f);
+      std::vector<float> outUnityB(1024u * 2u, 0.0f);
+      mixer->renderBlock(outUnityB.data(), 1024u, kSampleRate, cursors.data(),
+                         static_cast<uint32_t>(cursors.size()));
+      float maxDiff = 0.0f;
+      for (size_t i = 0u; i < outUnityA.size(); ++i) {
+        maxDiff = std::max(maxDiff, std::fabs(outUnityA[i] - outUnityB[i]));
+      }
+      if (!check(maxDiff < 1.0e-6f, "DialogueBoost 0 dB must match exact unity bypass")) {
+        return 1;
+      }
+
+      const auto [base2kL, base2kR] = measureLRRms();
+      mixer->setDialogueBoostDb(6.0f);
+      const auto [boost2kL, boost2kR] = measureLRRms();
+      (void)base2kR;
+      (void)boost2kR;
+      if (!check(boost2kL > base2kL * 1.5,
+                 "DialogueBoost +6 dB must significantly boost 2 kHz dialogue band")) {
+        return 1;
+      }
+
+      setupVoiceTone(100.0, 0.0f, 0.0f, -1.0f);
+      mixer->setDialogueBoostDb(0.0f);
+      const auto [base100L, base100R] = measureLRRms();
+      mixer->setDialogueBoostDb(6.0f);
+      const auto [boost100L, boost100R] = measureLRRms();
+      (void)base100R;
+      (void)boost100R;
+      if (!check(boost100L < base100L * 1.15,
+                 "DialogueBoost +6 dB must leave 100 Hz bass nearly unchanged")) {
+        return 1;
+      }
+    }
+  }
+
   return 0;
 }

@@ -2,12 +2,18 @@
 #include "dxca/coreaudio/macos_tts.hpp"
 #include "sapi/sapi_core.hpp"
 
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -220,6 +226,158 @@ bool testAllTtsBackends() {
   return true;
 }
 
+bool testIpcBackendAndFallback() {
+  const std::string missingSock =
+      "/tmp/dxca-missing-tts-" + std::to_string(static_cast<long>(getpid())) + ".sock";
+  unlink(missingSock.c_str());
+
+  MacosTtsEngine engine;
+  engine.setIpcSocketPath(missingSock);
+
+  // Missing socket with allowFallback=false must fail cleanly; allowFallback=true must fall back.
+  TtsSynthRequest strictReq{};
+  strictReq.textUtf8 = "Fallback check";
+  strictReq.backend = DXCA_TTS_BACKEND_IPC;
+  strictReq.allowFallback = false;
+  if (!require(!engine.synthesize(strictReq).ok, "IPC strict mode fails when socket missing")) {
+    return false;
+  }
+  TtsSynthRequest fbReq = strictReq;
+  fbReq.allowFallback = true;
+  const TtsSynthResult fbRes = engine.synthesize(fbReq);
+  if (!require(fbRes.ok && fbRes.activeBackend != DXCA_TTS_BACKEND_IPC && !fbRes.pcmMono.empty(),
+               "IPC missing socket gracefully falls back to avspeech/say/tone")) {
+    return false;
+  }
+
+  // Spin up an in-process AF_UNIX DTTS v1 mock server and verify ENUM_VOICES + SYNTHESIZE + bad magic rejection.
+  const std::string sockPath =
+      "/tmp/dxca-test-tts-" + std::to_string(static_cast<long>(getpid())) + ".sock";
+  unlink(sockPath.c_str());
+  const int srvFd = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (!require(srvFd >= 0, "create mock AF_UNIX server socket")) {
+    return false;
+  }
+  struct sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sockPath.c_str());
+  if (!require(bind(srvFd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) == 0 &&
+                   listen(srvFd, 4) == 0,
+               "bind/listen mock DTTS v1 socket")) {
+    close(srvFd);
+    unlink(sockPath.c_str());
+    return false;
+  }
+
+  std::atomic<bool> sendBadMagic{false};
+  std::thread srvThread([&]() {
+    for (int connIdx = 0; connIdx < 3; ++connIdx) {
+      const int cfd = accept(srvFd, nullptr, nullptr);
+      if (cfd < 0) break;
+      uint8_t reqHdr[28]{};
+      size_t got = 0u;
+      while (got < sizeof(reqHdr)) {
+        const ssize_t n = recv(cfd, reqHdr + got, sizeof(reqHdr) - got, 0);
+        if (n <= 0) break;
+        got += static_cast<size_t>(n);
+      }
+      const uint16_t op =
+          static_cast<uint16_t>(reqHdr[6]) | (static_cast<uint16_t>(reqHdr[7]) << 8u);
+      const uint32_t vLen = static_cast<uint32_t>(reqHdr[20]) |
+                            (static_cast<uint32_t>(reqHdr[21]) << 8u) |
+                            (static_cast<uint32_t>(reqHdr[22]) << 16u) |
+                            (static_cast<uint32_t>(reqHdr[23]) << 24u);
+      const uint32_t tLen = static_cast<uint32_t>(reqHdr[24]) |
+                            (static_cast<uint32_t>(reqHdr[25]) << 8u) |
+                            (static_cast<uint32_t>(reqHdr[26]) << 16u) |
+                            (static_cast<uint32_t>(reqHdr[27]) << 24u);
+      std::vector<uint8_t> body(vLen + tLen);
+      size_t bg = 0u;
+      while (bg < body.size()) {
+        const ssize_t n = recv(cfd, body.data() + bg, body.size() - bg, 0);
+        if (n <= 0) break;
+        bg += static_cast<size_t>(n);
+      }
+
+      std::vector<uint8_t> resp;
+      uint32_t sr = 24000u;
+      uint16_t ch = 1u;
+      std::vector<uint8_t> payload;
+      if (op == 1u) {
+        const std::string vrow = "ipc.kokoro\tKokoro 82M\ten-US\t2\n";
+        payload.assign(vrow.begin(), vrow.end());
+      } else {
+        payload.resize(480u * 2u);
+        for (uint32_t i = 0u; i < 480u; ++i) {
+          const int16_t s = static_cast<int16_t>(10000.0 * std::sin(0.15 * i));
+          payload[i * 2u] = static_cast<uint8_t>(s & 0xFF);
+          payload[i * 2u + 1u] = static_cast<uint8_t>((s >> 8) & 0xFF);
+        }
+      }
+      resp.resize(20u + payload.size(), 0u);
+      const uint32_t magic = sendBadMagic.load() ? 0x44414221u : 0x53545444u;
+      resp[0] = static_cast<uint8_t>(magic & 0xFFu);
+      resp[1] = static_cast<uint8_t>((magic >> 8u) & 0xFFu);
+      resp[2] = static_cast<uint8_t>((magic >> 16u) & 0xFFu);
+      resp[3] = static_cast<uint8_t>((magic >> 24u) & 0xFFu);
+      resp[4] = 1u;
+      resp[5] = 0u;
+      resp[6] = static_cast<uint8_t>(ch & 0xFFu);
+      resp[7] = static_cast<uint8_t>((ch >> 8u) & 0xFFu);
+      // status = 0 at 8..11
+      resp[12] = static_cast<uint8_t>(sr & 0xFFu);
+      resp[13] = static_cast<uint8_t>((sr >> 8u) & 0xFFu);
+      resp[14] = static_cast<uint8_t>((sr >> 16u) & 0xFFu);
+      resp[15] = static_cast<uint8_t>((sr >> 24u) & 0xFFu);
+      const uint32_t plen = static_cast<uint32_t>(payload.size());
+      resp[16] = static_cast<uint8_t>(plen & 0xFFu);
+      resp[17] = static_cast<uint8_t>((plen >> 8u) & 0xFFu);
+      resp[18] = static_cast<uint8_t>((plen >> 16u) & 0xFFu);
+      resp[19] = static_cast<uint8_t>((plen >> 24u) & 0xFFu);
+      if (!payload.empty()) {
+        std::memcpy(resp.data() + 20u, payload.data(), payload.size());
+      }
+      send(cfd, resp.data(), resp.size(), 0);
+      close(cfd);
+    }
+  });
+
+  engine.setIpcSocketPath(sockPath);
+  const auto ipcVoices = engine.enumerateVoices(DXCA_TTS_BACKEND_IPC);
+  if (!require(ipcVoices.size() == 1u && ipcVoices[0].name == "Kokoro 82M" &&
+                   ipcVoices[0].gender == 2u,
+               "IPC backend parses DTTS ENUM_VOICES")) {
+    close(srvFd);
+    srvThread.join();
+    unlink(sockPath.c_str());
+    return false;
+  }
+
+  const TtsSynthResult ipcRes = engine.synthesize(strictReq);
+  if (!require(ipcRes.ok && ipcRes.activeBackend == DXCA_TTS_BACKEND_IPC &&
+                   !ipcRes.pcmMono.empty() && computeRms(ipcRes.pcmMono) > 0.05,
+               "IPC backend synthesizes resampled 22050 Hz PCM over DTTS v1")) {
+    close(srvFd);
+    srvThread.join();
+    unlink(sockPath.c_str());
+    return false;
+  }
+
+  sendBadMagic.store(true);
+  if (!require(!engine.synthesize(strictReq).ok,
+               "IPC backend rejects malformed DTTS magic cleanly")) {
+    close(srvFd);
+    srvThread.join();
+    unlink(sockPath.c_str());
+    return false;
+  }
+
+  close(srvFd);
+  srvThread.join();
+  unlink(sockPath.c_str());
+  return true;
+}
+
 }  // namespace
 
 int main() {
@@ -230,6 +388,9 @@ int main() {
     return 1;
   }
   if (!testAllTtsBackends()) {
+    return 1;
+  }
+  if (!testIpcBackendAndFallback()) {
     return 1;
   }
   std::printf("[sapi-core-spec] PASS\n");

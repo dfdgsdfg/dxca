@@ -155,6 +155,35 @@ FormatSpec inspectFormat(uint32_t format) noexcept {
   }
 }
 
+void normalizeVec3(float* v, float fbX, float fbY, float fbZ) noexcept {
+  const float lenSq = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+  if (lenSq > 1.0e-12f) {
+    const float invLen = 1.0f / std::sqrt(lenSq);
+    v[0] *= invLen;
+    v[1] *= invLen;
+    v[2] *= invLen;
+    return;
+  }
+  v[0] = fbX;
+  v[1] = fbY;
+  v[2] = fbZ;
+}
+
+void rotateVecByQuat(float qw, float qx, float qy, float qz, float* v) noexcept {
+  const float cx1 = qy * v[2] - qz * v[1];
+  const float cy1 = qz * v[0] - qx * v[2];
+  const float cz1 = qx * v[1] - qy * v[0];
+  const float tx = 2.0f * cx1;
+  const float ty = 2.0f * cy1;
+  const float tz = 2.0f * cz1;
+  const float cx2 = qy * tz - qz * ty;
+  const float cy2 = qz * tx - qx * tz;
+  const float cz2 = qx * ty - qy * tx;
+  v[0] += qw * tx + cx2;
+  v[1] += qw * ty + cy2;
+  v[2] += qw * tz + cz2;
+}
+
 void computeListenerRight(const float* at, const float* up, float* outRight) noexcept {
   // right = normalize(cross(at, up))
   const float cx = at[1] * up[2] - at[2] * up[1];
@@ -999,6 +1028,15 @@ void MixerRt::reset() noexcept {
   resamplerMode_ = DXCA_RESAMPLER_LINEAR;
   eaxEnabled_ = 1u;
   hrtfMode_.store(0u, std::memory_order_release);
+  hrtfProfile_.store(DXCA_HRTF_PROFILE_FAST, std::memory_order_release);
+  customHrirTable_.store(nullptr, std::memory_order_release);
+  buildDefaultKemarTable(48000u, defaultKemarTable_);
+  defaultKemarSampleRate_ = 48000u;
+  headQuatSeq_.store(0u, std::memory_order_relaxed);
+  headQuatW_.store(1.0f, std::memory_order_relaxed);
+  headQuatX_.store(0.0f, std::memory_order_relaxed);
+  headQuatY_.store(0.0f, std::memory_order_relaxed);
+  headQuatZ_.store(0.0f, std::memory_order_relaxed);
   lastSampleRate_ = 48000u;
   dcEstL_ = 0.0f;
   dcEstR_ = 0.0f;
@@ -1007,6 +1045,10 @@ void MixerRt::reset() noexcept {
   declickFramesTotal_ = 0u;
   declickFramesRemaining_ = 0u;
   nightModeEnabled_.store(0u, std::memory_order_release);
+  dialogueBoostLinear_.store(1.0f, std::memory_order_release);
+  dialogueBoostBiquad_ = BiquadFilter{};
+  lastDialogueBoostLin_ = 1.0f;
+  lastDialogueBoostSr_ = 0u;
   masterGainLinear_.store(1.0f, std::memory_order_release);
   focusTargetGain_.store(1.0f, std::memory_order_release);
   declickPendingFrames_.store(0u, std::memory_order_release);
@@ -1596,6 +1638,8 @@ void MixerRt::sampleVoice(const RtBufferView* buf,
 void MixerRt::mixVoiceChunk(VoiceSlot& voice,
                             uint32_t chunkFrames,
                             uint32_t outputSampleRate,
+                            const float* listenerForward,
+                            const float* listenerUp,
                             const float* listenerRight,
                             float* dryStereo,
                             std::array<float*, kMaxAuxSlots>& auxPtrs,
@@ -1690,16 +1734,45 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
     }
   }
 
+  const uint32_t hrtfOn = hrtfMode_.load(std::memory_order_relaxed);
+  const uint32_t profile = hrtfProfile_.load(std::memory_order_relaxed);
+  const bool useHrir =
+      (hrtfOn != 0u) && (voice.sourceRelative == 0u) &&
+      (profile == DXCA_HRTF_PROFILE_KEMAR || profile == DXCA_HRTF_PROFILE_SOFA);
   const bool applyHrtf =
-      (hrtfMode_.load(std::memory_order_relaxed) != 0u) && (voice.sourceRelative == 0u) &&
-      (std::fabs(pan) > 0.05f);
+      !useHrir && (hrtfOn != 0u) && (voice.sourceRelative == 0u) && (std::fabs(pan) > 0.05f);
+
+  HrirEntry hrirPair{};
+  if (useHrir) {
+    float azDeg = 0.0f;
+    float elDeg = 0.0f;
+    if (dist > 1.0e-5f) {
+      const float invDist = 1.0f / dist;
+      const float fwd = clampFloat(
+          (dx * listenerForward[0] + dy * listenerForward[1] + dz * listenerForward[2]) * invDist,
+          -1.0f, 1.0f);
+      const float rgt = clampFloat(
+          (dx * listenerRight[0] + dy * listenerRight[1] + dz * listenerRight[2]) * invDist,
+          -1.0f, 1.0f);
+      const float upv = clampFloat(
+          (dx * listenerUp[0] + dy * listenerUp[1] + dz * listenerUp[2]) * invDist,
+          -1.0f, 1.0f);
+      azDeg = std::atan2(rgt, fwd) * (180.0f / kPi);
+      const float horiz = std::sqrt(fwd * fwd + rgt * rgt);
+      elDeg = std::atan2(upv, horiz) * (180.0f / kPi);
+    }
+    const HrirTable* custom = customHrirTable_.load(std::memory_order_acquire);
+    const HrirTable* hrirTable =
+        (profile == DXCA_HRTF_PROFILE_SOFA && custom != nullptr) ? custom : &defaultKemarTable_;
+    sampleHrirPair(*hrirTable, azDeg, elDeg, hrirPair);
+  }
 
   // Fast inner path when linear resampler, no filters/aux/HRTF, and buffer fits the whole chunk.
   uint32_t initBufId = voice.queueMode
                            ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
                            : voice.staticBufferId;
   if (resamplerMode_ == DXCA_RESAMPLER_LINEAR && !directActive && !anyAuxActive && !applyHrtf &&
-      initBufId > 0u && initBufId < kMaxBuffers) {
+      !useHrir && initBufId > 0u && initBufId < kMaxBuffers) {
     const RtBufferView* buf = &buffers_[initBufId];
     if (buf->valid != 0u && buf->interleavedSamples != nullptr && buf->frameCount > 1u &&
         (buf->channels == 1u || buf->channels == 2u)) {
@@ -1802,7 +1875,28 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
     float dryL = rawL * (buf->channels == 1u ? gainL : stGainL);
     float dryR = rawR * (buf->channels == 1u ? gainR : stGainR);
 
-    if (applyHrtf) {
+    if (useHrir) {
+      const float monoIn = (buf->channels == 1u)
+                               ? (rawL * totalGain * 0.5f * (balL + balR))
+                               : (0.5f * (rawL * stGainL + rawR * stGainR));
+      constexpr uint32_t kHistSize = kHrirTaps * 2u;
+      constexpr uint32_t kHistMask = kHistSize - 1u;
+      const uint32_t wIdx = voice.hrirHistIdx_;
+      voice.hrirHist_[wIdx] = flushDenormal(monoIn);
+      float outL = 0.0f;
+      float outR = 0.0f;
+      const uint32_t delL = std::min<uint32_t>(hrirPair.delayL, kHrirTaps - 1u);
+      const uint32_t delR = std::min<uint32_t>(hrirPair.delayR, kHrirTaps - 1u);
+      for (uint32_t k = 0u; k < kHrirTaps; ++k) {
+        const float sL = voice.hrirHist_[(wIdx + kHistSize - (delL + k)) & kHistMask];
+        const float sR = voice.hrirHist_[(wIdx + kHistSize - (delR + k)) & kHistMask];
+        outL += sL * hrirPair.left[k];
+        outR += sR * hrirPair.right[k];
+      }
+      voice.hrirHistIdx_ = (wIdx + 1u) & kHistMask;
+      dryL = flushDenormal(outL) * balL;
+      dryR = flushDenormal(outR) * balR;
+    } else if (applyHrtf) {
       const float shadowMix = clampFloat(std::fabs(pan), 0.0f, 1.0f);
       const float lpfAlpha = 1.0f - 0.65f * shadowMix;
       const float farAtten = 1.0f - 0.30f * shadowMix;
@@ -1897,8 +1991,50 @@ void MixerRt::renderBlock(float* outStereo,
   }
   cmdReadIdx_.store(r, std::memory_order_release);
 
+  if (hrtfProfile_.load(std::memory_order_relaxed) != DXCA_HRTF_PROFILE_FAST &&
+      hrtfMode_.load(std::memory_order_relaxed) != 0u && defaultKemarSampleRate_ != outputSampleRate) {
+    buildDefaultKemarTable(outputSampleRate, defaultKemarTable_);
+    defaultKemarSampleRate_ = outputSampleRate;
+  }
+
+  float listenerForward[3] = {listener_.at[0], listener_.at[1], listener_.at[2]};
+  float listenerUp[3] = {listener_.up[0], listener_.up[1], listener_.up[2]};
+  normalizeVec3(listenerForward, 0.0f, 0.0f, -1.0f);
+  normalizeVec3(listenerUp, 0.0f, 1.0f, 0.0f);
+  {
+    float qw = 1.0f;
+    float qx = 0.0f;
+    float qy = 0.0f;
+    float qz = 0.0f;
+    for (int attempt = 0; attempt < 4; ++attempt) {
+      const uint32_t s1 = headQuatSeq_.load(std::memory_order_acquire);
+      if ((s1 & 1u) != 0u) {
+        continue;
+      }
+      qw = headQuatW_.load(std::memory_order_relaxed);
+      qx = headQuatX_.load(std::memory_order_relaxed);
+      qy = headQuatY_.load(std::memory_order_relaxed);
+      qz = headQuatZ_.load(std::memory_order_relaxed);
+      const uint32_t s2 = headQuatSeq_.load(std::memory_order_acquire);
+      if (s1 == s2) {
+        break;
+      }
+    }
+    const float qNormSq = qw * qw + qx * qx + qy * qy + qz * qz;
+    if (qNormSq > 1.0e-6f &&
+        (std::fabs(qw - 1.0f) > 1.0e-5f || std::fabs(qx) > 1.0e-5f ||
+         std::fabs(qy) > 1.0e-5f || std::fabs(qz) > 1.0e-5f)) {
+      const float invQ = 1.0f / std::sqrt(qNormSq);
+      qw *= invQ;
+      qx *= invQ;
+      qy *= invQ;
+      qz *= invQ;
+      rotateVecByQuat(qw, qx, qy, qz, listenerForward);
+      rotateVecByQuat(qw, qx, qy, qz, listenerUp);
+    }
+  }
   float listenerRight[3] = {1.0f, 0.0f, 0.0f};
-  computeListenerRight(listener_.at, listener_.up, listenerRight);
+  computeListenerRight(listenerForward, listenerUp, listenerRight);
 
   std::array<bool, kMaxAuxSlots> auxActive{};
   if (eaxEnabled_ != 0u) {
@@ -1940,8 +2076,8 @@ void MixerRt::renderBlock(float* outStereo,
         if (voices_[v].state == DXCA_VOICE_PLAYING) {
           ++playingVoices;
         }
-        mixVoiceChunk(voices_[v], chunkFrames, outputSampleRate, listenerRight, dryChunk, auxPtrs,
-                      auxActive);
+        mixVoiceChunk(voices_[v], chunkFrames, outputSampleRate, listenerForward, listenerUp,
+                      listenerRight, dryChunk, auxPtrs, auxActive);
       }
     }
     if (frameOffset == 0u) {
@@ -1998,10 +2134,22 @@ void MixerRt::renderBlock(float* outStereo,
       declickFramesRemaining_ = pendingFade;
     }
     const bool nightOn = (nightModeEnabled_.load(std::memory_order_relaxed) != 0u);
+    const float dlgLin = dialogueBoostLinear_.load(std::memory_order_relaxed);
+    const bool dlgActive = (dlgLin > 1.005f);
+    if (dlgActive && (dlgLin != lastDialogueBoostLin_ || outputSampleRate != lastDialogueBoostSr_)) {
+      configurePeakEq(dialogueBoostBiquad_, 2000.0f, 0.85f, dlgLin,
+                      static_cast<float>(outputSampleRate > 0u ? outputSampleRate : 48000u));
+      lastDialogueBoostLin_ = dlgLin;
+      lastDialogueBoostSr_ = outputSampleRate;
+    } else if (!dlgActive && lastDialogueBoostLin_ != 1.0f) {
+      dialogueBoostBiquad_.active = false;
+      lastDialogueBoostLin_ = 1.0f;
+    }
     const float userGain = masterGainLinear_.load(std::memory_order_relaxed);
     const float focusTarget = focusTargetGain_.load(std::memory_order_relaxed);
-    const bool fastUnityPath = !nightOn && (userGain == 1.0f) && (focusTarget == 1.0f) &&
-                               (focusCurrentGain_ == 1.0f) && (declickFramesRemaining_ == 0u);
+    const bool fastUnityPath = !nightOn && !dlgActive && (userGain == 1.0f) &&
+                               (focusTarget == 1.0f) && (focusCurrentGain_ == 1.0f) &&
+                               (declickFramesRemaining_ == 0u);
 
     float curDcL = prevDcL;
     float curDcR = prevDcR;
@@ -2021,6 +2169,10 @@ void MixerRt::renderBlock(float* outStereo,
         curDcR += stepDcR;
         float valL = dryChunk[i * 2u] * masterGain - curDcL;
         float valR = dryChunk[i * 2u + 1u] * masterGain - curDcR;
+
+        if (dlgActive) {
+          stepBiquadStereo(dialogueBoostBiquad_, valL, valR);
+        }
 
         if (nightOn) {
           const float peak = std::max(std::fabs(valL), std::fabs(valR));
@@ -2108,6 +2260,29 @@ void MixerRt::renderBlock(float* outStereo,
                           voice.buffersProcessed, voice.state, voice.lastLifecycleSeq, underruns);
     }
   }
+}
+
+void MixerRt::setHeadTrackQuaternion(float w, float x, float y, float z) noexcept {
+  if (!std::isfinite(w) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+    return;
+  }
+  const uint32_t s = headQuatSeq_.load(std::memory_order_relaxed);
+  headQuatSeq_.store(s + 1u, std::memory_order_release);
+  headQuatW_.store(w, std::memory_order_relaxed);
+  headQuatX_.store(x, std::memory_order_relaxed);
+  headQuatY_.store(y, std::memory_order_relaxed);
+  headQuatZ_.store(z, std::memory_order_release);
+  headQuatSeq_.store(s + 2u, std::memory_order_release);
+}
+
+void MixerRt::setDialogueBoostDb(float gainDb) noexcept {
+  const float clampedDb = std::isfinite(gainDb) ? std::clamp(gainDb, 0.0f, 12.0f) : 0.0f;
+  if (clampedDb <= 0.01f) {
+    dialogueBoostLinear_.store(1.0f, std::memory_order_release);
+    return;
+  }
+  const float lin = std::pow(10.0f, clampedDb / 20.0f);
+  dialogueBoostLinear_.store(std::clamp(lin, 1.0f, 4.0f), std::memory_order_release);
 }
 
 void MixerRt::setMasterGainDb(float gainDb) noexcept {

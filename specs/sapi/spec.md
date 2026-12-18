@@ -60,7 +60,7 @@ Length-prefixed little-endian binary frames over `AF_UNIX` `SOCK_STREAM` (single
 | `16` | `volume` | `uint32_t` | Volume (`0..100`) |
 | `20` | `voiceBytes`, `textBytes` | `uint32_t[2]` | Byte lengths of UTF-8 voice selector and UTF-8 utterance payload following header |
 
-Response header (`20` bytes): `magic ("DTTS")`, `version (1)`, `status (int32_t, 0 = ok)`, `sampleRate (uint32_t)`, `channels (uint32_t)`, `payloadBytes (uint32_t)`, followed by raw little-endian `int16_t` PCM frames (for `SYNTHESIZE`) or UTF-8 `id\tname\tlang\tgender\n` voice records (for `ENUM_VOICES`).
+Response header (`20` bytes): `magic ("DTTS")`, `version (uint16_t, 1)`, `channels (uint16_t)`, `status (int32_t, 0 = ok)`, `sampleRate (uint32_t)`, `payloadBytes (uint32_t)`, followed by raw little-endian `int16_t` PCM frames (for `SYNTHESIZE`) or UTF-8 `id\tname\tlang\tgender\n` voice records (for `ENUM_VOICES`).
 
 ### Reference Companion Bridge & LLM Hook (`scripts/tools/dxca_tts_bridge.py`)
 

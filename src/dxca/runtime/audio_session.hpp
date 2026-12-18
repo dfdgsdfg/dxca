@@ -3,8 +3,10 @@
 #include "dxca/audio_c.h"
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
+#include "dxca/coreaudio/head_tracker.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/live_status.h"
+#include "dxca/runtime/hrir_loader.hpp"
 #include "dxca/tracing.hpp"
 
 #include <atomic>
@@ -66,6 +68,14 @@ class AudioSession {
     return mixer_ ? mixer_->completedRenderEpoch() : 0u;
   }
   uint64_t droppedPacketCount() const noexcept;
+
+  bool reloadHrirTableFromPath(const char* path);
+  coreaudio::HeadTracker& headTracker() noexcept { return headTracker_; }
+  const coreaudio::HeadTracker& headTracker() const noexcept { return headTracker_; }
+  size_t pendingRetiredHrirCount() const noexcept { return retiredHrirTables_.size(); }
+  uint64_t reclaimedHrirCount() const noexcept { return reclaimedHrirCount_; }
+  bool voiceProcessingConfigured() const noexcept { return capture_.voiceProcessingEnabled(); }
+  const dsp::MixerRt* mixerForTest() const noexcept { return mixer_.get(); }
 
  private:
   struct BufferSlab {
@@ -139,9 +149,19 @@ class AudioSession {
   DxcaSharedCursorSlot* cursorTable_ = nullptr;
   uint32_t cursorSlotCount_ = 0u;
 
+  struct RetiredHrirTable {
+    std::unique_ptr<dsp::HrirTable> table;
+    uint64_t retireEpoch = 0u;
+  };
+
   std::unique_ptr<dsp::MixerRt> mixer_{};
   coreaudio::AuhalOutput auhal_{};
   coreaudio::AuhalCapture capture_{};
+  coreaudio::HeadTracker headTracker_{};
+
+  std::unique_ptr<dsp::HrirTable> activeHrirTable_{};
+  std::vector<RetiredHrirTable> retiredHrirTables_{};
+  uint64_t reclaimedHrirCount_ = 0u;
 
   std::array<std::unique_ptr<BufferSlab>, dsp::kMaxBuffers> activeSlabs_{};
   std::vector<std::unique_ptr<BufferSlab>> retiredSlabs_{};

@@ -192,15 +192,10 @@ void AuhalCapture::configure(uint32_t sampleRate,
   }
 }
 
-bool AuhalCapture::openHardwareInput() noexcept {
-  const AudioDeviceID inDev = queryDefaultInputDeviceId();
-  if (inDev == kAudioObjectUnknown || countInputDeviceChannels(inDev) == 0u) {
-    return false;
-  }
-
+bool AuhalCapture::tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept {
   AudioComponentDescription desc{};
   desc.componentType = kAudioUnitType_Output;
-  desc.componentSubType = kAudioUnitSubType_HALOutput;
+  desc.componentSubType = subType;
   desc.componentManufacturer = kAudioUnitManufacturer_Apple;
 
   AudioComponent comp = AudioComponentFindNext(nullptr, &desc);
@@ -218,7 +213,7 @@ bool AuhalCapture::openHardwareInput() noexcept {
                                   0, &disableOutput, sizeof(disableOutput));
   }
   if (status == noErr) {
-    AudioDeviceID dev = inDev;
+    AudioDeviceID dev = static_cast<AudioDeviceID>(inDev);
     status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice,
                                   kAudioUnitScope_Global, 0, &dev, sizeof(dev));
   }
@@ -251,6 +246,7 @@ bool AuhalCapture::openHardwareInput() noexcept {
   }
   if (status == noErr) {
     audioUnit_ = unit;
+    usingVoiceProcessing_ = (subType == kAudioUnitSubType_VoiceProcessingIO);
     return true;
   }
 
@@ -259,7 +255,21 @@ bool AuhalCapture::openHardwareInput() noexcept {
   return false;
 }
 
+bool AuhalCapture::openHardwareInput() noexcept {
+  const AudioDeviceID inDev = queryDefaultInputDeviceId();
+  if (inDev == kAudioObjectUnknown || countInputDeviceChannels(inDev) == 0u) {
+    return false;
+  }
+
+  if (voiceProcessingEnabled_ &&
+      tryOpenInputUnit(kAudioUnitSubType_VoiceProcessingIO, static_cast<uint32_t>(inDev))) {
+    return true;
+  }
+  return tryOpenInputUnit(kAudioUnitSubType_HALOutput, static_cast<uint32_t>(inDev));
+}
+
 void AuhalCapture::closeHardwareInput() noexcept {
+  usingVoiceProcessing_ = false;
   if (audioUnit_ != nullptr) {
     AudioUnit unit = static_cast<AudioUnit>(audioUnit_);
     AudioOutputUnitStop(unit);

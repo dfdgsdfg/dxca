@@ -90,17 +90,17 @@ static_assert(offsetof(DxcaSharedCaptureRingHeader, readByteOffset) == 16u);
 
 static_assert(std::is_trivially_copyable_v<DxcaRuntimeConfig>);
 static_assert(std::is_standard_layout_v<DxcaRuntimeConfig>);
-static_assert(sizeof(DxcaRuntimeConfig) == 88u);
+static_assert(sizeof(DxcaRuntimeConfig) == 112u);
 
 static_assert(std::is_trivially_copyable_v<DxcaHandshakeInfo>);
 static_assert(sizeof(DxcaHandshakeInfo) == 24u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSessionCreateDesc>);
-static_assert(sizeof(DxcaSessionCreateDesc) == 392u);
-static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 88u);
-static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 96u);
-static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 104u);
-static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 112u);
+static_assert(sizeof(DxcaSessionCreateDesc) == 672u);
+static_assert(offsetof(DxcaSessionCreateDesc, controlRingAddr) == 112u);
+static_assert(offsetof(DxcaSessionCreateDesc, pcmPoolAddr) == 120u);
+static_assert(offsetof(DxcaSessionCreateDesc, cursorTableAddr) == 128u);
+static_assert(offsetof(DxcaSessionCreateDesc, captureRingAddr) == 136u);
 
 static_assert(std::is_trivially_copyable_v<DxcaSlabAllocDesc>);
 static_assert(sizeof(DxcaSlabAllocDesc) == 32u);

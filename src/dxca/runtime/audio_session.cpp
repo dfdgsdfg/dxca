@@ -116,8 +116,13 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   mixer_ = std::make_unique<dsp::MixerRt>();
   mixer_->reset();
   mixer_->setHrtfMode(desc.config.hrtfMode == 1u ? 1u : 0u);
+  mixer_->setHrtfProfile(desc.config.hrtfProfile);
   mixer_->setNightMode(desc.config.nightModeEnabled != 0u);
+  mixer_->setDialogueBoostDb(static_cast<float>(desc.config.dialogueBoostCentiDb) * 0.01f);
   mixer_->setMasterGainDb(static_cast<float>(desc.config.masterGainCentiDb) * 0.01f);
+  if (desc.config.hrtfProfile == DXCA_HRTF_PROFILE_SOFA && desc.hrtfSofaPathUtf8[0] != '\0') {
+    (void)reloadHrirTableFromPath(desc.hrtfSofaPathUtf8);
+  }
 
   // Apply initial runtime global model defaults from cold POD session config.
   {
@@ -132,6 +137,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
     mixer_->tryPushCommand(initGlobal);
   }
 
+  capture_.setVoiceProcessing(desc.config.captureVoiceProcessing != 0u);
   if (captureRingPtr && desc.captureRingBytes > sizeof(DxcaSharedCaptureRingHeader)) {
     auto* capHdr = static_cast<DxcaSharedCaptureRingHeader*>(captureRingPtr);
     uint8_t* capData = reinterpret_cast<uint8_t*>(capHdr + 1);
@@ -197,6 +203,7 @@ void AudioSession::shutdown() noexcept {
   if (controlThread_.joinable()) {
     controlThread_.join();
   }
+  headTracker_.stop();
   capture_.stop();
   closeLiveStatusFile();
   drainWavTap();
@@ -219,6 +226,15 @@ void AudioSession::rtRenderTrampoline(void* userData,
         __atomic_load_n(&self->ringHdr_->focusAttenMilli, __ATOMIC_ACQUIRE);
     const uint32_t clampedAtten = (atten > 1000u) ? 1000u : atten;
     self->mixer_->setFocusGain(1.0f - static_cast<float>(clampedAtten) * 0.001f);
+  }
+  if (self->mixer_ &&
+      (self->desc_.config.headTrackingMode != 0u || self->headTracker_.active())) {
+    float qw = 1.0f;
+    float qx = 0.0f;
+    float qy = 0.0f;
+    float qz = 0.0f;
+    self->headTracker_.getQuaternion(qw, qx, qy, qz);
+    self->mixer_->setHeadTrackQuaternion(qw, qx, qy, qz);
   }
   coreaudio::rtRenderSessionStep(self->mixer_.get(), outStereo, frameCount, sampleRate,
                                  self->cursorTable_, self->cursorSlotCount_,
@@ -340,8 +356,12 @@ void AudioSession::controlThreadLoop() {
       &AudioSession::rtRenderTrampoline, this, &AudioSession::onOutputDeviceChanged, this,
       desc_.config.btPopGuardEnabled != 0u);
   if (started && mixer_) {
+    const bool isHeadphone = auhal_.isHeadphoneOutput();
     if (desc_.config.hrtfMode == 2u) {
-      mixer_->setHrtfMode(auhal_.isHeadphoneOutput() ? 1u : 0u);
+      mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
+    }
+    if (desc_.config.headTrackingMode != 0u) {
+      (void)headTracker_.start(desc_.config.headTrackingMode, isHeadphone);
     }
     if (desc_.config.btPopGuardEnabled != 0u) {
       mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
@@ -361,8 +381,12 @@ void AudioSession::controlThreadLoop() {
 
   while (!stopRequested_.load(std::memory_order_acquire)) {
     if (auhal_.pollReconfigure() && mixer_) {
+      const bool isHeadphone = auhal_.isHeadphoneOutput();
       if (desc_.config.hrtfMode == 2u) {
-        mixer_->setHrtfMode(auhal_.isHeadphoneOutput() ? 1u : 0u);
+        mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
+      }
+      if (desc_.config.headTrackingMode != 0u) {
+        headTracker_.updateRoute(isHeadphone);
       }
       if (desc_.config.btPopGuardEnabled != 0u) {
         mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
@@ -856,6 +880,27 @@ void AudioSession::retireBufferSlot(uint32_t bufferId) {
   }
 }
 
+bool AudioSession::reloadHrirTableFromPath(const char* path) {
+  if (!mixer_) {
+    return false;
+  }
+  const uint32_t sr =
+      auhal_.sampleRate() > 0u ? auhal_.sampleRate() : desc_.config.sampleRate;
+  auto loaded = loadHrirTableFromFile(path, sr > 0u ? sr : 48000u);
+  if (!loaded) {
+    return false;
+  }
+  if (activeHrirTable_) {
+    RetiredHrirTable retired{};
+    retired.table = std::move(activeHrirTable_);
+    retired.retireEpoch = mixer_->completedRenderEpoch() + 1u;
+    retiredHrirTables_.push_back(std::move(retired));
+  }
+  activeHrirTable_ = std::move(loaded);
+  mixer_->setCustomHrirTable(activeHrirTable_.get());
+  return true;
+}
+
 void AudioSession::reapRetiredSlabs() noexcept {
   const uint64_t doneEpoch = mixer_->completedRenderEpoch();
   uint32_t reclaimedNow = 0u;
@@ -873,6 +918,22 @@ void AudioSession::reapRetiredSlabs() noexcept {
     }
   }
   retiredSlabs_.resize(writeIdx);
+
+  size_t hrirWriteIdx = 0u;
+  for (size_t i = 0u; i < retiredHrirTables_.size(); ++i) {
+    if (doneEpoch >= retiredHrirTables_[i].retireEpoch) {
+      retiredHrirTables_[i].table.reset();
+      ++reclaimedHrirCount_;
+      ++reclaimedNow;
+    } else {
+      if (hrirWriteIdx != i) {
+        retiredHrirTables_[hrirWriteIdx] = std::move(retiredHrirTables_[i]);
+      }
+      ++hrirWriteIdx;
+    }
+  }
+  retiredHrirTables_.resize(hrirWriteIdx);
+
   if (reclaimedNow > 0u && traceFile_ != nullptr) {
     writeTraceEventJson(2u, static_cast<uint16_t>(dxca::tracing::TraceCategory::EpochReclaim),
                         static_cast<uint8_t>(dxca::tracing::TracePhase::Instant),

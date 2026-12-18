@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -1747,7 +1748,15 @@ class SpVoice final : public ISpVoiceCom {
             DxcaCmdVoiceBufferPayload vb{bid, 0u};
             winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
             DxcaCmdVoiceParamsPayload vp{};
-            vp.gain = 1.0f;
+            float ttsGain = 1.0f;
+            if (const DxcaRuntimeConfig* cfg = winedxca_get_config()) {
+              if (cfg->ttsGainCentiDb != 0) {
+                ttsGain = std::clamp(
+                    std::pow(10.0f, static_cast<float>(cfg->ttsGainCentiDb) / 2000.0f),
+                    0.001f, 4.0f);
+              }
+            }
+            vp.gain = ttsGain;
             vp.pitch = 1.0f;
             vp.looping = 0u;
             vp.sourceRelative = 1u;

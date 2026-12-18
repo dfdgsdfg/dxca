@@ -5,16 +5,20 @@
 #include <poll.h>
 #include <signal.h>
 #include <spawn.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
@@ -27,6 +31,24 @@ namespace dxca::coreaudio {
 namespace {
 
 constexpr uint32_t kOutputRate = 22050u;
+constexpr uint32_t kDttsMagic = 0x53545444u;  // "DTTS" little-endian
+constexpr uint16_t kDttsVersion = 1u;
+constexpr uint16_t kDttsOpEnumVoices = 1u;
+constexpr uint16_t kDttsOpSynthesize = 2u;
+constexpr uint32_t kMaxIpcPayloadBytes = 32u * 1024u * 1024u;
+constexpr int kIpcTimeoutMs = 5000;
+
+void writeLe16(uint8_t* p, uint16_t v) {
+  p[0] = static_cast<uint8_t>(v & 0xFFu);
+  p[1] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+}
+
+void writeLe32(uint8_t* p, uint32_t v) {
+  p[0] = static_cast<uint8_t>(v & 0xFFu);
+  p[1] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+  p[2] = static_cast<uint8_t>((v >> 16u) & 0xFFu);
+  p[3] = static_cast<uint8_t>((v >> 24u) & 0xFFu);
+}
 
 uint16_t readLe16(const uint8_t* p) {
   return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8u);
@@ -38,6 +60,255 @@ uint32_t readLe32(const uint8_t* p) {
          (static_cast<uint32_t>(p[2]) << 16u) |
          (static_cast<uint32_t>(p[3]) << 24u);
 }
+
+bool sendAllTimeout(int fd, const uint8_t* data, size_t len, int timeoutMs) {
+  size_t off = 0u;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  while (off < len) {
+    const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        deadline - std::chrono::steady_clock::now());
+    if (remMs.count() <= 0) {
+      return false;
+    }
+    struct pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLOUT;
+    const int pr = poll(&pfd, 1, static_cast<int>(remMs.count()));
+    if (pr <= 0) {
+      return false;
+    }
+    const ssize_t n = send(fd, data + off, len - off, 0);
+    if (n <= 0) {
+      return false;
+    }
+    off += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+bool recvAllTimeout(int fd, uint8_t* dst, size_t len, int timeoutMs) {
+  size_t off = 0u;
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  while (off < len) {
+    const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+        deadline - std::chrono::steady_clock::now());
+    if (remMs.count() <= 0) {
+      return false;
+    }
+    struct pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    const int pr = poll(&pfd, 1, static_cast<int>(remMs.count()));
+    if (pr <= 0) {
+      return false;
+    }
+    const ssize_t n = recv(fd, dst + off, len - off, 0);
+    if (n <= 0) {
+      return false;
+    }
+    off += static_cast<size_t>(n);
+  }
+  return true;
+}
+
+int connectUnixSocketTimeout(const std::string& path, int timeoutMs) {
+  if (path.empty() || path.size() >= sizeof(sockaddr_un{}.sun_path)) {
+    return -1;
+  }
+  const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+  if (fd < 0) {
+    return -1;
+  }
+  const int flags = fcntl(fd, F_GETFL, 0);
+  if (flags >= 0) {
+    (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+  }
+  struct sockaddr_un addr{};
+  addr.sun_family = AF_UNIX;
+  std::memcpy(addr.sun_path, path.data(), path.size());
+  addr.sun_path[path.size()] = '\0';
+
+  if (connect(fd, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) != 0) {
+    if (errno != EINPROGRESS) {
+      close(fd);
+      return -1;
+    }
+    struct pollfd pfd{};
+    pfd.fd = fd;
+    pfd.events = POLLOUT;
+    if (poll(&pfd, 1, timeoutMs) <= 0) {
+      close(fd);
+      return -1;
+    }
+    int soErr = 0;
+    socklen_t errLen = sizeof(soErr);
+    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soErr, &errLen) != 0 || soErr != 0) {
+      close(fd);
+      return -1;
+    }
+  }
+  return fd;
+}
+
+bool dttsExchange(const std::string& socketPath,
+                  uint16_t op,
+                  int32_t rate,
+                  int32_t pitch,
+                  uint32_t volume,
+                  std::string_view voiceUtf8,
+                  std::string_view textUtf8,
+                  uint32_t& outSampleRate,
+                  uint32_t& outChannels,
+                  std::vector<uint8_t>& outPayload) {
+  outPayload.clear();
+  if (voiceUtf8.size() > 1024u || textUtf8.size() > 256u * 1024u) {
+    return false;
+  }
+  const int fd = connectUnixSocketTimeout(socketPath, 1000);
+  if (fd < 0) {
+    return false;
+  }
+
+  std::vector<uint8_t> reqBuf(28u + voiceUtf8.size() + textUtf8.size(), 0u);
+  writeLe32(reqBuf.data() + 0u, kDttsMagic);
+  writeLe16(reqBuf.data() + 4u, kDttsVersion);
+  writeLe16(reqBuf.data() + 6u, op);
+  writeLe32(reqBuf.data() + 8u, static_cast<uint32_t>(rate));
+  writeLe32(reqBuf.data() + 12u, static_cast<uint32_t>(pitch));
+  writeLe32(reqBuf.data() + 16u, volume);
+  writeLe32(reqBuf.data() + 20u, static_cast<uint32_t>(voiceUtf8.size()));
+  writeLe32(reqBuf.data() + 24u, static_cast<uint32_t>(textUtf8.size()));
+  if (!voiceUtf8.empty()) {
+    std::memcpy(reqBuf.data() + 28u, voiceUtf8.data(), voiceUtf8.size());
+  }
+  if (!textUtf8.empty()) {
+    std::memcpy(reqBuf.data() + 28u + voiceUtf8.size(), textUtf8.data(), textUtf8.size());
+  }
+
+  bool ok = sendAllTimeout(fd, reqBuf.data(), reqBuf.size(), kIpcTimeoutMs);
+  uint8_t hdr[20]{};
+  if (ok) {
+    ok = recvAllTimeout(fd, hdr, sizeof(hdr), kIpcTimeoutMs);
+  }
+  if (!ok) {
+    close(fd);
+    return false;
+  }
+
+  const uint32_t magic = readLe32(hdr + 0u);
+  const uint16_t ver = readLe16(hdr + 4u);
+  const uint16_t channels = readLe16(hdr + 6u);
+  const int32_t status = static_cast<int32_t>(readLe32(hdr + 8u));
+  const uint32_t sampleRate = readLe32(hdr + 12u);
+  const uint32_t payloadBytes = readLe32(hdr + 16u);
+  if (magic != kDttsMagic || ver != kDttsVersion || status != 0 ||
+      payloadBytes > kMaxIpcPayloadBytes) {
+    close(fd);
+    return false;
+  }
+  outPayload.resize(payloadBytes);
+  if (payloadBytes > 0u && !recvAllTimeout(fd, outPayload.data(), payloadBytes, kIpcTimeoutMs)) {
+    close(fd);
+    outPayload.clear();
+    return false;
+  }
+  outSampleRate = sampleRate;
+  outChannels = std::max<uint32_t>(1u, channels);
+  close(fd);
+  return true;
+}
+
+std::vector<TtsVoiceEntry> parseIpcVoiceTable(const uint8_t* data, size_t size) {
+  std::vector<TtsVoiceEntry> out;
+  if (!data || size == 0u) {
+    return out;
+  }
+  std::string_view sv(reinterpret_cast<const char*>(data), size);
+  size_t pos = 0u;
+  while (pos < sv.size()) {
+    size_t eol = sv.find('\n', pos);
+    if (eol == std::string_view::npos) eol = sv.size();
+    std::string_view line = sv.substr(pos, eol - pos);
+    pos = eol + 1u;
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1u);
+    }
+    if (line.empty()) continue;
+
+    // Columns: id \t name \t lang \t gender
+    std::string_view cols[4];
+    size_t colIdx = 0u;
+    size_t cPos = 0u;
+    while (colIdx < 4u && cPos <= line.size()) {
+      size_t tab = line.find('\t', cPos);
+      if (tab == std::string_view::npos) {
+        cols[colIdx++] = line.substr(cPos);
+        break;
+      }
+      cols[colIdx++] = line.substr(cPos, tab - cPos);
+      cPos = tab + 1u;
+    }
+    TtsVoiceEntry v{};
+    v.id = std::string(cols[0]);
+    v.name = colIdx > 1u && !cols[1].empty() ? std::string(cols[1]) : v.id;
+    v.lang = colIdx > 2u && !cols[2].empty() ? std::string(cols[2]) : std::string("en-US");
+    if (colIdx > 3u && !cols[3].empty()) {
+      v.gender = static_cast<uint32_t>(std::strtoul(std::string(cols[3]).c_str(), nullptr, 10));
+    }
+    if (!v.name.empty() || !v.id.empty()) {
+      out.push_back(std::move(v));
+    }
+  }
+  return out;
+}
+
+class AvSpeechTtsBackend final : public ITtsBackend {
+ public:
+  std::vector<TtsVoiceEntry> enumerateVoices() override {
+    return MacosTtsEngine::enumerateVoicesAvSpeech();
+  }
+  TtsSynthResult synthesize(const TtsSynthRequest& req) override {
+    return MacosTtsEngine::synthesizeAvSpeech(req);
+  }
+};
+
+class SayTtsBackend final : public ITtsBackend {
+ public:
+  explicit SayTtsBackend(MacosTtsEngine& eng) : eng_(eng) {}
+  std::vector<TtsVoiceEntry> enumerateVoices() override { return eng_.enumerateVoicesSay(); }
+  TtsSynthResult synthesize(const TtsSynthRequest& req) override {
+    return MacosTtsEngine::synthesizeSay(req);
+  }
+
+ private:
+  MacosTtsEngine& eng_;
+};
+
+class IpcTtsBackend final : public ITtsBackend {
+ public:
+  explicit IpcTtsBackend(const MacosTtsEngine& eng) : eng_(eng) {}
+  std::vector<TtsVoiceEntry> enumerateVoices() override { return eng_.enumerateVoicesIpc(); }
+  TtsSynthResult synthesize(const TtsSynthRequest& req) override { return eng_.synthesizeIpc(req); }
+
+ private:
+  const MacosTtsEngine& eng_;
+};
+
+class ToneTtsBackend final : public ITtsBackend {
+ public:
+  std::vector<TtsVoiceEntry> enumerateVoices() override {
+    TtsVoiceEntry fallback{};
+    fallback.id = "com.dxca.tts.tone";
+    fallback.name = "DXCA Offline Tone Voice";
+    fallback.lang = "en-US";
+    return {fallback};
+  }
+  TtsSynthResult synthesize(const TtsSynthRequest& req) override {
+    return MacosTtsEngine::synthesizeTone(req);
+  }
+};
 
 std::string trimView(std::string_view sv) {
   size_t b = 0u;
@@ -475,55 +746,141 @@ TtsSynthResult MacosTtsEngine::synthesizeTone(const TtsSynthRequest& req) {
   return res;
 }
 
+void MacosTtsEngine::setIpcSocketPath(std::string_view socketPath) {
+  std::lock_guard<std::mutex> lk(socketMu_);
+  if (!socketPath.empty()) {
+    ipcSocketPath_ = std::string(socketPath);
+  }
+}
+
+std::string MacosTtsEngine::ipcSocketPath() const {
+  if (const char* envSock = std::getenv("DXCA_TTS_IPC_SOCKET")) {
+    if (*envSock) {
+      return std::string(envSock);
+    }
+  }
+  std::lock_guard<std::mutex> lk(socketMu_);
+  return ipcSocketPath_;
+}
+
+std::vector<TtsVoiceEntry> MacosTtsEngine::enumerateVoicesIpc() const {
+  uint32_t sr = 0u;
+  uint32_t ch = 1u;
+  std::vector<uint8_t> payload;
+  if (!dttsExchange(ipcSocketPath(), kDttsOpEnumVoices, 0, 0, 100u, "", "", sr, ch, payload)) {
+    return {};
+  }
+  return parseIpcVoiceTable(payload.data(), payload.size());
+}
+
+TtsSynthResult MacosTtsEngine::synthesizeIpc(const TtsSynthRequest& req) const {
+  TtsSynthResult res{};
+  res.activeBackend = DXCA_TTS_BACKEND_IPC;
+  res.sampleRate = kOutputRate;
+  if (req.textUtf8.empty()) {
+    res.ok = true;
+    return res;
+  }
+  uint32_t sr = 0u;
+  uint32_t ch = 1u;
+  std::vector<uint8_t> payload;
+  if (!dttsExchange(ipcSocketPath(), kDttsOpSynthesize, req.rate, req.pitch, req.volume,
+                    req.voiceNameOrId, req.textUtf8, sr, ch, payload)) {
+    return res;
+  }
+  if (payload.empty() || sr < 8000u || sr > 192000u || ch == 0u || ch > 2u ||
+      (payload.size() % (ch * sizeof(int16_t))) != 0u) {
+    return res;
+  }
+  const size_t frames = payload.size() / (ch * sizeof(int16_t));
+  std::vector<float> monoFloat(frames, 0.0f);
+  const auto* samples = reinterpret_cast<const int16_t*>(payload.data());
+  for (size_t i = 0u; i < frames; ++i) {
+    double sum = 0.0;
+    for (uint32_t c = 0u; c < ch; ++c) {
+      sum += static_cast<double>(samples[i * ch + c]) / 32768.0;
+    }
+    monoFloat[i] = static_cast<float>(sum / static_cast<double>(ch));
+  }
+  resampleFloatToMono22050(monoFloat.data(), frames, sr, req.volume, res.pcmMono);
+  res.ok = !res.pcmMono.empty();
+  return res;
+}
+
 std::vector<TtsVoiceEntry> MacosTtsEngine::enumerateVoices(uint32_t backend) {
-  std::vector<TtsVoiceEntry> voices;
-  if (backend == DXCA_TTS_BACKEND_AVSPEECH || backend == DXCA_TTS_BACKEND_AUTO) {
-    voices = enumerateVoicesAvSpeech();
+  AvSpeechTtsBackend avBackend;
+  SayTtsBackend sayBackend(*this);
+  IpcTtsBackend ipcBackend(*this);
+  ToneTtsBackend toneBackend;
+
+  if (backend == DXCA_TTS_BACKEND_IPC) {
+    auto voices = ipcBackend.enumerateVoices();
     if (!voices.empty()) {
       return voices;
     }
-    voices = enumerateVoicesSay();
+  }
+  if (backend == DXCA_TTS_BACKEND_AVSPEECH || backend == DXCA_TTS_BACKEND_AUTO ||
+      backend == DXCA_TTS_BACKEND_IPC) {
+    auto voices = avBackend.enumerateVoices();
+    if (!voices.empty()) {
+      return voices;
+    }
+    voices = sayBackend.enumerateVoices();
     if (!voices.empty()) {
       return voices;
     }
   } else if (backend == DXCA_TTS_BACKEND_SAY) {
-    voices = enumerateVoicesSay();
+    auto voices = sayBackend.enumerateVoices();
     if (!voices.empty()) {
       return voices;
     }
   }
 
-  TtsVoiceEntry fallback{};
-  fallback.id = "com.dxca.tts.tone";
-  fallback.name = "DXCA Offline Tone Voice";
-  fallback.lang = "en-US";
-  fallback.gender = 0u;
-  voices.push_back(std::move(fallback));
-  return voices;
+  return toneBackend.enumerateVoices();
 }
 
 TtsSynthResult MacosTtsEngine::synthesize(const TtsSynthRequest& req) {
+  AvSpeechTtsBackend avBackend;
+  SayTtsBackend sayBackend(*this);
+  IpcTtsBackend ipcBackend(*this);
+  ToneTtsBackend toneBackend;
+
   if (req.backend == DXCA_TTS_BACKEND_TONE) {
-    return synthesizeTone(req);
+    return toneBackend.synthesize(req);
+  }
+  if (req.backend == DXCA_TTS_BACKEND_IPC) {
+    TtsSynthResult ipcRes = ipcBackend.synthesize(req);
+    if (ipcRes.ok || !req.allowFallback) {
+      return ipcRes;
+    }
+    TtsSynthResult avRes = avBackend.synthesize(req);
+    if (avRes.ok) {
+      return avRes;
+    }
+    TtsSynthResult sayRes = sayBackend.synthesize(req);
+    if (sayRes.ok) {
+      return sayRes;
+    }
+    return toneBackend.synthesize(req);
   }
   if (req.backend == DXCA_TTS_BACKEND_SAY) {
-    TtsSynthResult sayRes = synthesizeSay(req);
+    TtsSynthResult sayRes = sayBackend.synthesize(req);
     if (sayRes.ok || !req.allowFallback) {
       return sayRes;
     }
-    return synthesizeTone(req);
+    return toneBackend.synthesize(req);
   }
 
   // Default: DXCA_TTS_BACKEND_AVSPEECH (Backend a) or DXCA_TTS_BACKEND_AUTO.
-  TtsSynthResult avRes = synthesizeAvSpeech(req);
+  TtsSynthResult avRes = avBackend.synthesize(req);
   if (avRes.ok || !req.allowFallback) {
     return avRes;
   }
-  TtsSynthResult sayRes = synthesizeSay(req);
+  TtsSynthResult sayRes = sayBackend.synthesize(req);
   if (sayRes.ok) {
     return sayRes;
   }
-  return synthesizeTone(req);
+  return toneBackend.synthesize(req);
 }
 
 }  // namespace dxca::coreaudio

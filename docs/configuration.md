@@ -87,9 +87,13 @@ DXCA_LOG_LEVEL=info DXCA_LOG_PATH=/tmp/dxca.log \
 | Key / Variable | Values / Format | Default | Purpose |
 | --- | --- | --- | --- |
 | `hrtf` / `DXCA_HRTF` | `0` / `1` / `auto` | `auto` | Enables headphone HRTF binaural spatialization (`auto` enables on headphones/Bluetooth and updates on hot-switch). |
+| `hrtf_profile` / `DXCA_HRTF_PROFILE` | `fast` / `kemar` / `sofa` | `fast` | Selects zero-regression 1-pole head-shadow (`fast`), embedded 32-tap KEMAR HRIR (`kemar`), or custom prebaked `DXHR` binary HRIR table (`sofa`). |
+| `hrtf_sofa_path` / `DXCA_HRTF_SOFA_PATH` | `.dxhr` binary HRIR path | unset | Custom `DXHR` HRIR dataset path loaded cold when `hrtf_profile = sofa` (falls back to `kemar` if missing/invalid). |
+| `head_tracking` / `DXCA_HEAD_TRACKING` | `0` / `1` / `auto` | `off` | Enables non-RT `CoreMotion` (`CMHeadphoneMotionManager`) AirPods/Beats head tracking (`auto` tracks only on headphone output routes). |
 | `bt_pop_guard` / `DXCA_BT_POP_GUARD` | `0` / `1` | `1` | Enforces `>=512` IO frames on Bluetooth output and applies a 10 ms de-click fade-in on start/hot-switch. |
 | `eax` / `DXCA_EAX` | `0` / `1` | `1` | Enables EAX 1.0–5.0, `ALC_EXT_EFX`, and XAPOFX reverb/effect processing. |
 | `night_mode` / `DXCA_NIGHT_MODE` | `0` / `1` | `0` | Enables soft-knee Night Mode dynamic range compressor (boosts quiet detail, tames loud peaks). |
+| `dialogue_boost_db` / `DXCA_DIALOGUE_BOOST_DB` | `0.0..12.0` (dB) | `0.0` | Peaking EQ boost centered at `2000 Hz` (`Q=0.85`) for speech/dialogue clarity (`0.0` stays in exact unity bypass). |
 | `master_gain_db` / `DXCA_MASTER_GAIN_DB` | `-48.0..12.0` (dB) | `0.0` | Master output trim in dB (`0.0` keeps the zero-overhead fast unity path active). |
 
 ## Background Focus & Capture
@@ -99,6 +103,7 @@ DXCA_LOG_LEVEL=info DXCA_LOG_PATH=/tmp/dxca.log \
 | `mute_on_focus_lost` / `DXCA_MUTE_ON_FOCUS_LOST` | `0` / `1` | `1` | Smoothly ramps audio to `bg_volume` (~20 ms) when the Win32 foreground window does not belong to this process. |
 | `bg_volume` / `DXCA_BG_VOLUME` | `0.0..1.0` | `0.0` | Linear gain multiplier applied when backgrounded (`0.0` = mute, `0.2` = quiet background). |
 | `capture` / `DXCA_CAPTURE` | `off` / `silence` / `auto` | `silence` | Mic capture policy (`silence` returns valid zeroed frames without triggering a macOS microphone prompt). |
+| `capture_voice_processing` / `DXCA_CAPTURE_VOICE_PROCESSING` | `0` / `1` | `0` | Requests `kAudioUnitSubType_VoiceProcessingIO` hardware AEC/AGC/NS when `capture = auto`, seamlessly falling back to `HALOutput`. |
 
 ## MIDI & SoundFont
 
@@ -114,8 +119,10 @@ DXCA_LOG_LEVEL=info DXCA_LOG_PATH=/tmp/dxca.log \
 
 | Key / Variable | Values / Format | Default | Purpose |
 | --- | --- | --- | --- |
-| `tts_backend` / `DXCA_TTS_BACKEND` | `avspeech` / `say` / `tone` / `auto` | `avspeech` | Speech synthesis engine (`avspeech` = `AVFAudio` `AVSpeechSynthesizer` with automatic headless fallback; `say` = `/usr/bin/say` subprocess; `tone` = deterministic offline PCM synth). |
+| `tts_backend` / `DXCA_TTS_BACKEND` | `avspeech` / `say` / `ipc` / `tone` / `auto` | `avspeech` | Speech synthesis engine (`avspeech` = `AVFAudio` `AVSpeechSynthesizer` with automatic headless fallback; `say` = `/usr/bin/say`; `ipc` = `AF_UNIX` `DTTS` v1 daemon; `tone` = deterministic offline PCM synth). |
 | `tts_voice` / `DXCA_TTS_VOICE` | voice name or ID | system English default | Preferred macOS voice name, ID, or language (e.g. `Samantha`, `Yuna`). |
+| `tts_ipc_socket` / `DXCA_TTS_IPC_SOCKET` | Unix socket path | `/tmp/dxca-tts.sock` | Socket path used when `tts_backend = ipc` (`scripts/tools/dxca_tts_bridge.py`). |
+| `tts_gain_db` / `DXCA_TTS_GAIN_DB` | `-48.0..12.0` (dB) | `0.0` | Independent gain balance in dB applied to synthesized SAPI speech entering `MixerRt`. |
 
 ## ASIO & Live Monitoring (Environment Only)
 

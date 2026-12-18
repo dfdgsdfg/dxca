@@ -33,6 +33,7 @@ typedef struct DxcaSessionCreateDesc {
   uint32_t cursorSlotCount;
   uint32_t captureRingBytes;
   char tapWavPathUtf8[256];
+  char hrtfSofaPathUtf8[256];
 } DxcaSessionCreateDesc;
 
 typedef struct DxcaSlabAllocDesc {
@@ -132,6 +133,7 @@ enum DxcaTtsAction {
   DXCA_TTS_ACT_ENUM_VOICES = 0u,
   DXCA_TTS_ACT_GET_VOICE_INFO = 1u,
   DXCA_TTS_ACT_SYNTHESIZE = 2u,
+  DXCA_TTS_ACT_SET_IPC_SOCKET = 3u,
 };
 
 typedef struct DxcaTtsVoiceInfo {

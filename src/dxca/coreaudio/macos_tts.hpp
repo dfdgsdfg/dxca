@@ -5,6 +5,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -35,6 +36,14 @@ struct TtsSynthResult {
   std::vector<int16_t> pcmMono;
 };
 
+// Pluggable TTS backend abstraction implemented by avspeech, say, ipc, and tone.
+class ITtsBackend {
+ public:
+  virtual ~ITtsBackend() = default;
+  virtual std::vector<TtsVoiceEntry> enumerateVoices() = 0;
+  virtual TtsSynthResult synthesize(const TtsSynthRequest& req) = 0;
+};
+
 class MacosTtsEngine {
  public:
   MacosTtsEngine() = default;
@@ -42,6 +51,9 @@ class MacosTtsEngine {
 
   MacosTtsEngine(const MacosTtsEngine&) = delete;
   MacosTtsEngine& operator=(const MacosTtsEngine&) = delete;
+
+  void setIpcSocketPath(std::string_view socketPath);
+  std::string ipcSocketPath() const;
 
   std::vector<TtsVoiceEntry> enumerateVoices(uint32_t backend);
   TtsSynthResult synthesize(const TtsSynthRequest& req);
@@ -52,6 +64,9 @@ class MacosTtsEngine {
 
   std::vector<TtsVoiceEntry> enumerateVoicesSay();
   static TtsSynthResult synthesizeSay(const TtsSynthRequest& req);
+
+  std::vector<TtsVoiceEntry> enumerateVoicesIpc() const;
+  TtsSynthResult synthesizeIpc(const TtsSynthRequest& req) const;
 
   static TtsSynthResult synthesizeTone(const TtsSynthRequest& req);
 
@@ -66,6 +81,10 @@ class MacosTtsEngine {
                                        uint32_t srcRate,
                                        uint32_t volume,
                                        std::vector<int16_t>& outPcm);
+
+ private:
+  mutable std::mutex socketMu_;
+  std::string ipcSocketPath_ = "/tmp/dxca-tts.sock";
 };
 
 }  // namespace dxca::coreaudio

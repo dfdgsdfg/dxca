@@ -88,11 +88,11 @@ dxca_bridge_codegen = custom_target(
 if host_machine.system() == 'darwin'
   add_languages('objcpp', native: false, required: true)
   dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation', 'CoreMIDI'])
-  dxca_apple_tts_dep = dependency('appleframeworks', modules: ['AVFAudio', 'Foundation'])
+  dxca_apple_tts_dep = dependency('appleframeworks', modules: ['AVFAudio', 'Foundation', 'CoreMotion'])
 
   dxca_dsp_rt_lib = static_library(
     'dxca_dsp_rt',
-    files('src/dxca/dsp/rt_kernel_stub.cpp', 'src/dxca/dsp/mixer_rt.cpp'),
+    files('src/dxca/dsp/rt_kernel_stub.cpp', 'src/dxca/dsp/mixer_rt.cpp', 'src/dxca/dsp/hrtf_hrir.cpp'),
     include_directories: [dxca_inc, include_directories('src')],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
@@ -151,11 +151,13 @@ if host_machine.system() == 'darwin'
       'src/dxca/coreaudio/coremidi_input.cpp',
       'src/dxca/coreaudio/coremidi_output.cpp',
       'src/dxca/coreaudio/dlssynth_midi.cpp',
+      'src/dxca/coreaudio/head_tracker_coremotion.mm',
       'src/dxca/runtime/audio_session.cpp',
     ),
     include_directories: [dxca_inc, include_directories('src')],
+    objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
     link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib],
-    dependencies: [dxca_apple_audio_dep],
+    dependencies: [dxca_apple_audio_dep, dxca_apple_tts_dep],
   )
 
   dxca_tts_lib = static_library(
@@ -252,6 +254,14 @@ if host_machine.system() == 'darwin'
         join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_packaging.py'),
       ],
       suite: ['scripts', 'audits'],
+    )
+    test(
+      'dxca-tts-bridge-spec',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_dxca_tts_bridge.py'),
+      ],
+      suite: ['scripts', 'sapi', 'audits'],
     )
     test(
       'dxca-install-name-audit-arm64',

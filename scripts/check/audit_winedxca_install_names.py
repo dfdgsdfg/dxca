@@ -19,6 +19,7 @@ ALLOWED_PREFIXES = (
     "/System/Library/Frameworks/CoreMIDI.framework/",
     "/System/Library/Frameworks/AVFAudio.framework/",
     "/System/Library/Frameworks/Foundation.framework/",
+    "/System/Library/Frameworks/CoreMotion.framework/",
 )
 OTOOL_DEP_RE = re.compile(r"^\s+(.+?)\s+\(compatibility version ")
 
