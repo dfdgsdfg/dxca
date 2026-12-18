@@ -2,7 +2,11 @@
 
 #include "dxca/coreaudio/auhal_ioproc_rt.hpp"
 
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -149,6 +153,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
       tracePath != nullptr && tracePath[0] != '\0') {
     openTraceFile(tracePath);
   }
+  openLiveStatusFile();
 
   forceFallbackClock_ = forceFallbackClock;
   steppable_ = steppable;
@@ -160,6 +165,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   if (steppable_) {
     initOk_ = true;
     initDone_ = true;
+    publishLiveStatus(true);
     return true;
   }
   controlThread_ = std::thread(&AudioSession::controlThreadLoop, this);
@@ -175,6 +181,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
         controlThread_.join();
       }
       capture_.stop();
+      closeLiveStatusFile();
       closeWavTap();
       drainTraceRing();
       closeTraceFile();
@@ -191,6 +198,7 @@ void AudioSession::shutdown() noexcept {
     controlThread_.join();
   }
   capture_.stop();
+  closeLiveStatusFile();
   drainWavTap();
   loopbackActive_ = false;
   closeWavTap();
@@ -285,6 +293,7 @@ void AudioSession::stepControlOnce() {
   reapRetiredSlabs();
   drainWavTap();
   drainTraceRing();
+  publishLiveStatus(true);
 }
 
 bool AudioSession::tryEnterControlSleep(void (*beforeRecheck)(void*), void* hookCtx) noexcept {
@@ -337,6 +346,7 @@ void AudioSession::controlThreadLoop() {
     if (desc_.config.btPopGuardEnabled != 0u) {
       mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
     }
+    publishLiveStatus(true);
   }
   {
     std::lock_guard<std::mutex> lock(initMu_);
@@ -363,6 +373,7 @@ void AudioSession::controlThreadLoop() {
     reapRetiredSlabs();
     drainWavTap();
     drainTraceRing();
+    publishLiveStatus(false);
 
     const uint64_t r = __atomic_load_n(&ringHdr_->readOffset, __ATOMIC_RELAXED);
     const uint64_t w = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_ACQUIRE);
@@ -1121,6 +1132,118 @@ void AudioSession::closeTraceFile() noexcept {
   std::fputs("]}\n", traceFile_);
   std::fclose(traceFile_);
   traceFile_ = nullptr;
+}
+
+void AudioSession::openLiveStatusFile() noexcept {
+  const char* enableEnv = std::getenv("DXCA_STATUS_ENABLE");
+  if (enableEnv && enableEnv[0] == '0' && enableEnv[1] == '\0') {
+    return;
+  }
+  const char* dirEnv = std::getenv("DXCA_STATUS_DIR");
+  const std::string dir = (dirEnv && dirEnv[0] != '\0') ? std::string(dirEnv) : std::string("/tmp");
+
+  static std::atomic<uint32_t> sInstanceSeq{0u};
+  const uint32_t instId = sInstanceSeq.fetch_add(1u, std::memory_order_relaxed);
+  const long pid = static_cast<long>(getpid());
+  char pathBuf[512]{};
+  std::snprintf(pathBuf, sizeof(pathBuf), "%s/dxca-status-%ld-%u.bin", dir.c_str(), pid, instId);
+
+  const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_TRUNC, 0644);
+  if (fd < 0) {
+    return;
+  }
+  if (::ftruncate(fd, static_cast<off_t>(sizeof(DxcaLiveStatusSnapshot))) != 0) {
+    ::close(fd);
+    ::unlink(pathBuf);
+    return;
+  }
+  void* mapped = ::mmap(nullptr, sizeof(DxcaLiveStatusSnapshot), PROT_READ | PROT_WRITE, MAP_SHARED,
+                        fd, 0);
+  if (mapped == MAP_FAILED) {
+    ::close(fd);
+    ::unlink(pathBuf);
+    return;
+  }
+  std::memset(mapped, 0, sizeof(DxcaLiveStatusSnapshot));
+  liveStatusFd_ = fd;
+  liveStatusMap_ = static_cast<DxcaLiveStatusSnapshot*>(mapped);
+  liveStatusPath_ = pathBuf;
+  lastStatusPublish_ = std::chrono::steady_clock::time_point{};
+  publishLiveStatus(true);
+}
+
+void AudioSession::publishLiveStatus(bool force) noexcept {
+  if (!liveStatusMap_) {
+    return;
+  }
+  const auto now = std::chrono::steady_clock::now();
+  if (!force && lastStatusPublish_.time_since_epoch().count() != 0 &&
+      (now - lastStatusPublish_) < std::chrono::milliseconds(100)) {
+    return;
+  }
+  lastStatusPublish_ = now;
+
+  DxcaLiveStatusSnapshot snap{};
+  snap.magic = DXCA_LIVE_STATUS_MAGIC;
+  snap.version = DXCA_LIVE_STATUS_VERSION;
+  snap.pid = static_cast<uint32_t>(getpid());
+  const uint32_t sr = auhal_.sampleRate();
+  snap.sampleRate = sr != 0u ? sr : desc_.config.sampleRate;
+  snap.periodFrames = steppable_ ? desc_.config.periodFrames : auhal_.effectivePeriodFrames();
+  snap.activeVoices = mixer_ ? mixer_->activeVoiceCount() : 0u;
+  snap.maxVoices = desc_.config.maxVoices != 0u ? desc_.config.maxVoices : dsp::kMaxVoices;
+
+  const uint32_t atten =
+      ringHdr_ ? std::min<uint32_t>(__atomic_load_n(&ringHdr_->focusAttenMilli, __ATOMIC_RELAXED),
+                                    1000u)
+               : 0u;
+  uint32_t flags = 0u;
+  if (mixer_ && mixer_->hrtfMode() != 0u) flags |= DXCA_STATUS_FLAG_HRTF_ACTIVE;
+  if (auhal_.isHeadphoneOutput()) flags |= DXCA_STATUS_FLAG_HEADPHONE;
+  if (auhal_.isBluetoothOutput()) flags |= DXCA_STATUS_FLAG_BLUETOOTH;
+  if (mixer_ && mixer_->nightMode()) flags |= DXCA_STATUS_FLAG_NIGHT_MODE;
+  if (atten > 0u) flags |= DXCA_STATUS_FLAG_FOCUS_MUTED;
+  if (auhal_.usingFallbackClock()) flags |= DXCA_STATUS_FLAG_FALLBACK_CLK;
+  if (capture_.active() || loopbackActive_) flags |= DXCA_STATUS_FLAG_CAPTURE_ACTIVE;
+  if (desc_.config.btPopGuardEnabled != 0u) flags |= DXCA_STATUS_FLAG_BT_POP_GUARD;
+
+  snap.flags = flags;
+  snap.masterGainCentiDb = desc_.config.masterGainCentiDb;
+  snap.focusAttenMilli = atten;
+  snap.hrtfConfigMode = desc_.config.hrtfMode;
+  snap.completedRenderEpoch = completedRenderEpoch();
+  snap.rtUnderruns = mixer_ ? mixer_->underrunCount() : 0u;
+  snap.renderBlockNsMax = renderBlockNsMax_.load(std::memory_order_relaxed);
+  snap.reconfigureCount = auhal_.reconfigureCount();
+  snap.droppedPackets = droppedPacketCount();
+  snap.updatedAtMs = static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          std::chrono::system_clock::now().time_since_epoch())
+          .count());
+
+#if defined(__APPLE__)
+  const char* pname = getprogname();
+#else
+  const char* pname = "dxca";
+#endif
+  std::snprintf(snap.processName, sizeof(snap.processName), "%s", pname ? pname : "dxca");
+
+  dxcaLiveStatusWrite(liveStatusMap_, snap);
+}
+
+void AudioSession::closeLiveStatusFile() noexcept {
+  if (liveStatusMap_) {
+    ::munmap(liveStatusMap_, sizeof(DxcaLiveStatusSnapshot));
+    liveStatusMap_ = nullptr;
+  }
+  if (liveStatusFd_ >= 0) {
+    ::close(liveStatusFd_);
+    liveStatusFd_ = -1;
+  }
+  if (!liveStatusPath_.empty()) {
+    ::unlink(liveStatusPath_.c_str());
+    liveStatusPath_.clear();
+  }
 }
 
 }  // namespace dxca::runtime

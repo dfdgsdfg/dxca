@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace dxca::asio {
@@ -131,9 +132,16 @@ inline uint64_t decodeSplit64(const AsioSplit64& v) noexcept {
   return (static_cast<uint64_t>(v.hi) << 32u) | static_cast<uint64_t>(v.lo);
 }
 
+inline constexpr std::array<long, 8> kPanelBufferOptions{64, 128, 192, 256, 384, 512, 1024, 2048};
+inline constexpr std::array<double, 4> kPanelSampleRateOptions{44100.0, 48000.0, 88200.0, 96000.0};
+
+struct AsioPanelSettings {
+  long bufferFrames = kPreferredBufferFrames;
+  double sampleRate = 48000.0;
+};
+
 inline bool isSupportedSampleRate(double rate) noexcept {
-  static constexpr std::array<double, 4> kRates{44100.0, 48000.0, 88200.0, 96000.0};
-  for (double r : kRates) {
+  for (double r : kPanelSampleRateOptions) {
     if (std::fabs(rate - r) < 0.5) {
       return true;
     }
@@ -149,6 +157,42 @@ inline long clampBufferFrames(long requested) noexcept {
   const long aligned =
       ((clamped + kBufferGranularity - 1) / kBufferGranularity) * kBufferGranularity;
   return std::clamp(aligned, kMinBufferFrames, kMaxBufferFrames);
+}
+
+inline size_t nearestBufferOptionIndex(long frames) noexcept {
+  const long clamped = clampBufferFrames(frames);
+  size_t bestIdx = 0u;
+  long bestDiff = std::labs(kPanelBufferOptions[0] - clamped);
+  for (size_t i = 1u; i < kPanelBufferOptions.size(); ++i) {
+    const long diff = std::labs(kPanelBufferOptions[i] - clamped);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+inline size_t nearestSampleRateOptionIndex(double rate) noexcept {
+  size_t bestIdx = 1u;  // 48000 Hz default
+  double bestDiff = std::fabs(kPanelSampleRateOptions[1] - rate);
+  for (size_t i = 0u; i < kPanelSampleRateOptions.size(); ++i) {
+    const double diff = std::fabs(kPanelSampleRateOptions[i] - rate);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
+}
+
+inline AsioPanelSettings sanitizePanelSettings(long bufferFrames, double sampleRate) noexcept {
+  AsioPanelSettings out{};
+  out.bufferFrames = kPanelBufferOptions[nearestBufferOptionIndex(bufferFrames)];
+  out.sampleRate =
+      isSupportedSampleRate(sampleRate) ? kPanelSampleRateOptions[nearestSampleRateOptionIndex(sampleRate)]
+                                        : 48000.0;
+  return out;
 }
 
 inline void computeLatencies(long bufferFrames, long* outInputLat, long* outOutputLat) noexcept {

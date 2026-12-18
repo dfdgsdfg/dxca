@@ -1,9 +1,15 @@
+#include "dxca/live_status.h"
 #include "dxca/rt_guard.hpp"
 #include "dxca/runtime/audio_session.hpp"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -601,6 +607,82 @@ int main() {
     }
     if (!check(sumAbs < 1.0e-3,
                "focusAttenMilli=1000 must smoothly attenuate render output to silence")) {
+      return 1;
+    }
+  }
+
+  // 13. Live status snapshot publication and clean unlink on shutdown.
+  {
+    const std::filesystem::path statusDir =
+        std::filesystem::temp_directory_path() /
+        ("dxca_status_session_" + std::to_string(static_cast<long>(::getpid())));
+    std::filesystem::remove_all(statusDir);
+    std::filesystem::create_directories(statusDir);
+    ::setenv("DXCA_STATUS_DIR", statusDir.c_str(), 1);
+    ::setenv("DXCA_STATUS_ENABLE", "1", 1);
+
+    std::filesystem::path snapFile;
+    {
+      std::memset(hdr, 0, sizeof(*hdr));
+      std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+      hdr->magic = DXCA_CONTROL_RING_MAGIC;
+      hdr->abiVersion = DXCA_ABI_VERSION;
+      hdr->capacityBytes = kRingCap;
+
+      DxcaSessionCreateDesc liveDesc{};
+      liveDesc.config.abiVersion = DXCA_ABI_VERSION;
+      liveDesc.config.periodFrames = 256u;
+      liveDesc.config.sampleRate = 48000u;
+      liveDesc.config.maxVoices = 64u;
+      liveDesc.config.nightModeEnabled = 1u;
+      liveDesc.config.masterGainCentiDb = -300;
+      liveDesc.controlRingBytes = static_cast<uint32_t>(controlRingMem.size());
+      liveDesc.pcmPoolBytes = kPoolBytes;
+      liveDesc.cursorSlotCount = kCursors;
+
+      auto liveSess = dxca::runtime::AudioSession::createSteppable(
+          liveDesc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), nullptr);
+      if (!check(liveSess != nullptr, "liveSess createSteppable failed")) {
+        ::unsetenv("DXCA_STATUS_DIR");
+        std::filesystem::remove_all(statusDir);
+        return 1;
+      }
+
+      for (const auto& entry : std::filesystem::directory_iterator(statusDir)) {
+        snapFile = entry.path();
+      }
+      if (!check(!snapFile.empty() && std::filesystem::exists(snapFile),
+                 "AudioSession init must publish dxca-status snapshot file")) {
+        ::unsetenv("DXCA_STATUS_DIR");
+        std::filesystem::remove_all(statusDir);
+        return 1;
+      }
+
+      const int fd = ::open(snapFile.c_str(), O_RDONLY);
+      void* mapped = (fd >= 0) ? ::mmap(nullptr, sizeof(DxcaLiveStatusSnapshot), PROT_READ,
+                                        MAP_SHARED, fd, 0)
+                               : MAP_FAILED;
+      DxcaLiveStatusSnapshot snap{};
+      const bool readOk =
+          (mapped != MAP_FAILED) &&
+          dxcaLiveStatusRead(static_cast<const DxcaLiveStatusSnapshot*>(mapped), &snap);
+      if (mapped != MAP_FAILED) ::munmap(mapped, sizeof(DxcaLiveStatusSnapshot));
+      if (fd >= 0) ::close(fd);
+
+      if (!check(readOk && snap.pid == static_cast<uint32_t>(::getpid()) &&
+                     snap.sampleRate == 48000u && (snap.flags & DXCA_STATUS_FLAG_NIGHT_MODE) != 0u &&
+                     snap.masterGainCentiDb == -300,
+                 "Published DxcaLiveStatusSnapshot must reflect session state")) {
+        ::unsetenv("DXCA_STATUS_DIR");
+        std::filesystem::remove_all(statusDir);
+        return 1;
+      }
+    }
+
+    ::unsetenv("DXCA_STATUS_DIR");
+    const bool removedOnShutdown = snapFile.empty() || !std::filesystem::exists(snapFile);
+    std::filesystem::remove_all(statusDir);
+    if (!check(removedOnShutdown, "AudioSession shutdown must unlink live status snapshot")) {
       return 1;
     }
   }

@@ -116,6 +116,20 @@ test(
   suite: ['observability', 'cpu'],
 )
 
+live_status_exe = executable(
+  'dxca-live-status-spec',
+  files('observability/live_status_spec.cpp'),
+  include_directories: [dxca_inc],
+)
+
+test(
+  'dxca-live-status-spec',
+  live_status_exe,
+  args: [dxca_mon_exe.full_path()],
+  depends: [dxca_mon_exe],
+  suite: ['observability', 'cpu'],
+)
+
 audio_session_exe = executable(
   'dxca-audio-session-spec',
   files('runtime/audio_session_spec.cpp'),

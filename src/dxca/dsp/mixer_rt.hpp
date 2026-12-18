@@ -183,6 +183,9 @@ struct MixerRt {
 
   uint64_t completedRenderEpoch() const noexcept;
   uint64_t underrunCount() const noexcept;
+  uint32_t activeVoiceCount() const noexcept {
+    return activeVoiceCount_.load(std::memory_order_relaxed);
+  }
   void recordUnderrun() noexcept;
 
   void setTapEnabled(bool enabled) noexcept;
@@ -343,6 +346,7 @@ struct MixerRt {
 
   alignas(64) std::atomic<uint64_t> completedRenderEpoch_{0u};
   std::atomic<uint64_t> underrunCount_{0u};
+  std::atomic<uint32_t> activeVoiceCount_{0u};
 
   alignas(64) std::atomic<bool> tapEnabled_{false};
   std::atomic<uint32_t> tapWriteFrame_{0u};

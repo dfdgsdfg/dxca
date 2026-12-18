@@ -2,7 +2,7 @@ if host_machine.system() != 'windows'
   subdir_done()
 endif
 
-asio_link_args = dxca_pe_builtin_link_args + ['-lole32', '-ladvapi32', '-luuid']
+asio_link_args = dxca_pe_builtin_link_args + ['-lole32', '-ladvapi32', '-luuid', '-luser32', '-lgdi32']
 if host_machine.cpu_family() == 'x86'
   asio_link_args += ['-Wl,--kill-at']
 endif

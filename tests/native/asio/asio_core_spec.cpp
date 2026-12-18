@@ -58,11 +58,25 @@ void testInt32PlanarFloatInterleavedRoundTrip() {
   assert(maxErr < 1.0e-5);
 }
 
+void testPanelSettingsHelpers() {
+  const AsioPanelSettings def = sanitizePanelSettings(0, 0.0);
+  assert(def.bufferFrames == kPreferredBufferFrames);
+  assert(std::fabs(def.sampleRate - 48000.0) < 0.5);
+
+  const AsioPanelSettings hi = sanitizePanelSettings(900, 96000.0);
+  assert(hi.bufferFrames == 1024);
+  assert(std::fabs(hi.sampleRate - 96000.0) < 0.5);
+
+  assert(kPanelBufferOptions[nearestBufferOptionIndex(500)] == 512);
+  assert(std::fabs(kPanelSampleRateOptions[nearestSampleRateOptionIndex(44100.0)] - 44100.0) < 0.5);
+}
+
 }  // namespace
 
 int main() {
   testRatesBuffersAndLatencies();
   testInt32PlanarFloatInterleavedRoundTrip();
+  testPanelSettingsHelpers();
   std::printf("[asio-core-spec] PASS\n");
   return 0;
 }

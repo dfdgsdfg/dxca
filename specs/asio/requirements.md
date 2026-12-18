@@ -22,3 +22,5 @@ Defines the clean-room LGPL-2.1-or-later **dxca ASIO** COM driver (`dxcaasio.dll
 **R-ASIO-2.1** Channel layout MUST expose 2 input channels and 2 output channels using `Int32LSB` (`sampleType = 18`), discrete power-of-two/64-aligned frame sizes (`64`–`2048`, preferred `256`, granularity `64`), and standard rates (`44100`, `48000`, `88200`, `96000` Hz).
 
 **R-ASIO-2.2** Double-buffer `bufferSwitch` / `bufferSwitchTimeInfo` callbacks MUST run on a QPC-paced PE pump thread promoted via `avrt.dll` (`AvSetMmThreadCharacteristicsW`) submitting interleaved `float32` slabs over `SharedPcmPool` and `DXCA_CMD_VOICE_QUEUE_BUFFER` without blocking the host `AUHAL` IOProc.
+
+**R-ASIO-2.3** `dxcaasio.dll::controlPanel()` MUST present a self-contained Win32 settings dialog parented to the host `HWND` supplied via `init(sysHandle)` allowing buffer-frame (`64..2048`) and sample-rate (`44100/48000/88200/96000` Hz) selection persisted under `HKCU\SOFTWARE\dxca\ASIO`, triggering `kAsioMsgResetRequest` (and `sampleRateDidChange` if altered) on confirmation while honoring `DXCA_ASIO_HEADLESS=1` for non-interactive tests.

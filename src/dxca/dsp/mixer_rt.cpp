@@ -1010,6 +1010,7 @@ void MixerRt::reset() noexcept {
   masterGainLinear_.store(1.0f, std::memory_order_release);
   focusTargetGain_.store(1.0f, std::memory_order_release);
   declickPendingFrames_.store(0u, std::memory_order_release);
+  activeVoiceCount_.store(0u, std::memory_order_release);
 
   buildSincLut();
 
@@ -1932,12 +1933,19 @@ void MixerRt::renderBlock(float* outStereo,
       }
     }
 
+    uint32_t playingVoices = 0u;
     for (uint32_t v = 1u; v < kMaxVoices; ++v) {
       if (voices_[v].allocated &&
           (voices_[v].state == DXCA_VOICE_PLAYING || voices_[v].fadeRemaining > 0u)) {
+        if (voices_[v].state == DXCA_VOICE_PLAYING) {
+          ++playingVoices;
+        }
         mixVoiceChunk(voices_[v], chunkFrames, outputSampleRate, listenerRight, dryChunk, auxPtrs,
                       auxActive);
       }
+    }
+    if (frameOffset == 0u) {
+      activeVoiceCount_.store(playingVoices, std::memory_order_relaxed);
     }
 
     if (eaxEnabled_ != 0u) {

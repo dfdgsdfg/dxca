@@ -4,15 +4,18 @@
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/live_status.h"
 #include "dxca/tracing.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
 #include <mutex>
 #include <queue>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -118,6 +121,9 @@ class AudioSession {
                            uint64_t arg0,
                            uint32_t arg1) noexcept;
   void closeTraceFile() noexcept;
+  void openLiveStatusFile() noexcept;
+  void publishLiveStatus(bool force) noexcept;
+  void closeLiveStatusFile() noexcept;
 
   static std::unique_ptr<BufferSlab> decodePcmToFloat(const void* srcBytes,
                                                       uint32_t byteLength,
@@ -175,6 +181,11 @@ class AudioSession {
   std::FILE* traceFile_ = nullptr;
   std::atomic<bool> traceEnabled_{false};
   bool traceFirstEvent_ = true;
+
+  int liveStatusFd_ = -1;
+  DxcaLiveStatusSnapshot* liveStatusMap_ = nullptr;
+  std::string liveStatusPath_{};
+  std::chrono::steady_clock::time_point lastStatusPublish_{};
 };
 
 }  // namespace dxca::runtime

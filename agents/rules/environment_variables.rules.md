@@ -30,6 +30,9 @@ All runtime knobs are parsed cold into a POD config snapshot and passed across t
 | `DXCA_MIDI_GAIN_DB` | `-48.0..12.0` | `0.0` | `specs/winmm/` | Gain trim in dB applied to `DLSSynth` MIDI output relative to game PCM (`midi_gain_db`). |
 | `DXCA_SOUNDFONT_AUTO` | `0` \| `1` | `1` | `specs/winmm/` | Auto-discover `.sf2`/`.dls` banks in `~/Library/Audio/Sounds/Banks` and `/Library/Audio/Sounds/Banks`. |
 | `DXCA_SOUNDFONT_PATH` | file path | built-in DLS | `specs/winmm/` | Optional DLS/SF2 soundbank path for `DLSSynth` MIDI output (overrides auto-discovery). |
+| `DXCA_ASIO_HEADLESS` | `0` \| `1` | `0` | `specs/asio/` | Bypass interactive Win32 dialog inside `dxcaasio.dll::controlPanel()` for non-interactive runs. |
+| `DXCA_STATUS_ENABLE` | `0` \| `1` | `1` | `specs/tracing/` | Publish non-RT `DxcaLiveStatusSnapshot` mmap telemetry for `dxca-mon`. |
+| `DXCA_STATUS_DIR` | directory path | `/tmp` | `specs/tracing/` | Override directory where `dxca-status-<pid>-<inst>.bin` files are written. |
 | `DXCA_LOG_LEVEL` | `none` \| `err` \| `warn` \| `info` \| `trace` | `err` | `specs/configuration/` | Cold diagnostic log verbosity (never logged on RT IOProc). |
 | `DXCA_LOG_PATH` | file path | stderr / disabled | `specs/configuration/` | Optional log sink path. |
 | `DXCA_METRICS` | `0` \| `1` | `0` | `specs/benchmarks/` | Enable lock-free atomic mixer/underrun/bridge counters. |

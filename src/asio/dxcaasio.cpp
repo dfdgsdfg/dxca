@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <new>
 #include <vector>
 
@@ -26,14 +27,226 @@ constexpr GUID kClsidDxcaAsio = {
     0xd9ca4510u, 0x7a21u, 0x4e8bu, {0x9cu, 0x31u, 0x44u, 0x58u, 0x43u, 0x41u, 0x01u, 0x01u}};
 constexpr wchar_t kClsidStr[] = L"{D9CA4510-7A21-4E8B-9C31-445843410101}";
 constexpr wchar_t kAsioRegSubkey[] = L"SOFTWARE\\ASIO\\dxca ASIO";
+constexpr wchar_t kAsioSettingsRegSubkey[] = L"SOFTWARE\\dxca\\ASIO";
 constexpr wchar_t kClsidRegSubkey[] = L"CLSID\\{D9CA4510-7A21-4E8B-9C31-445843410101}";
 
 constexpr uint32_t kAsioVoiceId = 199u;
 constexpr uint32_t kAsioBufferBaseId = 3760u;
 constexpr uint32_t kAsioBufferPoolCount = 32u;
 
+constexpr int kCtrlBufComboId = 101;
+constexpr int kCtrlRateComboId = 102;
+
 HINSTANCE gModuleHandle = nullptr;
 std::atomic<LONG> gActiveObjects{0};
+
+bool isAsioHeadlessEnv() noexcept {
+  char buf[8]{};
+  const DWORD len = GetEnvironmentVariableA("DXCA_ASIO_HEADLESS", buf, sizeof(buf));
+  return len == 1u && buf[0] == '1';
+}
+
+AsioPanelSettings loadAsioPanelSettingsFromRegistry() noexcept {
+  AsioPanelSettings out{};
+  HKEY hKey = nullptr;
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, kAsioSettingsRegSubkey, 0u, KEY_QUERY_VALUE, &hKey) !=
+      ERROR_SUCCESS) {
+    return out;
+  }
+  DWORD bufFrames = static_cast<DWORD>(out.bufferFrames);
+  DWORD bufBytes = sizeof(bufFrames);
+  DWORD type = 0u;
+  if (RegQueryValueExW(hKey, L"BufferFrames", nullptr, &type, reinterpret_cast<BYTE*>(&bufFrames),
+                       &bufBytes) == ERROR_SUCCESS &&
+      type == REG_DWORD && bufBytes == sizeof(DWORD)) {
+    out.bufferFrames = static_cast<long>(bufFrames);
+  }
+  DWORD rateHz = static_cast<DWORD>(out.sampleRate);
+  DWORD rateBytes = sizeof(rateHz);
+  if (RegQueryValueExW(hKey, L"SampleRate", nullptr, &type, reinterpret_cast<BYTE*>(&rateHz),
+                       &rateBytes) == ERROR_SUCCESS &&
+      type == REG_DWORD && rateBytes == sizeof(DWORD)) {
+    out.sampleRate = static_cast<double>(rateHz);
+  }
+  RegCloseKey(hKey);
+  return sanitizePanelSettings(out.bufferFrames, out.sampleRate);
+}
+
+void saveAsioPanelSettingsToRegistry(const AsioPanelSettings& settings) noexcept {
+  const AsioPanelSettings clean = sanitizePanelSettings(settings.bufferFrames, settings.sampleRate);
+  HKEY hKey = nullptr;
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, kAsioSettingsRegSubkey, 0u, nullptr, 0u, KEY_SET_VALUE,
+                      nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
+    return;
+  }
+  const DWORD frames = static_cast<DWORD>(clean.bufferFrames);
+  const DWORD rate = static_cast<DWORD>(std::lround(clean.sampleRate));
+  (void)RegSetValueExW(hKey, L"BufferFrames", 0u, REG_DWORD, reinterpret_cast<const BYTE*>(&frames),
+                       sizeof(frames));
+  (void)RegSetValueExW(hKey, L"SampleRate", 0u, REG_DWORD, reinterpret_cast<const BYTE*>(&rate),
+                       sizeof(rate));
+  RegCloseKey(hKey);
+}
+
+struct PanelDialogState {
+  HWND dlg = nullptr;
+  HWND bufCombo = nullptr;
+  HWND rateCombo = nullptr;
+  AsioPanelSettings settings{};
+  bool accepted = false;
+  bool done = false;
+};
+
+LRESULT CALLBACK asioPanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+  auto* st = reinterpret_cast<PanelDialogState*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  switch (msg) {
+    case WM_NCCREATE: {
+      const auto* cs = reinterpret_cast<const CREATESTRUCTW*>(lp);
+      SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
+      return TRUE;
+    }
+    case WM_CREATE: {
+      if (!st) return 0;
+      const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
+      auto makeCtrl = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y,
+                          int w, int h, int id) -> HWND {
+        HWND child = CreateWindowExW(0u, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h,
+                                     hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                     gModuleHandle, nullptr);
+        if (child && font) {
+          SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
+        }
+        return child;
+      };
+      (void)makeCtrl(L"STATIC", L"Buffer Size (Frames):", SS_LEFT, 16, 18, 130, 20, 0);
+      st->bufCombo =
+          makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 14, 118, 160,
+                   kCtrlBufComboId);
+      for (long opt : kPanelBufferOptions) {
+        wchar_t label[32]{};
+        std::swprintf(label, 32u, L"%ld frames", opt);
+        SendMessageW(st->bufCombo, CB_ADDSTRING, 0u, reinterpret_cast<LPARAM>(label));
+      }
+      SendMessageW(st->bufCombo, CB_SETCURSEL,
+                   static_cast<WPARAM>(nearestBufferOptionIndex(st->settings.bufferFrames)), 0);
+
+      (void)makeCtrl(L"STATIC", L"Sample Rate (Hz):", SS_LEFT, 16, 52, 130, 20, 0);
+      st->rateCombo =
+          makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 48, 118, 140,
+                   kCtrlRateComboId);
+      for (double rate : kPanelSampleRateOptions) {
+        wchar_t label[32]{};
+        std::swprintf(label, 32u, L"%ld Hz", static_cast<long>(std::lround(rate)));
+        SendMessageW(st->rateCombo, CB_ADDSTRING, 0u, reinterpret_cast<LPARAM>(label));
+      }
+      SendMessageW(st->rateCombo, CB_SETCURSEL,
+                   static_cast<WPARAM>(nearestSampleRateOptionIndex(st->settings.sampleRate)), 0);
+
+      (void)makeCtrl(L"BUTTON", L"OK", BS_DEFPUSHBUTTON | WS_TABSTOP, 106, 92, 76, 26, IDOK);
+      (void)makeCtrl(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, 194, 92, 76, 26, IDCANCEL);
+      return 0;
+    }
+    case WM_COMMAND: {
+      if (!st) break;
+      const int id = LOWORD(wp);
+      if (id == IDOK) {
+        const LRESULT bIdx = SendMessageW(st->bufCombo, CB_GETCURSEL, 0u, 0);
+        const LRESULT rIdx = SendMessageW(st->rateCombo, CB_GETCURSEL, 0u, 0);
+        if (bIdx >= 0 && static_cast<size_t>(bIdx) < kPanelBufferOptions.size()) {
+          st->settings.bufferFrames = kPanelBufferOptions[static_cast<size_t>(bIdx)];
+        }
+        if (rIdx >= 0 && static_cast<size_t>(rIdx) < kPanelSampleRateOptions.size()) {
+          st->settings.sampleRate = kPanelSampleRateOptions[static_cast<size_t>(rIdx)];
+        }
+        st->accepted = true;
+        st->done = true;
+        DestroyWindow(hwnd);
+        return 0;
+      }
+      if (id == IDCANCEL) {
+        st->accepted = false;
+        st->done = true;
+        DestroyWindow(hwnd);
+        return 0;
+      }
+      break;
+    }
+    case WM_CLOSE:
+      if (st) {
+        st->accepted = false;
+        st->done = true;
+      }
+      DestroyWindow(hwnd);
+      return 0;
+    case WM_DESTROY:
+      if (st) {
+        st->done = true;
+      }
+      return 0;
+    default:
+      break;
+  }
+  return DefWindowProcW(hwnd, msg, wp, lp);
+}
+
+bool showAsioControlPanelDialog(HWND parent, AsioPanelSettings* ioSettings) noexcept {
+  if (!ioSettings) {
+    return false;
+  }
+  constexpr wchar_t kPanelClassName[] = L"DxcaAsioSettingsPanelWnd";
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = &asioPanelWndProc;
+  wc.hInstance = gModuleHandle;
+  wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
+  wc.hbrBackground = reinterpret_cast<HBRUSH>(static_cast<ULONG_PTR>(COLOR_BTNFACE + 1));
+  wc.lpszClassName = kPanelClassName;
+  (void)RegisterClassExW(&wc);
+
+  PanelDialogState state{};
+  state.settings = sanitizePanelSettings(ioSettings->bufferFrames, ioSettings->sampleRate);
+
+  HWND owner = (parent && IsWindow(parent)) ? parent : nullptr;
+  const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE;
+  RECT rc{0, 0, 290, 134};
+  AdjustWindowRectEx(&rc, style, FALSE, WS_EX_DLGMODALFRAME);
+  const int w = rc.right - rc.left;
+  const int h = rc.bottom - rc.top;
+  int x = CW_USEDEFAULT;
+  int y = CW_USEDEFAULT;
+  if (owner) {
+    RECT pr{};
+    if (GetWindowRect(owner, &pr)) {
+      x = pr.left + ((pr.right - pr.left) - w) / 2;
+      y = pr.top + ((pr.bottom - pr.top) - h) / 2;
+    }
+    EnableWindow(owner, FALSE);
+  }
+
+  state.dlg = CreateWindowExW(WS_EX_DLGMODALFRAME, kPanelClassName, L"dxca ASIO Settings", style, x,
+                              y, w, h, owner, nullptr, gModuleHandle, &state);
+  if (!state.dlg) {
+    if (owner) EnableWindow(owner, TRUE);
+    return false;
+  }
+
+  MSG msg{};
+  while (!state.done && GetMessageW(&msg, nullptr, 0u, 0u) > 0) {
+    if (!IsDialogMessageW(state.dlg, &msg)) {
+      TranslateMessage(&msg);
+      DispatchMessageW(&msg);
+    }
+  }
+  if (owner) {
+    EnableWindow(owner, TRUE);
+    SetActiveWindow(owner);
+  }
+  if (!state.accepted) {
+    return false;
+  }
+  *ioSettings = sanitizePanelSettings(state.settings.bufferFrames, state.settings.sampleRate);
+  return true;
+}
 
 uint64_t qpcToNs(int64_t ticks, int64_t freq) noexcept {
   if (ticks <= 0 || freq <= 0) {
@@ -88,9 +301,16 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   }
 
   // ASIO driver methods (thiscall on i386).
-  long DXCA_ASIO_THISCALL init(void*) override {
+  long DXCA_ASIO_THISCALL init(void* sysHandle) override {
+    EnterCriticalSection(&cs_);
+    sysHandle_ = static_cast<HWND>(sysHandle);
+    const AsioPanelSettings saved = loadAsioPanelSettingsFromRegistry();
+    preferredBufferSize_ = saved.bufferFrames;
+    bufferSize_ = saved.bufferFrames;
+    sampleRate_ = saved.sampleRate;
     initialized_ = true;
     lastErr_[0] = '\0';
+    LeaveCriticalSection(&cs_);
     return 1;
   }
 
@@ -198,7 +418,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       long* minSize, long* maxSize, long* preferredSize, long* granularity) override {
     if (minSize) *minSize = kMinBufferFrames;
     if (maxSize) *maxSize = kMaxBufferFrames;
-    if (preferredSize) *preferredSize = kPreferredBufferFrames;
+    if (preferredSize) *preferredSize = preferredBufferSize_;
     if (granularity) *granularity = kBufferGranularity;
     return kAsioOk;
   }
@@ -357,7 +577,42 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     return kAsioOk;
   }
 
-  long DXCA_ASIO_THISCALL controlPanel() override { return kAsioOk; }
+  long DXCA_ASIO_THISCALL controlPanel() override {
+    if (isAsioHeadlessEnv()) {
+      return kAsioOk;
+    }
+    EnterCriticalSection(&cs_);
+    HWND parent = sysHandle_;
+    AsioPanelSettings cur{preferredBufferSize_, sampleRate_};
+    const AsioCallbacks cbs = callbacks_;
+    LeaveCriticalSection(&cs_);
+
+    if (!showAsioControlPanelDialog(parent, &cur)) {
+      return kAsioOk;
+    }
+
+    EnterCriticalSection(&cs_);
+    const bool bufChanged = (cur.bufferFrames != preferredBufferSize_);
+    const bool rateChanged = (std::fabs(cur.sampleRate - sampleRate_) >= 0.5);
+    preferredBufferSize_ = cur.bufferFrames;
+    if (!running_.load(std::memory_order_acquire)) {
+      bufferSize_ = cur.bufferFrames;
+      sampleRate_ = cur.sampleRate;
+    }
+    LeaveCriticalSection(&cs_);
+
+    if (bufChanged || rateChanged) {
+      saveAsioPanelSettingsToRegistry(cur);
+      if (rateChanged && cbs.sampleRateDidChange) {
+        cbs.sampleRateDidChange(cur.sampleRate);
+      }
+      if (cbs.asioMessage &&
+          cbs.asioMessage(kAsioMsgSelectorSupported, kAsioMsgResetRequest, nullptr, nullptr) != 0) {
+        (void)cbs.asioMessage(kAsioMsgResetRequest, 0, nullptr, nullptr);
+      }
+    }
+    return kAsioOk;
+  }
 
   long DXCA_ASIO_THISCALL future(long selector, void*) override {
     switch (selector) {
@@ -582,7 +837,9 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   bool captureStarted_ = false;
   bool supportsTimeInfo_ = true;
   double sampleRate_ = 48000.0;
+  long preferredBufferSize_ = kPreferredBufferFrames;
   long bufferSize_ = kPreferredBufferFrames;
+  HWND sysHandle_ = nullptr;
   AsioCallbacks callbacks_{};
   char lastErr_[128]{};
 

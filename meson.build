@@ -157,6 +157,15 @@ if host_machine.system() == 'darwin'
 
   subdir('src/winedxca/unix')
 
+  if not meson.is_cross_build()
+    dxca_mon_exe = executable(
+      'dxca-mon',
+      files('src/tools/dxca_mon.cpp'),
+      include_directories: [dxca_inc],
+      install: true,
+    )
+  endif
+
   if get_option('build_tests') and not meson.is_cross_build()
     dxca_rt_guard_lib = static_library(
       'dxca_rt_guard',

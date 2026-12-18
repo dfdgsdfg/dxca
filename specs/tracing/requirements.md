@@ -24,3 +24,9 @@ Defines zero-allocation audio timeline tracing for `dxca`.
 ## 3. Artifact Retention
 
 **R-TRACE-3.1** Captured trace files and temporary WAV taps MUST stay under gitignored `traces/` or `experiments/output/` and never be committed to source trees.
+
+## 4. Live Status Snapshot & External Monitor
+
+**R-TRACE-4.1** When `DXCA_STATUS_ENABLE != 0` (default `1`), `AudioSession` MUST publish a fixed-size 256-byte versioned seqlock POD snapshot (`DxcaLiveStatusSnapshot`, `include/dxca/live_status.h`) from its non-RT control thread into `<DXCA_STATUS_DIR>/dxca-status-<pid>-<inst>.bin` (default `/tmp`, at most once every 100 ms plus lifecycle transitions) and unlink the file on shutdown, adding zero allocations, locks, or syscalls to the `AUHAL` IOProc.
+
+**R-TRACE-4.2** A standalone native macOS monitor (`dxca-mon`) MUST inspect active `dxca-status-*.bin` files outside Wine, filter stale PIDs via `kill(pid, 0)`, and render a compact live TUI (`--once`, `--json`, `--dir`, `--interval-ms`) without hooking graphics swapchains (`d3d9`/Metal/DXVK).

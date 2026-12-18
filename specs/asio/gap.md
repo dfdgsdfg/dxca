@@ -11,5 +11,4 @@ Active divergences against [requirements](requirements.md) and [spec](spec.md).
 
 | Gap | Requirements | Status | Missing work / evidence |
 |---|---|---|---|
-| Commercial DAW/rhythm ASIO hosts & live input | `R-ASIO-1.1`–`2.2` | partial | `dxca-asio-core-spec` and Wine `harness-asio-x86` (`buf=256`, `switches=406`, `rt_underruns=0`, `AUHAL p99=18.875us`) verified; commercial DAW/rhythm hosts & live mic input pending. |
-| Interactive control panel UI | `R-ASIO-1.3` | partial | `controlPanel()` cleanly updates latency defaults without modal Win32 dialog; GUI buffer-size dialog pending. |
+| Commercial DAW/rhythm ASIO hosts & live input | `R-ASIO-1.1`–`2.3` | partial | `dxca-asio-core-spec` (incl. panel validation) and Wine `harness-asio-x86` (`buf=256`, `switches=406`, `rt_underruns=0`, `AUHAL p99=18.875us`) verified; commercial DAW/rhythm hosts, live mic input, and visual dialog qualification under DAWs pending. |
