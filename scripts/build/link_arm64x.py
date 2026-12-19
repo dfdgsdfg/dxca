@@ -17,7 +17,12 @@ import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BUILTIN_SIG = b"Wine builtin DLL\x00" + b"\x00" * 15  # 32 bytes at DOS stub offset 0x40
-DEFAULT_WINEBUILD = Path("/Users/dididi/workspaces/wine-build-wow64/tools/winebuild/winebuild")
+DEFAULT_WINEBUILD = Path(
+    os.environ.get(
+        "WINEBUILD",
+        str(Path.home() / "workspaces" / "wine-build-wow64" / "tools" / "winebuild" / "winebuild"),
+    )
+)
 
 LINK_LINE_RE = re.compile(r"^build (src/[^\s:]+\.dll):\s+(?:c|cpp)_LINKER\s+(.+)$")
 
