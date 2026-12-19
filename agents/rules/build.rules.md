@@ -25,6 +25,7 @@ alwaysApply: false
 | `build-win32-x64-builtin` | 64-bit x86_64 builtin PE DLLs (`--cross-file cross/x86_64-windows.ini -Dwine_builtin_dll=true`) |
 | `build-win32-x86` / `build-win32-x64` | App-local PE DLLs (`-Dwine_builtin_dll=false`) |
 | `build-win32-arm64ec` / `build-win32-arm64` | ARM64EC and native ARM64 PE DLLs |
+| `build-win32-arm64x` | Hybrid ARM64X (`0xA64E`) PE DLLs (`scripts/run_python.sh scripts/build/link_arm64x.py`) for ARM64 WoW64 Wine |
 
 ## Rule: never skip `meson compile` install_name fixup
 

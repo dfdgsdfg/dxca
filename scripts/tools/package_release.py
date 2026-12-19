@@ -104,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pe-x64", type=Path, default=REPO_ROOT / "build-win32-x64-builtin")
     parser.add_argument("--pe-arm64ec", type=Path, default=REPO_ROOT / "build-win32-arm64ec")
     parser.add_argument("--pe-arm64", type=Path, default=REPO_ROOT / "build-win32-arm64")
+    parser.add_argument("--pe-arm64x", type=Path, default=REPO_ROOT / "build-win32-arm64x")
     parser.add_argument("--tarball", action="store_true", help="Also write <out>.tar.gz")
     parser.add_argument("--skip-install-name-audit", action="store_true")
     args = parser.parse_args(argv)
@@ -139,11 +140,12 @@ def main(argv: list[str] | None = None) -> int:
         print("package_release.py: no built winedxca.so found in unix build dirs", file=sys.stderr)
         return 1
 
+    aarch64_pe_src = args.pe_arm64x if args.pe_arm64x.is_dir() else args.pe_arm64
     pe_sources = (
         ("i386-windows", args.pe_x86),
         ("x86_64-windows", args.pe_x64),
         ("arm64ec-windows", args.pe_arm64ec),
-        ("aarch64-windows", args.pe_arm64),
+        ("aarch64-windows", aarch64_pe_src),
     )
     for arch_label, build_dir in pe_sources:
         any_copied = False

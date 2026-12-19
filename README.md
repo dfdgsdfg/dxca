@@ -175,6 +175,10 @@ meson compile -C build-x86_64-builtin
 meson setup build-win32-x86-builtin --cross-file cross/i686-windows.ini
 meson compile -C build-win32-x86-builtin
 
+# Optional: link hybrid ARM64X DLLs for ARM64 WoW64 Wine (aarch64-windows)
+meson compile -C build-win32-arm64 && meson compile -C build-win32-arm64ec
+scripts/run_python.sh scripts/build/link_arm64x.py
+
 # Assemble distributable bundle + SHA256SUMS
 scripts/run_python.sh scripts/tools/package_release.py --out dist/dxca-bundle
 ```

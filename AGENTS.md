@@ -59,6 +59,7 @@ Toolchain is **Meson + Ninja, C++23 / C17**. Python tooling runs exclusively thr
 | `build-win32-x64-builtin/` | `cross/x86_64-windows.ini` | 64-bit builtin PE DLLs. |
 | `build-win32-arm64ec/` | `cross/arm64ec-windows.ini` | ARM64EC PE DLLs for `arm64` Wine + FEX. |
 | `build-win32-arm64/` | `cross/aarch64-windows.ini` | Native ARM64 PE DLLs. |
+| `build-win32-arm64x/` | `scripts/build/link_arm64x.py` | Hybrid ARM64X (`0xA64E`) PE DLLs combining `arm64` + `arm64ec` for ARM64 WoW64 Wine (`aarch64-windows`). |
 | `build-ephyra/` | `-Ddxca_ephyra=true` | Offline Rust Ephyra C ABI protocol library & TLA↔C++ counterexample replay. |
 
 ```sh

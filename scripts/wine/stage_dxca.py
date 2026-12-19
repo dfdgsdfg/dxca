@@ -26,6 +26,7 @@ def main() -> int:
     parser.add_argument("--wow64-pe-build-dir", type=Path)
     parser.add_argument("--pe-x64-build-dir", type=Path, help="Optional x86_64 PE build dir")
     parser.add_argument("--pe-arm64ec-build-dir", type=Path, help="Optional arm64ec/aarch64 PE build dir")
+    parser.add_argument("--pe-arm64x-build-dir", type=Path, help="Optional hybrid ARM64X PE build dir")
     parser.add_argument("--unix-arch", choices=("aarch64", "x86_64"), default="aarch64")
     parser.add_argument("--include-mmdevapi", action="store_true", help="Also stage opt-in mmdevapi.dll override")
     parser.add_argument(
@@ -259,7 +260,10 @@ def main() -> int:
 
     append_pe_set(args.pe_x64_build_dir, wine_lib / "x86_64-windows")
     append_pe_set(args.pe_x64_build_dir, system32_dir)
-    append_pe_set(args.pe_arm64ec_build_dir, wine_lib / "aarch64-windows")
+    arm64_pe_dir = args.pe_arm64x_build_dir or args.pe_arm64ec_build_dir
+    append_pe_set(arm64_pe_dir, wine_lib / "aarch64-windows")
+    if args.unix_arch == "aarch64" and args.pe_x64_build_dir is None:
+        append_pe_set(arm64_pe_dir, system32_dir)
 
     for src, dst in pairs:
         if not src.is_file():

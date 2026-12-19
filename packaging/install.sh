@@ -168,12 +168,16 @@ if [[ -n "$PREFIX" ]]; then
       stage_file "$SCRIPT_DIR/pe/i386-windows/sapi.dll" "$PREFIX/drive_c/windows/syswow64/Speech/Common/sapi.dll"
     fi
   fi
-  if [[ -d "$SCRIPT_DIR/pe/x86_64-windows" && -d "$PREFIX/drive_c/windows/system32" ]]; then
+  SYS32_PE_SUB="x86_64-windows"
+  if [[ "$UNIX_ARCH" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
+    SYS32_PE_SUB="aarch64-windows"
+  fi
+  if [[ -d "$SCRIPT_DIR/pe/$SYS32_PE_SUB" && -d "$PREFIX/drive_c/windows/system32" ]]; then
     for dll in "${ENABLED_DLLS[@]}"; do
-      stage_file "$SCRIPT_DIR/pe/x86_64-windows/$dll" "$PREFIX/drive_c/windows/system32/$dll"
+      stage_file "$SCRIPT_DIR/pe/$SYS32_PE_SUB/$dll" "$PREFIX/drive_c/windows/system32/$dll"
     done
     if (( INCLUDE_SAPI )) && [[ -d "$PREFIX/drive_c/windows/system32/Speech/Common" ]]; then
-      stage_file "$SCRIPT_DIR/pe/x86_64-windows/sapi.dll" "$PREFIX/drive_c/windows/system32/Speech/Common/sapi.dll"
+      stage_file "$SCRIPT_DIR/pe/$SYS32_PE_SUB/sapi.dll" "$PREFIX/drive_c/windows/system32/Speech/Common/sapi.dll"
     fi
   fi
 fi
