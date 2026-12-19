@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "dxca/coreaudio/coremidi_output.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -48,23 +49,18 @@ uint32_t CoreMidiOutput::encodeShortMsgBytes(uint32_t shortMsg, uint8_t outBytes
     return 0u;
   }
   const uint8_t status = static_cast<uint8_t>(shortMsg & 0xFFu);
-  const uint8_t data1 = static_cast<uint8_t>((shortMsg >> 8u) & 0x7Fu);
-  const uint8_t data2 = static_cast<uint8_t>((shortMsg >> 16u) & 0x7Fu);
-  if (status < 0x80u || status == 0xF0u || status == 0xF7u) {
+  const uint32_t len = dxca::protocol::encodeMidiShortMsgLen(status);
+  if (len == 0u) {
     return 0u;
   }
   outBytes[0] = status;
-  if (status == 0xF6u || status >= 0xF8u) {
-    return 1u;
+  if (len >= 2u) {
+    outBytes[1] = static_cast<uint8_t>((shortMsg >> 8u) & 0x7Fu);
   }
-  const uint8_t hi = status & 0xF0u;
-  if (hi == 0xC0u || hi == 0xD0u || status == 0xF1u || status == 0xF3u) {
-    outBytes[1] = data1;
-    return 2u;
+  if (len >= 3u) {
+    outBytes[2] = static_cast<uint8_t>((shortMsg >> 16u) & 0x7Fu);
   }
-  outBytes[1] = data1;
-  outBytes[2] = data2;
-  return 3u;
+  return len;
 }
 
 bool CoreMidiOutput::ensureClientLocked() {

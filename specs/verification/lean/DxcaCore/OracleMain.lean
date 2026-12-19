@@ -762,6 +762,72 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
         | _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
 
+    -- Area 10: Multi-Frontend Shared ID Partitioning
+    | "id_within" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some base, some count, some cap =>
+          (sess, some (boolTo01 (IdSpace.checkRangeWithin base count cap)))
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "id_disjoint" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some b1, some c1, some b2, some c2 =>
+          (sess, some (boolTo01 (IdSpace.checkRangesDisjoint b1 c1 b2 c2)))
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+
+    -- Area 11: RT Peripherals (Capture Ring Push & MIDI 1.0/SysEx Framing)
+    | "cap_push_plan" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some w, some r, some cap, some sz =>
+          match RtPeripherals.planCaptureRingPush w r cap sz with
+          | none => (sess, some "0 0 0 0 0 0 0 0")
+          | some p =>
+            (sess, some s!"1 {p.srcSkip} {p.writeLen} {p.pos} {p.firstLen} {p.secondLen} {p.overrunDelta} {p.nextWriteOff}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "midi_short_len" =>
+      match toks[1]? >>= parseNat? with
+      | some st => (sess, some s!"{RtPeripherals.encodeMidiShortMsgLen st}")
+      | none => (sess, some "error bad_args")
+    | "midi_sysex_step" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some accum, some b =>
+          let r := RtPeripherals.stepMidiInSysEx accum b
+          (sess, some s!"{boolTo01 r.nextInSysEx} {boolTo01 r.appendByte} {boolTo01 r.emitEvent} {r.nextAccumLen}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+
+    -- Area 12: XAudio2 Voice Send-Graph DAG & DXHR v2 Spec / Bilinear HRIR LUT
+    | "xa2_dag_edge" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some sk, some ss, some dk, some ds =>
+          (sess, some (boolTo01 (GraphAndHrir.sendEdgeAllowedNat sk ss dk ds)))
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_dxhr_v2_spec" =>
+      if toks.size == 9 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]! with
+        | some m, some ver, some fl, some fsz, some sr, some az, some el, some taps =>
+          (sess, some (boolTo01 (GraphAndHrir.validateDxhrV2Spec m ver fl fsz sr az el taps)))
+        | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "hrir_bilinear" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some azB, some elB, some azI, some elI =>
+          match GraphAndHrir.planHrirBilinearLookup azB elB azI elI with
+          | none => (sess, some "0 0 0 0 0")
+          | some r => (sess, some s!"1 {r.i00} {r.i10} {r.i01} {r.i11}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+
     | _ => (sess, some "error unknown_command")
 
 partial def loop (stdin stdout : IO.FS.Stream) (sess : Session) : IO Unit := do

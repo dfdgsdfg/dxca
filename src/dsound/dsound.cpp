@@ -10,6 +10,7 @@
 #include <dsound.h>
 
 #include "dsound_math.hpp"
+#include "dxca/id_space.h"
 #include "winedxca_pe.h"
 
 #include <algorithm>
@@ -22,11 +23,15 @@
 
 namespace {
 
-constexpr uint32_t kMaxVoices = 256u;
-constexpr uint32_t kMaxBuffers = 4096u;
-constexpr uint32_t kEaxEffectId = 63u;
+constexpr uint32_t kMaxVoices = DXCA_ID_MAX_VOICES;
+constexpr uint32_t kMaxBuffers = DXCA_ID_MAX_BUFFERS;
+constexpr uint32_t kDsVoiceBase = DXCA_DSOUND_VOICE_BASE;
+constexpr uint32_t kDsVoiceEnd = DXCA_DSOUND_VOICE_BASE + DXCA_DSOUND_VOICE_COUNT;
+constexpr uint32_t kDsBufferBase = DXCA_DSOUND_BUFFER_BASE;
+constexpr uint32_t kDsBufferEnd = DXCA_DSOUND_BUFFER_BASE + DXCA_DSOUND_BUFFER_COUNT;
+constexpr uint32_t kEaxEffectId = DXCA_DSOUND_EAX_EFFECT_BASE;
 constexpr uint32_t kEaxAuxSlotId = 1u;
-constexpr uint32_t kFxEffectBaseId = 50u;  // 50..53 for DirectSound SetFX slots 1..4
+constexpr uint32_t kFxEffectBaseId = DXCA_DSOUND_FX_EFFECT_BASE;  // 52..55 for DirectSound SetFX slots 1..4
 constexpr uint32_t kMaxInlinePoolUpload = 4u * 1024u * 1024u;
 constexpr uint32_t kEaxDeferredFlag = 0x80000000u;
 
@@ -348,7 +353,7 @@ class DsGlobalState {
   uint32_t allocVoice() {
     EnterCriticalSection(&cs_);
     uint32_t found = 0u;
-    for (uint32_t i = 1u; i < kMaxVoices; ++i) {
+    for (uint32_t i = kDsVoiceBase; i < kDsVoiceEnd; ++i) {
       if (!voicesUsed_[i]) {
         voicesUsed_[i] = true;
         found = i;
@@ -360,7 +365,7 @@ class DsGlobalState {
   }
 
   void freeVoice(uint32_t id) {
-    if (!csReady_ || id == 0u || id >= kMaxVoices) {
+    if (!csReady_ || id < kDsVoiceBase || id >= kDsVoiceEnd) {
       return;
     }
     EnterCriticalSection(&cs_);
@@ -371,7 +376,7 @@ class DsGlobalState {
   uint32_t allocBuffer() {
     EnterCriticalSection(&cs_);
     uint32_t found = 0u;
-    for (uint32_t i = 1u; i < kMaxBuffers; ++i) {
+    for (uint32_t i = kDsBufferBase; i < kDsBufferEnd; ++i) {
       if (!buffersUsed_[i]) {
         buffersUsed_[i] = true;
         found = i;
@@ -383,7 +388,7 @@ class DsGlobalState {
   }
 
   void freeBuffer(uint32_t id) {
-    if (!csReady_ || id == 0u || id >= kMaxBuffers) {
+    if (!csReady_ || id < kDsBufferBase || id >= kDsBufferEnd) {
       return;
     }
     EnterCriticalSection(&cs_);

@@ -466,4 +466,188 @@ inline PcmAllocPlan planPcmPoolAlloc(uint32_t poolBytes,
   return out;
 }
 
+// Area 9: Capture ring split-copy planner (DxcaCore.RtPeripherals).
+struct CapturePushPlan {
+  bool valid = false;
+  uint32_t srcSkip = 0u;
+  uint32_t writeLen = 0u;
+  uint32_t pos = 0u;
+  uint32_t firstLen = 0u;
+  uint32_t secondLen = 0u;
+  uint32_t overrunDelta = 0u;
+  uint64_t nextWriteOff = 0u;
+};
+
+inline CapturePushPlan planCaptureRingPush(uint64_t writeOff,
+                                           uint64_t readOff,
+                                           uint32_t capBytes,
+                                           uint32_t byteSize) noexcept {
+  CapturePushPlan out{};
+  if (capBytes == 0u || byteSize == 0u) {
+    return out;
+  }
+  out.valid = true;
+  uint32_t overruns = 0u;
+  uint32_t effLen = byteSize;
+  uint32_t skip = 0u;
+  if (effLen > capBytes) {
+    skip = effLen - capBytes;
+    effLen = capBytes;
+    ++overruns;
+  }
+  const uint64_t used = (writeOff >= readOff) ? (writeOff - readOff) : 0u;
+  if (used + static_cast<uint64_t>(effLen) > static_cast<uint64_t>(capBytes)) {
+    ++overruns;
+  }
+  const uint32_t pos = static_cast<uint32_t>(writeOff % static_cast<uint64_t>(capBytes));
+  const uint32_t availTail = capBytes - pos;
+  const uint32_t first = (effLen < availTail) ? effLen : availTail;
+  out.srcSkip = skip;
+  out.writeLen = effLen;
+  out.pos = pos;
+  out.firstLen = first;
+  out.secondLen = effLen - first;
+  out.overrunDelta = overruns;
+  out.nextWriteOff = writeOff + static_cast<uint64_t>(effLen);
+  return out;
+}
+
+// Area 10: MIDI 1.0 short-message length and SysEx framing transitions (DxcaCore.RtPeripherals).
+inline constexpr uint32_t kMidiInMaxSysExBytes = 256u;
+
+inline uint32_t encodeMidiShortMsgLen(uint8_t status) noexcept {
+  if (status < 0x80u || status == 0xF0u || status == 0xF7u) {
+    return 0u;
+  }
+  if (status == 0xF6u || status >= 0xF8u) {
+    return 1u;
+  }
+  const uint8_t hi = static_cast<uint8_t>(status & 0xF0u);
+  if (hi == 0xC0u || hi == 0xD0u || status == 0xF1u || status == 0xF3u) {
+    return 2u;
+  }
+  return 3u;
+}
+
+struct MidiSysExStep {
+  bool nextInSysEx = false;
+  bool appendByte = false;
+  bool emitEvent = false;
+  uint32_t nextAccumLen = 0u;
+};
+
+inline MidiSysExStep stepMidiInSysEx(uint32_t accumLen, uint8_t byte) noexcept {
+  MidiSysExStep out{};
+  if (byte >= 0xF8u) {
+    out.nextInSysEx = true;
+    out.appendByte = false;
+    out.emitEvent = false;
+    out.nextAccumLen = accumLen;
+    return out;
+  }
+  const bool canAppend = accumLen < kMidiInMaxSysExBytes;
+  const uint32_t afterAppend = canAppend ? (accumLen + 1u) : accumLen;
+  if (byte == 0xF7u || byte >= 0x80u) {
+    out.nextInSysEx = false;
+    out.appendByte = canAppend;
+    out.emitEvent = true;
+    out.nextAccumLen = 0u;
+    return out;
+  }
+  out.nextInSysEx = true;
+  out.appendByte = canAppend;
+  out.emitEvent = false;
+  out.nextAccumLen = afterAppend;
+  return out;
+}
+
+// Area 11: XAudio2 voice send-graph DAG edge guard & DXHR v2 binary/LUT bounds (DxcaCore.GraphAndHrir).
+inline constexpr uint32_t kXaVoiceKindSource = 0u;
+inline constexpr uint32_t kXaVoiceKindSubmix = 1u;
+inline constexpr uint32_t kXaVoiceKindMastering = 2u;
+
+inline bool xaudio2SendEdgeAllowed(uint32_t srcKind,
+                                   uint32_t srcStage,
+                                   uint32_t dstKind,
+                                   uint32_t dstStage) noexcept {
+  if (dstKind == kXaVoiceKindSource || srcKind == kXaVoiceKindMastering) {
+    return false;
+  }
+  if (srcKind == kXaVoiceKindSource) {
+    return dstKind == kXaVoiceKindSubmix || dstKind == kXaVoiceKindMastering;
+  }
+  if (srcKind == kXaVoiceKindSubmix) {
+    if (dstKind == kXaVoiceKindMastering) {
+      return true;
+    }
+    if (dstKind == kXaVoiceKindSubmix) {
+      return srcStage < dstStage;
+    }
+  }
+  return false;
+}
+
+inline constexpr uint32_t kDxhrV2Magic = 0x32485844u;  // "DXH2" little-endian (disjoint from "DXHR")
+inline constexpr uint16_t kDxhrV2Version = 2u;
+inline constexpr uint16_t kDxhrV2ValidFlagsMask = 0x0003u;
+inline constexpr uint32_t kDxhrV2MaxAzBins = 72u;
+inline constexpr uint32_t kDxhrV2MaxElBins = 13u;
+
+inline bool validateDxhrV2Header(uint32_t magic,
+                                 uint16_t version,
+                                 uint16_t flags,
+                                 uint64_t fileBytes,
+                                 uint32_t sampleRate,
+                                 uint32_t azBins,
+                                 uint32_t elBins,
+                                 uint32_t taps) noexcept {
+  if (magic != kDxhrV2Magic || version != kDxhrV2Version ||
+      (flags & ~kDxhrV2ValidFlagsMask) != 0u) {
+    return false;
+  }
+  if (sampleRate < 8000u || sampleRate > 192000u) {
+    return false;
+  }
+  if (azBins == 0u || azBins > kDxhrV2MaxAzBins || elBins == 0u || elBins > kDxhrV2MaxElBins) {
+    return false;
+  }
+  if (taps != 32u && taps != 64u) {
+    return false;
+  }
+  if (fileBytes > kDxhrV1MaxFileBytes) {
+    return false;
+  }
+  const uint64_t headerBytes = 24ULL + 4ULL * static_cast<uint64_t>(elBins);
+  const uint64_t entryStride = 8ULL + 8ULL * static_cast<uint64_t>(taps);
+  const uint64_t entryCount = static_cast<uint64_t>(azBins) * static_cast<uint64_t>(elBins);
+  const uint64_t needed = headerBytes + entryCount * entryStride;
+  return fileBytes >= needed;
+}
+
+struct HrirBilinearIdx {
+  bool valid = false;
+  uint32_t i00 = 0u;
+  uint32_t i10 = 0u;
+  uint32_t i01 = 0u;
+  uint32_t i11 = 0u;
+};
+
+inline HrirBilinearIdx planHrirBilinearLookup(uint32_t azBins,
+                                              uint32_t elBins,
+                                              uint32_t azIdx,
+                                              uint32_t elIdx) noexcept {
+  HrirBilinearIdx out{};
+  if (azBins == 0u || elBins == 0u || azIdx >= azBins || elIdx >= elBins) {
+    return out;
+  }
+  const uint32_t azNext = (azIdx + 1u) % azBins;
+  const uint32_t elNext = (elIdx + 1u < elBins) ? (elIdx + 1u) : elIdx;
+  out.valid = true;
+  out.i00 = elIdx * azBins + azIdx;
+  out.i10 = elIdx * azBins + azNext;
+  out.i01 = elNext * azBins + azIdx;
+  out.i11 = elNext * azBins + azNext;
+  return out;
+}
+
 }  // namespace dxca::protocol

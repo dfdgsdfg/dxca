@@ -180,8 +180,7 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
     pVoiceDetails->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO2_VOICE_SENDS* pSendList) override {
-    core_.setSends(translateSends(pSendList));
-    return S_OK;
+    return core_.setSends(translateSends(pSendList));
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO2_EFFECT_CHAIN* pEffectChain) override {
     return voiceSetEffectChainCommon<IXAudio2SourceVoice>(core_, pEffectChain);
@@ -304,9 +303,10 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
       UINT32 ch,
       UINT32 rate,
       UINT32 flags,
+      UINT32 processingStage,
       const XAUDIO2_VOICE_SENDS* sendList,
       const XAUDIO2_EFFECT_CHAIN* effectChain)
-      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags) {
+      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
     engine.registerVoice(&core_);
     voiceRegistry().add(static_cast<IXAudio2Voice*>(this), &core_);
     if (sendList) {
@@ -325,8 +325,7 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
     pVoiceDetails->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO2_VOICE_SENDS* pSendList) override {
-    core_.setSends(translateSends(pSendList));
-    return S_OK;
+    return core_.setSends(translateSends(pSendList));
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO2_EFFECT_CHAIN* pEffectChain) override {
     return voiceSetEffectChainCommon<IXAudio2SubmixVoice>(core_, pEffectChain);
@@ -577,11 +576,12 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       UINT32 InputChannels,
       UINT32 InputSampleRate,
       UINT32 Flags,
-      UINT32,
+      UINT32 ProcessingStage,
       const XAUDIO2_VOICE_SENDS* pSendList,
       const XAUDIO2_EFFECT_CHAIN* pEffectChain) override {
     if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
-    *ppSubmixVoice = new Xa9SubmixVoice(engine_, InputChannels, InputSampleRate, Flags, pSendList, pEffectChain);
+    *ppSubmixVoice = new Xa9SubmixVoice(
+        engine_, InputChannels, InputSampleRate, Flags, ProcessingStage, pSendList, pEffectChain);
     return S_OK;
   }
 

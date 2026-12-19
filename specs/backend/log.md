@@ -32,3 +32,9 @@ Append accepted decisions only. Newest at the bottom. See [gap](gap.md) for acti
 - Context: Direct `.sofa` (AES69) ingestion requires HDF5/zlib (`libmysofa`), linear-phase HRIR interpolation introduces comb-filtering under head rotation, and scalar 32/64-tap FIR convolution needs vectorization plus crossfading at 128 voices.
 - Decision: Standardize `DXHR` v2 (`32`/`64` minimum-phase taps, `-90°..+90°` elevation axis, fractional ITD) produced offline by `scripts/tools/sofa_to_dxhr.py`, replace the analytical default `kemar` table with a pre-baked measured dataset, crossfade runtime transitions, and vectorize FIR with ARM64 NEON.
 - Consequences: Preserves `winedxca.so`'s minimal install_name dependencies and strict RT budget while delivering measured/personalized binaural accuracy.
+
+## [2026-12-19] decision | Use distinct `"DXH2"` magic for DXHR v2 to eliminate v1 sample-rate overlap
+
+- Context: Formal verification of `DXHR` v1/v2 discrimination (`DxcaCore.GraphAndHrir`) revealed that packing `uint16_t version = 2` and `uint16_t flags` at offset `4` under the shared `"DXHR"` magic yields little-endian 32-bit values `65538` (`flags=1`) and `131074` (`flags=2`), which collide with legacy v1 `sampleRate` `[8000..192000]`.
+- Decision: Assign distinct `"DXH2"` (`0x32485844`) magic to `DXHR` v2 while preserving `"DXHR"` (`0x52485844`) for legacy v1.
+- Consequences: Provably disjoint v1/v2 detection (`dxhrV1_v2_magic_disjoint`) for all flag combinations and sample rates before `sofa_to_dxhr.py` implementation.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dxca/dsp/hrtf_hrir.hpp"
+#include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 
 #include <array>
@@ -9,15 +10,15 @@
 
 namespace dxca::dsp {
 
-inline constexpr uint32_t kMaxVoices = 256u;
-inline constexpr uint32_t kMaxBuffers = 4096u;
+inline constexpr uint32_t kMaxVoices = DXCA_ID_MAX_VOICES;
+inline constexpr uint32_t kMaxBuffers = DXCA_ID_MAX_BUFFERS;
 inline constexpr uint32_t kMaxVoiceQueue = 128u;
 inline constexpr uint32_t kRtCmdCapacity = 4096u;
 inline constexpr uint32_t kTapRingCapacityFrames = 16384u;
 
-inline constexpr uint32_t kMaxEfxEffects = 64u;
-inline constexpr uint32_t kMaxEfxFilters = 64u;
-inline constexpr uint32_t kMaxAuxSlots = 4u;
+inline constexpr uint32_t kMaxEfxEffects = DXCA_ID_MAX_EFX_EFFECTS;
+inline constexpr uint32_t kMaxEfxFilters = DXCA_ID_MAX_EFX_FILTERS;
+inline constexpr uint32_t kMaxAuxSlots = DXCA_ID_MAX_AUX_SLOTS;
 inline constexpr uint32_t kMaxVoiceAuxSends = 4u;
 inline constexpr uint32_t kMixChunkFrames = 256u;
 

@@ -139,6 +139,7 @@ ISpatialAudioMetadataClient : public IUnknown {
 #include <functiondiscoverykeys_devpkey.h>
 
 #include "dxca/audio_c.h"
+#include "dxca/id_space.h"
 #include "wasapi_math.hpp"
 #include "winedxca_pe.h"
 
@@ -153,10 +154,10 @@ ISpatialAudioMetadataClient : public IUnknown {
 
 namespace {
 
-constexpr uint32_t kWasapiVoiceBase = 200u;
-constexpr uint32_t kWasapiVoiceCount = 56u;   // [200, 255]
-constexpr uint32_t kWasapiBufferBase = 3800u;
-constexpr uint32_t kWasapiBufferCount = 295u; // [3800, 4094]
+constexpr uint32_t kWasapiVoiceBase = DXCA_WASAPI_VOICE_BASE;
+constexpr uint32_t kWasapiVoiceCount = DXCA_WASAPI_VOICE_COUNT;
+constexpr uint32_t kWasapiBufferBase = DXCA_WASAPI_BUFFER_BASE;
+constexpr uint32_t kWasapiBufferCount = DXCA_WASAPI_BUFFER_COUNT;
 
 constexpr GUID kSubformatPcm = {
     0x00000001u, 0x0000u, 0x0010u, {0x80u, 0x00u, 0x00u, 0xaau, 0x00u, 0x38u, 0x9bu, 0x71u}};

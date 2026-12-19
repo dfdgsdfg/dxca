@@ -1,4 +1,5 @@
 #include "dxca/coreaudio/auhal_capture.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -349,25 +350,21 @@ void AuhalCapture::pushCapturedPcm(const uint8_t* bytes, uint32_t byteSize) noex
   if (!hdr_ || !ringData_ || capBytes_ == 0u || !bytes || byteSize == 0u) {
     return;
   }
-  if (byteSize > capBytes_) {
-    bytes += (byteSize - capBytes_);
-    byteSize = capBytes_;
-    __atomic_fetch_add(&hdr_->overrunCount, 1u, __ATOMIC_RELAXED);
-  }
-
   const uint64_t w = __atomic_load_n(&hdr_->writeByteOffset, __ATOMIC_RELAXED);
   const uint64_t r = __atomic_load_n(&hdr_->readByteOffset, __ATOMIC_ACQUIRE);
-  if ((w - r) + byteSize > capBytes_) {
-    __atomic_fetch_add(&hdr_->overrunCount, 1u, __ATOMIC_RELAXED);
+  const auto plan = dxca::protocol::planCaptureRingPush(w, r, capBytes_, byteSize);
+  if (!plan.valid) {
+    return;
   }
-
-  const uint32_t pos = static_cast<uint32_t>(w % capBytes_);
-  const uint32_t first = std::min<uint32_t>(byteSize, capBytes_ - pos);
-  std::memcpy(ringData_ + pos, bytes, first);
-  if (byteSize > first) {
-    std::memcpy(ringData_, bytes + first, byteSize - first);
+  if (plan.overrunDelta > 0u) {
+    __atomic_fetch_add(&hdr_->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
   }
-  __atomic_store_n(&hdr_->writeByteOffset, w + byteSize, __ATOMIC_RELEASE);
+  const uint8_t* src = bytes + plan.srcSkip;
+  std::memcpy(ringData_ + plan.pos, src, plan.firstLen);
+  if (plan.secondLen > 0u) {
+    std::memcpy(ringData_, src + plan.firstLen, plan.secondLen);
+  }
+  __atomic_store_n(&hdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
 }
 
 void AuhalCapture::pushSilenceFrames(uint32_t frames) noexcept {

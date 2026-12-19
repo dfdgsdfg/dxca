@@ -5,6 +5,7 @@
 
 #include "asio_core.hpp"
 #include "dxca/audio_c.h"
+#include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
 
@@ -30,9 +31,11 @@ constexpr wchar_t kAsioRegSubkey[] = L"SOFTWARE\\ASIO\\dxca ASIO";
 constexpr wchar_t kAsioSettingsRegSubkey[] = L"SOFTWARE\\dxca\\ASIO";
 constexpr wchar_t kClsidRegSubkey[] = L"CLSID\\{D9CA4510-7A21-4E8B-9C31-445843410101}";
 
-constexpr uint32_t kAsioVoiceId = 199u;
-constexpr uint32_t kAsioBufferBaseId = 3760u;
+constexpr uint32_t kAsioVoiceId = DXCA_ASIO_VOICE_BASE;
+constexpr uint32_t kAsioBufferBaseId = DXCA_ASIO_BUFFER_BASE;
 constexpr uint32_t kAsioBufferPoolCount = 32u;
+static_assert(kAsioBufferPoolCount <= DXCA_ASIO_BUFFER_COUNT,
+              "ASIO buffer pool must fit within DXCA_ASIO_BUFFER_COUNT");
 
 constexpr int kCtrlBufComboId = 101;
 constexpr int kCtrlRateComboId = 102;

@@ -45,6 +45,9 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 | `DxcaCore/RtRings.lean` | `MixerRt` (`cmdRing_`, `tapRing_`, `VoiceSlot::queue`), `RtTraceRing` | `cmdRingPush_pop_roundtrip`, `spscTryPush_inv`, `spscTryPop_inv`, `vqEnqueue_inv`, `vqConsumeHead_inv` |
 | `DxcaCore/BridgeRoundTrip.lean` | `winedxca_bridge.cpp` (`submitPacketLocked`, `winedxca_alloc_pcm_slice`) <-> `AudioSession::drainControlRing` | `peWrite_drainStep_direct_roundtrip`, `peWrite_drainStep_wrapPad_roundtrip`, `peWrite_drainStep_wrapNop_roundtrip`, `pcmAlloc_in_bounds`, `pcmAlloc_wrap_flushes` |
 | `DxcaCore/UpperStateMachines.lean` | `DmusTimelinePlayer`, `acquireCategorySlot`, `SapiQueueState`, `resolveAvrtPriority`, `resolveRuntimeConfig` | `dmusStepLoop_terminates_or_decreases`, `findMinKey_le_all`, `acquireCategoryCount_bounded`, `sapiPurgeAll_idles_and_bumps_gen`, `avrt_nonAudio_never_realtime`, `config_env_always_wins` |
+| `DxcaCore/IdSpace.lean` | `include/dxca/id_space.h` across all 6 PE frontends (`openal32`, `dsound`, `xaudio2`, `mmdevapi`, `sapi`, `dxcaasio`) | `voices_pairwise_disjoint`, `buffers_pairwise_disjoint`, `effects_pairwise_disjoint`, `filters_pairwise_disjoint`, `dsound_eax45_slots_in_bounds` |
+| `DxcaCore/RtPeripherals.lean` | `HeadTracker` SeqLock, `AuhalCapture::pushCapturedPcm`, `CoreMidiOutput::encodeShortMsgBytes`, `CoreMidiInput` SysEx | `seqReader_tear_free`, `seqReader_rejects_odd`, `capturePush_in_bounds`, `encodeMidiShortMsgLen_range`, `midiSysEx_accum_bounded`, `midiSysEx_realtime_preserves_state` |
+| `DxcaCore/GraphAndHrir.lean` | `VoiceCore::setSends` XAudio2 DAG (`xaudio2_engine.hpp`), `DXHR` v2 (`"DXH2"`) header & bilinear HRIR LUT | `xaudio2_send_graph_acyclic`, `xaudio2_master_outdegree_zero`, `dxhrV1_v2_magic_disjoint`, `dxhrV2Spec_entry_in_bounds`, `hrirBilinear_corners_in_bounds` |
 
 ## Verification
 
@@ -52,4 +55,4 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 |---|---|
 | `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (23 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py` (9/9 models), `check_ephyra_manifest.py` (9 targets), `hunt_ephyra.py`, `hunt_temporal.py`, `dxca-frontends-prop-spec` |
 | `R-VERIF-2.1`–`2.2` | `dxca-rt-symbols-audit` (`--require-symbol _dxcaAudioHalRenderCallback`) + debug `dxca_rt_alloc_guard` tests |
-| `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 139 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` |
+| `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 180 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` |

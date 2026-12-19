@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+#pragma once
+
+#include <stdint.h>
+
+// Single-source-of-truth (SSOT) global resource ID partitioning across all dxca PE frontends
+// sharing a single Unix AudioSession / MixerRt instance.
+//
+// Formally proved pairwise-disjoint and strictly within [1, kMax) in
+// specs/verification/lean/DxcaCore/IdSpace.lean.
+
+#define DXCA_ID_MAX_VOICES 256u
+#define DXCA_ID_MAX_BUFFERS 4096u
+#define DXCA_ID_MAX_EFX_EFFECTS 64u
+#define DXCA_ID_MAX_EFX_FILTERS 64u
+#define DXCA_ID_MAX_AUX_SLOTS 4u
+
+// Voices: exact pairwise-disjoint partition of [1, 255] (sum = 255).
+#define DXCA_OPENAL_VOICE_BASE 1u
+#define DXCA_OPENAL_VOICE_COUNT 95u     // [1, 95]
+#define DXCA_DSOUND_VOICE_BASE 96u
+#define DXCA_DSOUND_VOICE_COUNT 64u     // [96, 159]
+#define DXCA_XAUDIO2_VOICE_BASE 160u
+#define DXCA_XAUDIO2_VOICE_COUNT 64u    // [160, 223]
+#define DXCA_WASAPI_VOICE_BASE 224u
+#define DXCA_WASAPI_VOICE_COUNT 16u     // [224, 239]
+#define DXCA_SAPI_VOICE_BASE 240u
+#define DXCA_SAPI_VOICE_COUNT 8u        // [240, 247]
+#define DXCA_ASIO_VOICE_BASE 248u
+#define DXCA_ASIO_VOICE_COUNT 8u        // [248, 255]
+
+// Buffers: exact pairwise-disjoint partition of [1, 4095] (sum = 4095).
+#define DXCA_OPENAL_BUFFER_BASE 1u
+#define DXCA_OPENAL_BUFFER_COUNT 1535u   // [1, 1535]
+#define DXCA_DSOUND_BUFFER_BASE 1536u
+#define DXCA_DSOUND_BUFFER_COUNT 512u    // [1536, 2047]
+#define DXCA_XAUDIO2_BUFFER_BASE 2048u
+#define DXCA_XAUDIO2_BUFFER_COUNT 1712u  // [2048, 3759]
+#define DXCA_ASIO_BUFFER_BASE 3760u
+#define DXCA_ASIO_BUFFER_COUNT 40u       // [3760, 3799] (ASIO uses 32-slot pool [3760, 3791])
+#define DXCA_WASAPI_BUFFER_BASE 3800u
+#define DXCA_WASAPI_BUFFER_COUNT 232u    // [3800, 4031]
+#define DXCA_SAPI_BUFFER_BASE 4032u
+#define DXCA_SAPI_BUFFER_COUNT 64u       // [4032, 4095] (SAPI uses 32-slot ring [4032, 4063])
+
+// EFX / EAX Effects: pairwise-disjoint within [1, 63].
+#define DXCA_OPENAL_EFFECT_BASE 1u
+#define DXCA_OPENAL_EFFECT_COUNT 51u      // [1, 51]
+#define DXCA_DSOUND_FX_EFFECT_BASE 52u
+#define DXCA_DSOUND_FX_EFFECT_COUNT 4u    // [52, 55] (DirectSound SetFX 4 slots)
+#define DXCA_DSOUND_EAX_EFFECT_BASE 56u
+#define DXCA_DSOUND_EAX_EFFECT_COUNT 4u   // [56, 59] (EAX 4.0/5.0 4 slots)
+#define DXCA_OPENAL_EAX20_EFFECT_ID 60u   // [60, 60]
+#define DXCA_XAUDIO2_FX_EFFECT_ID 61u     // [61, 61]
+#define DXCA_XAUDIO2_REVERB_EFFECT_ID 62u // [62, 62]
+
+// EFX Filters: exact pairwise-disjoint partition of [1, 63] (sum = 63).
+#define DXCA_OPENAL_FILTER_BASE 1u
+#define DXCA_OPENAL_FILTER_COUNT 47u   // [1, 47]
+#define DXCA_XAUDIO2_FILTER_BASE 48u
+#define DXCA_XAUDIO2_FILTER_COUNT 16u  // [48, 63]

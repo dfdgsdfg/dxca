@@ -3,6 +3,7 @@
 #include "avrt/avrt_policy.hpp"
 #include "dmusic/dmusic_core.hpp"
 #include "dsound/dsound_math.hpp"
+#include "dxca/id_space.h"
 #include "dxca/protocol/control_ring_state.hpp"
 #include "dxca/protocol/frontend_protocol_state.hpp"
 #include "dxca/protocol/wire_validate.hpp"
@@ -1275,6 +1276,173 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkIdSpace(LeanOracleClient& oracle) {
+  struct RangeDef {
+    const char* name;
+    uint32_t base;
+    uint32_t count;
+  };
+  auto checkTable = [&](const char* label, const std::vector<RangeDef>& ranges,
+                        uint32_t cap) -> bool {
+    for (size_t i = 0; i < ranges.size(); ++i) {
+      std::ostringstream cw;
+      cw << "id_within " << ranges[i].base << ' ' << ranges[i].count << ' ' << cap;
+      if (!expectEq(label, "1", oracle.query(cw.str()))) return false;
+      for (size_t j = i + 1; j < ranges.size(); ++j) {
+        std::ostringstream cd;
+        cd << "id_disjoint " << ranges[i].base << ' ' << ranges[i].count << ' '
+           << ranges[j].base << ' ' << ranges[j].count;
+        if (!expectEq(label, "1", oracle.query(cd.str()))) return false;
+      }
+    }
+    return true;
+  };
+
+  if (!checkTable("id_voices",
+                  {{"openal", DXCA_OPENAL_VOICE_BASE, DXCA_OPENAL_VOICE_COUNT},
+                   {"dsound", DXCA_DSOUND_VOICE_BASE, DXCA_DSOUND_VOICE_COUNT},
+                   {"xaudio2", DXCA_XAUDIO2_VOICE_BASE, DXCA_XAUDIO2_VOICE_COUNT},
+                   {"wasapi", DXCA_WASAPI_VOICE_BASE, DXCA_WASAPI_VOICE_COUNT},
+                   {"sapi", DXCA_SAPI_VOICE_BASE, DXCA_SAPI_VOICE_COUNT},
+                   {"asio", DXCA_ASIO_VOICE_BASE, DXCA_ASIO_VOICE_COUNT}},
+                  DXCA_ID_MAX_VOICES)) {
+    return false;
+  }
+  if (!checkTable("id_buffers",
+                  {{"openal", DXCA_OPENAL_BUFFER_BASE, DXCA_OPENAL_BUFFER_COUNT},
+                   {"dsound", DXCA_DSOUND_BUFFER_BASE, DXCA_DSOUND_BUFFER_COUNT},
+                   {"xaudio2", DXCA_XAUDIO2_BUFFER_BASE, DXCA_XAUDIO2_BUFFER_COUNT},
+                   {"asio", DXCA_ASIO_BUFFER_BASE, DXCA_ASIO_BUFFER_COUNT},
+                   {"wasapi", DXCA_WASAPI_BUFFER_BASE, DXCA_WASAPI_BUFFER_COUNT},
+                   {"sapi", DXCA_SAPI_BUFFER_BASE, DXCA_SAPI_BUFFER_COUNT}},
+                  DXCA_ID_MAX_BUFFERS)) {
+    return false;
+  }
+  if (!checkTable("id_effects",
+                  {{"openal", DXCA_OPENAL_EFFECT_BASE, DXCA_OPENAL_EFFECT_COUNT},
+                   {"dsound_fx", DXCA_DSOUND_FX_EFFECT_BASE, DXCA_DSOUND_FX_EFFECT_COUNT},
+                   {"dsound_eax", DXCA_DSOUND_EAX_EFFECT_BASE, DXCA_DSOUND_EAX_EFFECT_COUNT},
+                   {"openal_eax20", DXCA_OPENAL_EAX20_EFFECT_ID, 1u},
+                   {"xaudio2_fx", DXCA_XAUDIO2_FX_EFFECT_ID, 1u},
+                   {"xaudio2_reverb", DXCA_XAUDIO2_REVERB_EFFECT_ID, 1u}},
+                  DXCA_ID_MAX_EFX_EFFECTS)) {
+    return false;
+  }
+  if (!checkTable("id_filters",
+                  {{"openal", DXCA_OPENAL_FILTER_BASE, DXCA_OPENAL_FILTER_COUNT},
+                   {"xaudio2", DXCA_XAUDIO2_FILTER_BASE, DXCA_XAUDIO2_FILTER_COUNT}},
+                  DXCA_ID_MAX_EFX_FILTERS)) {
+    return false;
+  }
+  return true;
+}
+
+bool checkRtPeripherals(LeanOracleClient& oracle, SplitMix64& rng) {
+  // Capture ring split-copy planner vs Lean RtPeripherals.planCaptureRingPush
+  for (int i = 0; i < 80; ++i) {
+    const uint32_t cap = (i == 0) ? 0u : rng.range(16u, 4096u);
+    const uint64_t r = rng.range(0u, 8192u);
+    const uint64_t w = (i % 7 == 0 && r > 16u) ? (r - 16u) : (r + rng.range(0u, cap + 64u));
+    const uint32_t sz = (i == 1) ? 0u : rng.range(1u, cap * 2u + 32u);
+    const auto p = dxca::protocol::planCaptureRingPush(w, r, cap, sz);
+    std::ostringstream cpp;
+    if (!p.valid) {
+      cpp << "0 0 0 0 0 0 0 0";
+    } else {
+      cpp << "1 " << p.srcSkip << ' ' << p.writeLen << ' ' << p.pos << ' ' << p.firstLen << ' '
+          << p.secondLen << ' ' << p.overrunDelta << ' ' << p.nextWriteOff;
+    }
+    std::ostringstream cmd;
+    cmd << "cap_push_plan " << w << ' ' << r << ' ' << cap << ' ' << sz;
+    if (!expectEq("cap_push_plan", cpp.str(), oracle.query(cmd.str()))) return false;
+  }
+
+  // Exhaustive MIDI 1.0 short message status length check across all 256 byte values
+  for (uint32_t st = 0u; st < 256u; ++st) {
+    const uint32_t len = dxca::protocol::encodeMidiShortMsgLen(static_cast<uint8_t>(st));
+    std::ostringstream cmd;
+    cmd << "midi_short_len " << st;
+    if (!expectEq("midi_short_len", std::to_string(len), oracle.query(cmd.str()))) return false;
+  }
+
+  // MIDI SysEx framing state transitions (data, real-time interleaved, EOX, status abort, cap=256)
+  const uint32_t testAccum[] = {0u, 1u, 128u, 255u, 256u};
+  const uint8_t testBytes[] = {0x00u, 0x40u, 0x7Fu, 0x80u, 0x90u, 0xF0u, 0xF7u, 0xF8u, 0xFEu, 0xFFu};
+  for (uint32_t acc : testAccum) {
+    for (uint8_t b : testBytes) {
+      const auto r = dxca::protocol::stepMidiInSysEx(acc, b);
+      std::ostringstream cpp;
+      cpp << (r.nextInSysEx ? 1u : 0u) << ' ' << (r.appendByte ? 1u : 0u) << ' '
+          << (r.emitEvent ? 1u : 0u) << ' ' << r.nextAccumLen;
+      std::ostringstream cmd;
+      cmd << "midi_sysex_step " << acc << ' ' << static_cast<uint32_t>(b);
+      if (!expectEq("midi_sysex_step", cpp.str(), oracle.query(cmd.str()))) return false;
+    }
+  }
+  return true;
+}
+
+bool checkGraphAndHrir(LeanOracleClient& oracle, SplitMix64& rng) {
+  // XAudio2 send-graph DAG edge guard across all kind & stage pairs
+  for (uint32_t sk = 0u; sk <= 3u; ++sk) {
+    for (uint32_t dk = 0u; dk <= 3u; ++dk) {
+      for (uint32_t ss : {0u, 1u, 2u}) {
+        for (uint32_t ds : {0u, 1u, 2u}) {
+          const bool ok = dxca::protocol::xaudio2SendEdgeAllowed(sk, ss, dk, ds);
+          std::ostringstream cmd;
+          cmd << "xa2_dag_edge " << sk << ' ' << ss << ' ' << dk << ' ' << ds;
+          if (!expectEq("xa2_dag_edge", ok ? "1" : "0", oracle.query(cmd.str()))) return false;
+        }
+      }
+    }
+  }
+
+  // DXHR v2 ("DXH2") binary header validator vs Lean GraphAndHrir.validateDxhrV2Spec
+  static_assert(dxca::protocol::kDxhrV2Magic != dxca::protocol::kDxhrMagic,
+                "DXHR v1 and v2 magics must be strictly disjoint");
+  for (int i = 0; i < 60; ++i) {
+    const uint32_t magic =
+        (i % 5 == 0) ? dxca::protocol::kDxhrMagic : dxca::protocol::kDxhrV2Magic;
+    const uint16_t ver = (i % 7 == 0) ? 1u : 2u;
+    const uint16_t flags = static_cast<uint16_t>(rng.range(0u, 5u));
+    const uint32_t sr = (i % 6 == 0) ? 4000u : rng.range(8000u, 192000u);
+    const uint32_t az = rng.range(0u, 76u);
+    const uint32_t el = rng.range(0u, 15u);
+    const uint32_t tapsArr[] = {16u, 32u, 64u, 128u};
+    const uint32_t taps = tapsArr[rng.range(0u, 3u)];
+    const uint64_t exact =
+        (24ULL + 4ULL * el) + static_cast<uint64_t>(az) * el * (8ULL + 8ULL * taps);
+    const uint64_t fileBytes = (i % 3 == 0 && exact > 0u) ? (exact - 1u)
+                             : (i % 4 == 0)               ? (5ULL * 1024ULL * 1024ULL)
+                                                          : exact;
+    const bool ok =
+        dxca::protocol::validateDxhrV2Header(magic, ver, flags, fileBytes, sr, az, el, taps);
+    std::ostringstream cmd;
+    cmd << "val_dxhr_v2_spec " << magic << ' ' << ver << ' ' << flags << ' ' << fileBytes << ' '
+        << sr << ' ' << az << ' ' << el << ' ' << taps;
+    if (!expectEq("val_dxhr_v2_spec", ok ? "1" : "0", oracle.query(cmd.str()))) return false;
+  }
+
+  // Bilinear HRIR LUT 4-corner index planner vs Lean GraphAndHrir.planHrirBilinearLookup
+  for (int i = 0; i < 60; ++i) {
+    const uint32_t azB = (i == 0) ? 0u : rng.range(1u, 72u);
+    const uint32_t elB = (i == 1) ? 0u : rng.range(1u, 13u);
+    const uint32_t azI = rng.range(0u, azB + 2u);
+    const uint32_t elI = rng.range(0u, elB + 2u);
+    const auto r = dxca::protocol::planHrirBilinearLookup(azB, elB, azI, elI);
+    std::ostringstream cpp;
+    if (!r.valid) {
+      cpp << "0 0 0 0 0";
+    } else {
+      cpp << "1 " << r.i00 << ' ' << r.i10 << ' ' << r.i01 << ' ' << r.i11;
+    }
+    std::ostringstream cmd;
+    cmd << "hrir_bilinear " << azB << ' ' << elB << ' ' << azI << ' ' << elI;
+    if (!expectEq("hrir_bilinear", cpp.str(), oracle.query(cmd.str()))) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1307,11 +1475,14 @@ int main(int argc, char** argv) {
   if (!checkRtRings(oracle, rng)) return 1;
   if (!checkBridgeRoundTrip(oracle, rng)) return 1;
   if (!checkUpperStateMachines(oracle, rng)) return 1;
+  if (!checkIdSpace(oracle)) return 1;
+  if (!checkRtPeripherals(oracle, rng)) return 1;
+  if (!checkGraphAndHrir(oracle, rng)) return 1;
 
   std::printf(
-      "dxca-core-lean-differential-spec: PASS (11 modules: ControlRing, DrainStep, DirectSound "
+      "dxca-core-lean-differential-spec: PASS (14 modules: ControlRing, DrainStep, DirectSound "
       "Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, WireValidate, XAudio2Graph/DAG/"
       "QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, AssetCodecs, SharedPcmPool, RtRings, "
-      "BridgeRoundTrip, UpperStateMachines)\n");
+      "BridgeRoundTrip, UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir)\n");
   return 0;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "dxca/coreaudio/coremidi_input.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -282,16 +283,14 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
     while (i < len) {
       const uint8_t b = pkt->data[i];
       if (inSysEx_) {
-        if (b >= 0xF8u) {
-          // Real-time byte interleaved inside SysEx; skip in SysEx accumulator.
-          ++i;
-          continue;
-        }
-        if (sysExAccum_.size() < sizeof(DxcaMidiInEvent::data)) {
+        static_assert(sizeof(DxcaMidiInEvent::data) == dxca::protocol::kMidiInMaxSysExBytes);
+        const auto step = dxca::protocol::stepMidiInSysEx(
+            static_cast<uint32_t>(sysExAccum_.size()), b);
+        if (step.appendByte) {
           sysExAccum_.push_back(b);
         }
         ++i;
-        if (b == 0xF7u || (b >= 0x80u && b != 0xF7u)) {
+        if (step.emitEvent) {
           DxcaMidiInEvent ev{};
           ev.isSysEx = 1u;
           ev.timestampMs = elapsedMsLocked();
@@ -299,8 +298,8 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
           std::memcpy(ev.data, sysExAccum_.data(), ev.dataBytes);
           pushEventLocked(ev);
           sysExAccum_.clear();
-          inSysEx_ = false;
         }
+        inSysEx_ = step.nextInSysEx;
         continue;
       }
 

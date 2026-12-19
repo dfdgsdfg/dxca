@@ -18,6 +18,8 @@
 #include <mutex>
 #include <vector>
 
+#include "dxca/id_space.h"
+#include "dxca/protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
 #include "xaudio2/dxca_xapo.hpp"
@@ -26,16 +28,16 @@
 
 namespace dxca::xaudio2 {
 
-inline constexpr uint32_t kXaVoiceIdBase = 128u;
-inline constexpr uint32_t kXaVoiceIdCount = 72u;   // [128, 199] < kMaxVoices(256)
-inline constexpr uint32_t kXaBufferIdBase = 2048u;
-inline constexpr uint32_t kXaBufferIdCount = 1752u; // [2048, 3799] < kMaxBuffers(4096)
-inline constexpr uint32_t kXaFilterIdBase = 48u;
-inline constexpr uint32_t kXaFilterIdCount = 16u;  // [48, 63] < kMaxEfxFilters(64)
-inline constexpr uint32_t kXaReverbEffectId = 62u; // < kMaxEfxEffects(64)
-inline constexpr uint32_t kXaReverbAuxSlotId = 2u; // < kMaxAuxSlots(4)
-inline constexpr uint32_t kXaFxEffectId = 61u;     // < kMaxEfxEffects(64)
-inline constexpr uint32_t kXaFxAuxSlotId = 3u;     // < kMaxAuxSlots(4)
+inline constexpr uint32_t kXaVoiceIdBase = DXCA_XAUDIO2_VOICE_BASE;
+inline constexpr uint32_t kXaVoiceIdCount = DXCA_XAUDIO2_VOICE_COUNT;
+inline constexpr uint32_t kXaBufferIdBase = DXCA_XAUDIO2_BUFFER_BASE;
+inline constexpr uint32_t kXaBufferIdCount = DXCA_XAUDIO2_BUFFER_COUNT;
+inline constexpr uint32_t kXaFilterIdBase = DXCA_XAUDIO2_FILTER_BASE;
+inline constexpr uint32_t kXaFilterIdCount = DXCA_XAUDIO2_FILTER_COUNT;
+inline constexpr uint32_t kXaReverbEffectId = DXCA_XAUDIO2_REVERB_EFFECT_ID;
+inline constexpr uint32_t kXaReverbAuxSlotId = 2u;  // < kMaxAuxSlots(4)
+inline constexpr uint32_t kXaFxEffectId = DXCA_XAUDIO2_FX_EFFECT_ID;
+inline constexpr uint32_t kXaFxAuxSlotId = 3u;  // < kMaxAuxSlots(4)
 
 inline constexpr uint32_t kXaVParamGain = 1u << 0;
 inline constexpr uint32_t kXaVParamPitch = 1u << 1;
@@ -95,12 +97,18 @@ class VoiceCore {
     Mastering,
   };
 
-  VoiceCore(EngineCore& engine, Kind kind, uint32_t inputChannels, uint32_t inputSampleRate, uint32_t flags)
+  VoiceCore(EngineCore& engine,
+            Kind kind,
+            uint32_t inputChannels,
+            uint32_t inputSampleRate,
+            uint32_t flags,
+            uint32_t processingStage = 0u)
       : engine_(engine),
         kind_(kind),
         inputChannels_(std::max(1u, inputChannels)),
         inputSampleRate_(std::max(1000u, inputSampleRate)),
         creationFlags_(flags),
+        processingStage_(processingStage),
         channelVolumes_(std::max(1u, inputChannels), 1.0f) {}
 
   virtual ~VoiceCore();
@@ -109,6 +117,7 @@ class VoiceCore {
   uint32_t inputChannels() const { return inputChannels_; }
   uint32_t inputSampleRate() const { return inputSampleRate_; }
   uint32_t creationFlags() const { return creationFlags_; }
+  uint32_t processingStage() const { return processingStage_; }
   uint32_t voiceId() const { return voiceId_; }
 
   bool reverbEnabledLocked() const {
@@ -229,11 +238,36 @@ class VoiceCore {
     return kXaErrInvalidCall;
   }
 
-  void setSends(const std::vector<XaVoiceSendTarget>& sends) {
+  static uint32_t kindCode(Kind k) noexcept {
+    switch (k) {
+      case Kind::Source:
+        return dxca::protocol::kXaVoiceKindSource;
+      case Kind::Submix:
+        return dxca::protocol::kXaVoiceKindSubmix;
+      case Kind::Mastering:
+        return dxca::protocol::kXaVoiceKindMastering;
+    }
+    return dxca::protocol::kXaVoiceKindMastering;
+  }
+
+  HRESULT setSends(const std::vector<XaVoiceSendTarget>& sends) {
+    for (const auto& s : sends) {
+      auto* target = static_cast<const VoiceCore*>(s.targetCore);
+      if (!target) {
+        continue;
+      }
+      if (target == this ||
+          !dxca::protocol::xaudio2SendEdgeAllowed(kindCode(kind_), processingStage_,
+                                                  kindCode(target->kind_),
+                                                  target->processingStage_)) {
+        return kXaErrInvalidCall;
+      }
+    }
     std::lock_guard<std::mutex> lock(mu_);
     sends_ = sends;
     pushParamsLocked();
     pushFilterLocked();
+    return S_OK;
   }
 
   void notifyMasterChanged();
@@ -263,6 +297,7 @@ class VoiceCore {
   uint32_t inputChannels_;
   uint32_t inputSampleRate_;
   uint32_t creationFlags_;
+  uint32_t processingStage_ = 0u;
   uint32_t voiceId_ = 0u;
   uint32_t filterId_ = 0u;
   mutable std::mutex mu_;

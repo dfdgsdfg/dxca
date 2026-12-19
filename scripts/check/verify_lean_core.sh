@@ -37,6 +37,9 @@ required_files=(
   "DxcaCore/RtRings.lean"
   "DxcaCore/BridgeRoundTrip.lean"
   "DxcaCore/UpperStateMachines.lean"
+  "DxcaCore/IdSpace.lean"
+  "DxcaCore/RtPeripherals.lean"
+  "DxcaCore/GraphAndHrir.lean"
   "DxcaCore/AxiomAudit.lean"
   "DxcaCore/OracleMain.lean"
 )
@@ -47,7 +50,7 @@ for rel in "${required_files[@]}"; do
   fi
 done
 
-for mod in ControlRing CircularCursor EpochLifetime WireValidate VoiceAndSwitch FrontendProtocols AssetCodecs PoolAndQueue RtRings BridgeRoundTrip UpperStateMachines; do
+for mod in ControlRing CircularCursor EpochLifetime WireValidate VoiceAndSwitch FrontendProtocols AssetCodecs PoolAndQueue RtRings BridgeRoundTrip UpperStateMachines IdSpace RtPeripherals GraphAndHrir; do
   mod_path="$lean_dir/DxcaCore/${mod}.lean"
   if grep -En '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' "$mod_path" >/dev/null 2>&1; then
     echo "verify_lean_core: forbidden sorry/admit token in $mod_path" >&2
@@ -92,8 +95,8 @@ for ln in lines:
         sys.exit(1)
     theorem_count += 1
 
-if theorem_count < 135:
-    print(f"verify_lean_core: expected >= 135 audited theorems, found {theorem_count}", file=sys.stderr)
+if theorem_count < 175:
+    print(f"verify_lean_core: expected >= 175 audited theorems, found {theorem_count}", file=sys.stderr)
     sys.exit(1)
 
 print(f"verify_lean_core: {theorem_count} theorems audited (core-only axioms, zero sorryAx)")
@@ -105,8 +108,8 @@ if [[ ! -x "$oracle_bin" ]]; then
   exit 1
 fi
 
-smoke_out="$(printf 'ping\nctrl_init 4\nctrl_prod_write\nds_lock 100 80 40 0\ndag_edge 0 1 1 1\nasio_clamp 100\nriff_step 100 12 15\nxa2q_init\nxa2q_enq\nxa2q_adv 1\nxa2q_adv 1\npe_write_plan 512 256 504 16\npcm_alloc_plan 1024 1000 64 24\navrt_prio 3 2 1 2\nquit\n' | "$oracle_bin")"
-expected_smoke="$(printf 'pong\nok 0 0 0 0 0 0 0\nok 1 0 0 1 0 0 1\n1 80 20 0 20\n1\n128\n1 20 15 36\n0 0 0 0 0 0\n1 0 1 0 0 0\n0 1 1 1 0 1\n0 1 1 1 0 0\n1 2 0 0 544\n1 0 64 1\n1 4 15')"
+smoke_out="$(printf 'ping\nctrl_init 4\nctrl_prod_write\nds_lock 100 80 40 0\ndag_edge 0 1 1 1\nasio_clamp 100\nriff_step 100 12 15\nxa2q_init\nxa2q_enq\nxa2q_adv 1\nxa2q_adv 1\npe_write_plan 512 256 504 16\npcm_alloc_plan 1024 1000 64 24\navrt_prio 3 2 1 2\nid_disjoint 1 95 96 64\ncap_push_plan 90 40 100 20\nmidi_short_len 144\nxa2_dag_edge 1 0 1 1\nhrir_bilinear 24 5 23 4\nquit\n' | "$oracle_bin")"
+expected_smoke="$(printf 'pong\nok 0 0 0 0 0 0 0\nok 1 0 0 1 0 0 1\n1 80 20 0 20\n1\n128\n1 20 15 36\n0 0 0 0 0 0\n1 0 1 0 0 0\n0 1 1 1 0 1\n0 1 1 1 0 0\n1 2 0 0 544\n1 0 64 1\n1 4 15\n1\n1 0 20 90 10 10 0 110\n3\n1\n1 119 96 119 96')"
 if [[ "$smoke_out" != "$expected_smoke" ]]; then
   echo "verify_lean_core: oracle smoke mismatch" >&2
   echo "expected:" >&2
@@ -116,4 +119,4 @@ if [[ "$smoke_out" != "$expected_smoke" ]]; then
   exit 1
 fi
 
-echo "verify_lean_core: PASS (11 DxcaCore modules + oracle smoke)"
+echo "verify_lean_core: PASS (14 DxcaCore modules + oracle smoke)"

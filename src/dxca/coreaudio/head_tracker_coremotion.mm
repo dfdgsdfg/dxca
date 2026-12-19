@@ -87,8 +87,10 @@ void HeadTracker::publishQuaternion(float w, float x, float y, float z) noexcept
   double dy = y;
   double dz = z;
   normalizeQuat(dw, dx, dy, dz);
+  // Single-writer SeqLock: bump to odd, release-fence before payload stores, then release-store even.
   const uint32_t s = seq_.load(std::memory_order_relaxed);
-  seq_.store(s + 1u, std::memory_order_release);
+  seq_.store(s + 1u, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
   quat_[0].store(static_cast<float>(dw), std::memory_order_relaxed);
   quat_[1].store(static_cast<float>(dx), std::memory_order_relaxed);
   quat_[2].store(static_cast<float>(dy), std::memory_order_relaxed);
@@ -106,7 +108,8 @@ void HeadTracker::getQuaternion(float& outW, float& outX, float& outY, float& ou
     const float x = quat_[1].load(std::memory_order_relaxed);
     const float y = quat_[2].load(std::memory_order_relaxed);
     const float z = quat_[3].load(std::memory_order_relaxed);
-    const uint32_t s1 = seq_.load(std::memory_order_acquire);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const uint32_t s1 = seq_.load(std::memory_order_relaxed);
     if (s0 == s1) {
       outW = w;
       outX = x;

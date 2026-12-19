@@ -366,8 +366,7 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     d->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* s) override {
-    core_.setSends(translateSends27(s));
-    return S_OK;
+    return core_.setSends(translateSends27(s));
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
     applyChain27(core_, c);
@@ -482,9 +481,10 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
       UINT32 ch,
       UINT32 rate,
       UINT32 flags,
+      UINT32 processingStage,
       const XAUDIO27_VOICE_SENDS* sends,
       const XAUDIO27_EFFECT_CHAIN* chain)
-      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags) {
+      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
     engine.registerVoice(&core_);
     voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
     if (sends) core_.setSends(translateSends27(sends));
@@ -498,8 +498,7 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     d->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* s) override {
-    core_.setSends(translateSends27(s));
-    return S_OK;
+    return core_.setSends(translateSends27(s));
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
     applyChain27(core_, c);
@@ -746,12 +745,13 @@ class Xa7Engine final : public IXAudio2_27 {
       UINT32 InputChannels,
       UINT32 InputSampleRate,
       UINT32 Flags,
-      UINT32,
+      UINT32 ProcessingStage,
       const XAUDIO27_VOICE_SENDS* pSendList,
       const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
     if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
     if (!engine_.init()) return kXaErrInvalidCall;
-    *ppSubmixVoice = new Xa7SubmixVoice(engine_, InputChannels, InputSampleRate, Flags, pSendList, pEffectChain);
+    *ppSubmixVoice = new Xa7SubmixVoice(
+        engine_, InputChannels, InputSampleRate, Flags, ProcessingStage, pSendList, pEffectChain);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE CreateMasteringVoice(

@@ -5,6 +5,7 @@
 #include <objbase.h>
 
 #include "dxca/audio_c.h"
+#include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
 #include "sapi/sapi_core.hpp"
@@ -27,9 +28,11 @@ namespace {
 
 using namespace dxca::sapi;
 
-constexpr uint32_t kSapiVoiceBase = 240u;
-constexpr uint32_t kSapiBufferBase = 4032u;
+constexpr uint32_t kSapiVoiceBase = DXCA_SAPI_VOICE_BASE;
+constexpr uint32_t kSapiBufferBase = DXCA_SAPI_BUFFER_BASE;
 constexpr uint32_t kSapiBufferCount = 32u;
+static_assert(kSapiBufferCount <= DXCA_SAPI_BUFFER_COUNT,
+              "SAPI buffer ring must fit within DXCA_SAPI_BUFFER_COUNT");
 
 // Exact CLSIDs from Windows / Wine SAPI 5.4 ABI.
 constexpr GUID kClsidSpVoice = {

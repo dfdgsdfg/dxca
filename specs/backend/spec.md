@@ -62,11 +62,11 @@ flowchart LR
 
 ### `DXHR` v2 Binary Layout
 
-All fields are little-endian. Loaders distinguish legacy `DXHR` v1 from `DXHR` v2 by checking offset `4`: values in `[8000..192000]` denote v1 (`sampleRate` at offset `4`), whereas magic version `0x00020000 | flags` (or explicit `version == 2` tag with `[8..12]` holding `sampleRate`) denotes `DXHR` v2:
+All fields are little-endian. Loaders distinguish legacy `DXHR` v1 from `DXHR` v2 unambiguously by magic: `"DXHR"` (`0x52485844`) denotes v1, whereas `"DXH2"` (`0x32485844`) denotes v2 (provably disjoint for all `flags` and `sampleRate` values in `DxcaCore.GraphAndHrir`):
 
 | Offset | Field | Type | Description |
 |---|---|---|---|
-| `0` | `magic` | `char[4]` | `"DXHR"` |
+| `0` | `magic` | `char[4]` | `"DXH2"` (`0x32485844`) |
 | `4` | `version` | `uint16_t` | Format version (`2`) |
 | `6` | `flags` | `uint16_t` | Bit `0`: diffuse-field EQ applied; Bit `1`: fractional ITD enabled |
 | `8` | `sampleRate` | `uint32_t` | Sample rate in Hz (`8000..192000`) |

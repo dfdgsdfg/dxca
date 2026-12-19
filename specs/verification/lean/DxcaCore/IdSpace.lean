@@ -1,0 +1,143 @@
+/-!
+# Multi-Frontend Shared MixerRt Resource ID Partitioning
+
+Models `include/dxca/id_space.h` and proves that every PE frontend
+(`openal32`, `dsound`, `xaudio2`, `mmdevapi`/WASAPI, `sapi`, `dxcaasio`)
+operates on strictly bounded (`[1, kMax)`), pairwise-disjoint resource ID
+intervals across Voices, Buffers, EFX/EAX Effects, and EFX Filters.
+-/
+
+namespace DxcaCore.IdSpace
+
+structure IdRange where
+  base : Nat
+  count : Nat
+  deriving DecidableEq, Repr
+
+def IdRange.hi (r : IdRange) : Nat := r.base + r.count
+
+def IdRange.contains (r : IdRange) (id : Nat) : Prop :=
+  r.base ≤ id ∧ id < r.hi
+
+def IdRange.withinCap (r : IdRange) (cap : Nat) : Bool :=
+  decide (r.count > 0 ∧ 1 ≤ r.base ∧ r.hi ≤ cap)
+
+def IdRange.disjoint (a b : IdRange) : Bool :=
+  decide (a.hi ≤ b.base ∨ b.hi ≤ a.base)
+
+def allWithinCap (rs : List IdRange) (cap : Nat) : Bool :=
+  rs.all (fun r => r.withinCap cap)
+
+def allDisjointWith (r : IdRange) (rs : List IdRange) : Bool :=
+  rs.all (fun other => r.disjoint other)
+
+def allPairwiseDisjoint : List IdRange → Bool
+  | [] => true
+  | r :: rest => allDisjointWith r rest && allPairwiseDisjoint rest
+
+def totalCount (rs : List IdRange) : Nat :=
+  rs.foldl (fun acc r => acc + r.count) 0
+
+-- Global MixerRt capacities (matches include/dxca/id_space.h and mixer_rt.hpp).
+def kMaxVoices : Nat := 256
+def kMaxBuffers : Nat := 4096
+def kMaxEfxEffects : Nat := 64
+def kMaxEfxFilters : Nat := 64
+def kMaxAuxSlots : Nat := 4
+
+-- Voice ranges: exact partition of [1, 255].
+def rOpenAlVoice : IdRange := ⟨1, 95⟩
+def rDsoundVoice : IdRange := ⟨96, 64⟩
+def rXAudio2Voice : IdRange := ⟨160, 64⟩
+def rWasapiVoice : IdRange := ⟨224, 16⟩
+def rSapiVoice : IdRange := ⟨240, 8⟩
+def rAsioVoice : IdRange := ⟨248, 8⟩
+
+def voiceRanges : List IdRange :=
+  [rOpenAlVoice, rDsoundVoice, rXAudio2Voice, rWasapiVoice, rSapiVoice, rAsioVoice]
+
+-- Buffer ranges: exact partition of [1, 4095].
+def rOpenAlBuffer : IdRange := ⟨1, 1535⟩
+def rDsoundBuffer : IdRange := ⟨1536, 512⟩
+def rXAudio2Buffer : IdRange := ⟨2048, 1712⟩
+def rAsioBuffer : IdRange := ⟨3760, 40⟩
+def rWasapiBuffer : IdRange := ⟨3800, 232⟩
+def rSapiBuffer : IdRange := ⟨4032, 64⟩
+
+def bufferRanges : List IdRange :=
+  [rOpenAlBuffer, rDsoundBuffer, rXAudio2Buffer, rAsioBuffer, rWasapiBuffer, rSapiBuffer]
+
+-- EFX/EAX Effect ranges within [1, 63].
+def rOpenAlEffect : IdRange := ⟨1, 51⟩
+def rDsoundFxEffect : IdRange := ⟨52, 4⟩
+def rDsoundEaxEffect : IdRange := ⟨56, 4⟩
+def rOpenAlEax20Effect : IdRange := ⟨60, 1⟩
+def rXAudio2FxEffect : IdRange := ⟨61, 1⟩
+def rXAudio2ReverbEffect : IdRange := ⟨62, 1⟩
+
+def effectRanges : List IdRange :=
+  [rOpenAlEffect, rDsoundFxEffect, rDsoundEaxEffect,
+   rOpenAlEax20Effect, rXAudio2FxEffect, rXAudio2ReverbEffect]
+
+-- EFX Filter ranges: exact partition of [1, 63].
+def rOpenAlFilter : IdRange := ⟨1, 47⟩
+def rXAudio2Filter : IdRange := ⟨48, 16⟩
+
+def filterRanges : List IdRange :=
+  [rOpenAlFilter, rXAudio2Filter]
+
+/-- Soundness of the boolean `disjoint` check: no ID can belong to both ranges. -/
+theorem disjoint_no_overlap (a b : IdRange) (h : a.disjoint b = true) (id : Nat)
+    (ha : a.contains id) (hb : b.contains id) : False := by
+  unfold IdRange.disjoint at h
+  simp only [decide_eq_true_eq] at h
+  rcases ha with ⟨ha1, ha2⟩
+  rcases hb with ⟨hb1, hb2⟩
+  omega
+
+/-- Soundness of `withinCap`: every ID in the range is non-zero and strictly below `cap`. -/
+theorem withinCap_bounds (r : IdRange) (cap id : Nat)
+    (hw : r.withinCap cap = true) (hc : r.contains id) :
+    1 ≤ id ∧ id < cap := by
+  unfold IdRange.withinCap at hw
+  simp only [decide_eq_true_eq] at hw
+  rcases hw with ⟨_, hbase, hhi⟩
+  rcases hc with ⟨hc1, hc2⟩
+  omega
+
+theorem voices_within_cap : allWithinCap voiceRanges kMaxVoices = true := by decide
+theorem voices_pairwise_disjoint : allPairwiseDisjoint voiceRanges = true := by decide
+theorem voices_exact_partition : totalCount voiceRanges = kMaxVoices - 1 := by decide
+
+theorem buffers_within_cap : allWithinCap bufferRanges kMaxBuffers = true := by decide
+theorem buffers_pairwise_disjoint : allPairwiseDisjoint bufferRanges = true := by decide
+theorem buffers_exact_partition : totalCount bufferRanges = kMaxBuffers - 1 := by decide
+
+theorem effects_within_cap : allWithinCap effectRanges kMaxEfxEffects = true := by decide
+theorem effects_pairwise_disjoint : allPairwiseDisjoint effectRanges = true := by decide
+
+theorem filters_within_cap : allWithinCap filterRanges kMaxEfxFilters = true := by decide
+theorem filters_pairwise_disjoint : allPairwiseDisjoint filterRanges = true := by decide
+theorem filters_exact_partition : totalCount filterRanges = kMaxEfxFilters - 1 := by decide
+
+/-- DirectSound EAX 4.0/5.0 4-slot effect IDs (`base + slotIdx`) stay strictly in `[1, 64)`. -/
+theorem dsound_eax45_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
+    1 ≤ rDsoundEaxEffect.base + slotIdx ∧ rDsoundEaxEffect.base + slotIdx < kMaxEfxEffects := by
+  simp only [rDsoundEaxEffect, kMaxEfxEffects]
+  omega
+
+/-- DirectSound SetFX 4-slot effect IDs (`base + slotIdx`) stay strictly in `[1, 64)`. -/
+theorem dsound_fx_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
+    1 ≤ rDsoundFxEffect.base + slotIdx ∧ rDsoundFxEffect.base + slotIdx < kMaxEfxEffects := by
+  simp only [rDsoundFxEffect, kMaxEfxEffects]
+  omega
+
+/-- Oracle helper: validate a single range `(base, count, cap)`. -/
+def checkRangeWithin (base count cap : Nat) : Bool :=
+  (IdRange.mk base count).withinCap cap
+
+/-- Oracle helper: validate pairwise disjointness of two ranges. -/
+def checkRangesDisjoint (b1 c1 b2 c2 : Nat) : Bool :=
+  (IdRange.mk b1 c1).disjoint (IdRange.mk b2 c2)
+
+end DxcaCore.IdSpace

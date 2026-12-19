@@ -9,3 +9,6 @@ import DxcaCore.PoolAndQueue
 import DxcaCore.RtRings
 import DxcaCore.BridgeRoundTrip
 import DxcaCore.UpperStateMachines
+import DxcaCore.IdSpace
+import DxcaCore.RtPeripherals
+import DxcaCore.GraphAndHrir

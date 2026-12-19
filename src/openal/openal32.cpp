@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "al_types.h"
+#include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
 #include "xaudio2/xaudio2_math.hpp"
@@ -41,14 +42,21 @@ namespace {
 
 constexpr ALfloat kPi = 3.14159265358979323846f;
 constexpr uint32_t kMaxContexts = 16u;
-constexpr uint32_t kMaxPeBuffers = 4096u;
-constexpr uint32_t kMaxPeSources = 256u;
+constexpr uint32_t kMaxPeBuffers = DXCA_ID_MAX_BUFFERS;
+constexpr uint32_t kMaxPeSources = DXCA_ID_MAX_VOICES;
+constexpr uint32_t kOpenAlVoiceBase = DXCA_OPENAL_VOICE_BASE;
+constexpr uint32_t kOpenAlBufferBase = DXCA_OPENAL_BUFFER_BASE;
+constexpr uint32_t kOpenAlBufferEnd = DXCA_OPENAL_BUFFER_BASE + DXCA_OPENAL_BUFFER_COUNT;
 constexpr uint32_t kMaxSourceFifo = 256u;
-constexpr uint32_t kMaxEfxEffects = 64u;
-constexpr uint32_t kMaxEfxFilters = 64u;
-constexpr uint32_t kMaxAuxSlots = 4u;
+constexpr uint32_t kMaxEfxEffects = DXCA_ID_MAX_EFX_EFFECTS;
+constexpr uint32_t kMaxEfxFilters = DXCA_ID_MAX_EFX_FILTERS;
+constexpr uint32_t kOpenAlEffectBase = DXCA_OPENAL_EFFECT_BASE;
+constexpr uint32_t kOpenAlEffectEnd = DXCA_OPENAL_EFFECT_BASE + DXCA_OPENAL_EFFECT_COUNT;
+constexpr uint32_t kOpenAlFilterBase = DXCA_OPENAL_FILTER_BASE;
+constexpr uint32_t kOpenAlFilterEnd = DXCA_OPENAL_FILTER_BASE + DXCA_OPENAL_FILTER_COUNT;
+constexpr uint32_t kMaxAuxSlots = DXCA_ID_MAX_AUX_SLOTS;
 constexpr uint32_t kMaxAuxSends = 4u;
-constexpr ALuint kEax20EffectId = kMaxEfxEffects - 1u;
+constexpr ALuint kEax20EffectId = DXCA_OPENAL_EAX20_EFFECT_ID;
 constexpr ALuint kEax20SlotId = 1u;
 constexpr ALuint kEax20DeferredBit = 0x80000000u;
 
@@ -2687,7 +2695,7 @@ void __cdecl alGenBuffers(ALsizei n, ALuint* buffers) {
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   ALsizei found = 0;
-  for (uint32_t i = 1u; i < kMaxPeBuffers && found < n; ++i) {
+  for (uint32_t i = kOpenAlBufferBase; i < kOpenAlBufferEnd && found < n; ++i) {
     if (!gBuffers[i].allocated) {
       gBuffers[i] = BufferMeta{};
       gBuffers[i].allocated = true;
@@ -3007,10 +3015,12 @@ void __cdecl alGenSources(ALsizei n, ALuint* sources) {
   EnterCriticalSection(&gOalCs);
   const auto* cfg = winedxca_get_config();
   const uint32_t maxVoices =
-      (cfg && cfg->maxVoices >= 16u && cfg->maxVoices < kMaxPeSources) ? cfg->maxVoices
-                                                                       : (kMaxPeSources - 1u);
+      (cfg && cfg->maxVoices >= 16u && cfg->maxVoices <= DXCA_OPENAL_VOICE_COUNT)
+          ? cfg->maxVoices
+          : DXCA_OPENAL_VOICE_COUNT;
+  const uint32_t voiceEnd = kOpenAlVoiceBase + maxVoices;
   ALsizei found = 0;
-  for (uint32_t i = 1u; i <= maxVoices && found < n; ++i) {
+  for (uint32_t i = kOpenAlVoiceBase; i < voiceEnd && found < n; ++i) {
     if (!gSources[i].allocated) {
       gSources[i] = SourceMeta{};
       gSources[i].allocated = true;
@@ -3981,7 +3991,7 @@ void __cdecl alGenEffects(ALsizei n, ALuint* effects) {
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   ALsizei found = 0;
-  for (uint32_t i = 1u; i < kEax20EffectId && found < n; ++i) {
+  for (uint32_t i = kOpenAlEffectBase; i < kOpenAlEffectEnd && found < n; ++i) {
     if (!gEffects[i].allocated) {
       gEffects[i] = EffectMeta{};
       gEffects[i].allocated = true;
@@ -4466,7 +4476,7 @@ void __cdecl alGenFilters(ALsizei n, ALuint* filters) {
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   ALsizei found = 0;
-  for (uint32_t i = 1u; i < kMaxEfxFilters && found < n; ++i) {
+  for (uint32_t i = kOpenAlFilterBase; i < kOpenAlFilterEnd && found < n; ++i) {
     if (!gFilters[i].allocated) {
       gFilters[i] = FilterMeta{};
       gFilters[i].allocated = true;

@@ -160,3 +160,50 @@ import DxcaCore
 #print axioms DxcaCore.UpperStateMachines.config_env_always_wins
 #print axioms DxcaCore.UpperStateMachines.config_app_beats_global
 #print axioms DxcaCore.UpperStateMachines.config_global_beats_default
+
+-- Area 10: Multi-Frontend Shared MixerRt Resource ID Partitioning
+#print axioms DxcaCore.IdSpace.disjoint_no_overlap
+#print axioms DxcaCore.IdSpace.withinCap_bounds
+#print axioms DxcaCore.IdSpace.voices_within_cap
+#print axioms DxcaCore.IdSpace.voices_pairwise_disjoint
+#print axioms DxcaCore.IdSpace.voices_exact_partition
+#print axioms DxcaCore.IdSpace.buffers_within_cap
+#print axioms DxcaCore.IdSpace.buffers_pairwise_disjoint
+#print axioms DxcaCore.IdSpace.buffers_exact_partition
+#print axioms DxcaCore.IdSpace.effects_within_cap
+#print axioms DxcaCore.IdSpace.effects_pairwise_disjoint
+#print axioms DxcaCore.IdSpace.filters_within_cap
+#print axioms DxcaCore.IdSpace.filters_pairwise_disjoint
+#print axioms DxcaCore.IdSpace.filters_exact_partition
+#print axioms DxcaCore.IdSpace.dsound_eax45_slots_in_bounds
+#print axioms DxcaCore.IdSpace.dsound_fx_slots_in_bounds
+
+-- Area 11: RT Peripherals (HeadTracker SeqLock, Capture Ring Push, MIDI 1.0/SysEx Framing)
+#print axioms DxcaCore.RtPeripherals.seqLockInit_inv
+#print axioms DxcaCore.RtPeripherals.seqBeginWrite_inv
+#print axioms DxcaCore.RtPeripherals.seqWritePayload_inv
+#print axioms DxcaCore.RtPeripherals.seqEndWrite_inv
+#print axioms DxcaCore.RtPeripherals.seqReader_tear_free
+#print axioms DxcaCore.RtPeripherals.seqReader_rejects_odd
+#print axioms DxcaCore.RtPeripherals.capturePush_in_bounds
+#print axioms DxcaCore.RtPeripherals.capturePush_overrun_bounded
+#print axioms DxcaCore.RtPeripherals.encodeMidiShortMsgLen_range
+#print axioms DxcaCore.RtPeripherals.encodeMidiShortMsgLen_rejects_data_and_sysex
+#print axioms DxcaCore.RtPeripherals.encodeMidiShortMsgLen_realtime_one
+#print axioms DxcaCore.RtPeripherals.midiSysEx_accum_bounded
+#print axioms DxcaCore.RtPeripherals.midiSysEx_realtime_preserves_state
+#print axioms DxcaCore.RtPeripherals.midiSysEx_eox_emits_and_resets
+
+-- Area 12: XAudio2 Voice Send-Graph DAG & DXHR v2 Binary / Bilinear HRIR LUT Bounds
+#print axioms DxcaCore.GraphAndHrir.sendEdge_implies_voiceLt
+#print axioms DxcaCore.GraphAndHrir.voiceLt_trans
+#print axioms DxcaCore.GraphAndHrir.voiceLt_irrefl
+#print axioms DxcaCore.GraphAndHrir.sendPath_implies_voiceLt
+#print axioms DxcaCore.GraphAndHrir.xaudio2_send_graph_acyclic
+#print axioms DxcaCore.GraphAndHrir.xaudio2_send_irreflexive
+#print axioms DxcaCore.GraphAndHrir.xaudio2_master_outdegree_zero
+#print axioms DxcaCore.GraphAndHrir.xaudio2_source_indegree_zero
+#print axioms DxcaCore.GraphAndHrir.dxhrV1_v2_magic_disjoint
+#print axioms DxcaCore.GraphAndHrir.dxhrV2Spec_accept_in_bounds
+#print axioms DxcaCore.GraphAndHrir.dxhrV2Spec_entry_in_bounds
+#print axioms DxcaCore.GraphAndHrir.hrirBilinear_corners_in_bounds
