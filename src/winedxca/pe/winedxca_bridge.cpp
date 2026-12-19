@@ -293,7 +293,7 @@ int32_t submitPacketLocked(uint16_t opcode,
         std::memcpy(&gState.ringData[plan.pktRingPos + sizeof(pkt)], payload, payloadBytes);
       }
 
-      __atomic_store_n(&gState.ringHdr->writeOffset, plan.nextWrite, __ATOMIC_RELEASE);
+      __atomic_store_n(&gState.ringHdr->writeOffset, plan.nextWrite, __ATOMIC_SEQ_CST);
       gState.packetsSent.fetch_add(1u, std::memory_order_relaxed);
 
       if (outSeqId) {

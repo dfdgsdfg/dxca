@@ -157,8 +157,8 @@ void atomicPublishCursor(DxcaSharedCursorSlot* slot,
   __atomic_store_n(&slot->writeSafeByteOffset, writeSafeBytes, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->buffersProcessed, processed, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->voiceState, voiceState, __ATOMIC_RELAXED);
-  __atomic_store_n(&slot->notifyEpoch, lifecycleSeq, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->underrunCount, underruns, __ATOMIC_RELAXED);
+  __atomic_store_n(&slot->notifyEpoch, lifecycleSeq, __ATOMIC_RELEASE);
   __atomic_store_n(&slot->completedRenderEpoch, epoch, __ATOMIC_RELEASE);
 }
 
@@ -1937,12 +1937,17 @@ void MixerRt::renderBlock(float* outStereo,
       if ((s1 & 1u) != 0u) {
         continue;
       }
-      qw = headQuatW_.load(std::memory_order_relaxed);
-      qx = headQuatX_.load(std::memory_order_relaxed);
-      qy = headQuatY_.load(std::memory_order_relaxed);
-      qz = headQuatZ_.load(std::memory_order_relaxed);
-      const uint32_t s2 = headQuatSeq_.load(std::memory_order_acquire);
+      const float candW = headQuatW_.load(std::memory_order_relaxed);
+      const float candX = headQuatX_.load(std::memory_order_relaxed);
+      const float candY = headQuatY_.load(std::memory_order_relaxed);
+      const float candZ = headQuatZ_.load(std::memory_order_relaxed);
+      std::atomic_thread_fence(std::memory_order_acquire);
+      const uint32_t s2 = headQuatSeq_.load(std::memory_order_relaxed);
       if (s1 == s2) {
+        qw = candW;
+        qx = candX;
+        qy = candY;
+        qz = candZ;
         break;
       }
     }
@@ -2165,11 +2170,12 @@ void MixerRt::setHeadTrackQuaternion(float w, float x, float y, float z) noexcep
     return;
   }
   const uint32_t s = headQuatSeq_.load(std::memory_order_relaxed);
-  headQuatSeq_.store(s + 1u, std::memory_order_release);
+  headQuatSeq_.store(s + 1u, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
   headQuatW_.store(w, std::memory_order_relaxed);
   headQuatX_.store(x, std::memory_order_relaxed);
   headQuatY_.store(y, std::memory_order_relaxed);
-  headQuatZ_.store(z, std::memory_order_release);
+  headQuatZ_.store(z, std::memory_order_relaxed);
   headQuatSeq_.store(s + 2u, std::memory_order_release);
 }
 

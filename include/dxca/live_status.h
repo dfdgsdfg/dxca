@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -55,29 +56,27 @@ inline void dxcaLiveStatusWrite(DxcaLiveStatusSnapshot* dst,
   if (!dst) {
     return;
   }
+  DxcaLiveStatusSnapshot local = src;
+  local.magic = DXCA_LIVE_STATUS_MAGIC;
+  local.version = DXCA_LIVE_STATUS_VERSION;
+  memset(local.reserved, 0, sizeof(local.reserved));
+
   const uint32_t cur = __atomic_load_n(&dst->seq, __ATOMIC_RELAXED);
   const uint32_t oddSeq = (cur + 1u) | 1u;
-  __atomic_store_n(&dst->seq, oddSeq, __ATOMIC_RELEASE);
+  local.seq = oddSeq;
 
-  dst->magic = DXCA_LIVE_STATUS_MAGIC;
-  dst->version = DXCA_LIVE_STATUS_VERSION;
-  dst->pid = src.pid;
-  dst->sampleRate = src.sampleRate;
-  dst->periodFrames = src.periodFrames;
-  dst->activeVoices = src.activeVoices;
-  dst->maxVoices = src.maxVoices;
-  dst->flags = src.flags;
-  dst->headTrackingMode = src.headTrackingMode;
-  dst->focusAttenMilli = src.focusAttenMilli;
-  dst->hrtfConfigMode = src.hrtfConfigMode;
-  dst->completedRenderEpoch = src.completedRenderEpoch;
-  dst->rtUnderruns = src.rtUnderruns;
-  dst->renderBlockNsMax = src.renderBlockNsMax;
-  dst->reconfigureCount = src.reconfigureCount;
-  dst->droppedPackets = src.droppedPackets;
-  dst->updatedAtMs = src.updatedAtMs;
-  memcpy(dst->processName, src.processName, sizeof(dst->processName));
-  memset(dst->reserved, 0, sizeof(dst->reserved));
+  __atomic_store_n(&dst->seq, oddSeq, __ATOMIC_RELAXED);
+  __atomic_thread_fence(__ATOMIC_RELEASE);
+
+  const uint8_t* srcBytes = reinterpret_cast<const uint8_t*>(&local);
+  uint8_t* dstBytes = reinterpret_cast<uint8_t*>(dst);
+  const size_t seqOff = offsetof(DxcaLiveStatusSnapshot, seq);
+  for (size_t i = 0u; i < sizeof(DxcaLiveStatusSnapshot); ++i) {
+    if (i >= seqOff && i < seqOff + sizeof(dst->seq)) {
+      continue;
+    }
+    __atomic_store_n(&dstBytes[i], srcBytes[i], __ATOMIC_RELAXED);
+  }
 
   __atomic_store_n(&dst->seq, oddSeq + 1u, __ATOMIC_RELEASE);
 }
@@ -87,18 +86,25 @@ inline bool dxcaLiveStatusRead(const DxcaLiveStatusSnapshot* src,
   if (!src || !out) {
     return false;
   }
+  const uint8_t* srcBytes = reinterpret_cast<const uint8_t*>(src);
   for (int attempt = 0; attempt < 8; ++attempt) {
     const uint32_t s1 = __atomic_load_n(&src->seq, __ATOMIC_ACQUIRE);
     if ((s1 & 1u) != 0u) {
       continue;
     }
-    DxcaLiveStatusSnapshot copy{};
-    memcpy(&copy, src, sizeof(copy));
-    const uint32_t s2 = __atomic_load_n(&src->seq, __ATOMIC_ACQUIRE);
-    if (s1 == s2 && s2 != 0u && copy.magic == DXCA_LIVE_STATUS_MAGIC &&
-        copy.version == DXCA_LIVE_STATUS_VERSION) {
-      *out = copy;
-      return true;
+    uint8_t raw[sizeof(DxcaLiveStatusSnapshot)];
+    for (size_t i = 0u; i < sizeof(DxcaLiveStatusSnapshot); ++i) {
+      raw[i] = __atomic_load_n(&srcBytes[i], __ATOMIC_RELAXED);
+    }
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    const uint32_t s2 = __atomic_load_n(&src->seq, __ATOMIC_RELAXED);
+    if (s1 == s2 && s2 != 0u) {
+      DxcaLiveStatusSnapshot copy{};
+      memcpy(&copy, raw, sizeof(copy));
+      if (copy.magic == DXCA_LIVE_STATUS_MAGIC && copy.version == DXCA_LIVE_STATUS_VERSION) {
+        *out = copy;
+        return true;
+      }
     }
   }
   return false;

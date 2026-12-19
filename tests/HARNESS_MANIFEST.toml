@@ -480,16 +480,37 @@ next = ["Extend DxcaCore/GraphAndHrir.lean when DXHR v2 runtime loader lands."]
 
 [[harness]]
 id = "native-verification"
-name = "Native C++ differential verification against Lean 4 DxcaCore oracle"
+name = "Native C++ differential verification against Lean 4 DxcaCore oracle and scalar DSP/ADPCM references"
 path = "tests/verification/property"
 kind = "native-unit"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
-requirements = ["R-VERIF-3.3"]
-meson_targets = ["dxca-core-lean-differential-spec"]
-evidence = ["tests/verification/property/core_lean_differential_spec.cpp"]
+requirements = ["R-VERIF-3.3", "R-VERIF-5.4"]
+meson_targets = ["dxca-core-lean-differential-spec", "dxca-dsp-differential-spec"]
+evidence = [
+  "tests/verification/property/core_lean_differential_spec.cpp",
+  "tests/verification/property/dsp_differential_spec.cpp",
+]
 next = ["Expand differential coverage as new binary parsers or ring policies are added."]
+
+[[harness]]
+id = "verification-fuzz-codecs"
+name = "Adversarial parser/codec mutation suite and coverage-guided libFuzzer + ASan/UBSan smoke"
+path = "tests/verification/fuzz"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-VERIF-5.4"]
+meson_targets = ["dxca-parser-adversarial-spec", "dxca-libfuzzer-smoke"]
+evidence = [
+  "tests/verification/fuzz/codec_parser_fuzz_target.hpp",
+  "tests/verification/fuzz/parser_adversarial_spec.cpp",
+  "tests/verification/fuzz/codec_parser_libfuzzer.cpp",
+  "scripts/check/run_libfuzzer_smoke.sh",
+]
+next = ["Promote any discovered crash or UB reproducers into permanent parser_adversarial_spec seeds."]
 
 [[harness]]
 id = "native-frontends-pbt"

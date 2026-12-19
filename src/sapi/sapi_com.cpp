@@ -1786,7 +1786,8 @@ class SpVoice final : public ISpVoiceCom {
             }
             const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
             if (slot) {
-              const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_ACQUIRE);
+              (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+              const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
               if (st == DXCA_VOICE_PLAYING) {
                 sawPlaying = true;
               } else if (st == DXCA_VOICE_STOPPED && sawPlaying) {

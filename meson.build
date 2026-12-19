@@ -389,6 +389,15 @@ if host_machine.system() == 'darwin'
       ],
       suite: ['lean', 'tla', 'verification', 'audits'],
     )
+    test(
+      'dxca-libfuzzer-smoke',
+      find_program('bash'),
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'run_libfuzzer_smoke.sh'),
+      ],
+      suite: ['fuzz', 'verification'],
+      timeout: 120,
+    )
     subdir('tests/native')
     test(
       'dxca-test-hunt-temporal',

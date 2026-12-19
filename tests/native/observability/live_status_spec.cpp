@@ -5,11 +5,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <thread>
 
 namespace {
 
@@ -164,6 +166,64 @@ int main(int argc, char** argv) {
     }
 
     std::filesystem::remove_all(tmpDir);
+  }
+
+  // 3. Concurrent writer/reader SeqLock stress check (zero tearing across linked fields).
+  {
+    DxcaLiveStatusSnapshot shm{};
+    DxcaLiveStatusSnapshot init{};
+    init.sampleRate = 44100u;
+    init.activeVoices = 1u;
+    init.completedRenderEpoch = 1u;
+    std::snprintf(init.processName, sizeof(init.processName), "proc_1");
+    dxcaLiveStatusWrite(&shm, init);
+
+    std::atomic<bool> done{false};
+    std::atomic<bool> torn{false};
+    std::atomic<uint64_t> readsOk{0u};
+
+    std::thread writer([&]() {
+      for (uint64_t i = 2u; i <= 10000u; ++i) {
+        DxcaLiveStatusSnapshot snap{};
+        snap.pid = static_cast<uint32_t>(i);
+        snap.sampleRate = (i & 1u) ? 44100u : 48000u;
+        snap.activeVoices = static_cast<uint32_t>(i & 0x7Fu);
+        snap.completedRenderEpoch = i;
+        std::snprintf(snap.processName, sizeof(snap.processName), "proc_%llu",
+                      static_cast<unsigned long long>(i));
+        dxcaLiveStatusWrite(&shm, snap);
+      }
+      done.store(true, std::memory_order_release);
+    });
+
+    std::thread reader([&]() {
+      while (!done.load(std::memory_order_acquire) || readsOk.load(std::memory_order_relaxed) == 0u) {
+        DxcaLiveStatusSnapshot out{};
+        if (dxcaLiveStatusRead(&shm, &out)) {
+          readsOk.fetch_add(1u, std::memory_order_relaxed);
+          const uint64_t ep = out.completedRenderEpoch;
+          const uint32_t expectedRate = (ep & 1u) ? 44100u : 48000u;
+          const uint32_t expectedVoices = static_cast<uint32_t>(ep & 0x7Fu);
+          char expectedName[64]{};
+          std::snprintf(expectedName, sizeof(expectedName), "proc_%llu",
+                        static_cast<unsigned long long>(ep));
+          if (out.sampleRate != expectedRate || out.activeVoices != expectedVoices ||
+              std::strncmp(out.processName, expectedName, sizeof(expectedName)) != 0) {
+            torn.store(true, std::memory_order_release);
+            break;
+          }
+        }
+      }
+    });
+
+    writer.join();
+    reader.join();
+    if (!check(!torn.load(std::memory_order_acquire),
+               "concurrent seqlock read must never observe torn fields") ||
+        !check(readsOk.load(std::memory_order_acquire) > 0u,
+               "concurrent seqlock stress must complete at least one valid read")) {
+      return 1;
+    }
   }
 
   return 0;

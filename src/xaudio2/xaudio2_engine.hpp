@@ -1192,8 +1192,9 @@ inline void SourceVoiceCore::advanceQueueLocked(std::vector<XaCallbackEvent>& ou
   if (!cursorSlot_ || queue_.empty()) {
     return;
   }
-  const uint32_t rawProc = __atomic_load_n(&cursorSlot_->buffersProcessed, __ATOMIC_ACQUIRE);
-  const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_ACQUIRE);
+  (void)__atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
+  const uint32_t rawProc = __atomic_load_n(&cursorSlot_->buffersProcessed, __ATOMIC_RELAXED);
+  const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
 
   size_t removeCount = 0u;
   for (size_t i = 0u; i < queue_.size(); ++i) {
@@ -1232,11 +1233,12 @@ inline uint64_t SourceVoiceCore::readCursorSamplesLocked() const {
   if (!cursorSlot_ || queue_.empty()) {
     return completedSamples_;
   }
-  const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_ACQUIRE);
+  (void)__atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
+  const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
   if (state != DXCA_VOICE_PLAYING) {
     return completedSamples_;
   }
-  const uint64_t playBytes = __atomic_load_n(&cursorSlot_->playByteOffset, __ATOMIC_ACQUIRE);
+  const uint64_t playBytes = __atomic_load_n(&cursorSlot_->playByteOffset, __ATOMIC_RELAXED);
   const uint64_t inFlightFrames = decodedBytesPerFrame_ > 0u ? (playBytes / decodedBytesPerFrame_) : 0u;
   return completedSamples_ + std::min(inFlightFrames, queue_.front().effectiveFrames);
 }

@@ -130,6 +130,41 @@ test(
   suite: ['lean', 'verification', 'cpu'],
 )
 
+dsp_diff_exe = executable(
+  'dxca-dsp-differential-spec',
+  files('../verification/property/dsp_differential_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+test(
+  'dxca-dsp-differential-spec',
+  dsp_diff_exe,
+  suite: ['dsp', 'rt', 'verification', 'cpu'],
+)
+
+parser_adv_exe = executable(
+  'dxca-parser-adversarial-spec',
+  files('../verification/fuzz/parser_adversarial_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+    include_directories('../verification/fuzz'),
+  ],
+  link_with: [dxca_dsp_rt_lib, dxca_protocol_rt_lib],
+)
+
+test(
+  'dxca-parser-adversarial-spec',
+  parser_adv_exe,
+  suite: ['fuzz', 'verification', 'cpu'],
+)
+
 trace_sink_exe = executable(
   'dxca-trace-sink-spec',
   files('observability/trace_sink_spec.cpp'),

@@ -1151,7 +1151,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::SetVolume(float volume) {
 void DxcaXactWave::pollState() {
   if (state_ != kXactStatePlaying || voiceId_ == 0u) return;
   if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
-    if (__atomic_load_n(&slot->voiceState, __ATOMIC_ACQUIRE) == DXCA_VOICE_STOPPED) {
+    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
       state_ = kXactStateStopped;
     }
   }
@@ -1263,7 +1264,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Pause(BOOL fPause) {
 void DxcaXactCue::pollState() {
   if (state_ != kXactStatePlaying || voiceId_ == 0u) return;
   if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
-    if (__atomic_load_n(&slot->voiceState, __ATOMIC_ACQUIRE) == DXCA_VOICE_STOPPED) {
+    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
       state_ = kXactStateStopped;
       engine_->emitNotification(kNotifyCueStop, cueIndex_, soundBank_, nullptr, this, nullptr);
     }
