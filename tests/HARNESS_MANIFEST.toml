@@ -513,6 +513,28 @@ evidence = [
 next = ["Promote any discovered crash or UB reproducers into permanent parser_adversarial_spec seeds."]
 
 [[harness]]
+id = "verification-genmc"
+name = "Opt-in GenMC C11/RC11 memory-model harnesses with -DMUTANT_BUG negative controls"
+path = "tests/verification/genmc"
+kind = "formal-verification"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-VERIF-1.1", "R-VERIF-5.6"]
+meson_targets = ["dxca-genmc-smoke"]
+evidence = [
+  "tests/verification/genmc/README.md",
+  "tests/verification/genmc/genmc_check.h",
+  "tests/verification/genmc/run_genmc.sh",
+  "tests/verification/genmc/control_ring_doorbell.c",
+  "tests/verification/genmc/mixer_seqlock.c",
+  "tests/verification/genmc/shared_cursor_publish.c",
+  "tests/verification/genmc/spsc_ring_publish.c",
+  "tests/verification/genmc/epoch_reclaim_waterline.c",
+]
+next = ["Run run_genmc.sh --strict in CI once GenMC binary is provisioned."]
+
+[[harness]]
 id = "native-frontends-pbt"
 name = "Production C++ requireAll PBT across WASAPI, XAudio2, ASIO, AVRT, CoreMIDI In, and protocols"
 path = "tests/native/frontends"

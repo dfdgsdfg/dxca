@@ -398,6 +398,15 @@ if host_machine.system() == 'darwin'
       suite: ['fuzz', 'verification'],
       timeout: 120,
     )
+    test(
+      'dxca-genmc-smoke',
+      find_program('bash'),
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'verification', 'genmc', 'run_genmc.sh'),
+      ],
+      suite: ['genmc', 'verification'],
+      timeout: 60,
+    )
     subdir('tests/native')
     test(
       'dxca-test-hunt-temporal',
