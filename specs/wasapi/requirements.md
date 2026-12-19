@@ -28,3 +28,7 @@ Defines contracts for `mmdevapi.dll` (Phase 3), enabling `dxca` to serve modern 
 **R-WASAPI-3.1** When virtual default-endpoint routing is active, switching macOS default audio output (speakers <-> AirPods/USB DAC) MUST seamlessly rebind the underlying `AUHAL` stream without returning `AUDCLNT_E_DEVICE_INVALIDATED` or permanently silencing active `IAudioClient` streams.
 
 **R-WASAPI-3.2** `mmdevapi.dll` MUST interoperate cleanly as the audio sink for Wine's `winmm` `waveOut`, `FAudio`, `FMOD Studio`, `Wwise`, and `SDL2`.
+
+## 4. Formal Obligations (`F-WASAPI-*`)
+
+**F-WASAPI-1.1** *(Traces to `R-WASAPI-2.1`, `R-WASAPI-2.2`, `R-WASAPI-2.3`)* `WasapiEventRing` padding (`computeWasapiPaddingFrames`), `hnsToFrames`/`framesToHns` conversion monotonicity, rewind-when-stopped, and event-driven wake signaling MUST preserve `0 <= padding <= bufferFrames` and `EventuallyDrained` progress (`DxcaCore.FrontendProtocols`, `WasapiEventRing.tla`, 9/9 tri-oracle replay), while WASAPI Voice/Buffer IDs MUST stay within their disjoint `id_space.h` slices (`DxcaCore.IdSpace`). *Exclusions:* COM endpoint property-store formatting and CoreAudio hardware clock drift.

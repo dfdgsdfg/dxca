@@ -29,6 +29,14 @@ Defines contracts for Phase 4 native XAudio2 offload (`xaudio2_7.dll`, `xaudio2_
 
 **R-XA2-3.2** Compressed buffer inputs (MS-ADPCM, IMA-ADPCM, and xWMA `TBD(Q-XA2-1)`) MUST decode deterministically before or during Unix voice staging without stalling the `AUHAL` RT callback.
 
+## 4. Formal Obligations (`F-XA2-*`)
+
+**F-XA2-1.1** *(Traces to `R-XA2-2.1`, `R-XA2-3.1`)* XAudio2 voice send edges (`Source -> Submix(stage) -> Submix(stage' > stage) -> Mastering`) MUST form a strict acyclic DAG with zero out-degree on mastering voices and zero in-degree on source voices, and submix teardown MUST be refused while any source routes to it (`DxcaCore.VoiceAndSwitch`, `DxcaCore.GraphAndHrir`, `XAudio2VoiceGraph.tla`, 9/9 tri-oracle replay). *Exclusions:* custom third-party `IXAPO` callback behavior and multichannel pan matrix floating-point gains.
+
+**F-XA2-1.2** *(Traces to `R-XA2-2.2`, `R-XA2-2.3`)* `XAudio2QueueShadow` MUST conserve `queued + completed + flushed == totalEnqueued`, advance idempotently on repeated identical cursor polls, and keep all XAudio2 Voice/Buffer/Effect/Filter IDs within their disjoint `id_space.h` slices (`DxcaCore.PoolAndQueue`, `DxcaCore.IdSpace`). *Exclusions:* Win32 callback thread scheduling latency.
+
+**F-XA2-1.3** *(Traces to `R-XA2-3.2`)* MS-ADPCM, IMA-ADPCM, and xWMA header/block-align validators MUST reject zero/under-sized block headers and guarantee positive samples-per-block before decode (`DxcaCore.AssetCodecs`). *Exclusions:* decoded waveform SNR and Apple `AudioConverter` internals.
+
 ## Open Questions
 
 - **Q-XA2-1 (xWMA / XMA2 decode ownership):** Should xWMA (`WMAUDIO2`/`WMAUDIO3`) streams decode via an isolated PE/Unix codec helper or Apple `AudioToolbox` `AudioConverter`? Blocks `R-XA2-3.2` compressed-voice support. *Resolve when:* Phase 4 XAudio2 design begins and target game corpus codec usage is inventoried.

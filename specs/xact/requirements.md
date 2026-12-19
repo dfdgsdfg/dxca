@@ -26,3 +26,7 @@ Defines contracts for clean-room LGPL-2.1-or-later **XACT** (`xactengine2_0.dll`
 **R-XACT-3.1** Cue voice playback MUST lower onto `SharedPcmPool` slabs and `MixerRt` voice/aux-reverb slots (`specs/backend/`), sharing spatial attenuation (`XACT3DInitialize`/`XACT3DCalculate`), master gain, focus mute, and `dxca-mon` voice telemetry without stalling `AUHAL`.
 
 **R-XACT-3.2** `IXACT3Engine::DoWork()` MUST drain streaming chunks and dispatch registered callbacks (`XACT_NOTIFICATION_CUEDESTROYED`, `CUESTOP`, `WAVEBANKPREPARED`, `SOUNDBANKDESTROYED`) strictly on the caller's PE thread using lock-free `SharedCursorTable` atomics (`buffersProcessed`, `voiceState`), never performing blocking `wine_unix_call` round-trips per cue.
+
+## 4. Formal Obligations (`F-XACT-*`)
+
+**F-XACT-1.1** *(Traces to `R-XACT-2.1`, `R-XACT-2.2`)* XACT `WBND`/`SDBK`/`XGSF` header validators, 64-bit table/wave/name entry slices (`validateTableEntrySlice`, `validateWaveEntrySlice`, `validateWaveEntryNameSlice`), packed wave-format decoding (`decodePackedWaveFormat` nonzero channels/rate), and `acquireCategorySlot` voice-stealing optimality & instance cap MUST prevent OOB reads and enforce category limits (`DxcaCore.WireValidate`, `DxcaCore.AssetCodecs`, `DxcaCore.UpperStateMachines`). *Exclusions:* XACT RPC curve floating-point interpolation and COM refcount wrappers.

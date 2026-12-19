@@ -1,67 +1,56 @@
 ---
 type: "Spec"
-title: "Verification Specification"
-description: "Planned TLA+ model matrix, model-code binding discipline, and hard-RT IOProc static/runtime verification."
+title: "Verification Meta-Specification"
+description: "First-class 5-stage formal verification loop, 4-tier tri-oracle closed loop, dependency DAG, domain F-* ownership map, and RT-safety enforcement."
 tags: [specs, verification, spec]
 ---
 
-# Verification Specification
+# Verification Meta-Specification
 
 ## Overview
 
-Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, cursor tearing, or mutex stalls inside `AUHAL`) are difficult to catch by listening tests alone. `dxca` models its lock-free concurrency protocols in TLA+ and enforces RT-safety in builds. See [requirements](requirements.md), [log](log.md), and [gap](gap.md).
+Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes,
+cursor tearing, cross-frontend ID collisions, ARM64 SeqLock tearing, or mutex
+stalls inside `AUHAL`) cannot be ruled out by listening tests alone. `dxca`
+treats formal verification as a first-class engineering pillar (`R-VERIF-5.1`–`5.6`),
+unifying unbounded Lean 4 proofs, bounded TLA+ concurrency models, Lean->C++23
+reflection, live 9/9 tri-oracle replay, PBT/fuzzing, cost/temporal hunting, and
+hard-RT audits. See [requirements](requirements.md), [log](log.md), and
+[gap](gap.md).
 
-## Active TLA+ Model Matrix (`9 safety + 3 progress + 11 counterexamples`)
+## Five-Stage Verification Loop & Acyclic DAG (`R-VERIF-5.1`)
 
-| Model | Protocol Verified | Key Invariants / Liveness |
-|---|---|---|
-| `SharedControlRing.tla` | Ring + `ControlRingTransitionTable.tla` doorbell wake | `NoLostWakeup`, `NoSlotOverwrite`, `HeadTailBounded`, `EventuallyDrained` |
-| `AudioCircularCursor.tla` | `dsound` circular `Lock`/`Unlock` + IOProc cursor advance | `PlayCursorMonotonicModN`, `NoReadWhileWriteOverlap` |
-| `AudioEpochLifetime.tla` | Control-thread retirement vs IOProc `completedRenderEpoch` | `NoUseAfterFree`, `EventuallyReclaimed` |
-| `SharedCaptureRing.tla` | Lock-free input ring drop-oldest overrun handling | `ReaderNotAheadOfWriter`, `NoCaptureRingOverflow` |
-| `AudioHotSwitch.tla` | CoreAudio device switch barrier & rate handoff | `NoStaleRateMix` |
-| `WasapiEventRing.tla` | WASAPI event-driven buffer padding, rewind, and wake signaling | `PaddingBounded`, `EventuallyDrained` |
-| `AsioDoubleBufferPump.tla` | ASIO double-buffer host callback lifecycle & dispose barrier | `NoUseDuringDispose`, `NoBufferSwitchRace` |
-| `MidiInFifo.tla` | Bounded CoreMIDI In 1024-event FIFO, SysEx state, & drop-oldest guard | `QueueBounded` |
-| `XAudio2VoiceGraph.tla` | Source->Submix voice routing, buffer queue depth, & teardown order | `NoDanglingSendTarget`, `QueueDepthBounded` |
+```mermaid
+flowchart LR
+    Spec["1. Spec (specs/<domain>/ R-* + F-<DOMAIN>-*)"]
+    Prove["2. Prove (Lean 4 DxcaCore + TLA+ 23 cfgs)"]
+    Bind["3. Generate / Bind (generated/*.generated.hpp + @formal-binding)"]
+    Falsify["4. Falsify (Differential + 9/9 Tri-Oracle + Ephyra + Temporal Hunt)"]
+    Ground["5. Ground (renderBlock PCM Oracle + RT Audit + Wine + Wild)"]
 
-## Hard-RT Enforcement Pipeline
+    Spec --> Prove --> Bind --> Falsify --> Ground
+```
 
-1. **Static Symbol Audit:** Inspect object/Mach-O symbol tables and callgraphs rooted at the `AUHAL` IOProc symbol (`dxcaAudioHalRenderCallback`) to reject `malloc`/`free`/`pthread_mutex_lock`/`objc_msgSend`.
-2. **Runtime Alloc Guard (`dxca_rt_alloc_guard`):** Sets a thread-local RT-active flag around `renderBlock()` in debug unit tests and `AUHAL` debug builds to catch accidental allocations immediately.
+Strict acyclic ownership: `specs/ -> formal (staging: specs/verification/{lean,tla}) -> src/ -> tests/`.
+Production code generation (`Lean -> src/dxca/generated/`, `gen_wine_bridge.py`,
+`gen_tla_transition_table.py`) MUST stay completely separate from test-input
+generation (`tests/ephyra/`, `scripts/run_suites/hunt_*.py`).
 
-## Unbounded Lean 4 Core Proof Matrix (`specs/verification/lean/`, 139 theorems across 11 modules)
-
-| Module | Production Binding | Key Proven Theorems |
-|---|---|---|
-| `DxcaCore/ControlRing.lean` | `ControlRingModel`, `AudioSession::drainControlRing`, `stepControlRingDrain` | `inv_headTailBounded`, `inv_noLostWakeup`, `drainStep_bounded`, `drainStep_strict_progress`, `drainStep_dispatch_in_bounds` |
-| `DxcaCore/CircularCursor.lean` | `computeCircularLockSlices`, `circularOffsetCrossed`, `CircularCursorModel` | `lockSlices_sum`, `lockSlices_in_bounds`, `lockSlices_disjoint`, `crossed_step_one_iff`, `beginLockWrite_inv` |
-| `DxcaCore/EpochLifetime.lean` | `EpochLifetimeModel`, `CaptureRingModel` | `inv_noUseAfterFree`, `finishRender_completed_monotone`, `produceChunk_overrun_exact`, `consumeChunk_inv` |
-| `DxcaCore/WireValidate.lean` | `wire_validate.hpp`, `hrir_loader.hpp`, `macos_tts.cpp`, `head_tracker_coremotion.mm`, `xact_core.hpp` | `dxhrV1_accept_in_bounds`, `dxhrV2_accept_in_bounds`, `dtts_accept_bounded`, `dhtr_accept_valid_len`, `wbnd_accept_segments_in_bounds`, `wbnd_entry_name_slice_in_bounds` |
-| `DxcaCore/VoiceAndSwitch.lean` | `XAudio2GraphModel`, `sendEdgeAllowed`, `HotSwitchModel` | `xa2DestroySubmix_inv`, `stage_monotone_acyclic`, `destroyVoice_preserves_noDangling`, `hsCompleteSwitchBarrier_inv` |
-| `DxcaCore/FrontendProtocols.lean` | `WasapiEventRingModel`, `wasapi_math.hpp`, `AsioPumpModel`, `asio_core.hpp`, `MidiInFifoModel` | `wasapiWrite_inv`, `wasapiPadding_bounded`, `split64_roundtrip`, `clampBufferFrames_bounds`, `asioDisposeBuffers_inv`, `midiIngestShort_inv` |
-| `DxcaCore/AssetCodecs.lean` | `xact_core.hpp` (`SDBK`/`XGSF`/packed fmt), `dmusic_core.hpp` (SMF/VLQ/RIFF), `xaudio2_math.hpp`, `xwma_decoder.hpp` | `tableEntrySlice_in_bounds`, `decodePackedWaveFormat_nonzero`, `smfHeader_in_bounds`, `riffStep_strict_progress`, `vlqAccum_bounded_28bit`, `msAdpcm_config_safe`, `imaAdpcm_config_safe`, `xwmaFormat_safe` |
-| `DxcaCore/PoolAndQueue.lean` | `audio_session.cpp` (`SharedPcmPool`), `XAudio2QueueShadow` (`xaudio2_math.hpp`) | `pcmPoolSlice_wow64_safe`, `pcmBufferPatch_in_bounds`, `queueAdvance_inv`, `queueAdvance_idempotent`, `queueFlush_inv` |
-| `DxcaCore/RtRings.lean` | `MixerRt` (`cmdRing_`, `tapRing_`, `VoiceSlot::queue`), `RtTraceRing` | `cmdRingPush_pop_roundtrip`, `spscTryPush_inv`, `spscTryPop_inv`, `vqEnqueue_inv`, `vqConsumeHead_inv` |
-| `DxcaCore/BridgeRoundTrip.lean` | `winedxca_bridge.cpp` (`submitPacketLocked`, `winedxca_alloc_pcm_slice`) <-> `AudioSession::drainControlRing` | `peWrite_drainStep_direct_roundtrip`, `peWrite_drainStep_wrapPad_roundtrip`, `peWrite_drainStep_wrapNop_roundtrip`, `pcmAlloc_in_bounds`, `pcmAlloc_wrap_flushes` |
-| `DxcaCore/UpperStateMachines.lean` | `DmusTimelinePlayer`, `acquireCategorySlot`, `SapiQueueState`, `resolveAvrtPriority`, `resolveRuntimeConfig` | `dmusStepLoop_terminates_or_decreases`, `findMinKey_le_all`, `acquireCategoryCount_bounded`, `sapiPurgeAll_idles_and_bumps_gen`, `avrt_nonAudio_never_realtime`, `config_env_always_wins` |
-| `DxcaCore/IdSpace.lean` | `include/dxca/id_space.h` across all 6 PE frontends (`openal32`, `dsound`, `xaudio2`, `mmdevapi`, `sapi`, `dxcaasio`) | `voices_pairwise_disjoint`, `buffers_pairwise_disjoint`, `effects_pairwise_disjoint`, `filters_pairwise_disjoint`, `dsound_eax45_slots_in_bounds` |
-| `DxcaCore/RtPeripherals.lean` | `HeadTracker` SeqLock, `AuhalCapture::pushCapturedPcm`, `CoreMidiOutput::encodeShortMsgBytes`, `CoreMidiInput` SysEx | `seqReader_tear_free`, `seqReader_rejects_odd`, `capturePush_in_bounds`, `encodeMidiShortMsgLen_range`, `midiSysEx_accum_bounded`, `midiSysEx_realtime_preserves_state` |
-| `DxcaCore/GraphAndHrir.lean` | `VoiceCore::setSends` XAudio2 DAG (`xaudio2_engine.hpp`), `DXHR` v2 (`"DXH2"`) header & bilinear HRIR LUT | `xaudio2_send_graph_acyclic`, `xaudio2_master_outdegree_zero`, `dxhrV1_v2_magic_disjoint`, `dxhrV2Spec_entry_in_bounds`, `hrirBilinear_corners_in_bounds` |
-| `DxcaCore/OpenAlAndDspBounds.lean` | `openal32.cpp` queue/`attachedCount`, `MixerRt::computeDecodedLayout` / `wrapResampleIndex` / `hrirHist_` | `oalQueueBuffers_inv`, `oalDeleteBuffer_requires_detached`, `pcmLayout_bounds_and_no_overflow`, `wrapResampleIndex_in_bounds`, `hrirHistory_no_underflow` |
-
-## First-Class Tri-Oracle Closed-Loop Architecture (`R-VERIF-4.1`–`4.2`)
+## First-Class 4-Tier Tri-Oracle Closed Loop (`R-VERIF-4.1`–`4.2`)
 
 ```mermaid
 flowchart LR
     Lean["Tier 1: Lean 4 DxcaCore (15 modules / 192 thm)"]
     Oracle["dxca-core-lean-oracle"]
-    Cpp["Production C++ Models & Helpers (src/dxca/protocol/, wire_validate.hpp, id_space.h)"]
+    Gen["Tier 1 Reflection: src/dxca/generated/*.generated.hpp (--check)"]
+    Cpp["Production C++ (@formal-binding: protocol/, wire_validate.hpp, id_space.h)"]
     TLA["Tier 2: TLA+ 9 Models / 23 Configs (Safety + Progress + Counterexamples)"]
     Tri["Tier 3: verify_tla_prop_binding.py (9/9 Tri-Oracle Replay)"]
     Hunt["Tier 4: Ephyra PBT / hunt_ephyra.py / hunt_temporal.py + dxca-runtime-hunt"]
 
     Lean --> Oracle
+    Lean -->|"Tier 1 finite tables"| Gen
+    Gen --> Cpp
     Oracle <-->|"dxca-core-lean-differential-spec"| Cpp
     Cpp <-->|"gen_tla_transition_table.py + libdxca_ephyra_protocol"| TLA
     TLA -->|"9 TLC Counterexamples"| Tri
@@ -71,11 +60,42 @@ flowchart LR
     Oracle -->|"ring-doorbell / epoch-reclaim Step Check"| Hunt
 ```
 
+## Domain-Owned Formal Obligation Map (`F-<DOMAIN>-*`)
+
+All 15 `DxcaCore` Lean 4 modules (`192` core-axiom theorems, zero `sorryAx`) and
+all 9 TLA+ models (`9 safety + 3 progress + 11 counterexamples`) are owned by
+their respective domain specs:
+
+| Owning Spec | `F-*` IDs | Lean 4 Module(s) | TLA+ Model(s) | Reflection / Binding Target |
+|---|---|---|---|---|
+| [bridge/requirements](../bridge/requirements.md) | `F-BRG-1.1`–`1.4` | `ControlRing`, `BridgeRoundTrip`, `PoolAndQueue`, `IdSpace` | `SharedControlRing` | `control_ring_state.hpp`, `wire_validate.hpp`, `id_space.h` (Tier 1 reflection target) |
+| [backend/requirements](../backend/requirements.md) | `F-BACK-1.1`–`1.5` | `EpochLifetime`, `VoiceAndSwitch`, `RtRings`, `RtPeripherals`, `WireValidate`, `GraphAndHrir`, `OpenAlAndDspBounds` | `AudioEpochLifetime`, `AudioHotSwitch`, `SharedCaptureRing` | `frontend_protocol_state.hpp`, `mixer_rt.cpp` (Tier 1 25-fmt table), `head_tracker_coremotion.mm`, `auhal_capture.cpp`, `wire_validate.hpp` |
+| [openal/requirements](../openal/requirements.md) | `F-OAL-1.1` | `OpenAlAndDspBounds`, `IdSpace` | — | `openal32.cpp`, `id_space.h` |
+| [dsound/requirements](../dsound/requirements.md) | `F-DS-1.1` | `CircularCursor` | `AudioCircularCursor` | `dsound_math.hpp`, `control_ring_state.hpp` |
+| [wasapi/requirements](../wasapi/requirements.md) | `F-WASAPI-1.1` | `FrontendProtocols` | `WasapiEventRing` | `wasapi_math.hpp`, `frontend_protocol_state.hpp` |
+| [xaudio2/requirements](../xaudio2/requirements.md) | `F-XA2-1.1`–`1.3` | `VoiceAndSwitch`, `GraphAndHrir`, `PoolAndQueue`, `AssetCodecs` | `XAudio2VoiceGraph` | `xaudio2_engine.hpp`, `xaudio2_math.hpp`, `xwma_decoder.hpp`, `wire_validate.hpp` |
+| [winmm/requirements](../winmm/requirements.md) | `F-WINMM-1.1` | `FrontendProtocols`, `RtPeripherals` | `MidiInFifo` | `coremidi_input.cpp`, `coremidi_output.cpp` (Tier 1 MIDI len table), `wire_validate.hpp` |
+| [asio/requirements](../asio/requirements.md) | `F-ASIO-1.1` | `FrontendProtocols` | `AsioDoubleBufferPump` | `asio_core.hpp`, `frontend_protocol_state.hpp` |
+| [dmusic/requirements](../dmusic/requirements.md) | `F-DMUS-1.1` | `AssetCodecs`, `UpperStateMachines` | — | `dmusic_core.hpp`, `wire_validate.hpp` |
+| [xact/requirements](../xact/requirements.md) | `F-XACT-1.1` | `WireValidate`, `AssetCodecs`, `UpperStateMachines` | — | `xact_core.hpp`, `wire_validate.hpp` |
+| [sapi/requirements](../sapi/requirements.md) | `F-SAPI-1.1` | `WireValidate`, `UpperStateMachines` | — | `sapi_core.hpp`, `macos_tts.cpp`, `wire_validate.hpp` |
+| [configuration/requirements](../configuration/requirements.md) | `F-CFG-1.1` | `UpperStateMachines` | — | `config_parser.hpp`, `avrt_policy.hpp` |
+| [tracing/requirements](../tracing/requirements.md) | `F-TRACE-1.1` | `RtRings` | — | `rt_trace_ring.cpp`, `dxca/tracing.hpp` |
+
+## Hard-RT Enforcement Pipeline (`R-VERIF-2.1`–`2.2`)
+
+1. **Static Symbol Audit (`dxca-rt-symbols-audit`):** Inspect object/Mach-O
+   symbol tables rooted at `_dxcaAudioHalRenderCallback` to reject
+   `malloc`/`free`/`operator new`/`pthread_mutex_lock`/`os_unfair_lock_lock`/`objc_msgSend`.
+2. **Runtime Alloc Guard (`dxca_rt_alloc_guard`):** Thread-local RT-active trap
+   around `renderBlock()` in debug unit tests and `AUHAL` debug builds.
+
 ## Verification
 
 | Requirement | Verification Target |
 |---|---|
-| `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (23 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py` (9/9 models), `check_ephyra_manifest.py` (9 targets), `hunt_ephyra.py`, `hunt_temporal.py`, `dxca-frontends-prop-spec` |
+| `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (23 configs), `gen_tla_transition_table.py --check`, `check_ephyra_manifest.py` (9 targets) |
 | `R-VERIF-2.1`–`2.2` | `dxca-rt-symbols-audit` (`--require-symbol _dxcaAudioHalRenderCallback`) + debug `dxca_rt_alloc_guard` tests |
-| `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 192 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` |
-| `R-VERIF-4.1`–`4.2` | `dxca-tla-binding-self-test` (live 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay with auto-discovered `libdxca_ephyra_protocol.dylib` + `dxca-core-lean-oracle`), `dxca-test-hunt-temporal` (Lean-checked `ring-doorbell`/`epoch-reclaim` + 4 live C++ `runtime-*` targets), `dxca-test-hunt-ephyra` (9/9 Ephyra campaign + replay) |
+| `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 192 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` (15 modules) |
+| `R-VERIF-4.1`–`4.2` | `dxca-tla-binding-self-test` (live 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay), `dxca-test-hunt-temporal` (Lean-verified `ring-doorbell`/`epoch-reclaim` + 4 live C++ `runtime-*`), `dxca-test-hunt-ephyra` (9/9 campaign + replay) |
+| `R-VERIF-5.1`–`5.6` | `dxca-specs-hygiene-audit`, `@formal-binding` header audit (`planned`), Lean->C++23 `*.generated.hpp` reflection `--check` (`planned`), `--strict` CI gate (`planned`) |

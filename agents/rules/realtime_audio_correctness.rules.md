@@ -19,5 +19,5 @@ Changes to `SharedControlRing`, `SharedPcmPool`, `SharedCursorTable`, epoch recl
    The `AUHAL` render callback and its transitive DSP callees **MUST** pass allocation/lock/ObjC symbol audits and debug `dxca_rt_alloc_guard` checks (zero `malloc`/`free`, zero blocking locks, zero `objc_msgSend`, zero syscalls).
 3. **Epoch-waterline lifetime safety:**
    Unix control threads **MUST NOT** free or reuse PCM slabs, voice descriptors, or effect buffers while `currentRetiredEpoch > completedRenderEpoch`.
-4. **Closed-loop tri-oracle formal binding (`specs/verification/`):**
-   Discrete protocol, boundary-validator, ID-partition, DAG, SeqLock, and index-math changes **MUST** stay bound across the closed loop `Lean 4 (DxcaCore) <-> C++ (src/dxca/protocol/, wire_validate.hpp) <-> TLA+ (safety/liveness/counterexample) <-> Ephyra/Temporal Hunters` via `dxca-verify-lean-core`, `dxca-core-lean-differential-spec`, `verify_tla_prop_binding.py`, `hunt_ephyra.py`, and `hunt_temporal.py`.
+4. **Closed-loop tri-oracle formal binding ([formal.rules.md](formal.rules.md), [verification.rules.md](verification.rules.md)):**
+   Discrete protocol, boundary-validator, ID-partition, DAG, SeqLock, and index-math changes **MUST** stay bound across the closed loop `Lean 4 (DxcaCore) <-> C++ (src/dxca/protocol/, wire_validate.hpp, generated/) <-> TLA+ (safety/liveness/counterexample) <-> Ephyra/Temporal Hunters`, carrying `@formal-binding` and passing `dxca-verify-lean-core`, `dxca-core-lean-differential-spec`, `verify_tla_prop_binding.py`, `hunt_ephyra.py`, and `hunt_temporal.py`.

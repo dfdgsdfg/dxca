@@ -35,7 +35,7 @@ Specs describe durable behavior, architecture, compatibility contracts, verified
 | `specs/deploy/` | Wine builtin vs app-local staging for Rosetta `x86_64` and native `arm64` Wine, `install_name` hygiene |
 | `specs/tests/` | Native offline PCM oracle, PBT/Ephyra drivers, Wine `dsound` conformance oracle, wild qualification |
 | `specs/tracing/` | RT bounded trace ring (`RtTraceRing`), Chrome/Perfetto JSON drain, clock correlation |
-| `specs/verification/` | TLA+ models (ring, cursor, epoch reclamation) and RT-safety alloc/lock/ObjC audits |
+| `specs/verification/` | Meta-only formal verification policy, 5-stage loop, tri-oracle binding, reflection hygiene, and RT-audit contracts (`R-VERIF-*`) |
 | `specs/benchmarks/` | `dxca-bench` DSP CPU budget, zero-syscall hot polling budget, CoP A/B qualification |
 
 Standard filenames inside a topic are `requirements.md`, `spec.md`, `gap.md`, and `log.md`. Durable `specs/**/*.md` documents (excluding `specs/README.md`, `plan.md`, and `*.plan.md`) **MUST** carry YAML frontmatter with exact keys `type`, `title`, `description`, and `tags` (`type` in `Spec`, `Spec Requirements`, `Spec Gap`, `Spec Log`, `Spec Index`, `Spec Gap Index`). `scripts/check/audit_specs_hygiene.py --strict-gaps` enforces this contract.
@@ -56,8 +56,30 @@ Standard filenames inside a topic are `requirements.md`, `spec.md`, `gap.md`, an
 | Deployment & staging | `R-DEPLOY-*` |
 | Tests & conformance | `R-TEST-*` |
 | Tracing & observability | `R-TRACE-*` |
-| Verification & TLA+ | `R-VERIF-*` |
+| Verification meta-policy & RT-safety | `R-VERIF-*` |
 | Benchmarks & regression gates | `R-BENCH-*` |
+
+### Domain Formal Obligation IDs (`F-<DOMAIN>-<N>.<M>`)
+
+Machine-checked formal proof and reflection obligations owned by a domain spec MUST use the independent **`F-<DOMAIN>-<N>.<M>`** prefix rather than overloading functional `R-*` or appending domain contracts to `specs/verification/` (`R-VERIF-5.1`):
+
+| Domain | Functional Prefix | Formal Obligation Prefix |
+|---|---|---|
+| Bridge & shared planes | `R-BRG-*` | `F-BRG-*` |
+| CoreAudio & DSP backend | `R-BACK-*` | `F-BACK-*` |
+| OpenAL frontend | `R-OAL-*` | `F-OAL-*` |
+| DirectSound frontend | `R-DS-*` | `F-DS-*` |
+| WASAPI frontend | `R-WASAPI-*` | `F-WASAPI-*` |
+| XAudio2 frontend | `R-XA2-*` | `F-XA2-*` |
+| WinMM / MIDI | `R-WINMM-*` | `F-WINMM-*` |
+| ASIO driver | `R-ASIO-*` | `F-ASIO-*` |
+| DirectMusic frontend | `R-DMUS-*` | `F-DMUS-*` |
+| XACT frontend | `R-XACT-*` | `F-XACT-*` |
+| SAPI TTS frontend | `R-SAPI-*` | `F-SAPI-*` |
+| Runtime configuration | `R-CFG-*` | `F-CFG-*` |
+| Tracing & observability | `R-TRACE-*` | `F-TRACE-*` |
+
+Every `F-<DOMAIN>-*` clause MUST trace to its functional `R-*` requirement(s), declare its proof/reflection artifact (`DxcaCore.*`, TLA+ model, or `*.generated.hpp`), and state explicit exclusions.
 
 - State one observable contract per ID and state the compatibility scope.
 - Keep IDs stable. When retiring an obsolete requirement ID, never reuse its number: prefix its body with `*(Retired <date>. ID retained, not reused.)*` and record a `log.md` ADR if it meets the decision threshold.

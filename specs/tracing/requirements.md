@@ -30,3 +30,7 @@ Defines zero-allocation audio timeline tracing for `dxca`.
 **R-TRACE-4.1** When `DXCA_STATUS_ENABLE != 0` (default `1`), `AudioSession` MUST publish a fixed-size 256-byte versioned seqlock POD snapshot (`DxcaLiveStatusSnapshot`, `include/dxca/live_status.h`) from its non-RT control thread into `<DXCA_STATUS_DIR>/dxca-status-<pid>-<inst>.bin` (default `/tmp`, at most once every 100 ms plus lifecycle transitions) and unlink the file on shutdown, adding zero allocations, locks, or syscalls to the `AUHAL` IOProc.
 
 **R-TRACE-4.2** A standalone native macOS monitor (`dxca-mon`) MUST inspect active `dxca-status-*.bin` files outside Wine, filter stale PIDs via `kill(pid, 0)`, and render a compact live TUI (`--once`, `--json`, `--dir`, `--interval-ms`) without hooking graphics swapchains (`d3d9`/Metal/DXVK).
+
+## 5. Formal Obligations (`F-TRACE-*`)
+
+**F-TRACE-1.1** *(Traces to `R-TRACE-1.1`, `R-TRACE-1.2`)* `RtTraceRing` monotone SPSC ring (`kCapacity = 4096`) MUST keep slot indices within `[0, cap)`, preserve `read <= write` and `write - read <= cap`, and account every full-ring drop without blocking (`DxcaCore.RtRings`, differentially checked against live `dxca::tracing::RtTraceRing`). *Exclusions:* Chrome/Perfetto JSON file I/O latency and host `mach_continuous_time` clock drift.

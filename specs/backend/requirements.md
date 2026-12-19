@@ -54,3 +54,15 @@ Defines contracts for `winedxca.so`'s CoreAudio `AUHAL` driver, unified audio IR
 **R-BACK-4.2** When `DXCA_CAPTURE=silence` (default) or when macOS microphone TCC permission is denied or no capture hardware exists, capture devices MUST still initialize and enumerate cleanly while producing deterministic zero-filled silence frames without crashing or hanging callers.
 
 **R-BACK-4.3** When `DXCA_CAPTURE=auto` and `capture_voice_processing` / `DXCA_CAPTURE_VOICE_PROCESSING = 1` (default `0`), `winedxca.so` MUST instantiate Apple's `kAudioUnitSubType_VoiceProcessingIO` for hardware acoustic echo cancellation (AEC), AGC, and noise suppression before pushing captured frames into `SharedCaptureRing`, automatically falling back to standard `HALOutput` input if unavailable or denied.
+
+## 5. Formal Obligations (`F-BACK-*`)
+
+**F-BACK-1.1** *(Traces to `R-BACK-2.2`)* Epoch-waterline reclamation MUST prevent freeing any slab/voice/HRIR snapshot whose `retiredAtEpoch >= completedRenderEpoch` and satisfy weak-fair `EventuallyReclaimed` progress (`DxcaCore.EpochLifetime`, `AudioEpochLifetime.tla`, 9/9 tri-oracle replay, Lean-checked `hunt_temporal --target epoch-reclaim`). *Exclusions:* host allocator fragmentation and OS scheduling delays.
+
+**F-BACK-1.2** *(Traces to `R-BACK-1.2`, `R-BACK-1.3`)* CoreAudio hot-switch rate handoff MUST never mutate `configuredRate` while an `AUHAL` render callback is active (`DxcaCore.VoiceAndSwitch`, `AudioHotSwitch.tla`, 9/9 tri-oracle replay). *Exclusions:* CoreAudio HAL driver listener latency.
+
+**F-BACK-1.3** *(Traces to `R-BACK-4.1`, `R-BACK-4.2`)* `SharedCaptureRing` drop-oldest overrun handling and `AuhalCapture::pushCapturedPcm` two-segment wraparound copy (`planCaptureRingPush`) MUST stay within `[0, capBytes)` and conserve written byte counts (`DxcaCore.EpochLifetime`, `DxcaCore.RtPeripherals`, `SharedCaptureRing.tla`). *Exclusions:* hardware microphone TCC permission prompts and audio ADC fidelity.
+
+**F-BACK-1.4** *(Traces to `R-BACK-2.1`, `R-BACK-3.1`–`3.3`)* `MixerRt` internal RT SPSC command/tap rings, per-voice circular queue, 25-format `DXCA_FMT_*` decode layout (`frames * outChannels <= byteLength`, target Tier 1 Lean reflection), resampler `wrapResampleIndex`, and `hrirHist_` circular delay-line indexing MUST never overflow or index out of bounds (`DxcaCore.RtRings`, `DxcaCore.OpenAlAndDspBounds`). *Exclusions:* floating-point biquad/reverb/sinc SNR and wall-clock NEON latency (grounded by offline `renderBlock()` PCM oracles and `dxca-bench`).
+
+**F-BACK-1.5** *(Traces to `R-BACK-3.6`, `R-BACK-3.7`, `R-BACK-3.9`)* `HeadTracker` single-writer SeqLock MUST guarantee tear-free snapshots on matching even sequence numbers, `DHTR` v1 datagrams MUST validate framing before quaternion mutation, legacy `DXHR` v1 (`"DXHR"`) and `DXHR` v2 (`"DXH2"`) magics MUST be strictly disjoint, and `DXHR` v2 entry offsets and bilinear 4-corner HRIR LUT indices MUST remain in bounds (`DxcaCore.WireValidate`, `DxcaCore.RtPeripherals`, `DxcaCore.GraphAndHrir`). *Exclusions:* ARM64/x86 hardware fence verification beyond C++11 acquire/release semantics and acoustic HRIR quality.

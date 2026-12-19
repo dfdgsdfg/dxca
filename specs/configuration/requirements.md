@@ -37,3 +37,7 @@ Defines configuration parsing, precedence, and cold bridge delivery for `dxca`.
 ## 3. Diagnostic Knobs
 
 **R-CFG-3.1** Diagnostic outputs (`DXCA_LOG_LEVEL`, `DXCA_LOG_PATH`, `DXCA_METRICS`, `DXCA_TAP_WAV_PATH`) MUST default to minimal/off (`err`, no WAV capture, zero runtime overhead) and MUST NEVER write files directly from the `AUHAL` RT IOProc.
+
+## 4. Formal Obligations (`F-CFG-*`)
+
+**F-CFG-1.1** *(Traces to `R-CFG-1.1`, `R-CFG-2.1`)* Four-tier runtime configuration resolution (`env > app > global > default`) MUST satisfy strict precedence monotonicity, and `avrt::resolveAvrtPriority` MUST reject out-of-range priority adjustments (`[-2, +2]`) and never promote non-audio tasks to `DXCA_THREAD_QOS_REALTIME_AUDIO` (`DxcaCore.UpperStateMachines`). *Exclusions:* OS filesystem INI encoding errors and macOS `pthread_set_qos_class_self_np` scheduler internals.

@@ -40,3 +40,7 @@ Defines contracts for `openal32.dll` (PE) replacing Creative `OpenAL32.dll` / `w
 **R-OAL-5.1** `openal32.dll` MUST implement `alcCaptureOpenDevice`, `alcCaptureCloseDevice`, `alcCaptureStart`, `alcCaptureStop`, `alcCaptureSamples`, and `ALC_CAPTURE_SAMPLES` backed by `SharedCaptureRing` (or deterministic silence when `DXCA_CAPTURE=silence`).
 
 **R-OAL-5.2** Capture MUST support `ALC_CAPTURE_DEVICE_SPECIFIER` / `ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER` enumeration, requested sample-format conversion (`AL_FORMAT_MONO8`, `AL_FORMAT_MONO16`, `AL_FORMAT_STEREO8`, `AL_FORMAT_STEREO16`, `AL_FORMAT_MONO_FLOAT32`, `AL_FORMAT_STEREO_FLOAT32`), zero-syscall `ALC_CAPTURE_SAMPLES` polling from `SharedCaptureRing`, and non-blocking drop-oldest behavior on PE read overrun.
+
+## 6. Formal Obligations (`F-OAL-*`)
+
+**F-OAL-1.1** *(Traces to `R-OAL-2.1`, `R-OAL-2.2`)* OpenAL source queue capacity MUST match `MixerRt::kMaxVoiceQueue` via `DXCA_ID_MAX_VOICE_QUEUE` (`128`), `BufferMeta::attachedCount` MUST remain conserved across static bind, `alSourceQueueBuffers`, `alSourceUnqueueBuffers`, and source teardown, `alDeleteBuffers` MUST reject any buffer with `attachedCount > 0`, and all OpenAL Voice/Buffer/Effect/Filter IDs MUST stay within their disjoint `id_space.h` slices (`DxcaCore.OpenAlAndDspBounds`, `DxcaCore.IdSpace`). *Exclusions:* OpenAL 3D distance curve floating-point rounding and `ALC_SOFT_loopback` PCM rendering.

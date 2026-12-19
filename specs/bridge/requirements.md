@@ -38,3 +38,13 @@ Defines contracts for `winedxca.dll` and `winedxca.so` crossing the Wine PE/Unix
 ## 4. Lifecycle & Process Teardown
 
 **R-BRG-4.1** On `DLL_PROCESS_DETACH` or context destruction, `winedxca.so` MUST stop audio playback, quiesce the `AUHAL` render callback, release CoreAudio units, and unmap shared regions deterministically without hanging process exit.
+
+## 5. Formal Obligations (`F-BRG-*`)
+
+**F-BRG-1.1** *(Traces to `R-BRG-2.2`, `R-BRG-3.1`, `R-BRG-3.2`)* `SharedControlRing` doorbell handoff and byte-ring drain MUST satisfy unbounded head/tail bounds, zero lost wakeups, strict drain progress, and in-bounds dispatch (`DxcaCore.ControlRing`; bounded liveness & negative controls in `SharedControlRing.tla` + `ControlRingTransitionTable.tla` + 9/9 tri-oracle replay). *Exclusions:* hardware weak-memory ordering and OS kernel futex/condvar fairness.
+
+**F-BRG-1.2** *(Traces to `R-BRG-2.2`, `R-BRG-3.1`)* PE control-ring write planning (`planPeControlWrite`) composed with Unix `drainStep` MUST form a lossless round-trip across direct, wrap-pad, and wrap-NOP paths (`DxcaCore.BridgeRoundTrip`, differentially checked against `winedxca_bridge.cpp` and `stepControlRingDrain`). *Exclusions:* shared-memory page faults and host memcpy timing.
+
+**F-BRG-1.3** *(Traces to `R-BRG-2.1`, `R-BRG-2.2`)* `SharedPcmPool` upload/patch slices and bump-with-wrap allocation (`planPcmPoolAlloc`) MUST remain WoW64 64-bit overflow-free and within `[0, poolBytes]` (`DxcaCore.PoolAndQueue`, `DxcaCore.BridgeRoundTrip`). *Exclusions:* OS virtual memory allocation and slab backing contents.
+
+**F-BRG-1.4** *(Traces to `R-BRG-2.1`, `R-BRG-3.1`)* Global `MixerRt` resource ID partitions (`include/dxca/id_space.h`, target Tier 1 Lean reflection `src/dxca/generated/id_space.generated.hpp`) across all 6 PE frontends MUST be non-empty, strictly within `[1, kMax)`, and pairwise disjoint for Voices, Buffers, EFX/EAX Effects, and EFX Filters (`DxcaCore.IdSpace`). *Exclusions:* runtime handle allocation policies inside each frontend's disjoint slice.
