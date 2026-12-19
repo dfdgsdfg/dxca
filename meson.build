@@ -371,6 +371,24 @@ if host_machine.system() == 'darwin'
       suite: ['lean', 'verification'],
       timeout: 120,
     )
+    test(
+      'dxca-lean-tables-check',
+      find_program('bash'),
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'codegen', 'gen_lean_tables.sh'),
+        '--check',
+      ],
+      suite: ['lean', 'verification', 'audits'],
+      timeout: 120,
+    )
+    test(
+      'dxca-formal-binding-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'check_formal_bindings.py'),
+      ],
+      suite: ['lean', 'tla', 'verification', 'audits'],
+    )
     subdir('tests/native')
     test(
       'dxca-test-hunt-temporal',

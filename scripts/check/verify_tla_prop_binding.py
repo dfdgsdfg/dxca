@@ -651,7 +651,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offline-traces", action="store_true", help="Use embedded canonical TLC traces")
     parser.add_argument("--allow-missing-lib", action="store_true")
     parser.add_argument("--allow-missing-lean", action="store_true")
+    parser.add_argument(
+        "--strict",
+        action="store_true",
+        help="CI strict mode (R-VERIF-5.6): fail if either libdxca_ephyra_protocol or dxca-core-lean-oracle is missing",
+    )
     args = parser.parse_args(argv)
+
+    if args.strict:
+        args.allow_missing_lib = False
+        args.allow_missing_lean = False
 
     # Always validate trace parser against embedded canonical traces.
     assert parse_tlc_actions(EMBEDDED_TRACES["ring_lost_wakeup"], RING_ACTIONS) == [3, 0, 1, 4]

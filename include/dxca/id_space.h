@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-BRG-1.4, F-OAL-1.1, F-DS-1.1, F-WASAPI-1.1, F-XA2-1.2, F-ASIO-1.1, F-SAPI-1.1 | lean: DxcaCore.IdSpace, DxcaCore.OpenAlAndDspBounds
 #pragma once
 
 #include <stdint.h>

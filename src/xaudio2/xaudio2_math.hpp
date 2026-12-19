@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-XA2-1.2, F-XA2-1.3 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs
 #pragma once
 
 #include <algorithm>

@@ -1,3 +1,4 @@
+// @formal-binding: F-TRACE-1.1 | lean: DxcaCore.RtRings
 #pragma once
 
 #include <atomic>

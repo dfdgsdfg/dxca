@@ -1,3 +1,4 @@
+// @formal-binding: F-BRG-1.1, F-BACK-1.1, F-BACK-1.3, F-DS-1.1 | lean: DxcaCore.ControlRing, DxcaCore.EpochLifetime, DxcaCore.CircularCursor | tla: SharedControlRing.tla, AudioEpochLifetime.tla, SharedCaptureRing.tla, AudioCircularCursor.tla
 #pragma once
 
 #include <cstdint>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines
 #pragma once
 
 #include "dxca/audio_c.h"

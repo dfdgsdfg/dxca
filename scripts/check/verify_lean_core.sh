@@ -10,6 +10,17 @@
 
 set -euo pipefail
 
+strict_mode=0
+for arg in "$@"; do
+  case "$arg" in
+    --strict) strict_mode=1 ;;
+    *)
+      echo "usage: $0 [--strict]" >&2
+      exit 2
+      ;;
+  esac
+done
+
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 lean_dir="$repo_root/specs/verification/lean"
 
@@ -17,6 +28,10 @@ if ! command -v lake >/dev/null 2>&1; then
   if [[ -x "${HOME:-}/.elan/bin/lake" ]]; then
     export PATH="${HOME}/.elan/bin:${PATH}"
   else
+    if (( strict_mode )); then
+      echo "verify_lean_core: --strict set and lake/lean4 toolchain not installed" >&2
+      exit 1
+    fi
     echo "verify_lean_core: lake/lean4 toolchain not installed; skipping (exit 77)" >&2
     exit 77
   fi
@@ -43,6 +58,7 @@ required_files=(
   "DxcaCore/OpenAlAndDspBounds.lean"
   "DxcaCore/AxiomAudit.lean"
   "DxcaCore/OracleMain.lean"
+  "DxcaCore/CodegenMain.lean"
 )
 for rel in "${required_files[@]}"; do
   if [[ ! -f "$lean_dir/$rel" ]]; then
@@ -120,4 +136,10 @@ if [[ "$smoke_out" != "$expected_smoke" ]]; then
   exit 1
 fi
 
-echo "verify_lean_core: PASS (15 DxcaCore modules + oracle smoke)"
+if (( strict_mode )); then
+  bash "$repo_root/scripts/codegen/gen_lean_tables.sh" --check --strict
+else
+  bash "$repo_root/scripts/codegen/gen_lean_tables.sh" --check
+fi
+
+echo "verify_lean_core: PASS (15 DxcaCore modules + oracle smoke + reflection tables)"

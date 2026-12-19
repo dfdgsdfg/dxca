@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-BACK-1.2, F-WASAPI-1.1, F-ASIO-1.1, F-WINMM-1.1, F-XA2-1.1 | lean: DxcaCore.VoiceAndSwitch, DxcaCore.FrontendProtocols | tla: AudioHotSwitch.tla, WasapiEventRing.tla, AsioDoubleBufferPump.tla, MidiInFifo.tla, XAudio2VoiceGraph.tla
 #pragma once
 
 #include <cstdint>

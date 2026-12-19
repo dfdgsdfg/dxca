@@ -1,4 +1,5 @@
 #include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -91,69 +92,10 @@ float decodeSample(const uint8_t* ptr, uint32_t sampleBits, bool isFloat) noexce
   }
 }
 
-struct FormatSpec {
-  uint32_t inChannels = 0u;
-  uint32_t outChannels = 0u;
-  uint32_t sampleBits = 0u;
-  bool isFloat = false;
-  bool valid = false;
-};
+using FormatSpec = dxca::generated::PcmFormatEntry;
 
 FormatSpec inspectFormat(uint32_t format) noexcept {
-  switch (format) {
-    case DXCA_FMT_MONO8:
-      return {1u, 1u, 8u, false, true};
-    case DXCA_FMT_MONO16:
-      return {1u, 1u, 16u, false, true};
-    case DXCA_FMT_MONO24:
-      return {1u, 1u, 24u, false, true};
-    case DXCA_FMT_MONO32:
-      return {1u, 1u, 32u, false, true};
-    case DXCA_FMT_MONO_F32:
-      return {1u, 1u, 32u, true, true};
-    case DXCA_FMT_STEREO8:
-      return {2u, 2u, 8u, false, true};
-    case DXCA_FMT_STEREO16:
-      return {2u, 2u, 16u, false, true};
-    case DXCA_FMT_STEREO24:
-      return {2u, 2u, 24u, false, true};
-    case DXCA_FMT_STEREO32:
-      return {2u, 2u, 32u, false, true};
-    case DXCA_FMT_STEREO_F32:
-      return {2u, 2u, 32u, true, true};
-    case DXCA_FMT_QUAD8:
-      return {4u, 2u, 8u, false, true};
-    case DXCA_FMT_QUAD16:
-      return {4u, 2u, 16u, false, true};
-    case DXCA_FMT_QUAD_F32:
-      return {4u, 2u, 32u, true, true};
-    case DXCA_FMT_REAR8:
-      return {2u, 2u, 8u, false, true};
-    case DXCA_FMT_REAR16:
-      return {2u, 2u, 16u, false, true};
-    case DXCA_FMT_REAR_F32:
-      return {2u, 2u, 32u, true, true};
-    case DXCA_FMT_51CHN8:
-      return {6u, 2u, 8u, false, true};
-    case DXCA_FMT_51CHN16:
-      return {6u, 2u, 16u, false, true};
-    case DXCA_FMT_51CHN_F32:
-      return {6u, 2u, 32u, true, true};
-    case DXCA_FMT_61CHN8:
-      return {7u, 2u, 8u, false, true};
-    case DXCA_FMT_61CHN16:
-      return {7u, 2u, 16u, false, true};
-    case DXCA_FMT_61CHN_F32:
-      return {7u, 2u, 32u, true, true};
-    case DXCA_FMT_71CHN8:
-      return {8u, 2u, 8u, false, true};
-    case DXCA_FMT_71CHN16:
-      return {8u, 2u, 16u, false, true};
-    case DXCA_FMT_71CHN_F32:
-      return {8u, 2u, 32u, true, true};
-    default:
-      return {};
-  }
+  return dxca::generated::lookupPcmFormat(format);
 }
 
 void normalizeVec3(float* v, float fbX, float fbY, float fbZ) noexcept {

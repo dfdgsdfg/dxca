@@ -1,3 +1,4 @@
+// @formal-binding: F-DS-1.1 | lean: DxcaCore.CircularCursor | tla: AudioCircularCursor.tla
 #pragma once
 
 #include "dxca/shared_planes.h"

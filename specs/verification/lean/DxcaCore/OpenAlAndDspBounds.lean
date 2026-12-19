@@ -127,36 +127,37 @@ structure PcmFormatSpec where
   inChannels : Nat
   outChannels : Nat
   sampleBits : Nat
+  isFloat : Bool
   deriving DecidableEq, Repr
 
 /-- Exact format table matching `include/dxca/shared_planes.h` and `mixer_rt.cpp::inspectFormat`. -/
 def inspectFormat (fmt : Nat) : Option PcmFormatSpec :=
   match fmt with
-  | 1  => some ⟨1, 1, 8⟩   -- DXCA_FMT_MONO8
-  | 2  => some ⟨1, 1, 16⟩  -- DXCA_FMT_MONO16
-  | 3  => some ⟨2, 2, 8⟩   -- DXCA_FMT_STEREO8
-  | 4  => some ⟨2, 2, 16⟩  -- DXCA_FMT_STEREO16
-  | 5  => some ⟨1, 1, 32⟩  -- DXCA_FMT_MONO_F32
-  | 6  => some ⟨2, 2, 32⟩  -- DXCA_FMT_STEREO_F32
-  | 7  => some ⟨1, 1, 24⟩  -- DXCA_FMT_MONO24
-  | 8  => some ⟨2, 2, 24⟩  -- DXCA_FMT_STEREO24
-  | 9  => some ⟨1, 1, 32⟩  -- DXCA_FMT_MONO32
-  | 10 => some ⟨2, 2, 32⟩  -- DXCA_FMT_STEREO32
-  | 11 => some ⟨4, 2, 8⟩   -- DXCA_FMT_QUAD8
-  | 12 => some ⟨4, 2, 16⟩  -- DXCA_FMT_QUAD16
-  | 13 => some ⟨4, 2, 32⟩  -- DXCA_FMT_QUAD_F32
-  | 14 => some ⟨2, 2, 8⟩   -- DXCA_FMT_REAR8
-  | 15 => some ⟨2, 2, 16⟩  -- DXCA_FMT_REAR16
-  | 16 => some ⟨2, 2, 32⟩  -- DXCA_FMT_REAR_F32
-  | 17 => some ⟨6, 2, 8⟩   -- DXCA_FMT_51CHN8
-  | 18 => some ⟨6, 2, 16⟩  -- DXCA_FMT_51CHN16
-  | 19 => some ⟨6, 2, 32⟩  -- DXCA_FMT_51CHN_F32
-  | 20 => some ⟨7, 2, 8⟩   -- DXCA_FMT_61CHN8
-  | 21 => some ⟨7, 2, 16⟩  -- DXCA_FMT_61CHN16
-  | 22 => some ⟨7, 2, 32⟩  -- DXCA_FMT_61CHN_F32
-  | 23 => some ⟨8, 2, 8⟩   -- DXCA_FMT_71CHN8
-  | 24 => some ⟨8, 2, 16⟩  -- DXCA_FMT_71CHN16
-  | 25 => some ⟨8, 2, 32⟩  -- DXCA_FMT_71CHN_F32
+  | 1  => some ⟨1, 1, 8,  false⟩  -- DXCA_FMT_MONO8
+  | 2  => some ⟨1, 1, 16, false⟩  -- DXCA_FMT_MONO16
+  | 3  => some ⟨2, 2, 8,  false⟩  -- DXCA_FMT_STEREO8
+  | 4  => some ⟨2, 2, 16, false⟩  -- DXCA_FMT_STEREO16
+  | 5  => some ⟨1, 1, 32, true⟩   -- DXCA_FMT_MONO_F32
+  | 6  => some ⟨2, 2, 32, true⟩   -- DXCA_FMT_STEREO_F32
+  | 7  => some ⟨1, 1, 24, false⟩  -- DXCA_FMT_MONO24
+  | 8  => some ⟨2, 2, 24, false⟩  -- DXCA_FMT_STEREO24
+  | 9  => some ⟨1, 1, 32, false⟩  -- DXCA_FMT_MONO32
+  | 10 => some ⟨2, 2, 32, false⟩  -- DXCA_FMT_STEREO32
+  | 11 => some ⟨4, 2, 8,  false⟩  -- DXCA_FMT_QUAD8
+  | 12 => some ⟨4, 2, 16, false⟩  -- DXCA_FMT_QUAD16
+  | 13 => some ⟨4, 2, 32, true⟩   -- DXCA_FMT_QUAD_F32
+  | 14 => some ⟨2, 2, 8,  false⟩  -- DXCA_FMT_REAR8
+  | 15 => some ⟨2, 2, 16, false⟩  -- DXCA_FMT_REAR16
+  | 16 => some ⟨2, 2, 32, true⟩   -- DXCA_FMT_REAR_F32
+  | 17 => some ⟨6, 2, 8,  false⟩  -- DXCA_FMT_51CHN8
+  | 18 => some ⟨6, 2, 16, false⟩  -- DXCA_FMT_51CHN16
+  | 19 => some ⟨6, 2, 32, true⟩   -- DXCA_FMT_51CHN_F32
+  | 20 => some ⟨7, 2, 8,  false⟩  -- DXCA_FMT_61CHN8
+  | 21 => some ⟨7, 2, 16, false⟩  -- DXCA_FMT_61CHN16
+  | 22 => some ⟨7, 2, 32, true⟩   -- DXCA_FMT_61CHN_F32
+  | 23 => some ⟨8, 2, 8,  false⟩  -- DXCA_FMT_71CHN8
+  | 24 => some ⟨8, 2, 16, false⟩  -- DXCA_FMT_71CHN16
+  | 25 => some ⟨8, 2, 32, true⟩   -- DXCA_FMT_71CHN_F32
   | _  => none
 
 structure DecodedLayout where

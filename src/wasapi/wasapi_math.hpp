@@ -1,3 +1,4 @@
+// @formal-binding: F-WASAPI-1.1 | lean: DxcaCore.FrontendProtocols | tla: WasapiEventRing.tla
 #pragma once
 
 #include "dxca/shared_planes.h"

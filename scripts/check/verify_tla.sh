@@ -7,16 +7,23 @@ tlc_workers="${DXCA_TLC_WORKERS:-auto}"
 
 inventory_only=0
 skip_if_missing=0
+strict_mode=0
 for arg in "$@"; do
   case "$arg" in
     --inventory-only) inventory_only=1 ;;
     --skip-if-missing) skip_if_missing=1 ;;
+    --strict) strict_mode=1 ;;
     *)
-      echo "usage: $0 [--inventory-only] [--skip-if-missing]" >&2
+      echo "usage: $0 [--inventory-only] [--skip-if-missing] [--strict]" >&2
       exit 2
       ;;
   esac
 done
+
+if (( strict_mode )) && (( inventory_only || skip_if_missing )); then
+  echo "verify_tla: --strict cannot be combined with --inventory-only or --skip-if-missing" >&2
+  exit 2
+fi
 
 # Always verify C++ transition-table -> TLA+ codegen parity first.
 bash "$repo_root/scripts/run_python.sh" \
@@ -123,6 +130,9 @@ elif [[ -n "${TLA2TOOLS_JAR:-}" && -f "${TLA2TOOLS_JAR}" ]]; then
   tlc_cmd=(java -cp "$TLA2TOOLS_JAR" tlc2.TLC)
 elif [[ -f "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" ]]; then
   tlc_cmd=(java -cp "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" tlc2.TLC)
+elif (( strict_mode )); then
+  echo "verify_tla: --strict set and neither tlc nor local TLA2TOOLS_JAR is installed" >&2
+  exit 1
 elif (( skip_if_missing )); then
   echo "tlc / TLA2TOOLS_JAR unavailable; skipping TLC execution"
   exit 77

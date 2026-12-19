@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-ASIO-1.1 | lean: DxcaCore.FrontendProtocols | tla: AsioDoubleBufferPump.tla
 #pragma once
 
 #include <algorithm>

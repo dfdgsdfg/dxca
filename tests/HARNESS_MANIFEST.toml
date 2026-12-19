@@ -442,9 +442,11 @@ kind = "formal-verification"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
-requirements = ["R-VERIF-3.1", "R-VERIF-3.2"]
+requirements = ["R-VERIF-3.1", "R-VERIF-3.2", "R-VERIF-5.2", "R-VERIF-5.3", "R-VERIF-5.6"]
 meson_targets = [
   "dxca-verify-lean-core",
+  "dxca-lean-tables-check",
+  "dxca-formal-binding-audit",
 ]
 evidence = [
   "specs/verification/lean/DxcaCore/ControlRing.lean",

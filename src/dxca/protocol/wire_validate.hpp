@@ -1,7 +1,56 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-BRG-1.2, F-BRG-1.3, F-BRG-1.4, F-BACK-1.3, F-BACK-1.4, F-BACK-1.5, F-XA2-1.1, F-XA2-1.3, F-WINMM-1.1, F-DMUS-1.1, F-XACT-1.1, F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.IdSpace, DxcaCore.RtPeripherals, DxcaCore.GraphAndHrir, DxcaCore.OpenAlAndDspBounds
 #pragma once
 
+#include "dxca/generated/id_space.generated.hpp"
+#include "dxca/generated/midi_tables.generated.hpp"
+#include "dxca/id_space.h"
+
 #include <cstdint>
+
+static_assert(DXCA_ID_MAX_VOICES == dxca::generated::id_space::kMaxVoices);
+static_assert(DXCA_ID_MAX_BUFFERS == dxca::generated::id_space::kMaxBuffers);
+static_assert(DXCA_ID_MAX_VOICE_QUEUE == dxca::generated::id_space::kMaxVoiceQueue);
+static_assert(DXCA_ID_MAX_EFX_EFFECTS == dxca::generated::id_space::kMaxEfxEffects);
+static_assert(DXCA_ID_MAX_EFX_FILTERS == dxca::generated::id_space::kMaxEfxFilters);
+static_assert(DXCA_ID_MAX_AUX_SLOTS == dxca::generated::id_space::kMaxAuxSlots);
+static_assert(DXCA_OPENAL_VOICE_BASE == dxca::generated::id_space::kOpenAlVoiceBase &&
+              DXCA_OPENAL_VOICE_COUNT == dxca::generated::id_space::kOpenAlVoiceCount);
+static_assert(DXCA_DSOUND_VOICE_BASE == dxca::generated::id_space::kDsoundVoiceBase &&
+              DXCA_DSOUND_VOICE_COUNT == dxca::generated::id_space::kDsoundVoiceCount);
+static_assert(DXCA_XAUDIO2_VOICE_BASE == dxca::generated::id_space::kXAudio2VoiceBase &&
+              DXCA_XAUDIO2_VOICE_COUNT == dxca::generated::id_space::kXAudio2VoiceCount);
+static_assert(DXCA_WASAPI_VOICE_BASE == dxca::generated::id_space::kWasapiVoiceBase &&
+              DXCA_WASAPI_VOICE_COUNT == dxca::generated::id_space::kWasapiVoiceCount);
+static_assert(DXCA_SAPI_VOICE_BASE == dxca::generated::id_space::kSapiVoiceBase &&
+              DXCA_SAPI_VOICE_COUNT == dxca::generated::id_space::kSapiVoiceCount);
+static_assert(DXCA_ASIO_VOICE_BASE == dxca::generated::id_space::kAsioVoiceBase &&
+              DXCA_ASIO_VOICE_COUNT == dxca::generated::id_space::kAsioVoiceCount);
+static_assert(DXCA_OPENAL_BUFFER_BASE == dxca::generated::id_space::kOpenAlBufferBase &&
+              DXCA_OPENAL_BUFFER_COUNT == dxca::generated::id_space::kOpenAlBufferCount);
+static_assert(DXCA_DSOUND_BUFFER_BASE == dxca::generated::id_space::kDsoundBufferBase &&
+              DXCA_DSOUND_BUFFER_COUNT == dxca::generated::id_space::kDsoundBufferCount);
+static_assert(DXCA_XAUDIO2_BUFFER_BASE == dxca::generated::id_space::kXAudio2BufferBase &&
+              DXCA_XAUDIO2_BUFFER_COUNT == dxca::generated::id_space::kXAudio2BufferCount);
+static_assert(DXCA_ASIO_BUFFER_BASE == dxca::generated::id_space::kAsioBufferBase &&
+              DXCA_ASIO_BUFFER_COUNT == dxca::generated::id_space::kAsioBufferCount);
+static_assert(DXCA_WASAPI_BUFFER_BASE == dxca::generated::id_space::kWasapiBufferBase &&
+              DXCA_WASAPI_BUFFER_COUNT == dxca::generated::id_space::kWasapiBufferCount);
+static_assert(DXCA_SAPI_BUFFER_BASE == dxca::generated::id_space::kSapiBufferBase &&
+              DXCA_SAPI_BUFFER_COUNT == dxca::generated::id_space::kSapiBufferCount);
+static_assert(DXCA_OPENAL_EFFECT_BASE == dxca::generated::id_space::kOpenAlEffectBase &&
+              DXCA_OPENAL_EFFECT_COUNT == dxca::generated::id_space::kOpenAlEffectCount);
+static_assert(DXCA_DSOUND_FX_EFFECT_BASE == dxca::generated::id_space::kDsoundFxEffectBase &&
+              DXCA_DSOUND_FX_EFFECT_COUNT == dxca::generated::id_space::kDsoundFxEffectCount);
+static_assert(DXCA_DSOUND_EAX_EFFECT_BASE == dxca::generated::id_space::kDsoundEaxEffectBase &&
+              DXCA_DSOUND_EAX_EFFECT_COUNT == dxca::generated::id_space::kDsoundEaxEffectCount);
+static_assert(DXCA_OPENAL_EAX20_EFFECT_ID == dxca::generated::id_space::kOpenAlEax20EffectId);
+static_assert(DXCA_XAUDIO2_FX_EFFECT_ID == dxca::generated::id_space::kXAudio2FxEffectId);
+static_assert(DXCA_XAUDIO2_REVERB_EFFECT_ID == dxca::generated::id_space::kXAudio2ReverbEffectId);
+static_assert(DXCA_OPENAL_FILTER_BASE == dxca::generated::id_space::kOpenAlFilterBase &&
+              DXCA_OPENAL_FILTER_COUNT == dxca::generated::id_space::kOpenAlFilterCount);
+static_assert(DXCA_XAUDIO2_FILTER_BASE == dxca::generated::id_space::kXAudio2FilterBase &&
+              DXCA_XAUDIO2_FILTER_COUNT == dxca::generated::id_space::kXAudio2FilterCount);
 
 namespace dxca::protocol {
 
@@ -516,17 +565,7 @@ inline CapturePushPlan planCaptureRingPush(uint64_t writeOff,
 inline constexpr uint32_t kMidiInMaxSysExBytes = 256u;
 
 inline uint32_t encodeMidiShortMsgLen(uint8_t status) noexcept {
-  if (status < 0x80u || status == 0xF0u || status == 0xF7u) {
-    return 0u;
-  }
-  if (status == 0xF6u || status >= 0xF8u) {
-    return 1u;
-  }
-  const uint8_t hi = static_cast<uint8_t>(status & 0xF0u);
-  if (hi == 0xC0u || hi == 0xD0u || status == 0xF1u || status == 0xF3u) {
-    return 2u;
-  }
-  return 3u;
+  return dxca::generated::kMidiShortMsgLenTable[status];
 }
 
 struct MidiSysExStep {

@@ -9,3 +9,6 @@ lean_lib DxcaCore where
 
 lean_exe «dxca-core-lean-oracle» where
   root := `DxcaCore.OracleMain
+
+lean_exe «dxca-core-lean-codegen» where
+  root := `DxcaCore.CodegenMain

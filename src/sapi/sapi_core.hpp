@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.UpperStateMachines
 #pragma once
 
 #include <algorithm>

@@ -98,4 +98,4 @@ their respective domain specs:
 | `R-VERIF-2.1`–`2.2` | `dxca-rt-symbols-audit` (`--require-symbol _dxcaAudioHalRenderCallback`) + debug `dxca_rt_alloc_guard` tests |
 | `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 192 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` (15 modules) |
 | `R-VERIF-4.1`–`4.2` | `dxca-tla-binding-self-test` (live 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay), `dxca-test-hunt-temporal` (Lean-verified `ring-doorbell`/`epoch-reclaim` + 4 live C++ `runtime-*`), `dxca-test-hunt-ephyra` (9/9 campaign + replay) |
-| `R-VERIF-5.1`–`5.6` | `dxca-specs-hygiene-audit`, `@formal-binding` header audit (`planned`), Lean->C++23 `*.generated.hpp` reflection `--check` (`planned`), `--strict` CI gate (`planned`) |
+| `R-VERIF-5.1`–`5.6` | `dxca-specs-hygiene-audit`, `dxca-formal-binding-audit` (`check_formal_bindings.py`, 22/22 `F-*` bound), `dxca-lean-tables-check` (`gen_lean_tables.sh --check` on 3 `src/dxca/generated/*.generated.hpp` headers), `--strict` flags on `verify_lean_core.sh` / `verify_tla.sh` / `verify_tla_prop_binding.py` / `gen_lean_tables.sh` |

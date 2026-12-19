@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-DMUS-1.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines
 #pragma once
 
 #include "dxca/protocol/wire_validate.hpp"
