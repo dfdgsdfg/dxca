@@ -72,7 +72,8 @@ meson test -C build --print-errorlogs
 
 - Harness inventory: `tests/HARNESS_MANIFEST.toml` (audited by `dxca-harness-manifest-check`).
 - Wild & PE A/B runner: `experiments/CATALOGUE.toml` via `scripts/run_python.sh scripts/run_apps/run_experiment.py`.
-- Offline Ephyra protocol hunter: `scripts/run_python.sh scripts/run_suites/hunt_ephyra.py`.
+- Formal verification facade: `scripts/run_python.sh scripts/verify/cli.py all --strict` (reads `formal/MANIFEST.toml`).
+- Offline Ephyra & temporal hunters: `tests/verification/hunt/{hunt_ephyra.py,hunt_temporal.py}`.
 - Audio tracing & WAV tap qualification: `agents/skills/audiotrace/SKILL.md`.
 
 ## License & Oracle Policy

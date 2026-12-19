@@ -426,7 +426,7 @@ if host_machine.system() == 'darwin'
       suite: ['dsound', 'scripts', 'audits'],
     )
     if get_option('dxca_ephyra')
-      subdir('tests/ephyra')
+      subdir('tests/verification/fuzz')
     endif
   endif
 elif host_machine.system() == 'windows'

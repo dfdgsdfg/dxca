@@ -53,7 +53,7 @@ Spec (WHAT) -> Prove (MODEL) -> Generate / Bind (CODE) -> Falsify (VERIFY) -> Gr
    Emit finite total tables from proved Lean models into checked-in C++23
    `constexpr` headers and share pure decision headers (`src/dxca/protocol/`)
    across PE, Unix, and tests.
-4. **Falsify (`tests/verification/property/`, `tests/ephyra/`, `scripts/run_suites/hunt_*.py`)**:
+4. **Falsify (`tests/verification/{property,fuzz,hunt,seeds}/`)**:
    Run executable Lean↔C++ differential oracles, 9/9 `TLA+ <-> C++ <-> Lean 4`
    tri-oracle counterexample replay, domain PBT (`requireAll`), Ephyra fuzzing,
    and Lean-checked temporal/cost hunts ([verification.rules.md](verification.rules.md)).
@@ -74,7 +74,7 @@ reverse-include across layers):
 | `formal/` | `MANIFEST.toml` (SSOT), `prove.py`, `lean/DxcaCore/`, `tla/` (`9 safety + 3 progress + 11 counterexamples`), `generator/gen_lean_tables.sh` | Runtime DLL/SO linkage, test-input fuzz generators |
 | `src/dxca/generated/` | Checked-in Lean-generated C++23 `constexpr` headers (`id_space`, 25-format PCM layout, MIDI status length) safe for both PE and Unix | Hand-edits, CoreAudio/ObjC/Windows headers, or Lean FFI |
 | `tests/native/<domain>/` | Domain-scoped unit tests, offline PCM oracles (`renderBlock()`), and domain PBT (`*_prop_spec.cpp`) | Production code generators (`src/` must never depend on `tests/`) |
-| `tests/verification/property/` + `tests/ephyra/` + `scripts/run_suites/hunt_*.py` | Cross-cutting valid-grammar Lean↔C++ differential specs, 9/9 tri-oracle replay, Ephyra C ABI/Rust PBT, malformed fuzzing, and cost/temporal hunters | Production code generators |
+| `tests/verification/` | Cross-cutting `property/` (Lean↔C++ differential), `fuzz/` (opt-in Ephyra Cargo crate + C ABI + `MANIFEST.toml`), `hunt/` (`hunt_ephyra.py`, `hunt_temporal.py`, `runtime_hunt_driver.cpp`), and `seeds/` (reviewed workload `profiles/`) | Production code generators |
 | `scripts/verify/` + `.mise.toml` | Thin verification orchestration facade (`verify:*`) reading `formal/MANIFEST.toml` | Duplicated runner logic |
 | `experiments/` | Wild & PE workload catalogue (`CATALOGUE.toml`) and A/B harness runner | Unit/differential test ownership |
 
@@ -85,7 +85,7 @@ Keep generator classes strictly separated:
 - **Formal-to-code reflection (Lean → `src/dxca/generated/*.generated.hpp` and `scripts/codegen/gen_tla_transition_table.py` → `ControlRingTransitionTable.tla`)**:
   Never hand-edit generated outputs; regenerate and pass byte-exact `--check`
   drift verification.
-- **Test-input generation (`tests/ephyra/`, `scripts/run_suites/hunt_*.py`)**:
+- **Test-input generation (`tests/verification/{fuzz,hunt,seeds}/`)**:
   Synthesizes valid/malformed runtime traces, shrunk witnesses, and workload
   schedules consumed by differential, fuzz, and hunt runners.
 - **Wine bridge ABI codegen (`scripts/codegen/gen_wine_bridge.py`)**:

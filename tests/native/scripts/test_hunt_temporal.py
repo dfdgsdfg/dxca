@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify scripts/run_suites/hunt_temporal.py search and deterministic replay."""
+"""Verify tests/verification/hunt/hunt_temporal.py search and deterministic replay."""
 
 from __future__ import annotations
 
@@ -10,8 +10,8 @@ import sys
 import tempfile
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-HUNT_SCRIPT = REPO_ROOT / "scripts" / "run_suites" / "hunt_temporal.py"
-COP_PROFILE = REPO_ROOT / "agents" / "skills" / "workload-hunt" / "assets" / "cop-openal.json"
+HUNT_SCRIPT = REPO_ROOT / "tests" / "verification" / "hunt" / "hunt_temporal.py"
+COP_PROFILE = REPO_ROOT / "tests" / "verification" / "seeds" / "profiles" / "cop-openal.json"
 DEFAULT_LEAN_ORACLE = (
     REPO_ROOT / "formal" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
 )

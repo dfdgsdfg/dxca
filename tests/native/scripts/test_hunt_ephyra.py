@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for scripts/run_suites/hunt_ephyra.py."""
+"""Tests for tests/verification/hunt/hunt_ephyra.py."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPT_DIR = REPO_ROOT / "scripts" / "run_suites"
+SCRIPT_DIR = REPO_ROOT / "tests" / "verification" / "hunt"
 sys.path.insert(0, str(SCRIPT_DIR))
 
 import hunt_ephyra as mod  # noqa: E402

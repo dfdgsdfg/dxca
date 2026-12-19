@@ -62,10 +62,12 @@ transition_table_tla = "formal/tla/ControlRingTransitionTable.tla"
 
 [verification]
 differential_spec = "tests/verification/property/core_lean_differential_spec.cpp"
+fuzz_manifest = "tests/verification/fuzz/MANIFEST.toml"
+seed_profiles = "tests/verification/seeds/profiles/PROVENANCE.json"
 tri_oracle_script = "scripts/check/verify_tla_prop_binding.py"
 binding_audit_script = "scripts/check/check_formal_bindings.py"
-ephyra_hunt_script = "scripts/run_suites/hunt_ephyra.py"
-temporal_hunt_script = "scripts/run_suites/hunt_temporal.py"
+ephyra_hunt_script = "tests/verification/hunt/hunt_ephyra.py"
+temporal_hunt_script = "tests/verification/hunt/hunt_temporal.py"
 
 [[domain]]
 name = "bridge"

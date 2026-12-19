@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit tests/ephyra/MANIFEST.toml provenance, TLA bindings, and file hygiene."""
+"""Audit tests/verification/fuzz/MANIFEST.toml provenance, TLA bindings, and file hygiene."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-MANIFEST_PATH = REPO_ROOT / "tests" / "ephyra" / "MANIFEST.toml"
+MANIFEST_PATH = REPO_ROOT / "tests" / "verification" / "fuzz" / "MANIFEST.toml"
 TLA_DIR = REPO_ROOT / "formal" / "tla"
 
 
@@ -51,7 +51,7 @@ def main() -> int:
 
     if (REPO_ROOT / ".git").exists():
         tracked = subprocess.run(
-            ["git", "ls-files", "tests/ephyra/out", "tests/ephyra/target"],
+            ["git", "ls-files", "tests/verification/fuzz/out", "tests/verification/fuzz/target"],
             cwd=REPO_ROOT,
             text=True,
             capture_output=True,

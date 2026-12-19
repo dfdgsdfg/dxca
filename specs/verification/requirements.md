@@ -25,10 +25,10 @@ modeled concurrency protocol.
 MUST stay byte-exact via `gen_tla_transition_table.py --check`, and every
 on-disk `.cfg` MUST be registered once in `scripts/check/verify_tla.sh`.
 
-**R-VERIF-1.3** Opt-in seeded Rust Ephyra drivers (`tests/ephyra/MANIFEST.toml`)
+**R-VERIF-1.3** Opt-in seeded Rust Ephyra drivers (`tests/verification/fuzz/MANIFEST.toml`)
 MUST remain decoupled from external crate networks and default builds, enforce
 `require_hits!` coverage gates, and preserve minimized traces under ignored
-`tests/ephyra/out/`.
+`tests/verification/fuzz/out/`.
 
 ## 2. Real-Time IOProc Safety Audits
 
@@ -74,11 +74,11 @@ transitions preserve invariants on the exact TLC schedule). Both artifacts MUST
 be auto-discovered from default build paths when present so
 `meson test -C build` runs live tri-oracle replay without manual flags.
 
-**R-VERIF-4.2** Cost-guided temporal hunting (`scripts/run_suites/hunt_temporal.py`)
+**R-VERIF-4.2** Cost-guided temporal hunting (`tests/verification/hunt/hunt_temporal.py`)
 MUST validate `ring-doorbell` and `epoch-reclaim` schedules step-by-step
 against `dxca-core-lean-oracle` (auto-discovered when built) alongside the 4
 live C++ `AudioSession`/`MixerRt` targets (`runtime-*`), and
-`scripts/run_suites/hunt_ephyra.py` MUST cross-check all 9 protocol targets
+`tests/verification/hunt/hunt_ephyra.py` MUST cross-check all 9 protocol targets
 against `libdxca_ephyra_protocol.dylib` with deterministic `--replay`.
 
 ## 5. First-Class Formal Architecture & Reflection Policy

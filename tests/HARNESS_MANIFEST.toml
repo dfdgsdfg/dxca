@@ -218,7 +218,7 @@ evidence = [
   "tests/native/runtime/audio_session_spec.cpp",
   "tests/native/runtime/runtime_ring_prop_spec.cpp",
   "tests/native/runtime/cop_xrsound_prop_spec.cpp",
-  "tests/native/runtime/runtime_hunt_driver.cpp",
+  "tests/verification/hunt/runtime_hunt_driver.cpp",
   "tests/native/scripts/test_dxca_headtrack_bridge.py",
 ]
 next = ["Add Phase 2 DirectSound circular Lock/Unlock runtime PBT target."]
@@ -301,22 +301,24 @@ next = ["Add DirectSound COM audit unit tests when audit-dsound lands in audiopr
 [[harness]]
 id = "ephyra-protocol"
 name = "Offline Rust Ephyra protocol PBT and trace replay library"
-path = "tests/ephyra"
+path = "tests/verification/fuzz"
 kind = "ephyra-pbt"
 status = "implemented"
 cost_class = "opt-in-offline-build"
 release_default = "disabled"
-requirements = ["R-TEST-1.2", "R-VERIF-1.1"]
+requirements = ["R-TEST-1.2", "R-VERIF-1.1", "R-VERIF-1.3", "R-VERIF-4.2"]
 meson_targets = [
   "dxca-ephyra-manifest-check",
   "dxca-ephyra-protocol-smoke",
 ]
 evidence = [
-  "tests/ephyra/MANIFEST.toml",
-  "tests/ephyra/protocol_abi.cpp",
-  "scripts/run_suites/hunt_ephyra.py",
+  "tests/verification/fuzz/MANIFEST.toml",
+  "tests/verification/fuzz/protocol_abi.cpp",
+  "tests/verification/hunt/hunt_ephyra.py",
+  "tests/verification/hunt/hunt_temporal.py",
+  "tests/verification/seeds/profiles/PROVENANCE.json",
 ]
-next = ["Wire SharedCaptureRing and hot-switch targets once TLA+ specs land."]
+next = ["Promote minimized counterexample seeds under tests/verification/fuzz/seeds/ as discovered."]
 
 [[harness]]
 id = "dsound-conformance"

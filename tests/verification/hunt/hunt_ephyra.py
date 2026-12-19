@@ -15,8 +15,10 @@ import subprocess
 import sys
 from typing import Any
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LIB = REPO_ROOT / "build-ephyra" / "tests" / "ephyra" / "libdxca_ephyra_protocol.dylib"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_LIB = (
+    REPO_ROOT / "build-ephyra" / "tests" / "verification" / "fuzz" / "libdxca_ephyra_protocol.dylib"
+)
 
 
 class DxcaEphyraRunResult(ct.Structure):

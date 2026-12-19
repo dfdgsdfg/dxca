@@ -18,10 +18,10 @@ compile_commands.json
 *.pdb
 
 # Offline Ephyra Rust build & campaign artifacts.
-tests/ephyra/out/
-tests/ephyra/target/
-tests/ephyra/**/*.profraw
-tests/ephyra/**/*.profdata
+tests/verification/fuzz/out/
+tests/verification/fuzz/target/
+tests/verification/fuzz/**/*.profraw
+tests/verification/fuzz/**/*.profdata
 
 # Lean 4 Lake build cache.
 formal/lean/.lake/

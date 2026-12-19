@@ -1,13 +1,14 @@
 # `tests/verification/`
 
-Formal-bound verification harnesses bridging `formal/` (`DxcaCore` Lean 4 proofs
-and TLA+ models) with production C++ code under `src/` and `include/`:
+Cross-cutting formal-bound verification (`R-VERIF-5.4`).
 
-- `property/core_lean_differential_spec.cpp` — live valid-grammar Lean 4 ↔ C++
-  differential oracle suite (`dxca-core-lean-differential-spec`) covering all 15
-  `DxcaCore` modules.
+| Pillar | Status | Role |
+|---|---|---|
+| `property/` | active | Valid-grammar Lean 4 executable oracle ↔ C++ differential spec (`core_lean_differential_spec.cpp` -> `dxca-core-lean-differential-spec`). |
+| `seeds/` | active | Reviewed workload `profiles/` (`PROVENANCE.json`, `cop-openal.json`) consumed by temporal hunters. |
+| `fuzz/` | active | Opt-in `-Ddxca_ephyra=true` Ephyra Cargo crate & C ABI adapters (`libdxca_ephyra_protocol.dylib`, `protocol_abi.{h,cpp}`, `protocol_smoke.cpp`, `MANIFEST.toml`). |
+| `hunt/` | active | Deterministic cost-guided and temporal schedule search (`hunt_ephyra.py`, `hunt_temporal.py`, `runtime_hunt_driver.cpp`). |
 
-Related cross-cutting drivers:
-- `tests/ephyra/` — opt-in `-Ddxca_ephyra=true` C ABI & Rust PBT drivers (`libdxca_ephyra_protocol.dylib`).
-- `scripts/check/verify_tla_prop_binding.py` — 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle counterexample replay.
-- `scripts/run_suites/hunt_ephyra.py` & `scripts/run_suites/hunt_temporal.py` — cost & temporal schedule hunters.
+Single-domain unit, offline PCM oracle, and PBT (`*_prop_spec.cpp`) specs
+remain under `tests/native/<domain>/`. Production code generation belongs
+exclusively in `formal/generator/`.

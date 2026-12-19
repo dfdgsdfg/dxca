@@ -417,7 +417,7 @@ test(
 
 dxca_runtime_hunt_exe = executable(
   'dxca-runtime-hunt',
-  files('runtime/runtime_hunt_driver.cpp'),
+  files('../verification/hunt/runtime_hunt_driver.cpp'),
   include_directories: [
     dxca_inc,
     include_directories('../../src'),

@@ -14,11 +14,11 @@ Repository automation scripts executed via `scripts/run_python.sh` (uv-owned Pyt
 | `scripts/check/audit_rt_symbols.py` | Audits compiled RT DSP/protocol/trace targets via `nm -u` for forbidden malloc/lock/ObjC/stdio symbols. |
 | `scripts/check/audit_perf_counter_table.py` | Audits `DxcaMetricsCounters` vs `kDxcaCounterTable` registration parity. |
 | `scripts/check/audit_winedxca_install_names.py` | Verifies `winedxca.so` `otool -L` dylib dependencies once unixlib targets exist. |
-| `scripts/check/check_ephyra_manifest.py` | Audits `tests/ephyra/MANIFEST.toml` provenance, TLA bindings, and paths. |
+| `scripts/check/check_ephyra_manifest.py` | Audits `tests/verification/fuzz/MANIFEST.toml` provenance, TLA bindings, and paths. |
 | `scripts/check/verify_tla.sh` | Checks transition-table codegen, TLA+ inventory parity, and runs TLC safety/progress/counterexample checks. |
 | `scripts/check/verify_tla_prop_binding.py` | Replays TLC counterexample traces against `libdxca_ephyra_protocol.dylib` in safe vs mutant mode. |
 | `scripts/check/run_clang_tidy_diff.py` | Runs `clang-tidy` on changed Darwin or PE C/C++/ObjC++ files. |
-| `scripts/run_suites/hunt_temporal.py` | Paired cost-guided temporal schedule search and deterministic report replay (`dxca.temporal.v1`). |
+| `tests/verification/hunt/hunt_temporal.py` | Paired cost-guided temporal schedule search and deterministic report replay (`dxca.temporal.v1`). |
 | `scripts/wine/stage_dxca.py` | Stages or unstages `winedxca.so`, `winedxca.dll`, and `openal32.dll` inside a Wine root and optional prefix `syswow64/`. |
 | `scripts/perf/summarize_cop_audio_baseline.py` | Summarizes Call of Pripyat `.result` FPS, `1%`/`0.1%` lows, percentiles, hitch counts, and 10 s windows. |
 | `agents/skills/audioprobe/scripts/probe_pe_audio.py` | Tier-1 PE32/PE32+ audio import, string, GUID, and COM vtable probe (`dxca-audioprobe-pe-spec`). |

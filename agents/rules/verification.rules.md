@@ -1,12 +1,11 @@
 ---
 description: Formal-bound verification, @formal-binding, valid-grammar differential/PBT, malformed fuzzing, and Lean-checked cost/temporal hunting
 paths:
-  - "tests/native/verification/**"
-  - "tests/ephyra/**"
+  - "tests/verification/**"
   - "scripts/check/verify_tla_prop_binding.py"
-  - "scripts/run_suites/hunt_*"
+  - "scripts/verify/**"
   - "specs/verification/**"
-globs: "{tests/native/verification/**,tests/ephyra/**,scripts/check/verify_tla_prop_binding.py,scripts/run_suites/hunt_*}"
+globs: "{tests/verification/**,scripts/check/verify_tla_prop_binding.py,scripts/verify/**}"
 alwaysApply: false
 ---
 
@@ -24,9 +23,9 @@ counterexample replay, malformed/adversarial fuzzing, and cost/temporal hunting.
 | Single-domain pure header / stateful PBT | `tests/native/<domain>/*_prop_spec.cpp` | Valid domain histories + independent serial reference + `ScenarioHits::requireAll` (zero Cargo, zero Lean binary) |
 | Valid-grammar Lean oracle ↔ live C++ differential check | `tests/verification/property/core_lean_differential_spec.cpp` | Valid boundary & seeded inputs checked against `dxca-core-lean-oracle` across all 15 `DxcaCore` modules |
 | 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay | `scripts/check/verify_tla_prop_binding.py` | TLC counterexample schedules replayed against `libdxca_ephyra_protocol.dylib` (safe PASS vs mutant FAIL) + `dxca-core-lean-oracle` (safe PASS) |
-| Seeded Rust Ephyra PBT & paired C ABI campaign hunter | `tests/ephyra/` + `scripts/run_suites/hunt_ephyra.py` | Opt-in `-Ddxca_ephyra=true` valid & edge schedules pinning `require_hits!` + deterministic `--replay` |
-| Malformed / adversarial binary & wire fuzzing | `tests/native/verification/` & `tests/ephyra/` | Truncated, overflowing, or bad-magic inputs verifying pre-effect rejection & memory safety |
-| Cost-guided temporal schedule search | `scripts/run_suites/hunt_temporal.py` + `tests/native/runtime/runtime_hunt_driver.cpp` | Lean-verified `ring-doorbell`/`epoch-reclaim` + 4 live C++ `AudioSession`/`MixerRt` `runtime-*` targets |
+| Seeded Rust Ephyra PBT & paired C ABI campaign hunter | `tests/verification/fuzz/` + `tests/verification/hunt/hunt_ephyra.py` | Opt-in `-Ddxca_ephyra=true` valid & edge schedules pinning `require_hits!` + deterministic `--replay` |
+| Malformed / adversarial binary & wire fuzzing | `tests/verification/fuzz/` | Truncated, overflowing, or bad-magic inputs verifying pre-effect rejection & memory safety |
+| Cost-guided temporal schedule search | `tests/verification/hunt/{hunt_temporal.py,runtime_hunt_driver.cpp}` + `tests/verification/seeds/profiles/` | Lean-verified `ring-doorbell`/`epoch-reclaim` + 4 live C++ `AudioSession`/`MixerRt` `runtime-*` targets |
 
 - Production code generation (`Lean -> src/dxca/generated/`) MUST never live
   inside `tests/`; `src/` must never depend on `tests/`.

@@ -23,7 +23,7 @@ description = "Verify PE headers and frontends do not reference macOS/ObjC frame
 run = "scripts/run_python.sh scripts/check/audit_pe_boundary.py"
 
 [tasks."lint:ephyra"]
-description = "Verify tests/ephyra/MANIFEST.toml provenance and TLA bindings"
+description = "Verify tests/verification/fuzz/MANIFEST.toml provenance and TLA bindings"
 run = "scripts/run_python.sh scripts/check/check_ephyra_manifest.py"
 
 [tasks."lint:counters"]

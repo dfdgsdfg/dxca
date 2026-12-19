@@ -34,7 +34,7 @@ flowchart LR
 Strict acyclic ownership: `specs/ -> formal/ -> src/ -> tests/`.
 Production code generation (`formal/generator/gen_lean_tables.sh` -> `src/dxca/generated/`,
 `gen_wine_bridge.py`, `gen_tla_transition_table.py`) MUST stay completely
-separate from test-input generation (`tests/ephyra/`, `scripts/run_suites/hunt_*.py`).
+separate from test-input generation (`tests/verification/{fuzz,hunt,seeds}/`).
 `formal/MANIFEST.toml` is the SSOT consumed by `formal/prove.py` and the thin
 orchestration facade `scripts/verify/cli.py` (`.mise.toml` `verify:*` tasks).
 

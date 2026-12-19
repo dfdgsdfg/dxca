@@ -16,7 +16,9 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TLA_DIR = REPO_ROOT / "formal" / "tla"
-DEFAULT_LIB = REPO_ROOT / "build-ephyra" / "tests" / "ephyra" / "libdxca_ephyra_protocol.dylib"
+DEFAULT_LIB = (
+    REPO_ROOT / "build-ephyra" / "tests" / "verification" / "fuzz" / "libdxca_ephyra_protocol.dylib"
+)
 DEFAULT_LEAN_ORACLE = (
     REPO_ROOT / "formal" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
 )
