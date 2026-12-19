@@ -828,6 +828,31 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
         | _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
 
+    -- Area 13: OpenAL Queue Refcounts & MixerRt PCM Layout / Resampler / HRIR History Index
+    | "pcm_layout" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some fmt, some blen =>
+          match OpenAlAndDspBounds.computeDecodedLayout fmt blen with
+          | none => (sess, some "0 0 0 0")
+          | some l => (sess, some s!"1 {l.outChannels} {l.frames} {l.inBytesPerFrame}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "wrap_resample" =>
+      if toks.size == 4 then
+        match parseInt? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some idx, some fc, some w =>
+          (sess, some s!"{OpenAlAndDspBounds.wrapResampleIndex idx fc (w != 0)}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "hrir_hist_idx" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some wi, some del, some tap, some taps =>
+          (sess, some s!"{OpenAlAndDspBounds.hrirHistoryReadIdx wi del tap taps}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+
     | _ => (sess, some "error unknown_command")
 
 partial def loop (stdin stdout : IO.FS.Stream) (sess : Session) : IO Unit := do

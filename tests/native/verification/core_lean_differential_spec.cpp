@@ -3,6 +3,7 @@
 #include "avrt/avrt_policy.hpp"
 #include "dmusic/dmusic_core.hpp"
 #include "dsound/dsound_math.hpp"
+#include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/control_ring_state.hpp"
 #include "dxca/protocol/frontend_protocol_state.hpp"
@@ -1443,6 +1444,56 @@ bool checkGraphAndHrir(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
+  static_assert(dxca::dsp::kMaxVoiceQueue == DXCA_ID_MAX_VOICE_QUEUE,
+                "MixerRt voice queue capacity must match DXCA_ID_MAX_VOICE_QUEUE");
+
+  // Live production dxca::dsp::computeDecodedLayout across all 25 valid formats + invalid 0/26
+  const uint32_t sampleByteLens[] = {0u, 1u, 3u, 7u, 16u, 31u, 1024u, 65535u};
+  for (uint32_t fmt = 0u; fmt <= 26u; ++fmt) {
+    for (uint32_t blen : sampleByteLens) {
+      uint32_t outCh = 0u;
+      uint32_t frames = 0u;
+      uint32_t bpf = 0u;
+      const bool ok = dxca::dsp::computeDecodedLayout(fmt, blen, &outCh, &frames, &bpf);
+      std::ostringstream cpp;
+      if (!ok) {
+        cpp << "0 0 0 0";
+      } else {
+        cpp << "1 " << outCh << ' ' << frames << ' ' << bpf;
+      }
+      std::ostringstream cmd;
+      cmd << "pcm_layout " << fmt << ' ' << blen;
+      if (!expectEq("pcm_layout", cpp.str(), oracle.query(cmd.str()))) return false;
+    }
+  }
+
+  // Resampler index wrapping/clamping across negative, zero, and out-of-range indices
+  for (int i = 0; i < 80; ++i) {
+    const uint32_t fc = (i == 0) ? 0u : rng.range(1u, 2048u);
+    const int64_t idx = static_cast<int64_t>(rng.range(0u, 8192u)) - 4096;
+    const bool wrapLoop = (i % 2 == 0);
+    const uint32_t res = dxca::protocol::wrapResampleIndex(idx, fc, wrapLoop);
+    std::ostringstream cmd;
+    cmd << "wrap_resample " << idx << ' ' << fc << ' ' << (wrapLoop ? 1u : 0u);
+    if (!expectEq("wrap_resample", std::to_string(res), oracle.query(cmd.str()))) return false;
+  }
+
+  // HRIR circular delay-line index bounds
+  for (uint32_t taps : {0u, 32u, 64u}) {
+    for (int i = 0; i < 30; ++i) {
+      const uint32_t wIdx = rng.range(0u, 256u);
+      const uint32_t del = rng.range(0u, 80u);
+      const uint32_t tap = rng.range(0u, 80u);
+      const uint32_t res = dxca::protocol::hrirHistoryReadIdx(wIdx, del, tap, taps);
+      std::ostringstream cmd;
+      cmd << "hrir_hist_idx " << wIdx << ' ' << del << ' ' << tap << ' ' << taps;
+      if (!expectEq("hrir_hist_idx", std::to_string(res), oracle.query(cmd.str()))) return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1478,11 +1529,13 @@ int main(int argc, char** argv) {
   if (!checkIdSpace(oracle)) return 1;
   if (!checkRtPeripherals(oracle, rng)) return 1;
   if (!checkGraphAndHrir(oracle, rng)) return 1;
+  if (!checkOpenAlAndDspBounds(oracle, rng)) return 1;
 
   std::printf(
-      "dxca-core-lean-differential-spec: PASS (14 modules: ControlRing, DrainStep, DirectSound "
+      "dxca-core-lean-differential-spec: PASS (15 modules: ControlRing, DrainStep, DirectSound "
       "Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, WireValidate, XAudio2Graph/DAG/"
       "QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, AssetCodecs, SharedPcmPool, RtRings, "
-      "BridgeRoundTrip, UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir)\n");
+      "BridgeRoundTrip, UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir, "
+      "OpenAlAndDspBounds)\n");
   return 0;
 }

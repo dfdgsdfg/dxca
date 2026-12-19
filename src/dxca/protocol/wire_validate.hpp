@@ -650,4 +650,36 @@ inline HrirBilinearIdx planHrirBilinearLookup(uint32_t azBins,
   return out;
 }
 
+// Area 12: Resampler & HRIR history index bounds (DxcaCore.OpenAlAndDspBounds).
+inline uint32_t wrapResampleIndex(int64_t idx, uint32_t frameCount, bool wrapLoop) noexcept {
+  if (frameCount == 0u) {
+    return 0u;
+  }
+  const int64_t fc = static_cast<int64_t>(frameCount);
+  if (idx < 0) {
+    if (!wrapLoop) {
+      return 0u;
+    }
+    const int64_t rem = idx % fc;
+    return static_cast<uint32_t>(rem < 0 ? (rem + fc) : rem);
+  }
+  if (idx >= fc) {
+    return wrapLoop ? static_cast<uint32_t>(idx % fc) : (frameCount - 1u);
+  }
+  return static_cast<uint32_t>(idx);
+}
+
+inline uint32_t hrirHistoryReadIdx(uint32_t writeIdx,
+                                   uint32_t delay,
+                                   uint32_t tap,
+                                   uint32_t taps) noexcept {
+  if (taps == 0u) {
+    return 0u;
+  }
+  const uint32_t histSize = taps * 2u;
+  const uint32_t effDelay = (delay < taps) ? delay : (taps - 1u);
+  const uint32_t effTap = (tap < taps) ? tap : (taps - 1u);
+  return ((writeIdx % histSize) + histSize - (effDelay + effTap)) % histSize;
+}
+
 }  // namespace dxca::protocol

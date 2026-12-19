@@ -12,7 +12,7 @@ namespace dxca::dsp {
 
 inline constexpr uint32_t kMaxVoices = DXCA_ID_MAX_VOICES;
 inline constexpr uint32_t kMaxBuffers = DXCA_ID_MAX_BUFFERS;
-inline constexpr uint32_t kMaxVoiceQueue = 128u;
+inline constexpr uint32_t kMaxVoiceQueue = DXCA_ID_MAX_VOICE_QUEUE;
 inline constexpr uint32_t kRtCmdCapacity = 4096u;
 inline constexpr uint32_t kTapRingCapacityFrames = 16384u;
 

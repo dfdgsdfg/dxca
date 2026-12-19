@@ -1,4 +1,5 @@
 #include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -1540,17 +1541,7 @@ void MixerRt::sampleVoice(const RtBufferView* buf,
   const float frac = static_cast<float>(cursor - static_cast<double>(i0));
 
   auto wrapIdx = [fc, wrapLoop](int32_t idx) noexcept -> uint32_t {
-    if (idx < 0) {
-      return wrapLoop ? static_cast<uint32_t>((idx % static_cast<int32_t>(fc) +
-                                               static_cast<int32_t>(fc)) %
-                                              static_cast<int32_t>(fc))
-                      : 0u;
-    }
-    const uint32_t uidx = static_cast<uint32_t>(idx);
-    if (uidx >= fc) {
-      return wrapLoop ? (uidx % fc) : (fc - 1u);
-    }
-    return uidx;
+    return dxca::protocol::wrapResampleIndex(static_cast<int64_t>(idx), fc, wrapLoop);
   };
 
   if (resamplerMode_ == DXCA_RESAMPLER_LINEAR) {

@@ -207,3 +207,17 @@ import DxcaCore
 #print axioms DxcaCore.GraphAndHrir.dxhrV2Spec_accept_in_bounds
 #print axioms DxcaCore.GraphAndHrir.dxhrV2Spec_entry_in_bounds
 #print axioms DxcaCore.GraphAndHrir.hrirBilinear_corners_in_bounds
+
+-- Area 13: OpenAL Source Queue Refcount Conservation & MixerRt PCM/Resampler/HRIR Index Bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.oalInit_inv
+#print axioms DxcaCore.OpenAlAndDspBounds.oalSetStatic_inv
+#print axioms DxcaCore.OpenAlAndDspBounds.oalQueueBuffers_inv
+#print axioms DxcaCore.OpenAlAndDspBounds.oalUnqueueBuffers_inv
+#print axioms DxcaCore.OpenAlAndDspBounds.oalDetachAll_zeros_refs
+#print axioms DxcaCore.OpenAlAndDspBounds.oalDeleteBuffer_rejects_attached
+#print axioms DxcaCore.OpenAlAndDspBounds.oalDeleteBuffer_requires_detached
+#print axioms DxcaCore.OpenAlAndDspBounds.inspectFormat_spec_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.pcmLayout_bounds_and_no_overflow
+#print axioms DxcaCore.OpenAlAndDspBounds.wrapResampleIndex_in_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.hrirHistory_no_underflow
+#print axioms DxcaCore.OpenAlAndDspBounds.hrirHistoryReadIdx_in_bounds
