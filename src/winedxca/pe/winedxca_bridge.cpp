@@ -4,6 +4,7 @@
 
 #include "dxca/audio_c.h"
 #include "dxca/config/config_parser.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
 #include "winedxca_bridge_args.h"
@@ -264,25 +265,19 @@ int32_t submitPacketLocked(uint16_t opcode,
   }
 
   const uint32_t mask = kControlRingCapBytes - 1u;
-  const uint32_t totalBytes = static_cast<uint32_t>(sizeof(DxcaControlPacketHeader)) + payloadBytes;
   uint64_t w = __atomic_load_n(&gState.ringHdr->writeOffset, __ATOMIC_RELAXED);
 
   for (uint32_t attempt = 0u; attempt < 20000u; ++attempt) {
     const uint64_t r = __atomic_load_n(&gState.ringHdr->readOffset, __ATOMIC_ACQUIRE);
-    const uint32_t used = static_cast<uint32_t>(w - r);
-    const uint32_t contig = kControlRingCapBytes - static_cast<uint32_t>(w & mask);
-    const uint32_t need = (contig < totalBytes) ? (contig + totalBytes) : totalBytes;
-    const uint32_t freeBytes = kControlRingCapBytes - used;
+    const auto plan =
+        dxca::protocol::planPeControlWrite(kControlRingCapBytes, r, w, payloadBytes);
 
-    if (freeBytes >= need) {
-      if (contig < totalBytes) {
-        if (contig >= sizeof(DxcaControlPacketHeader)) {
-          DxcaControlPacketHeader nop{};
-          nop.opcode = DXCA_CMD_NOP;
-          nop.payloadBytes = contig - static_cast<uint32_t>(sizeof(DxcaControlPacketHeader));
-          std::memcpy(&gState.ringData[w & mask], &nop, sizeof(nop));
-        }
-        w += contig;
+    if (plan.ok) {
+      if (plan.mode == dxca::protocol::PeWriteMode::WrapNop) {
+        DxcaControlPacketHeader nop{};
+        nop.opcode = DXCA_CMD_NOP;
+        nop.payloadBytes = plan.nopPayloadBytes;
+        std::memcpy(&gState.ringData[w & mask], &nop, sizeof(nop));
       }
 
       const uint32_t seq = gState.nextPacketSeq++;
@@ -293,12 +288,12 @@ int32_t submitPacketLocked(uint16_t opcode,
       pkt.voiceId = voiceId;
       pkt.sequenceId = seq;
 
-      std::memcpy(&gState.ringData[w & mask], &pkt, sizeof(pkt));
+      std::memcpy(&gState.ringData[plan.pktRingPos], &pkt, sizeof(pkt));
       if (payload && payloadBytes > 0u) {
-        std::memcpy(&gState.ringData[(w + sizeof(pkt)) & mask], payload, payloadBytes);
+        std::memcpy(&gState.ringData[plan.pktRingPos + sizeof(pkt)], payload, payloadBytes);
       }
 
-      __atomic_store_n(&gState.ringHdr->writeOffset, w + totalBytes, __ATOMIC_RELEASE);
+      __atomic_store_n(&gState.ringHdr->writeOffset, plan.nextWrite, __ATOMIC_RELEASE);
       gState.packetsSent.fetch_add(1u, std::memory_order_relaxed);
 
       if (outSeqId) {
@@ -587,24 +582,24 @@ int32_t winedxca_alloc_pcm_slice(uint32_t byteSize, uint32_t alignment, uint32_t
   if (!gState.csInitialized || !outPoolOffset || byteSize == 0u) {
     return 0;
   }
-  if (byteSize > (kPcmPoolBytes / 2u)) {
-    return 0;
-  }
-  const uint32_t align = alignment < 16u ? 16u : alignment;
   EnterCriticalSection(&gState.cs);
   if (!gState.sessionOpen || !gState.pcmPool) {
     LeaveCriticalSection(&gState.cs);
     return 0;
   }
 
-  uint32_t offset = (gState.pcmPoolCursor + (align - 1u)) & ~(align - 1u);
-  if (offset + byteSize > kPcmPoolBytes) {
+  const auto plan =
+      dxca::protocol::planPcmPoolAlloc(kPcmPoolBytes, gState.pcmPoolCursor, byteSize, alignment);
+  if (!plan.ok) {
+    LeaveCriticalSection(&gState.cs);
+    return 0;
+  }
+  if (plan.needsFlush) {
     // Drain prior control packets before wrapping back to offset 0 of SharedPcmPool.
     flushSyncLocked();
-    offset = 0u;
   }
-  gState.pcmPoolCursor = offset + byteSize;
-  *outPoolOffset = offset;
+  gState.pcmPoolCursor = plan.nextCursor;
+  *outPoolOffset = plan.offset;
   LeaveCriticalSection(&gState.cs);
   return 1;
 }

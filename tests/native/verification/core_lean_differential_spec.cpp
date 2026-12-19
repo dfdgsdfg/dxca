@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "asio/asio_core.hpp"
+#include "avrt/avrt_policy.hpp"
+#include "dmusic/dmusic_core.hpp"
 #include "dsound/dsound_math.hpp"
 #include "dxca/protocol/control_ring_state.hpp"
 #include "dxca/protocol/frontend_protocol_state.hpp"
 #include "dxca/protocol/wire_validate.hpp"
+#include "dxca/tracing.hpp"
+#include "sapi/sapi_core.hpp"
 #include "wasapi/wasapi_math.hpp"
 #include "xact/xact_core.hpp"
 #include "xaudio2/xaudio2_math.hpp"
@@ -953,6 +957,324 @@ bool checkPoolAndQueue(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
+  // Live production RtTraceRing (kCapacity = 4096) vs Lean MonotoneSpscRing
+  {
+    dxca::tracing::RtTraceRing ring{};
+    const uint32_t cap = dxca::tracing::RtTraceRing::kCapacity;
+    if (!expectEq("spsc_init", "ok 0 0 0", oracle.query("spsc_init " + std::to_string(cap)))) {
+      return false;
+    }
+    uint64_t wModel = 0u;
+    uint64_t rModel = 0u;
+    // Fill slightly past capacity to exercise overflow drops, then drain & interleave.
+    for (uint32_t i = 0u; i < cap + 16u; ++i) {
+      dxca::tracing::DxcaTraceEvent ev{};
+      const bool ok = ring.tryPush(ev);
+      if (ok) ++wModel;
+      std::ostringstream cpp;
+      cpp << (ok ? "ok" : "err") << ' ' << wModel << ' ' << rModel << ' ' << ring.droppedCount();
+      if (!expectEq("spsc_push", cpp.str(), oracle.query("spsc_push"))) return false;
+    }
+    for (int step = 0; step < 200; ++step) {
+      if (rng.range(0u, 1u) == 0u) {
+        dxca::tracing::DxcaTraceEvent ev{};
+        const bool ok = ring.tryPush(ev);
+        if (ok) ++wModel;
+        std::ostringstream cpp;
+        cpp << (ok ? "ok" : "err") << ' ' << wModel << ' ' << rModel << ' ' << ring.droppedCount();
+        if (!expectEq("spsc_push", cpp.str(), oracle.query("spsc_push"))) return false;
+      } else {
+        dxca::tracing::DxcaTraceEvent out{};
+        const bool ok = ring.tryPop(out);
+        if (ok) ++rModel;
+        std::ostringstream cpp;
+        cpp << (ok ? "ok" : "err") << ' ' << wModel << ' ' << rModel << ' ' << ring.droppedCount();
+        if (!expectEq("spsc_pop", cpp.str(), oracle.query("spsc_pop"))) return false;
+      }
+    }
+  }
+
+  // One-empty-slot RtCmdRing & Per-Voice circular queue
+  for (uint32_t cap : {2u, 8u, 64u}) {
+    uint32_t w = 0u, r = 0u;
+    if (!expectEq("rtcmd_init", "ok 0 0 0", oracle.query("rtcmd_init " + std::to_string(cap)))) {
+      return false;
+    }
+    for (int step = 0; step < 80; ++step) {
+      bool ok = false;
+      std::string cmd;
+      if (rng.range(0u, 1u) == 0u) {
+        const uint32_t next = (w + 1u) % cap;
+        if (next != r) {
+          w = next;
+          ok = true;
+        }
+        cmd = "rtcmd_push";
+      } else {
+        if (r != w) {
+          r = (r + 1u) % cap;
+          ok = true;
+        }
+        cmd = "rtcmd_pop";
+      }
+      const uint32_t used = (w >= r) ? (w - r) : (cap - r + w);
+      std::ostringstream cpp;
+      cpp << (ok ? "ok" : "err") << ' ' << w << ' ' << r << ' ' << used;
+      if (!expectEq(cmd.c_str(), cpp.str(), oracle.query(cmd))) return false;
+    }
+  }
+
+  {
+    const uint32_t cap = 16u;
+    uint32_t head = 0u, count = 0u, processed = 0u;
+    if (!expectEq("vq_init", "ok 0 0 0 0", oracle.query("vq_init 16"))) return false;
+    for (int step = 0; step < 80; ++step) {
+      const uint32_t op = rng.range(0u, 4u);
+      bool ok = false;
+      uint32_t tail = 0u;
+      std::string cmd;
+      if (op <= 1u) {
+        if (count < cap) {
+          tail = (head + count) % cap;
+          ++count;
+          ok = true;
+        }
+        cmd = "vq_enq";
+      } else if (op <= 3u) {
+        if (count > 0u) {
+          head = (head + 1u) % cap;
+          --count;
+          ++processed;
+          ok = true;
+        }
+        cmd = "vq_consume";
+      } else {
+        head = 0u;
+        count = 0u;
+        ok = true;
+        cmd = "vq_reset";
+      }
+      std::ostringstream cpp;
+      cpp << (ok ? "ok" : "err") << ' ' << head << ' ' << count << ' ' << processed << ' ' << tail;
+      if (!expectEq(cmd.c_str(), cpp.str(), oracle.query(cmd))) return false;
+    }
+  }
+  return true;
+}
+
+bool checkBridgeRoundTrip(LeanOracleClient& oracle, SplitMix64& rng) {
+  // PE Writer Plan + end-to-end C++ drainStep round-trip vs Lean BridgeRoundTrip
+  const uint32_t caps[] = {256u, 512u, 4096u, 262144u};
+  const uint32_t pbs[] = {0u, 8u, 16u, 32u, 64u, 256u, 264u, 12u};
+  for (int i = 0; i < 200; ++i) {
+    const uint32_t cap = caps[rng.range(0u, 3u)];
+    const uint64_t r = static_cast<uint64_t>(rng.range(0u, 4096u)) * 8u;
+    const uint64_t w = r + static_cast<uint64_t>(rng.range(0u, cap / 8u + 4u)) * 8u;
+    const uint32_t pb = pbs[rng.range(0u, 7u)];
+    const auto plan = dxca::protocol::planPeControlWrite(cap, r, w, pb);
+    std::ostringstream cpp;
+    if (!plan.ok) {
+      cpp << "0 0 0 0 0";
+    } else {
+      cpp << "1 " << static_cast<uint32_t>(plan.mode) << ' ' << plan.nopPayloadBytes << ' '
+          << plan.pktRingPos << ' ' << plan.nextWrite;
+    }
+    std::ostringstream cmd;
+    cmd << "pe_write_plan " << cap << ' ' << r << ' ' << w << ' ' << pb;
+    if (!expectEq("pe_write_plan", cpp.str(), oracle.query(cmd.str()))) return false;
+
+    // Also verify end-to-end C++ round-trip: planPeControlWrite -> stepControlRingDrain!
+    if (plan.ok) {
+      if (plan.mode == dxca::protocol::PeWriteMode::Direct) {
+        const auto d = dxca::protocol::stepControlRingDrain(cap, w, plan.nextWrite, pb);
+        if (d.action != dxca::protocol::ControlRingDrainAction::DispatchPacket ||
+            d.ringPos != plan.pktRingPos || d.payloadBytes != pb ||
+            d.nextRead != plan.nextWrite) {
+          std::fprintf(stderr, "PE->Unix direct round-trip mismatch!\n");
+          return false;
+        }
+      } else if (plan.mode == dxca::protocol::PeWriteMode::WrapPad) {
+        const auto d1 = dxca::protocol::stepControlRingDrain(cap, w, plan.nextWrite, 0u);
+        const auto d2 = dxca::protocol::stepControlRingDrain(cap, d1.nextRead, plan.nextWrite, pb);
+        if (d1.action != dxca::protocol::ControlRingDrainAction::SkipWrapPad ||
+            d2.action != dxca::protocol::ControlRingDrainAction::DispatchPacket ||
+            d2.ringPos != 0u || d2.payloadBytes != pb || d2.nextRead != plan.nextWrite) {
+          std::fprintf(stderr, "PE->Unix wrapPad round-trip mismatch!\n");
+          return false;
+        }
+      } else if (plan.mode == dxca::protocol::PeWriteMode::WrapNop) {
+        const auto d1 =
+            dxca::protocol::stepControlRingDrain(cap, w, plan.nextWrite, plan.nopPayloadBytes);
+        const auto d2 = dxca::protocol::stepControlRingDrain(cap, d1.nextRead, plan.nextWrite, pb);
+        if (d1.action != dxca::protocol::ControlRingDrainAction::DispatchPacket ||
+            d1.payloadBytes != plan.nopPayloadBytes ||
+            d2.action != dxca::protocol::ControlRingDrainAction::DispatchPacket ||
+            d2.ringPos != 0u || d2.payloadBytes != pb || d2.nextRead != plan.nextWrite) {
+          std::fprintf(stderr, "PE->Unix wrapNop round-trip mismatch!\n");
+          return false;
+        }
+      }
+    }
+  }
+
+  // PE SharedPcmPool Allocator (including non-pow2 alignments like 24 and wrap-flush)
+  const uint32_t aligns[] = {0u, 8u, 16u, 24u, 32u, 64u, 256u};
+  for (int i = 0; i < 120; ++i) {
+    const uint32_t poolSz = (i < 3) ? i : rng.range(256u, 65536u);
+    const uint32_t cur = rng.range(0u, poolSz + 64u);
+    const uint32_t sz = (i % 7 == 0) ? 0u : rng.range(1u, poolSz);
+    const uint32_t align = aligns[rng.range(0u, 6u)];
+    const auto p = dxca::protocol::planPcmPoolAlloc(poolSz, cur, sz, align);
+    std::ostringstream cpp;
+    if (!p.ok) {
+      cpp << "0 0 0 0";
+    } else {
+      cpp << "1 " << p.offset << ' ' << p.nextCursor << ' ' << (p.needsFlush ? 1u : 0u);
+    }
+    std::ostringstream cmd;
+    cmd << "pcm_alloc_plan " << poolSz << ' ' << cur << ' ' << sz << ' ' << align;
+    if (!expectEq("pcm_alloc_plan", cpp.str(), oracle.query(cmd.str()))) return false;
+  }
+  return true;
+}
+
+bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
+  // DMusic loop step + UINT64_MAX wrap guard on live DmusTimelinePlayer
+  {
+    dxca::dmusic::DmusSegmentData seg{};
+    seg.durationUs = 0ull;
+    dxca::dmusic::DmusMidiEvent ev{};
+    ev.timeUs = UINT64_MAX;
+    seg.midiEvents.push_back(ev);
+    dxca::dmusic::DmusTimelinePlayer player;
+    player.load(&seg, dxca::dmusic::kDmusRepeatInfinite);
+    uint32_t emitted = 0u;
+    player.advanceTo(UINT64_MAX, [&](const dxca::dmusic::DmusMidiEvent&) { ++emitted; });
+    if (!player.isFinished() || emitted != 1u) {
+      std::fprintf(stderr, "DmusTimelinePlayer failed loopDur==0 termination guard!\n");
+      return false;
+    }
+  }
+  for (int i = 0; i < 60; ++i) {
+    const uint64_t dur = (i % 6 == 0) ? 0u : rng.range(1u, 1000u);
+    const uint32_t rmax = (i % 5 == 0) ? dxca::dmusic::kDmusRepeatInfinite : rng.range(0u, 4u);
+    const uint32_t comp = rng.range(0u, 5u);
+    const uint64_t cur = rng.range(0u, 2000u);
+    const bool fin = (i % 7 == 0);
+    // Reference C++ step
+    uint32_t comp2 = comp;
+    uint64_t cur2 = cur;
+    bool fin2 = fin;
+    if (!fin2) {
+      if (dur == 0u) {
+        fin2 = true;
+      } else if (cur2 >= dur) {
+        if (rmax != dxca::dmusic::kDmusRepeatInfinite && comp2 >= rmax) {
+          fin2 = true;
+        } else {
+          ++comp2;
+          cur2 -= dur;
+        }
+      }
+    }
+    std::ostringstream cpp;
+    cpp << comp2 << ' ' << cur2 << ' ' << (fin2 ? 1u : 0u);
+    std::ostringstream cmd;
+    cmd << "dmus_loop_step " << dur << ' ' << rmax << ' ' << comp << ' ' << cur << ' '
+        << (fin ? 1u : 0u);
+    if (!expectEq("dmus_loop_step", cpp.str(), oracle.query(cmd.str()))) return false;
+  }
+
+  // Live production SapiQueueState vs Lean UpperStateMachines.SapiState
+  {
+    dxca::sapi::SapiQueueState sq;
+    if (!expectEq("sapi_init", "0 1 0 1 0 0", oracle.query("sapi_init"))) return false;
+    for (int step = 0; step < 80; ++step) {
+      const uint32_t op = rng.range(0u, 3u);
+      if (op == 0u) {
+        const bool purge = (rng.range(0u, 3u) == 0u);
+        const uint32_t num = sq.enqueue({}, "v", purge);
+        std::ostringstream cpp;
+        cpp << sq.pendingCount() << ' ' << num << ' ' << sq.currentStream() << ' '
+            << sq.generation() << ' ' << (sq.isIdle() ? 0u : (sq.pendingCount() == 0u ? 1u : 0u));
+        // Build exact speaking flag directly by tracking runningState & pendingCount
+        const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
+        const std::string leanOut = oracle.query(std::string("sapi_enq ") + (purge ? "1" : "0"));
+        std::istringstream iss(leanOut);
+        uint32_t lp = 0u, lnum = 0u, lcur = 0u, lgen = 0u, lsp = 0u, lrun = 0u;
+        iss >> lp >> lnum >> lcur >> lgen >> lsp >> lrun;
+        if (lp != sq.pendingCount() || lnum != num || lcur != sq.currentStream() ||
+            lgen != sq.generation() || (lrun != 0u) != running) {
+          std::fprintf(stderr, "SapiQueueState enqueue mismatch with Lean: '%s'\n", leanOut.c_str());
+          return false;
+        }
+      } else if (op == 1u) {
+        dxca::sapi::QueuedUtterance item{};
+        const bool popped = sq.popNext(item);
+        const uint32_t snum = popped ? item.streamNumber : 0u;
+        const std::string leanOut = oracle.query("sapi_pop " + std::to_string(snum));
+        std::istringstream iss(leanOut);
+        uint32_t lok = 0u, lp = 0u, lcur = 0u, lgen = 0u, lsp = 0u, lrun = 0u;
+        iss >> lok >> lp >> lcur >> lgen >> lsp >> lrun;
+        const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
+        if ((lok != 0u) != popped || lp != sq.pendingCount() || lcur != sq.currentStream() ||
+            lgen != sq.generation() || (lrun != 0u) != running) {
+          std::fprintf(stderr, "SapiQueueState pop mismatch with Lean: '%s'\n", leanOut.c_str());
+          return false;
+        }
+      } else if (op == 2u) {
+        const uint32_t snum = (rng.range(0u, 1u) == 0u) ? sq.currentStream() : 999u;
+        sq.finishCurrent(snum);
+        const std::string leanOut = oracle.query("sapi_finish " + std::to_string(snum));
+        std::istringstream iss(leanOut);
+        uint32_t lp = 0u, lcur = 0u, lgen = 0u, lsp = 0u, lrun = 0u;
+        iss >> lp >> lcur >> lgen >> lsp >> lrun;
+        const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
+        if (lp != sq.pendingCount() || lcur != sq.currentStream() || lgen != sq.generation() ||
+            (lrun != 0u) != running) {
+          std::fprintf(stderr, "SapiQueueState finish mismatch with Lean: '%s'\n", leanOut.c_str());
+          return false;
+        }
+      } else {
+        sq.purgeAll();
+        const std::string leanOut = oracle.query("sapi_purge");
+        std::istringstream iss(leanOut);
+        uint32_t lp = 0u, lcur = 0u, lgen = 0u, lsp = 0u, lrun = 0u;
+        iss >> lp >> lcur >> lgen >> lsp >> lrun;
+        const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
+        if (lp != sq.pendingCount() || lcur != sq.currentStream() || lgen != sq.generation() ||
+            (lrun != 0u) != running) {
+          std::fprintf(stderr, "SapiQueueState purge mismatch with Lean: '%s'\n", leanOut.c_str());
+          return false;
+        }
+      }
+    }
+  }
+
+  // Live production dxca::avrt::resolveAvrtPriority vs Lean UpperStateMachines.resolveAvrtPriority
+  const char* taskNames[] = {"Pro Audio", "Audio", "Capture", "Games", "Playback", "Multimedia"};
+  for (const char* tname : taskNames) {
+    dxca::avrt::AvrtTaskProfile base{};
+    if (!dxca::avrt::lookupAvrtTask(tname, base)) return false;
+    for (int32_t prio = -3; prio <= 3; ++prio) {
+      dxca::avrt::AvrtTaskProfile adj{};
+      const bool ok = dxca::avrt::resolveAvrtPriority(base, prio, adj);
+      std::ostringstream cpp;
+      if (!ok) {
+        cpp << "0 0 0";
+      } else {
+        cpp << "1 " << adj.qosClass << ' ' << adj.winThreadPriority;
+      }
+      std::ostringstream cmd;
+      cmd << "avrt_prio " << base.qosClass << ' ' << base.winThreadPriority << ' '
+          << (base.isAudioRealtime ? 1u : 0u) << ' ' << prio;
+      if (!expectEq("avrt_prio", cpp.str(), oracle.query(cmd.str()))) return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -982,10 +1304,14 @@ int main(int argc, char** argv) {
   if (!checkFrontendProtocols(oracle, rng)) return 1;
   if (!checkAssetCodecs(oracle, rng)) return 1;
   if (!checkPoolAndQueue(oracle, rng)) return 1;
+  if (!checkRtRings(oracle, rng)) return 1;
+  if (!checkBridgeRoundTrip(oracle, rng)) return 1;
+  if (!checkUpperStateMachines(oracle, rng)) return 1;
 
   std::printf(
-      "dxca-core-lean-differential-spec: PASS (ControlRing, DrainStep, DirectSound Lock/Crossed, "
-      "CircularCursor, EpochLifetime, CaptureRing, DXHR/DTTS/DHTR/WBND/SDBK/XGSF/SMF/RIFF/ADPCM/"
-      "xWMA, XAudio2Graph/DAG/QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, SharedPcmPool)\n");
+      "dxca-core-lean-differential-spec: PASS (11 modules: ControlRing, DrainStep, DirectSound "
+      "Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, WireValidate, XAudio2Graph/DAG/"
+      "QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, AssetCodecs, SharedPcmPool, RtRings, "
+      "BridgeRoundTrip, UpperStateMachines)\n");
   return 0;
 }

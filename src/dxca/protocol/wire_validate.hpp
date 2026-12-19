@@ -378,4 +378,92 @@ inline bool validatePcmBufferPatch(uint64_t poolBytes,
          static_cast<uint64_t>(dstOffset) + static_cast<uint64_t>(byteLength) <= dstBytes;
 }
 
+// Area 8: PE Control-Ring Writer Plan & SharedPcmPool Allocator (DxcaCore.BridgeRoundTrip).
+enum class PeWriteMode : uint8_t {
+  None = 0u,
+  Direct = 1u,
+  WrapPad = 2u,
+  WrapNop = 3u,
+};
+
+struct PeWritePlan {
+  bool ok = false;
+  PeWriteMode mode = PeWriteMode::None;
+  uint32_t nopPayloadBytes = 0u;
+  uint32_t pktRingPos = 0u;
+  uint64_t nextWrite = 0u;
+};
+
+inline PeWritePlan planPeControlWrite(uint32_t capacity,
+                                      uint64_t readOffset,
+                                      uint64_t writeOffset,
+                                      uint32_t payloadBytes) noexcept {
+  PeWritePlan out{};
+  if (capacity < kControlPacketHeaderBytes + kControlMaxPayloadBytes || (capacity % 8u) != 0u ||
+      payloadBytes > kControlMaxPayloadBytes || (payloadBytes % 8u) != 0u ||
+      readOffset > writeOffset || (writeOffset - readOffset) > capacity) {
+    return out;
+  }
+  const uint32_t totalBytes = kControlPacketHeaderBytes + payloadBytes;
+  const uint32_t ringPos = static_cast<uint32_t>(writeOffset % capacity);
+  const uint32_t contig = capacity - ringPos;
+  const uint64_t freeBytes = static_cast<uint64_t>(capacity) - (writeOffset - readOffset);
+
+  if (contig < totalBytes) {
+    if (freeBytes < static_cast<uint64_t>(contig) + totalBytes) {
+      return out;
+    }
+    out.ok = true;
+    out.pktRingPos = 0u;
+    out.nextWrite = writeOffset + contig + totalBytes;
+    if (contig < kControlPacketHeaderBytes) {
+      out.mode = PeWriteMode::WrapPad;
+    } else {
+      out.mode = PeWriteMode::WrapNop;
+      out.nopPayloadBytes = contig - kControlPacketHeaderBytes;
+    }
+    return out;
+  }
+
+  if (freeBytes < totalBytes) {
+    return out;
+  }
+  out.ok = true;
+  out.mode = PeWriteMode::Direct;
+  out.pktRingPos = ringPos;
+  out.nextWrite = writeOffset + totalBytes;
+  return out;
+}
+
+struct PcmAllocPlan {
+  bool ok = false;
+  uint32_t offset = 0u;
+  uint32_t nextCursor = 0u;
+  bool needsFlush = false;
+};
+
+inline PcmAllocPlan planPcmPoolAlloc(uint32_t poolBytes,
+                                     uint32_t cursor,
+                                     uint32_t byteSize,
+                                     uint32_t alignment) noexcept {
+  PcmAllocPlan out{};
+  if (byteSize == 0u || poolBytes < 2u || byteSize > (poolBytes / 2u)) {
+    return out;
+  }
+  const uint64_t effAlign = (alignment < 16u) ? 16ULL : static_cast<uint64_t>(alignment);
+  const uint64_t alignedOff =
+      ((static_cast<uint64_t>(cursor) + (effAlign - 1ULL)) / effAlign) * effAlign;
+  out.ok = true;
+  if (alignedOff + static_cast<uint64_t>(byteSize) > static_cast<uint64_t>(poolBytes)) {
+    out.offset = 0u;
+    out.nextCursor = byteSize;
+    out.needsFlush = true;
+  } else {
+    out.offset = static_cast<uint32_t>(alignedOff);
+    out.nextCursor = static_cast<uint32_t>(alignedOff + byteSize);
+    out.needsFlush = false;
+  }
+  return out;
+}
+
 }  // namespace dxca::protocol

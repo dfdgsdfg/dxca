@@ -12,6 +12,7 @@ formally proven Lean 4 specifications.
 open DxcaCore
 
 private def parseNat? (s : String) : Option Nat := s.toNat?
+private def parseInt? (s : String) : Option Int := s.toInt?
 private def boolTo01 (b : Bool) : String := if b then "1" else "0"
 
 private def dbToNat : ControlRing.DoorbellState → Nat
@@ -64,6 +65,10 @@ structure Session where
   asio : FrontendProtocols.AsioState
   midi : FrontendProtocols.MidiState
   xa2q : PoolAndQueue.QueueState
+  rtCmd : RtRings.CmdRingState
+  rtSpsc : RtRings.SpscState
+  rtVq : RtRings.VoiceQueueState
+  sapi : UpperStateMachines.SapiState
 
 private def initSession : Session :=
   { ctrl := ControlRing.init 2
@@ -75,7 +80,11 @@ private def initSession : Session :=
     wasapi := FrontendProtocols.wasapiInit 2 16
     asio := FrontendProtocols.asioInit 8
     midi := FrontendProtocols.midiInit 4 32
-    xa2q := PoolAndQueue.queueInit }
+    xa2q := PoolAndQueue.queueInit
+    rtCmd := RtRings.cmdRingInit 1024
+    rtSpsc := RtRings.spscInit 16384
+    rtVq := RtRings.vqInit 128
+    sapi := UpperStateMachines.sapiInit }
 
 private def fmtCtrl (tag : String) (s : ControlRing.State) : String :=
   s!"{tag} {s.writePos} {s.readPos} {dbToNat s.doorbell} {prodPcToNat s.prodPc} {consPcToNat s.consPc} {s.doorbellWakes} {s.packetsSent}"
@@ -634,6 +643,124 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
         let st' := PoolAndQueue.queueSyncWatermark sess.xa2q raw
         ({ sess with xa2q := st' }, some (fmtXa2q st' 0))
       | none => (sess, some "error bad_args")
+
+    -- Area 7: MixerRt SPSC Rings, VoiceQueue & RtTraceRing
+    | "rtcmd_init" =>
+      match toks[1]? >>= parseNat? with
+      | some cap =>
+        let st := RtRings.cmdRingInit cap
+        ({ sess with rtCmd := st }, some s!"ok {st.writeIdx} {st.readIdx} {RtRings.cmdRingUsed st}")
+      | none => (sess, some "error bad_args")
+    | "rtcmd_push" =>
+      match RtRings.cmdRingPush sess.rtCmd with
+      | some st' => ({ sess with rtCmd := st' }, some s!"ok {st'.writeIdx} {st'.readIdx} {RtRings.cmdRingUsed st'}")
+      | none => (sess, some s!"err {sess.rtCmd.writeIdx} {sess.rtCmd.readIdx} {RtRings.cmdRingUsed sess.rtCmd}")
+    | "rtcmd_pop" =>
+      match RtRings.cmdRingPop sess.rtCmd with
+      | some st' => ({ sess with rtCmd := st' }, some s!"ok {st'.writeIdx} {st'.readIdx} {RtRings.cmdRingUsed st'}")
+      | none => (sess, some s!"err {sess.rtCmd.writeIdx} {sess.rtCmd.readIdx} {RtRings.cmdRingUsed sess.rtCmd}")
+    | "spsc_init" =>
+      match toks[1]? >>= parseNat? with
+      | some cap =>
+        let st := RtRings.spscInit cap
+        ({ sess with rtSpsc := st }, some s!"ok {st.writeIdx} {st.readIdx} {st.dropped}")
+      | none => (sess, some "error bad_args")
+    | "spsc_push" =>
+      let (st', ok) := RtRings.spscTryPush sess.rtSpsc
+      ({ sess with rtSpsc := st' }, some s!"{if ok then "ok" else "err"} {st'.writeIdx} {st'.readIdx} {st'.dropped}")
+    | "spsc_pop" =>
+      let (st', ok) := RtRings.spscTryPop sess.rtSpsc
+      ({ sess with rtSpsc := st' }, some s!"{if ok then "ok" else "err"} {st'.writeIdx} {st'.readIdx} {st'.dropped}")
+    | "vq_init" =>
+      match toks[1]? >>= parseNat? with
+      | some cap =>
+        let st := RtRings.vqInit cap
+        ({ sess with rtVq := st }, some s!"ok {st.head} {st.count} {st.buffersProcessed} 0")
+      | none => (sess, some "error bad_args")
+    | "vq_enq" =>
+      match RtRings.vqEnqueue sess.rtVq with
+      | some (st', tail) => ({ sess with rtVq := st' }, some s!"ok {st'.head} {st'.count} {st'.buffersProcessed} {tail}")
+      | none => (sess, some s!"err {sess.rtVq.head} {sess.rtVq.count} {sess.rtVq.buffersProcessed} 0")
+    | "vq_consume" =>
+      match RtRings.vqConsumeHead sess.rtVq with
+      | some st' => ({ sess with rtVq := st' }, some s!"ok {st'.head} {st'.count} {st'.buffersProcessed} 0")
+      | none => (sess, some s!"err {sess.rtVq.head} {sess.rtVq.count} {sess.rtVq.buffersProcessed} 0")
+    | "vq_reset" =>
+      let st' := RtRings.vqResetStatic sess.rtVq
+      ({ sess with rtVq := st' }, some s!"ok {st'.head} {st'.count} {st'.buffersProcessed} 0")
+
+    -- Area 8: PE Control-Ring Writer Plan & SharedPcmPool Allocator
+    | "pe_write_plan" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some cap, some r, some w, some pb =>
+          match BridgeRoundTrip.planPeControlWrite cap r w pb with
+          | none => (sess, some "0 0 0 0 0")
+          | some p =>
+            let (mCode, nopPb) := match p.mode with
+              | .direct => (1, 0)
+              | .wrapPad => (2, 0)
+              | .wrapNop np => (3, np)
+            (sess, some s!"1 {mCode} {nopPb} {p.pktRingPos} {p.nextWrite}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "pcm_alloc_plan" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some poolSz, some cur, some sz, some align =>
+          match BridgeRoundTrip.planPcmPoolAlloc poolSz cur sz align with
+          | none => (sess, some "0 0 0 0")
+          | some p => (sess, some s!"1 {p.offset} {p.nextCursor} {boolTo01 p.needsFlush}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+
+    -- Area 9: Upper State Machines (DMusic loop, SAPI queue, AVRT priority)
+    | "dmus_loop_step" =>
+      if toks.size == 6 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!,
+              parseNat? toks[4]!, parseNat? toks[5]! with
+        | some dur, some rmax, some comp, some cur, some fin =>
+          let st' := UpperStateMachines.dmusStepLoop
+            { loopDur := dur, repeatsMax := rmax, completedRepeats := comp,
+              cursorUs := cur, finished := fin != 0 }
+          (sess, some s!"{st'.completedRepeats} {st'.cursorUs} {boolTo01 st'.finished}")
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "sapi_init" =>
+      let st := UpperStateMachines.sapiInit
+      ({ sess with sapi := st }, some s!"{st.pending} {st.nextStreamNumber} {st.currentStream} {st.generation} {boolTo01 st.speaking} {boolTo01 (UpperStateMachines.sapiIsRunning st)}")
+    | "sapi_enq" =>
+      match toks[1]? >>= parseNat? with
+      | some purge =>
+        let (st', num) := UpperStateMachines.sapiEnqueue sess.sapi (purge != 0)
+        ({ sess with sapi := st' }, some s!"{st'.pending} {num} {st'.currentStream} {st'.generation} {boolTo01 st'.speaking} {boolTo01 (UpperStateMachines.sapiIsRunning st')}")
+      | none => (sess, some "error bad_args")
+    | "sapi_pop" =>
+      match toks[1]? >>= parseNat? with
+      | some snum =>
+        match UpperStateMachines.sapiPopNext sess.sapi snum with
+        | some st' => ({ sess with sapi := st' }, some s!"1 {st'.pending} {st'.currentStream} {st'.generation} {boolTo01 st'.speaking} {boolTo01 (UpperStateMachines.sapiIsRunning st')}")
+        | none => (sess, some s!"0 {sess.sapi.pending} {sess.sapi.currentStream} {sess.sapi.generation} {boolTo01 sess.sapi.speaking} {boolTo01 (UpperStateMachines.sapiIsRunning sess.sapi)}")
+      | none => (sess, some "error bad_args")
+    | "sapi_finish" =>
+      match toks[1]? >>= parseNat? with
+      | some snum =>
+        let st' := UpperStateMachines.sapiFinishCurrent sess.sapi snum
+        ({ sess with sapi := st' }, some s!"{st'.pending} {st'.currentStream} {st'.generation} {boolTo01 st'.speaking} {boolTo01 (UpperStateMachines.sapiIsRunning st')}")
+      | none => (sess, some "error bad_args")
+    | "sapi_purge" =>
+      let st' := UpperStateMachines.sapiPurgeAll sess.sapi
+      ({ sess with sapi := st' }, some s!"{st'.pending} {st'.currentStream} {st'.generation} {boolTo01 st'.speaking} {boolTo01 (UpperStateMachines.sapiIsRunning st')}")
+    | "avrt_prio" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseInt? toks[2]!, parseNat? toks[3]!, parseInt? toks[4]! with
+        | some qos, some winP, some isRt, some avrtP =>
+          match UpperStateMachines.resolveAvrtPriority
+              { qosClass := qos, winPriority := winP, isAudioRealtime := isRt != 0 } avrtP with
+          | none => (sess, some "0 0 0")
+          | some out => (sess, some s!"1 {out.qosClass} {out.winPriority}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

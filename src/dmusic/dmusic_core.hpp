@@ -426,7 +426,15 @@ class DmusTimelinePlayer {
       const uint64_t loopDur =
           (seg_->durationUs > 0ull)
               ? seg_->durationUs
-              : (seg_->midiEvents.empty() ? 0ull : seg_->midiEvents.back().timeUs + 1ull);
+              : (seg_->midiEvents.empty()
+                     ? 0ull
+                     : (seg_->midiEvents.back().timeUs < UINT64_MAX
+                            ? seg_->midiEvents.back().timeUs + 1ull
+                            : 0ull));
+      if (loopDur == 0ull) {
+        finished_ = true;
+        return;
+      }
       if (cursorUs_ < loopDur) {
         return;
       }

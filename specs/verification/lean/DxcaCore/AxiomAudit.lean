@@ -124,3 +124,39 @@ import DxcaCore
 #print axioms DxcaCore.PoolAndQueue.queueAdvance_idempotent
 #print axioms DxcaCore.PoolAndQueue.queueFlush_inv
 #print axioms DxcaCore.PoolAndQueue.queueSyncWatermark_inv
+
+-- Area 7: MixerRt Internal SPSC Rings, Per-Voice Circular Queue & RtTraceRing
+#print axioms DxcaCore.RtRings.cmdRingInit_inv
+#print axioms DxcaCore.RtRings.cmdRingUsed_lt_cap
+#print axioms DxcaCore.RtRings.cmdRingPush_inv
+#print axioms DxcaCore.RtRings.cmdRingPop_inv
+#print axioms DxcaCore.RtRings.cmdRingPush_pop_roundtrip
+#print axioms DxcaCore.RtRings.spscInit_inv
+#print axioms DxcaCore.RtRings.spscTryPush_inv
+#print axioms DxcaCore.RtRings.spscTryPop_inv
+#print axioms DxcaCore.RtRings.spscTryPush_slot_in_bounds
+#print axioms DxcaCore.RtRings.vqInit_inv
+#print axioms DxcaCore.RtRings.vqEnqueue_inv
+#print axioms DxcaCore.RtRings.vqConsumeHead_inv
+#print axioms DxcaCore.RtRings.vqResetStatic_inv
+
+-- Area 8: PE Control-Ring Writer <-> Unix drainStep Round-Trip & SharedPcmPool Allocator
+#print axioms DxcaCore.BridgeRoundTrip.peWrite_preserves_ring_bound
+#print axioms DxcaCore.BridgeRoundTrip.peWrite_drainStep_direct_roundtrip
+#print axioms DxcaCore.BridgeRoundTrip.peWrite_drainStep_wrapPad_roundtrip
+#print axioms DxcaCore.BridgeRoundTrip.peWrite_drainStep_wrapNop_roundtrip
+#print axioms DxcaCore.BridgeRoundTrip.pcmAlloc_in_bounds
+#print axioms DxcaCore.BridgeRoundTrip.pcmAlloc_wrap_flushes
+
+-- Area 9: Upper Discrete State Machines (DMusic Timeline, XACT Stealing, SAPI, AVRT, Config)
+#print axioms DxcaCore.UpperStateMachines.dmusStepLoop_terminates_or_decreases
+#print axioms DxcaCore.UpperStateMachines.dmusStepLoop_finite_repeat_bounded
+#print axioms DxcaCore.UpperStateMachines.findMinKey_le_all
+#print axioms DxcaCore.UpperStateMachines.acquireCategoryCount_bounded
+#print axioms DxcaCore.UpperStateMachines.sapiEnqueue_stream_monotone
+#print axioms DxcaCore.UpperStateMachines.sapiPurgeAll_idles_and_bumps_gen
+#print axioms DxcaCore.UpperStateMachines.avrt_reject_oob
+#print axioms DxcaCore.UpperStateMachines.avrt_nonAudio_never_realtime
+#print axioms DxcaCore.UpperStateMachines.config_env_always_wins
+#print axioms DxcaCore.UpperStateMachines.config_app_beats_global
+#print axioms DxcaCore.UpperStateMachines.config_global_beats_default
