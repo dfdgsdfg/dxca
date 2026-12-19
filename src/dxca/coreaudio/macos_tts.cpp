@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "dxca/coreaudio/macos_tts.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -35,7 +36,6 @@ constexpr uint32_t kDttsMagic = 0x53545444u;  // "DTTS" little-endian
 constexpr uint16_t kDttsVersion = 1u;
 constexpr uint16_t kDttsOpEnumVoices = 1u;
 constexpr uint16_t kDttsOpSynthesize = 2u;
-constexpr uint32_t kMaxIpcPayloadBytes = 32u * 1024u * 1024u;
 constexpr int kIpcTimeoutMs = 5000;
 
 void writeLe16(uint8_t* p, uint16_t v) {
@@ -200,11 +200,10 @@ bool dttsExchange(const std::string& socketPath,
   const uint32_t magic = readLe32(hdr + 0u);
   const uint16_t ver = readLe16(hdr + 4u);
   const uint16_t channels = readLe16(hdr + 6u);
-  const int32_t status = static_cast<int32_t>(readLe32(hdr + 8u));
+  const uint32_t statusU32 = readLe32(hdr + 8u);
   const uint32_t sampleRate = readLe32(hdr + 12u);
   const uint32_t payloadBytes = readLe32(hdr + 16u);
-  if (magic != kDttsMagic || ver != kDttsVersion || status != 0 ||
-      payloadBytes > kMaxIpcPayloadBytes) {
+  if (!dxca::protocol::validateDttsResponseHeader(magic, ver, statusU32, payloadBytes)) {
     close(fd);
     return false;
   }

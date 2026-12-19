@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Verify the pure Lean 4 DxcaCore proof package (R-VERIF-3.1..3.3):
+#  1. Exits 77 (Meson SKIP) when `lake` is not installed on the host.
+#  2. Rejects any literal `sorry`, `admit`, or custom `axiom` in proof modules.
+#  3. Builds all five DxcaCore proof modules with `-DwarningAsError=true`.
+#  4. Builds the executable differential oracle `dxca-core-lean-oracle`.
+#  5. Audits `#print axioms` output for zero `sorryAx` and core-only axioms
+#     (`propext`, `Classical.choice`, `Quot.sound`).
+#  6. Smoke-tests the executable oracle protocol.
+
+set -euo pipefail
+
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+lean_dir="$repo_root/specs/verification/lean"
+
+if ! command -v lake >/dev/null 2>&1; then
+  if [[ -x "${HOME:-}/.elan/bin/lake" ]]; then
+    export PATH="${HOME}/.elan/bin:${PATH}"
+  else
+    echo "verify_lean_core: lake/lean4 toolchain not installed; skipping (exit 77)" >&2
+    exit 77
+  fi
+fi
+
+required_files=(
+  "lean-toolchain"
+  "lakefile.lean"
+  "DxcaCore.lean"
+  "DxcaCore/ControlRing.lean"
+  "DxcaCore/CircularCursor.lean"
+  "DxcaCore/EpochLifetime.lean"
+  "DxcaCore/WireValidate.lean"
+  "DxcaCore/VoiceAndSwitch.lean"
+  "DxcaCore/AxiomAudit.lean"
+  "DxcaCore/OracleMain.lean"
+)
+for rel in "${required_files[@]}"; do
+  if [[ ! -f "$lean_dir/$rel" ]]; then
+    echo "verify_lean_core: missing required Lean file: $lean_dir/$rel" >&2
+    exit 1
+  fi
+done
+
+for mod in ControlRing CircularCursor EpochLifetime WireValidate VoiceAndSwitch; do
+  mod_path="$lean_dir/DxcaCore/${mod}.lean"
+  if grep -En '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' "$mod_path" >/dev/null 2>&1; then
+    echo "verify_lean_core: forbidden sorry/admit token in $mod_path" >&2
+    exit 1
+  fi
+  if grep -En '^[[:space:]]*axiom[[:space:]]+' "$mod_path" >/dev/null 2>&1; then
+    echo "verify_lean_core: forbidden custom axiom declaration in $mod_path" >&2
+    exit 1
+  fi
+done
+
+pushd "$lean_dir" >/dev/null
+lake build
+lake build dxca-core-lean-oracle
+audit_output="$(lake env lean DxcaCore/AxiomAudit.lean 2>&1)"
+popd >/dev/null
+
+"$repo_root/scripts/run_python.sh" - "$audit_output" <<'PY'
+import re
+import sys
+
+text = sys.argv[1]
+allowed = {"propext", "Classical.choice", "Quot.sound"}
+
+collapsed = re.sub(r",\n\s+", ", ", text)
+lines = [ln.strip() for ln in collapsed.splitlines() if ln.strip()]
+
+theorem_count = 0
+for ln in lines:
+    if "does not depend on any axioms" in ln:
+        theorem_count += 1
+        continue
+    m = re.match(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", ln)
+    if not m:
+        print(f"verify_lean_core: unexpected AxiomAudit line: {ln}", file=sys.stderr)
+        sys.exit(1)
+    thm = m.group(1)
+    axioms = [a.strip() for a in m.group(2).split(",") if a.strip()]
+    bad = [a for a in axioms if a not in allowed]
+    if bad:
+        print(f"verify_lean_core: theorem {thm} depends on forbidden axioms: {bad}", file=sys.stderr)
+        sys.exit(1)
+    theorem_count += 1
+
+if theorem_count < 60:
+    print(f"verify_lean_core: expected >= 60 audited theorems, found {theorem_count}", file=sys.stderr)
+    sys.exit(1)
+
+print(f"verify_lean_core: {theorem_count} theorems audited (core-only axioms, zero sorryAx)")
+PY
+
+oracle_bin="$lean_dir/.lake/build/bin/dxca-core-lean-oracle"
+if [[ ! -x "$oracle_bin" ]]; then
+  echo "verify_lean_core: oracle binary missing at $oracle_bin" >&2
+  exit 1
+fi
+
+smoke_out="$(printf 'ping\nctrl_init 4\nctrl_prod_write\nds_lock 100 80 40 0\ndag_edge 0 1 1 1\nquit\n' | "$oracle_bin")"
+expected_smoke="$(printf 'pong\nok 0 0 0 0 0 0 0\nok 1 0 0 1 0 0 1\n1 80 20 0 20\n1')"
+if [[ "$smoke_out" != "$expected_smoke" ]]; then
+  echo "verify_lean_core: oracle smoke mismatch" >&2
+  echo "expected:" >&2
+  printf '%s\n' "$expected_smoke" >&2
+  echo "actual:" >&2
+  printf '%s\n' "$smoke_out" >&2
+  exit 1
+fi
+
+echo "verify_lean_core: PASS (5 DxcaCore modules + oracle smoke)"

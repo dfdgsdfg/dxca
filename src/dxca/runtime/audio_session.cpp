@@ -1,6 +1,7 @@
 #include "dxca/runtime/audio_session.hpp"
 
 #include "dxca/coreaudio/auhal_ioproc_rt.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -459,51 +460,38 @@ void AudioSession::drainControlRing() {
     const uint32_t ringPos = static_cast<uint32_t>(r & mask);
     const uint32_t contigToEnd = ringDataCap_ - ringPos;
 
-    if (contigToEnd < sizeof(DxcaControlPacketHeader)) {
-      if (avail < contigToEnd) {
-        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
-        r = w;
-        __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
-        break;
-      }
-      r += contigToEnd;
+    DxcaControlPacketHeader pkt{};
+    uint32_t pktPayload = 0u;
+    if (contigToEnd >= sizeof(DxcaControlPacketHeader) &&
+        avail >= sizeof(DxcaControlPacketHeader)) {
+      std::memcpy(&pkt, &ringData_[ringPos], sizeof(pkt));
+      pktPayload = pkt.payloadBytes;
+    }
+
+    const auto step = protocol::stepControlRingDrain(ringDataCap_, r, w, pktPayload);
+    if (step.action == protocol::ControlRingDrainAction::Idle) {
+      break;
+    }
+    if (step.action == protocol::ControlRingDrainAction::SkipWrapPad) {
+      r = step.nextRead;
       __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
       continue;
     }
-
-    if (avail < sizeof(DxcaControlPacketHeader)) {
-      __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
-      r = w;
-      __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
-      break;
-    }
-
-    DxcaControlPacketHeader pkt{};
-    std::memcpy(&pkt, &ringData_[ringPos], sizeof(pkt));
-
-    constexpr uint32_t kMaxPayloadBytes = 256u;
-    const uint64_t totalBytes = sizeof(pkt) + static_cast<uint64_t>(pkt.payloadBytes);
-    if (pkt.payloadBytes > kMaxPayloadBytes || (pkt.payloadBytes % 8u) != 0u ||
-        totalBytes > avail || totalBytes > contigToEnd) {
-      __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
-      r = (pkt.payloadBytes == 0u && totalBytes <= contigToEnd && totalBytes <= avail)
-              ? (r + sizeof(pkt))
-              : (r + contigToEnd);
-      if (r > w) {
-        r = w;
-      }
+    if (step.action == protocol::ControlRingDrainAction::DropAndSkip) {
+      __atomic_fetch_add(&ringHdr_->droppedPackets, step.dropped, __ATOMIC_RELAXED);
+      r = step.nextRead;
       __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
       continue;
     }
 
     alignas(8) uint8_t payloadBuf[256] = {};
-    if (pkt.payloadBytes > 0u) {
-      std::memcpy(payloadBuf, &ringData_[ringPos + sizeof(pkt)], pkt.payloadBytes);
+    if (step.payloadBytes > 0u) {
+      std::memcpy(payloadBuf, &ringData_[step.ringPos + sizeof(pkt)], step.payloadBytes);
     }
 
     handleControlPacket(pkt, payloadBuf);
 
-    r += totalBytes;
+    r = step.nextRead;
     __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
   }
 }

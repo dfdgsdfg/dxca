@@ -435,6 +435,43 @@ evidence = [
 next = ["Maintain TLA+ model parity as new transport features are introduced."]
 
 [[harness]]
+id = "formal-lean"
+name = "Unbounded Lean 4 DxcaCore proofs, axiom audit, and executable oracle"
+path = "specs/verification/lean"
+kind = "formal-verification"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-VERIF-3.1", "R-VERIF-3.2"]
+meson_targets = [
+  "dxca-verify-lean-core",
+]
+evidence = [
+  "specs/verification/lean/DxcaCore/ControlRing.lean",
+  "specs/verification/lean/DxcaCore/CircularCursor.lean",
+  "specs/verification/lean/DxcaCore/EpochLifetime.lean",
+  "specs/verification/lean/DxcaCore/WireValidate.lean",
+  "specs/verification/lean/DxcaCore/VoiceAndSwitch.lean",
+  "specs/verification/lean/DxcaCore/AxiomAudit.lean",
+  "specs/verification/lean/DxcaCore/OracleMain.lean",
+  "scripts/check/verify_lean_core.sh",
+]
+next = ["Extend DxcaCore/WireValidate.lean when DXHR v2 runtime loader lands."]
+
+[[harness]]
+id = "native-verification"
+name = "Native C++ differential verification against Lean 4 DxcaCore oracle"
+path = "tests/native/verification"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-VERIF-3.3"]
+meson_targets = ["dxca-core-lean-differential-spec"]
+evidence = ["tests/native/verification/core_lean_differential_spec.cpp"]
+next = ["Expand differential coverage as new binary parsers or ring policies are added."]
+
+[[harness]]
 id = "native-frontends-pbt"
 name = "Production C++ requireAll PBT across WASAPI, XAudio2, ASIO, AVRT, CoreMIDI In, and protocols"
 path = "tests/native/frontends"

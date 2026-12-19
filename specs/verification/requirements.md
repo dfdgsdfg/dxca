@@ -26,3 +26,15 @@ Defines formal concurrency models and real-time safety enforcement for `dxca`.
 **R-VERIF-2.1** Automated symbol/binary audits MUST verify that the compiled `AUHAL` render callback entry point and its transitive DSP callees do not reference heap allocators (`malloc`, `calloc`, `realloc`, `free`, `operator new`), blocking locks (`pthread_mutex_lock`, `os_unfair_lock_lock`), or Objective-C dispatch (`objc_msgSend`).
 
 **R-VERIF-2.2** Debug builds (`dxca_rt_alloc_guard`) MUST trap or fail tests immediately if any heap allocation occurs while executing inside the RT render scope.
+
+## 3. Unbounded Lean 4 Core Proofs and Differential Oracle
+
+**R-VERIF-3.1** `specs/verification/lean/` (`DxcaCore`, Lean 4.37.1, `-DwarningAsError=true`) MUST prove unbounded safety invariants with zero `sorry`, zero `admit`, and core-only axioms (`propext`, `Classical.choice`, `Quot.sound`) for:
+
+- Unbounded ring, circular-cursor, and epoch protocols (`ControlRing` doorbell + byte-ring `drainStep` bounds/progress, DirectSound 2-segment `computeCircularLockSlices` + `circularOffsetCrossed` + `CircularCursor`, `EpochLifetime`, and `SharedCaptureRing`).
+- Cross-boundary binary header/framing validators (`WireValidate`: `DXHR` v1/v2, `DTTS` v1, `DHTR` v1, and XACT `WBND` segment/entry/name slices).
+- Discrete graph and state-transition invariants (`VoiceAndSwitch`: `XAudio2Graph`, general N-node processing-stage DAG acyclicity & guarded teardown, and `AudioHotSwitch`).
+
+**R-VERIF-3.2** `scripts/check/verify_lean_core.sh` (`dxca-verify-lean-core`) MUST build all `DxcaCore` proof modules and `dxca-core-lean-oracle`, audit `DxcaCore/AxiomAudit.lean` for core-only axioms (>= 60 theorems), and exit `77` (Meson SKIP) when `lake` is unavailable.
+
+**R-VERIF-3.3** Production C++ validators (`src/dxca/protocol/wire_validate.hpp`), protocol state machines (`src/dxca/protocol/`), and DirectSound circular-buffer math (`src/dsound/dsound_math.hpp`) MUST be differentially cross-checked against `dxca-core-lean-oracle` via `dxca-core-lean-differential-spec`.

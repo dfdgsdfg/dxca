@@ -103,6 +103,34 @@ test(
   suite: ['bridge', 'cpu'],
 )
 
+core_lean_diff_exe = executable(
+  'dxca-core-lean-differential-spec',
+  files('verification/core_lean_differential_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_protocol_rt_lib],
+)
+
+test(
+  'dxca-core-lean-differential-spec',
+  core_lean_diff_exe,
+  args: [
+    join_paths(
+      meson.project_source_root(),
+      'specs',
+      'verification',
+      'lean',
+      '.lake',
+      'build',
+      'bin',
+      'dxca-core-lean-oracle',
+    ),
+  ],
+  suite: ['lean', 'verification', 'cpu'],
+)
+
 trace_sink_exe = executable(
   'dxca-trace-sink-spec',
   files('observability/trace_sink_spec.cpp'),

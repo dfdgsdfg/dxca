@@ -360,6 +360,15 @@ if host_machine.system() == 'darwin'
       ],
       suite: ['tla', 'verification'],
     )
+    test(
+      'dxca-verify-lean-core',
+      find_program('bash'),
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'verify_lean_core.sh'),
+      ],
+      suite: ['lean', 'verification'],
+      timeout: 120,
+    )
     subdir('tests/native')
     test(
       'dxca-test-hunt-temporal',

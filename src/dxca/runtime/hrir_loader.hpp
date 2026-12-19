@@ -2,6 +2,7 @@
 #pragma once
 
 #include "dxca/dsp/hrtf_hrir.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -39,18 +40,18 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
            (static_cast<uint32_t>(raw[off + 2u]) << 16u) |
            (static_cast<uint32_t>(raw[off + 3u]) << 24u);
   };
+  const uint32_t magic = readU32(0u);
   const uint32_t sr = readU32(4u);
   const uint32_t azBins = readU32(8u);
   const uint32_t elBins = readU32(12u);
   const uint32_t taps = readU32(16u);
-  if (azBins != dsp::kHrirAzBins || elBins != dsp::kHrirElBins || taps != dsp::kHrirTaps) {
+  static_assert(protocol::kDxhrV1AzBins == dsp::kHrirAzBins &&
+                protocol::kDxhrV1ElBins == dsp::kHrirElBins &&
+                protocol::kDxhrV1Taps == dsp::kHrirTaps);
+  if (!protocol::validateDxhrV1Header(magic, got, azBins, elBins, taps)) {
     return nullptr;
   }
   const size_t entryCount = static_cast<size_t>(azBins) * elBins;
-  const size_t needBytes = 20u + entryCount * (2u + 2u * taps * sizeof(float));
-  if (got < needBytes) {
-    return nullptr;
-  }
 
   auto table = std::make_unique<dsp::HrirTable>();
   table->sampleRate = (sr >= 8000u && sr <= 192000u) ? sr : targetSampleRate;

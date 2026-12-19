@@ -15,7 +15,7 @@ Choose the earliest deterministic verification layer that can observe a change, 
 
 ## Evidence Order
 
-1. **Bounded TLA+ safety & progress (`specs/verification/tla/`):** Required whenever changing `SharedControlRing`, `SharedCursorTable`, `SharedCaptureRing`, epoch reclamation, wakeups, or buffer-queue state machines. Every positive safety/progress config MUST have a paired negative control (`*.counterexample.cfg`).
+1. **Bounded TLA+ safety & progress (`specs/verification/tla/`) and unbounded Lean 4 core proofs (`specs/verification/lean/`):** Required whenever changing `SharedControlRing`, `SharedCursorTable`, `SharedCaptureRing`, epoch reclamation, wakeups, circular `Lock`/`Unlock` math, untrusted binary boundary validators (`wire_validate.hpp`), XAudio2 send-graph rules, or hot-switch barriers. Every positive TLA+ config MUST have a paired negative control (`*.counterexample.cfg`), and Lean changes MUST pass `dxca-verify-lean-core` (zero `sorryAx`, core-only axioms) and `dxca-core-lean-differential-spec`.
 2. **Production transition-table & counterexample binding (`scripts/check/verify_tla_prop_binding.py`, `gen_tla_transition_table.py`):** Compare TLC counterexample schedules directly against C++ safe vs mutant protocol models (`src/dxca/protocol/`).
 3. **Native unit, offline PCM oracle & property tests (`tests/native/`):**
    - DSP changes use `tests/native/support/pcm_oracle.hpp` (`renderBlock()`, RMS/SNR/Goertzel frequency/discontinuity checks).

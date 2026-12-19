@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/protocol/wire_validate.hpp"
 #include "xaudio2/xaudio2_math.hpp"
 
 #include <algorithm>
@@ -260,16 +261,19 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
   const uint32_t elemMetaSize = readU32Le(data, bankDataOff + 72u);
   const uint32_t elemNameSize = readU32Le(data, bankDataOff + 76u);
   const uint32_t compactFmt = (bankDataLen >= 88u) ? readU32Le(data, bankDataOff + 84u) : 0u;
+  const uint32_t wbndMagic = readU32Le(data, 0u);
+  if (!dxca::protocol::validateWaveBankHeader(wbndMagic, out.version, data.size(), bankDataOff,
+                                              bankDataLen, entryMetaOff, entryMetaLen, waveDataOff,
+                                              waveDataLen, entryCount, elemMetaSize,
+                                              out.compactFormat)) {
+    return false;
+  }
 
   out.waveDataBaseOffset = waveDataOff;
   out.waveDataLength = waveDataLen;
   out.entries.reserve(entryCount);
 
   if (out.compactFormat) {
-    if (static_cast<uint64_t>(entryMetaOff) + static_cast<uint64_t>(entryCount) * 4u > data.size() ||
-        entryMetaLen < entryCount * 4u) {
-      return false;
-    }
     const WaveFormatInfo fmt = decodePackedWaveFormat(compactFmt);
     for (uint32_t i = 0u; i < entryCount; ++i) {
       const uint32_t packedEntry = readU32Le(data, entryMetaOff + i * 4u);
@@ -283,11 +287,11 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
       entry.format = fmt;
       entry.playOffset = relOffset;
       entry.playLength = (nextRelOffset > relOffset) ? (nextRelOffset - relOffset) : 0u;
-      if (elemNameSize > 0u &&
-          static_cast<uint64_t>(entryNamesOff) + static_cast<uint64_t>(i + 1u) * elemNameSize <=
-              data.size() &&
-          (i + 1u) * elemNameSize <= entryNamesLen) {
-        entry.name = readFixedAscii(data, entryNamesOff + i * elemNameSize, elemNameSize);
+      if (dxca::protocol::validateWaveEntryNameSlice(data.size(), entryNamesOff, entryNamesLen,
+                                                     elemNameSize, i)) {
+        entry.name = readFixedAscii(
+            data, static_cast<size_t>(entryNamesOff) + static_cast<size_t>(i) * elemNameSize,
+            elemNameSize);
       }
       out.entries.push_back(std::move(entry));
     }
@@ -295,10 +299,6 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
   }
 
   const uint32_t stride = (elemMetaSize >= 24u) ? elemMetaSize : 24u;
-  if (static_cast<uint64_t>(entryMetaOff) + static_cast<uint64_t>(entryCount) * stride > data.size() ||
-      entryMetaLen < static_cast<uint64_t>(entryCount) * stride) {
-    return false;
-  }
 
   for (uint32_t i = 0u; i < entryCount; ++i) {
     const size_t eOff = entryMetaOff + static_cast<size_t>(i) * stride;
@@ -315,11 +315,11 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
     entry.playLength = playLen;
     entry.loopStart = loopOff;
     entry.loopLength = loopLen;
-    if (elemNameSize > 0u &&
-        static_cast<uint64_t>(entryNamesOff) + static_cast<uint64_t>(i + 1u) * elemNameSize <=
-            data.size() &&
-        (i + 1u) * elemNameSize <= entryNamesLen) {
-      entry.name = readFixedAscii(data, entryNamesOff + i * elemNameSize, elemNameSize);
+    if (dxca::protocol::validateWaveEntryNameSlice(data.size(), entryNamesOff, entryNamesLen,
+                                                   elemNameSize, i)) {
+      entry.name = readFixedAscii(
+          data, static_cast<size_t>(entryNamesOff) + static_cast<size_t>(i) * elemNameSize,
+          elemNameSize);
     }
     out.entries.push_back(std::move(entry));
   }
@@ -335,10 +335,11 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
     return false;
   }
   const WaveEntry& e = bank.entries[entryIdx];
-  const uint64_t absOff = static_cast<uint64_t>(bank.waveDataBaseOffset) + e.playOffset;
-  if (absOff + e.playLength > bankBytes.size() || e.playLength == 0u) {
+  if (!dxca::protocol::validateWaveEntrySlice(bankBytes.size(), bank.waveDataBaseOffset,
+                                              e.playOffset, e.playLength)) {
     return false;
   }
+  const uint64_t absOff = static_cast<uint64_t>(bank.waveDataBaseOffset) + e.playOffset;
   const auto payload = bankBytes.subspan(static_cast<size_t>(absOff), e.playLength);
 
   if (e.format.codec == CodecTag::Pcm) {

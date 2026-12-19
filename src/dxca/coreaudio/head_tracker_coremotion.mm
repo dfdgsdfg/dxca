@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #include "dxca/coreaudio/head_tracker.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <poll.h>
@@ -177,21 +178,24 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
         }
         uint8_t buf[64]{};
         const ssize_t n = ::recvfrom(fd, buf, sizeof(buf), 0, nullptr, nullptr);
-        if (n < 24 || std::memcmp(buf, "DHTR", 4u) != 0) {
+        if (n < 24) {
           continue;
         }
+        const uint32_t magic = static_cast<uint32_t>(buf[0]) |
+                               (static_cast<uint32_t>(buf[1]) << 8u) |
+                               (static_cast<uint32_t>(buf[2]) << 16u) |
+                               (static_cast<uint32_t>(buf[3]) << 24u);
         const uint16_t ver =
             static_cast<uint16_t>(buf[4]) | (static_cast<uint16_t>(buf[5]) << 8u);
-        if (ver != 1u) {
-          continue;
-        }
         const uint16_t pktFlags =
             static_cast<uint16_t>(buf[6]) | (static_cast<uint16_t>(buf[7]) << 8u);
-        if (pktFlags == 1u) {
+        const auto action = dxca::protocol::validateDhtrDatagramHeader(
+            static_cast<uint64_t>(n), magic, ver, pktFlags);
+        if (action == dxca::protocol::DhtrAction::Recenter) {
           recenter();
           continue;
         }
-        if (pktFlags != 0u) {
+        if (action != dxca::protocol::DhtrAction::Orientation) {
           continue;
         }
         float q[4]{};
