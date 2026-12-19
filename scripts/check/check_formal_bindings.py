@@ -4,8 +4,8 @@
 Verifies:
 1. All required model-bound headers carry valid `@formal-binding:` annotations.
 2. Every referenced `F-<DOMAIN>-<N>.<M>` ID exists in `specs/*/requirements.md`.
-3. Every referenced `DxcaCore.<Module>` exists in `specs/verification/lean/DxcaCore/`.
-4. Every referenced `<Model>.tla` exists in `specs/verification/tla/`.
+3. Every referenced `DxcaCore.<Module>` exists in `formal/lean/DxcaCore/`.
+4. Every referenced `<Model>.tla` exists in `formal/tla/`.
 5. Every `F-<DOMAIN>-<N>.<M>` declared in `specs/*/requirements.md` is bound by at least one header.
 """
 
@@ -17,8 +17,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SPECS_DIR = REPO_ROOT / "specs"
-LEAN_DIR = SPECS_DIR / "verification" / "lean" / "DxcaCore"
-TLA_DIR = SPECS_DIR / "verification" / "tla"
+LEAN_DIR = REPO_ROOT / "formal" / "lean" / "DxcaCore"
+TLA_DIR = REPO_ROOT / "formal" / "tla"
 
 REQUIRED_BOUND_FILES = [
     "include/dxca/id_space.h",

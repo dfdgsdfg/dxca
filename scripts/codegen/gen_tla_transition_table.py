@@ -11,7 +11,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INC = REPO_ROOT / "src" / "dxca" / "protocol" / "control_ring_table.inc"
-DEFAULT_TLA = REPO_ROOT / "specs" / "verification" / "tla" / "ControlRingTransitionTable.tla"
+DEFAULT_TLA = REPO_ROOT / "formal" / "tla" / "ControlRingTransitionTable.tla"
 
 ROW_RE = re.compile(
     r'^DXCA_DOORBELL_TRANSITION\(\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\)$'

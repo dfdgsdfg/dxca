@@ -24,7 +24,7 @@ tests/ephyra/**/*.profraw
 tests/ephyra/**/*.profdata
 
 # Lean 4 Lake build cache.
-specs/verification/lean/.lake/
+formal/lean/.lake/
 
 # OS / IDE / Python / scratch artifacts.
 .DS_Store

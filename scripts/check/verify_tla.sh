@@ -2,7 +2,7 @@
 set -euo pipefail
 
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
-tla_dir="$repo_root/specs/verification/tla"
+tla_dir="$repo_root/formal/tla"
 tlc_workers="${DXCA_TLC_WORKERS:-auto}"
 
 inventory_only=0

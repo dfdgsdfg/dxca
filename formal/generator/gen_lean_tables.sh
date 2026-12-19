@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Generate or drift-check Lean 4 -> C++23 constexpr reflection headers (R-VERIF-5.3, R-VERIF-5.6).
 # Usage:
-#   bash scripts/codegen/gen_lean_tables.sh            # regenerate checked-in headers
-#   bash scripts/codegen/gen_lean_tables.sh --check    # byte-exact drift check (exit 77 if lake missing)
-#   bash scripts/codegen/gen_lean_tables.sh --check --strict  # fail (exit 1) if lake missing or drifted
+#   bash formal/generator/gen_lean_tables.sh            # regenerate checked-in headers
+#   bash formal/generator/gen_lean_tables.sh --check    # byte-exact drift check (exit 77 if lake missing)
+#   bash formal/generator/gen_lean_tables.sh --check --strict  # fail (exit 1) if lake missing or drifted
 
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-lean_dir="$repo_root/specs/verification/lean"
+lean_dir="$repo_root/formal/lean"
 out_dir="$repo_root/src/dxca/generated"
 
 check_only=0

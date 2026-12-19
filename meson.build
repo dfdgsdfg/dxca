@@ -375,7 +375,7 @@ if host_machine.system() == 'darwin'
       'dxca-lean-tables-check',
       find_program('bash'),
       args: [
-        join_paths(meson.project_source_root(), 'scripts', 'codegen', 'gen_lean_tables.sh'),
+        join_paths(meson.project_source_root(), 'formal', 'generator', 'gen_lean_tables.sh'),
         '--check',
       ],
       suite: ['lean', 'verification', 'audits'],

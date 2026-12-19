@@ -15,7 +15,7 @@ SCHEMA = "dxca.temporal.v1"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_RUNTIME_BIN = REPO_ROOT / "build" / "tests" / "native" / "dxca-runtime-hunt"
 DEFAULT_LEAN_ORACLE = (
-    REPO_ROOT / "specs" / "verification" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
+    REPO_ROOT / "formal" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
 )
 
 

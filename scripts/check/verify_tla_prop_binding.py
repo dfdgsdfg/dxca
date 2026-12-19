@@ -15,10 +15,10 @@ import urllib.request
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-TLA_DIR = REPO_ROOT / "specs" / "verification" / "tla"
+TLA_DIR = REPO_ROOT / "formal" / "tla"
 DEFAULT_LIB = REPO_ROOT / "build-ephyra" / "tests" / "ephyra" / "libdxca_ephyra_protocol.dylib"
 DEFAULT_LEAN_ORACLE = (
-    REPO_ROOT / "specs" / "verification" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
+    REPO_ROOT / "formal" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
 )
 
 ACTION_RE = re.compile(r"^State \d+:\s*<([A-Za-z0-9_]+)\b(?:\((\d+)\))?")

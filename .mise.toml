@@ -41,3 +41,31 @@ run = "git clang-format --diff -- include src tests"
 [tasks."verify:tla"]
 description = "Check TLA+ model inventory and run TLC safety, progress, and counterexample checks"
 run = "bash scripts/check/verify_tla.sh"
+
+[tasks."verify:lean"]
+description = "Build Lean 4 DxcaCore proofs, audit axioms, and verify reflection tables"
+run = "bash scripts/check/verify_lean_core.sh"
+
+[tasks."verify:tables"]
+description = "Check Lean 4 -> C++23 constexpr reflection headers for zero drift"
+run = "bash formal/generator/gen_lean_tables.sh --check"
+
+[tasks."verify:bindings"]
+description = "Audit @formal-binding directives and F-<DOMAIN>-* coverage"
+run = "scripts/run_python.sh scripts/check/check_formal_bindings.py"
+
+[tasks."verify:matrix"]
+description = "Print the formal obligation and proof matrix from formal/MANIFEST.toml"
+run = "scripts/run_python.sh scripts/verify/cli.py matrix"
+
+[tasks."verify:impact"]
+description = "Show formal domains impacted by current working-tree changes"
+run = "scripts/run_python.sh scripts/verify/cli.py impact"
+
+[tasks."verify:all"]
+description = "Run the full formal, tri-oracle, binding, differential, and hunting verification pipeline"
+run = "scripts/run_python.sh scripts/verify/cli.py all"
+
+[tasks."verify:strict"]
+description = "Run CI-strict formal, reflection, tri-oracle, binding, and hunting verification (no skips)"
+run = "scripts/run_python.sh scripts/verify/cli.py all --strict"

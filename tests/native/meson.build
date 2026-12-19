@@ -105,7 +105,7 @@ test(
 
 core_lean_diff_exe = executable(
   'dxca-core-lean-differential-spec',
-  files('verification/core_lean_differential_spec.cpp'),
+  files('../verification/property/core_lean_differential_spec.cpp'),
   include_directories: [
     dxca_inc,
     include_directories('../../src'),
@@ -119,8 +119,7 @@ test(
   args: [
     join_paths(
       meson.project_source_root(),
-      'specs',
-      'verification',
+      'formal',
       'lean',
       '.lake',
       'build',

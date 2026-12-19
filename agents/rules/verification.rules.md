@@ -22,7 +22,7 @@ counterexample replay, malformed/adversarial fuzzing, and cost/temporal hunting.
 | What you are building | Placement | Input class / oracle |
 |---|---|---|
 | Single-domain pure header / stateful PBT | `tests/native/<domain>/*_prop_spec.cpp` | Valid domain histories + independent serial reference + `ScenarioHits::requireAll` (zero Cargo, zero Lean binary) |
-| Valid-grammar Lean oracle ↔ live C++ differential check | `tests/native/verification/core_lean_differential_spec.cpp` | Valid boundary & seeded inputs checked against `dxca-core-lean-oracle` across all 15 `DxcaCore` modules |
+| Valid-grammar Lean oracle ↔ live C++ differential check | `tests/verification/property/core_lean_differential_spec.cpp` | Valid boundary & seeded inputs checked against `dxca-core-lean-oracle` across all 15 `DxcaCore` modules |
 | 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay | `scripts/check/verify_tla_prop_binding.py` | TLC counterexample schedules replayed against `libdxca_ephyra_protocol.dylib` (safe PASS vs mutant FAIL) + `dxca-core-lean-oracle` (safe PASS) |
 | Seeded Rust Ephyra PBT & paired C ABI campaign hunter | `tests/ephyra/` + `scripts/run_suites/hunt_ephyra.py` | Opt-in `-Ddxca_ephyra=true` valid & edge schedules pinning `require_hits!` + deterministic `--replay` |
 | Malformed / adversarial binary & wire fuzzing | `tests/native/verification/` & `tests/ephyra/` | Truncated, overflowing, or bad-magic inputs verifying pre-effect rejection & memory safety |

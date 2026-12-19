@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFEST_PATH = REPO_ROOT / "tests" / "ephyra" / "MANIFEST.toml"
-TLA_DIR = REPO_ROOT / "specs" / "verification" / "tla"
+TLA_DIR = REPO_ROOT / "formal" / "tla"
 
 
 def main() -> int:

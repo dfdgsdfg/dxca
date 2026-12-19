@@ -13,7 +13,7 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 HUNT_SCRIPT = REPO_ROOT / "scripts" / "run_suites" / "hunt_temporal.py"
 COP_PROFILE = REPO_ROOT / "agents" / "skills" / "workload-hunt" / "assets" / "cop-openal.json"
 DEFAULT_LEAN_ORACLE = (
-    REPO_ROOT / "specs" / "verification" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
+    REPO_ROOT / "formal" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
 )
 
 

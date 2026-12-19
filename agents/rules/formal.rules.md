@@ -45,15 +45,15 @@ Spec (WHAT) -> Prove (MODEL) -> Generate / Bind (CODE) -> Falsify (VERIFY) -> Gr
 1. **Spec (`specs/<domain>/`)**: Define serial/reference semantics, observable
    `R-*` contracts, machine-checked `F-<DOMAIN>-*` obligations, and explicit
    exclusions in the owning domain spec.
-2. **Prove (`specs/verification/{lean,tla}` / target `formal/`)**: Prove
+2. **Prove (`formal/{lean,tla}`)**: Prove
    unbounded parametric safety/bounds ([formal_proven.rules.md](formal_proven.rules.md))
    and bounded concurrency/liveness + negative controls
    ([formal_temporal.rules.md](formal_temporal.rules.md)).
-3. **Generate / Bind (`src/dxca/generated/`, `@formal-binding`)**: Emit finite
-   total tables from proved Lean models into checked-in C++23 `constexpr`
-   headers and share pure decision headers (`src/dxca/protocol/`) across PE,
-   Unix, and tests.
-4. **Falsify (`tests/native/verification/`, `tests/ephyra/`, `scripts/run_suites/hunt_*.py`)**:
+3. **Generate / Bind (`formal/generator/` -> `src/dxca/generated/`, `@formal-binding`)**:
+   Emit finite total tables from proved Lean models into checked-in C++23
+   `constexpr` headers and share pure decision headers (`src/dxca/protocol/`)
+   across PE, Unix, and tests.
+4. **Falsify (`tests/verification/property/`, `tests/ephyra/`, `scripts/run_suites/hunt_*.py`)**:
    Run executable Lean↔C++ differential oracles, 9/9 `TLA+ <-> C++ <-> Lean 4`
    tri-oracle counterexample replay, domain PBT (`requireAll`), Ephyra fuzzing,
    and Lean-checked temporal/cost hunts ([verification.rules.md](verification.rules.md)).
@@ -71,10 +71,11 @@ reverse-include across layers):
 | Pillar | Owns | Must NOT own |
 |---|---|---|
 | `specs/` | Pure Markdown normative specs, `R-*` & `F-<DOMAIN>-*` obligations, gap trackers, and ADRs | Test-input fuzz generators or runtime libraries |
-| `specs/verification/{lean,tla}` *(target `formal/`)* | `DxcaCore` Lean 4 proof modules, executable `dxca-core-lean-oracle`, Lean reflection generator, TLA+ models/configs (`9 safety + 3 progress + 11 counterexamples`) | Runtime DLL/SO linkage, test-input fuzz generators |
-| `src/dxca/generated/` *(target)* | Checked-in Lean-generated C++23 `constexpr` headers (`id_space`, 25-format PCM layout, MIDI status length) safe for both PE and Unix | Hand-edits, CoreAudio/ObjC/Windows headers, or Lean FFI |
+| `formal/` | `MANIFEST.toml` (SSOT), `prove.py`, `lean/DxcaCore/`, `tla/` (`9 safety + 3 progress + 11 counterexamples`), `generator/gen_lean_tables.sh` | Runtime DLL/SO linkage, test-input fuzz generators |
+| `src/dxca/generated/` | Checked-in Lean-generated C++23 `constexpr` headers (`id_space`, 25-format PCM layout, MIDI status length) safe for both PE and Unix | Hand-edits, CoreAudio/ObjC/Windows headers, or Lean FFI |
 | `tests/native/<domain>/` | Domain-scoped unit tests, offline PCM oracles (`renderBlock()`), and domain PBT (`*_prop_spec.cpp`) | Production code generators (`src/` must never depend on `tests/`) |
-| `tests/native/verification/` + `tests/ephyra/` + `scripts/run_suites/hunt_*.py` | Cross-cutting valid-grammar Lean↔C++ differential specs, 9/9 tri-oracle replay, Ephyra C ABI/Rust PBT, malformed fuzzing, and cost/temporal hunters | Production code generators |
+| `tests/verification/property/` + `tests/ephyra/` + `scripts/run_suites/hunt_*.py` | Cross-cutting valid-grammar Lean↔C++ differential specs, 9/9 tri-oracle replay, Ephyra C ABI/Rust PBT, malformed fuzzing, and cost/temporal hunters | Production code generators |
+| `scripts/verify/` + `.mise.toml` | Thin verification orchestration facade (`verify:*`) reading `formal/MANIFEST.toml` | Duplicated runner logic |
 | `experiments/` | Wild & PE workload catalogue (`CATALOGUE.toml`) and A/B harness runner | Unit/differential test ownership |
 
 ## Generating-Source Rule (`generator` ↔ `generated`)
@@ -106,14 +107,12 @@ Keep generator classes strictly separated:
   its proof/reflection mechanism, and state explicit exclusions.
 - Do not renumber legacy `R-VERIF-1`–`4` IDs.
 
-## CI Strictness & Current Staging Paths
+## CI Strictness & Orchestration
 
 - Local developer runs may exit `77` (Meson SKIP) when optional toolchains
   (`lake`, TLC) are absent. CI and `--strict` gates MUST fail on missing
   toolchains, axiom violations, negative-control regressions, tri-oracle
   skips, or `generated/` drift (`R-VERIF-5.6`).
-- **Staging note:** Formal packages currently reside under
-  `specs/verification/{lean,tla}` and are verified by
-  `scripts/check/verify_lean_core.sh`, `scripts/check/verify_tla.sh`, and
-  `scripts/check/verify_tla_prop_binding.py` while items tracked in
-  [specs/verification/gap.md](../../specs/verification/gap.md) complete.
+- Run `scripts/run_python.sh scripts/verify/cli.py all --strict` (or
+  `mise run verify:strict`) to execute the full formal + reflection + binding +
+  tri-oracle + differential + hunting loop from `formal/MANIFEST.toml`.

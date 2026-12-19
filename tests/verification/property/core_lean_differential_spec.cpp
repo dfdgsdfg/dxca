@@ -1503,7 +1503,7 @@ int main(int argc, char** argv) {
   } else if (const char* env = std::getenv("DXCA_CORE_LEAN_ORACLE"); env && env[0] != '\0') {
     oraclePath = env;
   } else {
-    oraclePath = "specs/verification/lean/.lake/build/bin/dxca-core-lean-oracle";
+    oraclePath = "formal/lean/.lake/build/bin/dxca-core-lean-oracle";
   }
 
   LeanOracleClient oracle;

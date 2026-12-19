@@ -8,7 +8,7 @@
 // sharing a single Unix AudioSession / MixerRt instance.
 //
 // Formally proved pairwise-disjoint and strictly within [1, kMax) in
-// specs/verification/lean/DxcaCore/IdSpace.lean.
+// formal/lean/DxcaCore/IdSpace.lean.
 
 #define DXCA_ID_MAX_VOICES 256u
 #define DXCA_ID_MAX_BUFFERS 4096u

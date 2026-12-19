@@ -22,7 +22,7 @@ for arg in "$@"; do
 done
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-lean_dir="$repo_root/specs/verification/lean"
+lean_dir="$repo_root/formal/lean"
 
 if ! command -v lake >/dev/null 2>&1; then
   if [[ -x "${HOME:-}/.elan/bin/lake" ]]; then
@@ -137,9 +137,9 @@ if [[ "$smoke_out" != "$expected_smoke" ]]; then
 fi
 
 if (( strict_mode )); then
-  bash "$repo_root/scripts/codegen/gen_lean_tables.sh" --check --strict
+  bash "$repo_root/formal/generator/gen_lean_tables.sh" --check --strict
 else
-  bash "$repo_root/scripts/codegen/gen_lean_tables.sh" --check
+  bash "$repo_root/formal/generator/gen_lean_tables.sh" --check
 fi
 
 echo "verify_lean_core: PASS (15 DxcaCore modules + oracle smoke + reflection tables)"

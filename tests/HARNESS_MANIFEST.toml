@@ -409,35 +409,36 @@ next = ["Register Phase 2 DirectSound titles in experiments/CATALOGUE.toml."]
 [[harness]]
 id = "formal-tla"
 name = "TLA+ safety/progress specs and TLC counterexample C++ replay"
-path = "specs/verification/tla"
+path = "formal/tla"
 kind = "formal-verification"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
-requirements = ["R-TEST-1.2", "R-VERIF-1.1"]
+requirements = ["R-TEST-1.2", "R-VERIF-1.1", "R-VERIF-4.1"]
 meson_targets = [
   "dxca-tla-table-check",
   "dxca-tla-inventory-audit",
   "dxca-tla-binding-self-test",
 ]
 evidence = [
-  "specs/verification/tla/SharedControlRing.tla",
-  "specs/verification/tla/AudioEpochLifetime.tla",
-  "specs/verification/tla/AudioCircularCursor.tla",
-  "specs/verification/tla/SharedCaptureRing.tla",
-  "specs/verification/tla/AudioHotSwitch.tla",
-  "specs/verification/tla/WasapiEventRing.tla",
-  "specs/verification/tla/AsioDoubleBufferPump.tla",
-  "specs/verification/tla/MidiInFifo.tla",
-  "specs/verification/tla/XAudio2VoiceGraph.tla",
+  "formal/MANIFEST.toml",
+  "formal/tla/SharedControlRing.tla",
+  "formal/tla/AudioEpochLifetime.tla",
+  "formal/tla/AudioCircularCursor.tla",
+  "formal/tla/SharedCaptureRing.tla",
+  "formal/tla/AudioHotSwitch.tla",
+  "formal/tla/WasapiEventRing.tla",
+  "formal/tla/AsioDoubleBufferPump.tla",
+  "formal/tla/MidiInFifo.tla",
+  "formal/tla/XAudio2VoiceGraph.tla",
   "scripts/check/verify_tla_prop_binding.py",
 ]
 next = ["Maintain TLA+ model parity as new transport features are introduced."]
 
 [[harness]]
 id = "formal-lean"
-name = "Unbounded Lean 4 DxcaCore proofs, axiom audit, and executable oracle"
-path = "specs/verification/lean"
+name = "Unbounded Lean 4 DxcaCore proofs, reflection codegen, axiom audit, and executable oracle"
+path = "formal/lean"
 kind = "formal-verification"
 status = "implemented"
 cost_class = "compile-time-test-only"
@@ -449,38 +450,43 @@ meson_targets = [
   "dxca-formal-binding-audit",
 ]
 evidence = [
-  "specs/verification/lean/DxcaCore/ControlRing.lean",
-  "specs/verification/lean/DxcaCore/CircularCursor.lean",
-  "specs/verification/lean/DxcaCore/EpochLifetime.lean",
-  "specs/verification/lean/DxcaCore/WireValidate.lean",
-  "specs/verification/lean/DxcaCore/VoiceAndSwitch.lean",
-  "specs/verification/lean/DxcaCore/FrontendProtocols.lean",
-  "specs/verification/lean/DxcaCore/AssetCodecs.lean",
-  "specs/verification/lean/DxcaCore/PoolAndQueue.lean",
-  "specs/verification/lean/DxcaCore/RtRings.lean",
-  "specs/verification/lean/DxcaCore/BridgeRoundTrip.lean",
-  "specs/verification/lean/DxcaCore/UpperStateMachines.lean",
-  "specs/verification/lean/DxcaCore/IdSpace.lean",
-  "specs/verification/lean/DxcaCore/RtPeripherals.lean",
-  "specs/verification/lean/DxcaCore/GraphAndHrir.lean",
-  "specs/verification/lean/DxcaCore/OpenAlAndDspBounds.lean",
-  "specs/verification/lean/DxcaCore/AxiomAudit.lean",
-  "specs/verification/lean/DxcaCore/OracleMain.lean",
+  "formal/MANIFEST.toml",
+  "formal/prove.py",
+  "formal/generator/gen_lean_tables.sh",
+  "formal/lean/DxcaCore/ControlRing.lean",
+  "formal/lean/DxcaCore/CircularCursor.lean",
+  "formal/lean/DxcaCore/EpochLifetime.lean",
+  "formal/lean/DxcaCore/WireValidate.lean",
+  "formal/lean/DxcaCore/VoiceAndSwitch.lean",
+  "formal/lean/DxcaCore/FrontendProtocols.lean",
+  "formal/lean/DxcaCore/AssetCodecs.lean",
+  "formal/lean/DxcaCore/PoolAndQueue.lean",
+  "formal/lean/DxcaCore/RtRings.lean",
+  "formal/lean/DxcaCore/BridgeRoundTrip.lean",
+  "formal/lean/DxcaCore/UpperStateMachines.lean",
+  "formal/lean/DxcaCore/IdSpace.lean",
+  "formal/lean/DxcaCore/RtPeripherals.lean",
+  "formal/lean/DxcaCore/GraphAndHrir.lean",
+  "formal/lean/DxcaCore/OpenAlAndDspBounds.lean",
+  "formal/lean/DxcaCore/AxiomAudit.lean",
+  "formal/lean/DxcaCore/OracleMain.lean",
+  "formal/lean/DxcaCore/CodegenMain.lean",
   "scripts/check/verify_lean_core.sh",
+  "scripts/check/check_formal_bindings.py",
 ]
-next = ["Extend DxcaCore/WireValidate.lean when DXHR v2 runtime loader lands."]
+next = ["Extend DxcaCore/GraphAndHrir.lean when DXHR v2 runtime loader lands."]
 
 [[harness]]
 id = "native-verification"
 name = "Native C++ differential verification against Lean 4 DxcaCore oracle"
-path = "tests/native/verification"
+path = "tests/verification/property"
 kind = "native-unit"
 status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
 requirements = ["R-VERIF-3.3"]
 meson_targets = ["dxca-core-lean-differential-spec"]
-evidence = ["tests/native/verification/core_lean_differential_spec.cpp"]
+evidence = ["tests/verification/property/core_lean_differential_spec.cpp"]
 next = ["Expand differential coverage as new binary parsers or ring policies are added."]
 
 [[harness]]
