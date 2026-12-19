@@ -10,6 +10,7 @@
 #include <span>
 #include <vector>
 
+#include "dxca/protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 
 namespace dxca::xaudio2 {
@@ -77,7 +78,7 @@ inline bool decodeMsAdpcmToS16(
     const MsAdpcmConfig& cfg,
     std::vector<int16_t>& outSamples) {
   outSamples.clear();
-  if (cfg.channels == 0 || cfg.channels > 2 || cfg.blockAlign < cfg.channels * 7u) {
+  if (!dxca::protocol::validateMsAdpcmConfig(cfg.channels, cfg.blockAlign)) {
     return false;
   }
   const auto coefs = cfg.coefs.empty() ? std::span<const std::array<int32_t, 2>>(kDefaultMsAdpcmCoefs) : cfg.coefs;
@@ -91,7 +92,8 @@ inline bool decodeMsAdpcmToS16(
   const size_t headerBytes = static_cast<size_t>(cfg.channels) * 7u;
   const size_t totalBlocks = (src.size() + cfg.blockAlign - 1u) / cfg.blockAlign;
   const uint32_t maxSamplesPerBlock =
-      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock : static_cast<uint32_t>(((cfg.blockAlign - headerBytes) * 2u) / cfg.channels + 2u);
+      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock
+                              : dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign);
   outSamples.reserve(totalBlocks * maxSamplesPerBlock * cfg.channels);
 
   size_t offset = 0;
@@ -187,7 +189,7 @@ inline bool decodeImaAdpcmToS16(
     const ImaAdpcmConfig& cfg,
     std::vector<int16_t>& outSamples) {
   outSamples.clear();
-  if (cfg.channels == 0 || cfg.channels > 2 || cfg.blockAlign < cfg.channels * 4u) {
+  if (!dxca::protocol::validateImaAdpcmConfig(cfg.channels, cfg.blockAlign)) {
     return false;
   }
   if (src.empty()) {
@@ -197,7 +199,8 @@ inline bool decodeImaAdpcmToS16(
   const size_t headerBytes = static_cast<size_t>(cfg.channels) * 4u;
   const size_t totalBlocks = (src.size() + cfg.blockAlign - 1u) / cfg.blockAlign;
   const uint32_t maxSamplesPerBlock =
-      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock : static_cast<uint32_t>(((cfg.blockAlign - headerBytes) * 2u) / cfg.channels + 1u);
+      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock
+                              : dxca::protocol::imaAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign);
   outSamples.reserve(totalBlocks * maxSamplesPerBlock * cfg.channels);
 
   size_t offset = 0;
@@ -731,8 +734,10 @@ class XAudio2QueueShadow {
   void reset() {
     entries_.clear();
     baseCompletedSamples_ = 0u;
+    nextCumulativeByte_ = 0u;
     lastRawPlayBytes_ = 0u;
     totalBytesPerFrame_ = 4u;
+    processedBeforeQueueReset_ = 0u;
   }
 
   void setBytesPerFrame(uint32_t bytesPerFrame) {
@@ -787,6 +792,7 @@ class XAudio2QueueShadow {
     }
 
     if (completedCount > 0u) {
+      processedBeforeQueueReset_ += static_cast<uint32_t>(completedCount);
       entries_.erase(entries_.begin(), entries_.begin() + static_cast<ptrdiff_t>(completedCount));
     }
     return static_cast<uint32_t>(entries_.size());

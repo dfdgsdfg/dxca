@@ -31,10 +31,10 @@ Defines formal concurrency models and real-time safety enforcement for `dxca`.
 
 **R-VERIF-3.1** `specs/verification/lean/` (`DxcaCore`, Lean 4.37.1, `-DwarningAsError=true`) MUST prove unbounded safety invariants with zero `sorry`, zero `admit`, and core-only axioms (`propext`, `Classical.choice`, `Quot.sound`) for:
 
-- Unbounded ring, circular-cursor, and epoch protocols (`ControlRing` doorbell + byte-ring `drainStep` bounds/progress, DirectSound 2-segment `computeCircularLockSlices` + `circularOffsetCrossed` + `CircularCursor`, `EpochLifetime`, and `SharedCaptureRing`).
-- Cross-boundary binary header/framing validators (`WireValidate`: `DXHR` v1/v2, `DTTS` v1, `DHTR` v1, and XACT `WBND` segment/entry/name slices).
-- Discrete graph and state-transition invariants (`VoiceAndSwitch`: `XAudio2Graph`, general N-node processing-stage DAG acyclicity & guarded teardown, and `AudioHotSwitch`).
+- Unbounded ring, circular-cursor, epoch, and frontend protocols covering all 9 TLA+ models (`ControlRing` doorbell + byte-ring `drainStep` bounds/progress, DirectSound 2-segment `computeCircularLockSlices` + `circularOffsetCrossed` + `CircularCursor`, `EpochLifetime`, `SharedCaptureRing`, `WasapiEventRing` + `hnsToFrames`/`framesToHns`, `AsioDoubleBufferPump` + `AsioSplit64`/`clampBufferFrames`, and `MidiInFifo`).
+- Cross-boundary binary header/framing and asset/codec validators (`WireValidate`: `DXHR` v1/v2, `DTTS` v1, `DHTR` v1, XACT `WBND`; `AssetCodecs`: XACT `SDBK`/`XGSF`/packed format/64-bit table slices, DirectMusic SMF/VLQ/RIFF termination, XAudio2 MS-ADPCM/IMA-ADPCM/xWMA).
+- Discrete graph, pool, and queue watermark invariants (`VoiceAndSwitch`: `XAudio2Graph`, general N-node processing-stage DAG acyclicity & guarded teardown, `AudioHotSwitch`; `PoolAndQueue`: `SharedPcmPool` WoW64 bounds and `XAudio2QueueShadow` completion conservation & idempotence).
 
-**R-VERIF-3.2** `scripts/check/verify_lean_core.sh` (`dxca-verify-lean-core`) MUST build all `DxcaCore` proof modules and `dxca-core-lean-oracle`, audit `DxcaCore/AxiomAudit.lean` for core-only axioms (>= 60 theorems), and exit `77` (Meson SKIP) when `lake` is unavailable.
+**R-VERIF-3.2** `scripts/check/verify_lean_core.sh` (`dxca-verify-lean-core`) MUST build all `DxcaCore` proof modules and `dxca-core-lean-oracle`, audit `DxcaCore/AxiomAudit.lean` for core-only axioms (>= 105 theorems), and exit `77` (Meson SKIP) when `lake` is unavailable.
 
 **R-VERIF-3.3** Production C++ validators (`src/dxca/protocol/wire_validate.hpp`), protocol state machines (`src/dxca/protocol/`), and DirectSound circular-buffer math (`src/dsound/dsound_math.hpp`) MUST be differentially cross-checked against `dxca-core-lean-oracle` via `dxca-core-lean-differential-spec`.

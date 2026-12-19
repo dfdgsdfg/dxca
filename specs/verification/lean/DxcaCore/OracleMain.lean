@@ -47,6 +47,12 @@ private def dhtrActionToNat : WireValidate.DhtrAction → Nat
   | .orientation => 1
   | .recenter => 2
 
+private def asioStateToNat : FrontendProtocols.AsioPumpState → Nat
+  | .idle => 0
+  | .prepared => 1
+  | .running => 2
+  | .disposing => 3
+
 structure Session where
   ctrl : ControlRing.State
   cur : CircularCursor.State
@@ -54,6 +60,10 @@ structure Session where
   cap : EpochLifetime.CaptureState
   xa2 : VoiceAndSwitch.Xa2State
   hs : VoiceAndSwitch.HotSwitchState
+  wasapi : FrontendProtocols.WasapiState
+  asio : FrontendProtocols.AsioState
+  midi : FrontendProtocols.MidiState
+  xa2q : PoolAndQueue.QueueState
 
 private def initSession : Session :=
   { ctrl := ControlRing.init 2
@@ -61,7 +71,11 @@ private def initSession : Session :=
     ep := EpochLifetime.init 4
     cap := EpochLifetime.captureInit 4 16
     xa2 := VoiceAndSwitch.xa2Init 4 32
-    hs := VoiceAndSwitch.hsInit 4 48000 }
+    hs := VoiceAndSwitch.hsInit 4 48000
+    wasapi := FrontendProtocols.wasapiInit 2 16
+    asio := FrontendProtocols.asioInit 8
+    midi := FrontendProtocols.midiInit 4 32
+    xa2q := PoolAndQueue.queueInit }
 
 private def fmtCtrl (tag : String) (s : ControlRing.State) : String :=
   s!"{tag} {s.writePos} {s.readPos} {dbToNat s.doorbell} {prodPcToNat s.prodPc} {consPcToNat s.consPc} {s.doorbellWakes} {s.packetsSent}"
@@ -80,6 +94,18 @@ private def fmtXa2 (tag : String) (s : VoiceAndSwitch.Xa2State) : String :=
 
 private def fmtHs (tag : String) (s : VoiceAndSwitch.HotSwitchState) : String :=
   s!"{tag} {boolTo01 s.unitRunning} {s.configuredRate} {s.pendingRate} {s.reconfigCount} {s.lastMixedRate} {boolTo01 s.inCallback}"
+
+private def fmtWasapi (tag : String) (s : FrontendProtocols.WasapiState) : String :=
+  s!"{tag} {s.written} {s.played} {boolTo01 s.running} {boolTo01 s.eventSignaled} {s.eventsSignaled}"
+
+private def fmtAsio (tag : String) (s : FrontendProtocols.AsioState) : String :=
+  s!"{tag} {asioStateToNat s.pumpState} {s.activeBuf} {boolTo01 s.hostInCallback} {s.hostBuf} {s.switchesCompleted}"
+
+private def fmtMidi (tag : String) (s : FrontendProtocols.MidiState) : String :=
+  s!"{tag} {boolTo01 s.started} {s.queueLen} {boolTo01 s.inSysEx} {s.droppedCount} {s.totalIngested}"
+
+private def fmtXa2q (s : PoolAndQueue.QueueState) (delta : Nat) : String :=
+  s!"{s.queued} {s.watermark} {s.totalEnqueued} {s.totalCompleted} {s.totalFlushed} {delta}"
 
 private def handleLine (sess : Session) (line : String) : Session × Option String :=
   let toks := (line.trimAscii.toString.splitOn " ").filter (· ≠ "") |>.toArray
@@ -364,6 +390,250 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
       match VoiceAndSwitch.hsCompleteSwitchBarrier sess.hs with
       | some st' => ({ sess with hs := st' }, some (fmtHs "ok" st'))
       | none => (sess, some (fmtHs "err" sess.hs))
+
+    -- Area 4 (Candidate 1): WASAPI, ASIO, MidiInFifo
+    | "wasapi_hns2f" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some hns, some sr => (sess, some s!"{FrontendProtocols.hnsToFrames hns sr}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "wasapi_f2hns" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some f, some sr => (sess, some s!"{FrontendProtocols.framesToHns f sr}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "wasapi_pad" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some w, some p, some b =>
+          (sess, some s!"{FrontendProtocols.computeWasapiPaddingFrames w p b}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "wasapi_init" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some buf, some mt =>
+          let st := FrontendProtocols.wasapiInit buf mt
+          ({ sess with wasapi := st }, some (fmtWasapi "ok" st))
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "wasapi_start" =>
+      match FrontendProtocols.wasapiStart sess.wasapi with
+      | some st' => ({ sess with wasapi := st' }, some (fmtWasapi "ok" st'))
+      | none => (sess, some (fmtWasapi "err" sess.wasapi))
+    | "wasapi_stop" =>
+      match FrontendProtocols.wasapiStop sess.wasapi with
+      | some st' => ({ sess with wasapi := st' }, some (fmtWasapi "ok" st'))
+      | none => (sess, some (fmtWasapi "err" sess.wasapi))
+    | "wasapi_rewind" =>
+      match FrontendProtocols.wasapiRewind sess.wasapi with
+      | some st' => ({ sess with wasapi := st' }, some (fmtWasapi "ok" st'))
+      | none => (sess, some (fmtWasapi "err" sess.wasapi))
+    | "wasapi_write" =>
+      match FrontendProtocols.wasapiWrite sess.wasapi with
+      | some st' => ({ sess with wasapi := st' }, some (fmtWasapi "ok" st'))
+      | none => (sess, some (fmtWasapi "err" sess.wasapi))
+    | "wasapi_play" =>
+      match FrontendProtocols.wasapiAdvancePlay sess.wasapi with
+      | some st' => ({ sess with wasapi := st' }, some (fmtWasapi "ok" st'))
+      | none => (sess, some (fmtWasapi "err" sess.wasapi))
+    | "wasapi_consume" =>
+      match FrontendProtocols.wasapiConsumeEvent sess.wasapi with
+      | some st' => ({ sess with wasapi := st' }, some (fmtWasapi "ok" st'))
+      | none => (sess, some (fmtWasapi "err" sess.wasapi))
+    | "asio_split64" =>
+      match toks[1]? >>= parseNat? with
+      | some v =>
+        let (hi, lo) := FrontendProtocols.encodeSplit64 v
+        let dec := FrontendProtocols.decodeSplit64 hi lo
+        (sess, some s!"{hi} {lo} {dec}")
+      | none => (sess, some "error bad_args")
+    | "asio_clamp" =>
+      match toks[1]? >>= parseNat? with
+      | some req => (sess, some s!"{FrontendProtocols.clampBufferFrames req}")
+      | none => (sess, some "error bad_args")
+    | "asio_init" =>
+      match toks[1]? >>= parseNat? with
+      | some ms =>
+        let st := FrontendProtocols.asioInit ms
+        ({ sess with asio := st }, some (fmtAsio "ok" st))
+      | none => (sess, some "error bad_args")
+    | "asio_create" =>
+      match FrontendProtocols.asioCreateBuffers sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "asio_start" =>
+      match FrontendProtocols.asioStartPump sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "asio_begin" =>
+      match FrontendProtocols.asioBeginSwitch sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "asio_end" =>
+      match FrontendProtocols.asioEndSwitch sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "asio_stop" =>
+      match FrontendProtocols.asioStopPump sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "asio_dispose" =>
+      match FrontendProtocols.asioDisposeBuffers sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "asio_finish" =>
+      match FrontendProtocols.asioFinishDispose sess.asio with
+      | some st' => ({ sess with asio := st' }, some (fmtAsio "ok" st'))
+      | none => (sess, some (fmtAsio "err" sess.asio))
+    | "midi_init" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some mq, some me =>
+          let st := FrontendProtocols.midiInit mq me
+          ({ sess with midi := st }, some (fmtMidi "ok" st))
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "midi_start" =>
+      match FrontendProtocols.midiStart sess.midi with
+      | some st' => ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+      | none => (sess, some (fmtMidi "err" sess.midi))
+    | "midi_stop" =>
+      match FrontendProtocols.midiStop sess.midi with
+      | some st' => ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+      | none => (sess, some (fmtMidi "err" sess.midi))
+    | "midi_reset" =>
+      let st' := FrontendProtocols.midiReset sess.midi
+      ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+    | "midi_short" =>
+      match FrontendProtocols.midiIngestShort sess.midi with
+      | some st' => ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+      | none => (sess, some (fmtMidi "err" sess.midi))
+    | "midi_sysex_start" =>
+      match FrontendProtocols.midiSysExStart sess.midi with
+      | some st' => ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+      | none => (sess, some (fmtMidi "err" sess.midi))
+    | "midi_sysex_end" =>
+      match FrontendProtocols.midiSysExEnd sess.midi with
+      | some st' => ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+      | none => (sess, some (fmtMidi "err" sess.midi))
+    | "midi_poll" =>
+      match FrontendProtocols.midiPoll sess.midi with
+      | some st' => ({ sess with midi := st' }, some (fmtMidi "ok" st'))
+      | none => (sess, some (fmtMidi "err" sess.midi))
+
+    -- Area 5 (Candidate 2): XACT SDBK/XGSF, DMusic SMF/RIFF, ADPCM/xWMA
+    | "val_table_entry" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some fsz, some off, some idx, some stride =>
+          (sess, some (boolTo01 (AssetCodecs.validateTableEntrySlice fsz off idx stride)))
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_sdbk" =>
+      if toks.size == 6 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!,
+              parseNat? toks[4]!, parseNat? toks[5]! with
+        | some m, some ver, some fsz, some sc, some cc =>
+          (sess, some (boolTo01 (AssetCodecs.validateSoundBankHeader m ver fsz sc cc)))
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_xgsf" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!,
+              parseNat? toks[4]!, parseNat? toks[5]!, parseNat? toks[6]! with
+        | some m, some ver, some fsz, some cats, some vars, some rpcs =>
+          (sess, some (boolTo01 (AssetCodecs.validateGlobalSettingsHeader m ver fsz cats vars rpcs)))
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "xact_packed_fmt" =>
+      match toks[1]? >>= parseNat? with
+      | some packed =>
+        let f := AssetCodecs.decodePackedWaveFormat packed
+        (sess, some s!"{f.codec} {f.channels} {f.sampleRate} {f.bitsPerSample} {f.blockAlign}")
+      | none => (sess, some "error bad_args")
+    | "val_smf" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!,
+              parseNat? toks[4]!, parseNat? toks[5]!, parseNat? toks[6]! with
+        | some m, some fsz, some hlen, some fmt, some trk, some div =>
+          (sess, some (boolTo01 (AssetCodecs.validateSmfHeader m fsz hlen fmt trk div)))
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "riff_step" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some total, some pos, some csz =>
+          match AssetCodecs.stepRiffChunk total pos csz with
+          | some st => (sess, some s!"1 {st.bodyStart} {st.bodyLen} {st.nextPos}")
+          | none => (sess, some "0 0 0 0")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_ms_adpcm" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some ch, some ba =>
+          let ok := AssetCodecs.validateMsAdpcmConfig ch ba
+          let spb := AssetCodecs.msAdpcmDefaultSamplesPerBlock ch ba
+          (sess, some s!"{boolTo01 ok} {spb}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_ima_adpcm" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some ch, some ba =>
+          let ok := AssetCodecs.validateImaAdpcmConfig ch ba
+          let spb := AssetCodecs.imaAdpcmDefaultSamplesPerBlock ch ba
+          (sess, some s!"{boolTo01 ok} {spb}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_xwma" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some tag, some ch, some sr, some ba =>
+          (sess, some (boolTo01 (AssetCodecs.validateXwmaFormat tag ch sr ba)))
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+
+    -- Area 6 (Candidate 3): SharedPcmPool & XAudio2 Queue Watermark
+    | "val_pcm_pool" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some poolSz, some off, some len, some allowEmpty =>
+          (sess, some (boolTo01 (PoolAndQueue.validatePcmPoolSlice poolSz off len (allowEmpty != 0))))
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_pcm_patch" =>
+      if toks.size == 6 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!,
+              parseNat? toks[4]!, parseNat? toks[5]! with
+        | some poolSz, some pOff, some len, some dstSz, some dOff =>
+          (sess, some (boolTo01 (PoolAndQueue.validatePcmBufferPatch poolSz pOff len dstSz dOff)))
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "xa2q_init" =>
+      let st := PoolAndQueue.queueInit
+      ({ sess with xa2q := st }, some (fmtXa2q st 0))
+    | "xa2q_enq" =>
+      let st' := PoolAndQueue.queueEnqueue sess.xa2q
+      ({ sess with xa2q := st' }, some (fmtXa2q st' 0))
+    | "xa2q_adv" =>
+      match toks[1]? >>= parseNat? with
+      | some raw =>
+        let (st', done) := PoolAndQueue.queueAdvanceByCount sess.xa2q raw
+        ({ sess with xa2q := st' }, some (fmtXa2q st' done))
+      | none => (sess, some "error bad_args")
+    | "xa2q_flush" =>
+      let (st', fl) := PoolAndQueue.queueFlush sess.xa2q
+      ({ sess with xa2q := st' }, some (fmtXa2q st' fl))
+    | "xa2q_sync" =>
+      match toks[1]? >>= parseNat? with
+      | some raw =>
+        let st' := PoolAndQueue.queueSyncWatermark sess.xa2q raw
+        ({ sess with xa2q := st' }, some (fmtXa2q st' 0))
+      | none => (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

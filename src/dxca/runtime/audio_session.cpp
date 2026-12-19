@@ -628,8 +628,7 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       DxcaCmdBufferDataPayload data{};
       std::memcpy(&data, payload, sizeof(data));
       if (data.bufferId == 0u || data.bufferId >= dsp::kMaxBuffers || !pcmPool_ ||
-          static_cast<uint64_t>(data.poolOffset) + static_cast<uint64_t>(data.byteLength) >
-              pcmPoolBytes_ ||
+          !protocol::validatePcmPoolSlice(pcmPoolBytes_, data.poolOffset, data.byteLength, true) ||
           data.sampleRate == 0u) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
@@ -656,9 +655,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       DxcaCmdBufferPatchPayload patch{};
       std::memcpy(&patch, payload, sizeof(patch));
       if (patch.bufferId == 0u || patch.bufferId >= dsp::kMaxBuffers || !pcmPool_ ||
-          patch.byteLength == 0u || patch.sampleRate == 0u ||
-          static_cast<uint64_t>(patch.poolOffset) + static_cast<uint64_t>(patch.byteLength) >
-              pcmPoolBytes_) {
+          patch.sampleRate == 0u ||
+          !protocol::validatePcmPoolSlice(pcmPoolBytes_, patch.poolOffset, patch.byteLength,
+                                          false)) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }

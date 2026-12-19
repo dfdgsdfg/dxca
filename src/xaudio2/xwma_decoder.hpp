@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/protocol/wire_validate.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -77,11 +79,7 @@ inline bool parseXwmaWaveFormatRaw(uint16_t formatTag,
     }
     resolvedTag = matchWmaSubformatTag(extraBytes.subspan(6u, 16u));
   }
-  if (resolvedTag != kWaveFormatWmaAudio2 && resolvedTag != kWaveFormatWmaAudio3) {
-    return false;
-  }
-  if (channels == 0u || channels > 8u || sampleRate < 1000u || sampleRate > 200000u ||
-      blockAlign == 0u) {
+  if (!dxca::protocol::validateXwmaFormat(resolvedTag, channels, sampleRate, blockAlign)) {
     return false;
   }
   out.formatTag = resolvedTag;

@@ -1,0 +1,441 @@
+/-!
+# Remaining Unbounded Frontend Protocols: WASAPI, ASIO & CoreMIDI In
+
+Completes 9/9 unbounded Lean 4 parity with `specs/verification/tla/`:
+1. `WasapiEventRing` + `hnsToFrames` / `framesToHns` / `computeWasapiPaddingFrames`
+2. `AsioDoubleBufferPump` + `encodeSplit64`/`decodeSplit64` + `clampBufferFrames`
+3. `MidiInFifo` (bounded FIFO + SysEx state machine)
+-/
+
+namespace DxcaCore.FrontendProtocols
+
+/-! ## 1. Unbounded `WasapiEventRing` & Time/Padding Arithmetic -/
+
+def kHnsPerSecond : Nat := 10000000
+def kU32Max : Nat := 4294967295
+def kI64Max : Nat := 9223372036854775807
+
+def hnsToFrames (hns sampleRate : Nat) : Nat :=
+  if hns = 0 ∨ sampleRate = 0 then
+    0
+  else
+    let wholeSec := hns / kHnsPerSecond
+    let remHns := hns % kHnsPerSecond
+    let wholeFrames := wholeSec * sampleRate
+    let remFrames := (remHns * sampleRate + (kHnsPerSecond - 1)) / kHnsPerSecond
+    let total := wholeFrames + remFrames
+    if total > kU32Max then kU32Max else total
+
+def framesToHns (frames sampleRate : Nat) : Nat :=
+  if frames = 0 ∨ sampleRate = 0 then
+    0
+  else
+    let wholeSec := frames / sampleRate
+    let remFrames := frames % sampleRate
+    let wholeHns := wholeSec * kHnsPerSecond
+    let remHns := (remFrames * kHnsPerSecond) / sampleRate
+    let total := wholeHns + remHns
+    if total > kI64Max then kI64Max else total
+
+def computeWasapiPaddingFrames (writtenFrames playedFrames bufferFrames : Nat) : Nat :=
+  if bufferFrames = 0 ∨ writtenFrames ≤ playedFrames then
+    0
+  else
+    let diff := writtenFrames - playedFrames
+    if diff ≤ bufferFrames then diff else bufferFrames
+
+theorem wasapiPadding_bounded (written played buf : Nat) :
+    computeWasapiPaddingFrames written played buf ≤ buf := by
+  unfold computeWasapiPaddingFrames
+  split
+  · exact Nat.zero_le buf
+  · dsimp only; split <;> omega
+
+theorem wasapiPadding_zero_when_le (written played buf : Nat) (hle : written ≤ played) :
+    computeWasapiPaddingFrames written played buf = 0 := by
+  unfold computeWasapiPaddingFrames
+  simp [hle]
+
+theorem hnsToFrames_bounded (hns sr : Nat) : hnsToFrames hns sr ≤ kU32Max := by
+  unfold hnsToFrames
+  split
+  · exact Nat.zero_le _
+  · dsimp only; split <;> omega
+
+theorem framesToHns_bounded (frames sr : Nat) : framesToHns frames sr ≤ kI64Max := by
+  unfold framesToHns
+  split
+  · exact Nat.zero_le _
+  · dsimp only; split <;> omega
+
+structure WasapiState where
+  bufferFrames : Nat
+  maxTotal : Nat
+  written : Nat
+  played : Nat
+  running : Bool
+  eventSignaled : Bool
+  eventsSignaled : Nat
+  deriving DecidableEq, Repr
+
+def wasapiInit (bufFrames maxTotal : Nat) : WasapiState :=
+  { bufferFrames := bufFrames
+    maxTotal := maxTotal
+    written := 0
+    played := 0
+    running := false
+    eventSignaled := false
+    eventsSignaled := 0 }
+
+def WasapiInv (s : WasapiState) : Prop :=
+  s.played ≤ s.written ∧ s.written - s.played ≤ s.bufferFrames
+
+def wasapiStart (s : WasapiState) : Option WasapiState :=
+  if s.running then none else some { s with running := true }
+
+def wasapiStop (s : WasapiState) : Option WasapiState :=
+  if !s.running then none else some { s with running := false }
+
+def wasapiRewind (s : WasapiState) : Option WasapiState :=
+  if s.running then none
+  else some { s with written := 0, played := 0, eventSignaled := false }
+
+def wasapiWrite (s : WasapiState) : Option WasapiState :=
+  if s.written ≥ s.maxTotal ∨ s.written < s.played ∨ s.written - s.played ≥ s.bufferFrames then
+    none
+  else
+    some { s with written := s.written + 1 }
+
+def wasapiAdvancePlay (s : WasapiState) : Option WasapiState :=
+  if !s.running ∨ s.played ≥ s.maxTotal then
+    none
+  else
+    let nextPlayed := s.played + 1
+    let nextWritten := if nextPlayed > s.written then nextPlayed else s.written
+    some { s with
+      played := nextPlayed
+      written := nextWritten
+      eventSignaled := true
+      eventsSignaled := s.eventsSignaled + 1 }
+
+def wasapiConsumeEvent (s : WasapiState) : Option WasapiState :=
+  if !s.eventSignaled then none else some { s with eventSignaled := false }
+
+theorem wasapiInit_inv (buf maxTotal : Nat) : WasapiInv (wasapiInit buf maxTotal) :=
+  ⟨Nat.le_refl 0, Nat.zero_le buf⟩
+
+theorem wasapiStart_inv (s s' : WasapiState) (h : WasapiInv s)
+    (hstep : wasapiStart s = some s') : WasapiInv s' := by
+  unfold wasapiStart at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep; exact h
+
+theorem wasapiStop_inv (s s' : WasapiState) (h : WasapiInv s)
+    (hstep : wasapiStop s = some s') : WasapiInv s' := by
+  unfold wasapiStop at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep; exact h
+
+theorem wasapiRewind_inv (s s' : WasapiState) (_h : WasapiInv s)
+    (hstep : wasapiRewind s = some s') : WasapiInv s' := by
+  unfold wasapiRewind at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep; exact ⟨Nat.le_refl 0, Nat.zero_le _⟩
+
+theorem wasapiWrite_inv (s s' : WasapiState) (h : WasapiInv s)
+    (hstep : wasapiWrite s = some s') : WasapiInv s' := by
+  unfold wasapiWrite at hstep; split at hstep
+  · cases hstep
+  · rename_i hcond
+    injection hstep with hstep; subst hstep
+    rcases h with ⟨hle, hdiff⟩
+    exact ⟨by dsimp; omega, by dsimp; omega⟩
+
+theorem wasapiAdvancePlay_inv (s s' : WasapiState) (h : WasapiInv s)
+    (hstep : wasapiAdvancePlay s = some s') : WasapiInv s' := by
+  unfold wasapiAdvancePlay at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    rcases h with ⟨hle, hdiff⟩
+    dsimp [WasapiInv]
+    split <;> omega
+
+theorem wasapiConsumeEvent_inv (s s' : WasapiState) (h : WasapiInv s)
+    (hstep : wasapiConsumeEvent s = some s') : WasapiInv s' := by
+  unfold wasapiConsumeEvent at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep; exact h
+
+/-! ## 2. Unbounded `AsioDoubleBufferPump`, `AsioSplit64` & `clampBufferFrames` -/
+
+def kTwo32 : Nat := 2 ^ 32
+def kTwo64 : Nat := 2 ^ 64
+
+def encodeSplit64 (v : Nat) : Nat × Nat :=
+  ((v / kTwo32) % kTwo32, v % kTwo32)
+
+def decodeSplit64 (hi lo : Nat) : Nat :=
+  hi * kTwo32 + lo
+
+theorem split64_roundtrip (v : Nat) (hv : v < kTwo64) :
+    let (hi, lo) := encodeSplit64 v
+    decodeSplit64 hi lo = v := by
+  dsimp [encodeSplit64, decodeSplit64]
+  have hdiv : v / kTwo32 < kTwo32 := by
+    have hpow : kTwo64 = kTwo32 * kTwo32 := by decide
+    rw [hpow] at hv
+    exact Nat.div_lt_of_lt_mul hv
+  rw [Nat.mod_eq_of_lt hdiv, Nat.mul_comm]
+  exact Nat.div_add_mod v kTwo32
+
+def clampBufferFrames (req : Nat) : Nat :=
+  if req = 0 then
+    256
+  else
+    let clamped := if req < 64 then 64 else if req > 2048 then 2048 else req
+    let aligned := ((clamped + 63) / 64) * 64
+    if aligned < 64 then 64 else if aligned > 2048 then 2048 else aligned
+
+theorem clampBufferFrames_bounds (req : Nat) :
+    64 ≤ clampBufferFrames req ∧ clampBufferFrames req ≤ 2048 ∧ clampBufferFrames req % 64 = 0 := by
+  unfold clampBufferFrames
+  split
+  · decide
+  · dsimp only
+    split
+    · decide
+    · split
+      · decide
+      · split
+        · decide
+        · split
+          · decide
+          · refine ⟨by omega, by omega, Nat.mul_mod_left _ _⟩
+
+inductive AsioPumpState where
+  | idle
+  | prepared
+  | running
+  | disposing
+  deriving DecidableEq, Repr
+
+structure AsioState where
+  maxSwitches : Nat
+  pumpState : AsioPumpState
+  activeBuf : Nat
+  hostInCallback : Bool
+  hostBuf : Nat
+  switchesCompleted : Nat
+  deriving DecidableEq, Repr
+
+def asioInit (maxSwitches : Nat) : AsioState :=
+  { maxSwitches := maxSwitches
+    pumpState := .idle
+    activeBuf := 0
+    hostInCallback := false
+    hostBuf := 0
+    switchesCompleted := 0 }
+
+def AsioInv (s : AsioState) : Prop :=
+  s.activeBuf ≤ 1 ∧
+  ¬(s.pumpState = .disposing ∧ s.hostInCallback = true) ∧
+  (s.hostInCallback = true → s.hostBuf = s.activeBuf)
+
+def asioCreateBuffers (s : AsioState) : Option AsioState :=
+  if s.pumpState ≠ .idle then none
+  else some { s with pumpState := .prepared, activeBuf := 0, hostBuf := 0 }
+
+def asioStartPump (s : AsioState) : Option AsioState :=
+  if s.pumpState ≠ .prepared ∨ s.hostInCallback then none
+  else some { s with pumpState := .running }
+
+def asioBeginSwitch (s : AsioState) : Option AsioState :=
+  if s.pumpState ≠ .running ∨ s.hostInCallback ∨ s.switchesCompleted ≥ s.maxSwitches then
+    none
+  else
+    let nextBuf := 1 - s.activeBuf
+    some { s with activeBuf := nextBuf, hostBuf := nextBuf, hostInCallback := true }
+
+def asioEndSwitch (s : AsioState) : Option AsioState :=
+  if !s.hostInCallback then none
+  else
+    let nextSw := if s.switchesCompleted < s.maxSwitches then s.switchesCompleted + 1 else s.switchesCompleted
+    some { s with hostInCallback := false, switchesCompleted := nextSw }
+
+def asioStopPump (s : AsioState) : Option AsioState :=
+  if s.pumpState ≠ .running ∨ s.hostInCallback then none
+  else some { s with pumpState := .prepared }
+
+def asioDisposeBuffers (s : AsioState) : Option AsioState :=
+  if s.pumpState ≠ .prepared ∨ s.hostInCallback then none
+  else some { s with pumpState := .disposing }
+
+def asioFinishDispose (s : AsioState) : Option AsioState :=
+  if s.pumpState ≠ .disposing ∨ s.hostInCallback then none
+  else some { s with pumpState := .idle }
+
+theorem asioInit_inv (ms : Nat) : AsioInv (asioInit ms) :=
+  ⟨Nat.zero_le 1, fun ⟨hd, _⟩ => AsioPumpState.noConfusion hd, fun hc => Bool.noConfusion hc⟩
+
+theorem asioCreateBuffers_inv (s s' : AsioState) (_h : AsioInv s)
+    (hstep : asioCreateBuffers s = some s') : AsioInv s' := by
+  unfold asioCreateBuffers at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    exact ⟨Nat.zero_le 1, fun ⟨hd, _⟩ => AsioPumpState.noConfusion hd, fun _ => rfl⟩
+
+theorem asioStartPump_inv (s s' : AsioState) (h : AsioInv s)
+    (hstep : asioStartPump s = some s') : AsioInv s' := by
+  unfold asioStartPump at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    exact ⟨h.1, fun ⟨hd, _⟩ => AsioPumpState.noConfusion hd, h.2.2⟩
+
+theorem asioBeginSwitch_inv (s s' : AsioState) (_h : AsioInv s)
+    (hstep : asioBeginSwitch s = some s') : AsioInv s' := by
+  unfold asioBeginSwitch at hstep; split at hstep
+  · cases hstep
+  · rename_i hcond
+    injection hstep with hstep; subst hstep
+    have hrun : s.pumpState = .running := by
+      cases hp : s.pumpState with
+      | running => rfl
+      | idle => exfalso; exact hcond (Or.inl (by simp [hp]))
+      | prepared => exfalso; exact hcond (Or.inl (by simp [hp]))
+      | disposing => exfalso; exact hcond (Or.inl (by simp [hp]))
+    refine ⟨by dsimp; omega, ?_, fun _ => rfl⟩
+    intro ⟨hd, _⟩
+    dsimp at hd
+    rw [hrun] at hd; cases hd
+
+theorem asioEndSwitch_inv (s s' : AsioState) (h : AsioInv s)
+    (hstep : asioEndSwitch s = some s') : AsioInv s' := by
+  unfold asioEndSwitch at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    exact ⟨h.1, fun ⟨_, hc⟩ => Bool.noConfusion hc, fun hc => Bool.noConfusion hc⟩
+
+theorem asioStopPump_inv (s s' : AsioState) (h : AsioInv s)
+    (hstep : asioStopPump s = some s') : AsioInv s' := by
+  unfold asioStopPump at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    exact ⟨h.1, fun ⟨hd, _⟩ => AsioPumpState.noConfusion hd, h.2.2⟩
+
+theorem asioDisposeBuffers_inv (s s' : AsioState) (h : AsioInv s)
+    (hstep : asioDisposeBuffers s = some s') : AsioInv s' := by
+  unfold asioDisposeBuffers at hstep; split at hstep
+  · cases hstep
+  · rename_i hcond
+    injection hstep with hstep; subst hstep
+    have hnh : s.hostInCallback = false := by
+      cases hc : s.hostInCallback with
+      | false => rfl
+      | true => exfalso; exact hcond (Or.inr hc)
+    refine ⟨h.1, ?_, h.2.2⟩
+    intro ⟨_, hc⟩
+    dsimp at hc
+    rw [hnh] at hc; cases hc
+
+theorem asioFinishDispose_inv (s s' : AsioState) (h : AsioInv s)
+    (hstep : asioFinishDispose s = some s') : AsioInv s' := by
+  unfold asioFinishDispose at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    exact ⟨h.1, fun ⟨hd, _⟩ => AsioPumpState.noConfusion hd, h.2.2⟩
+
+/-! ## 3. Unbounded `MidiInFifo` -/
+
+structure MidiState where
+  maxQueue : Nat
+  maxEvents : Nat
+  started : Bool
+  queueLen : Nat
+  inSysEx : Bool
+  droppedCount : Nat
+  totalIngested : Nat
+  deriving DecidableEq, Repr
+
+def midiInit (maxQueue maxEvents : Nat) : MidiState :=
+  { maxQueue := maxQueue
+    maxEvents := maxEvents
+    started := false
+    queueLen := 0
+    inSysEx := false
+    droppedCount := 0
+    totalIngested := 0 }
+
+def MidiInv (s : MidiState) : Prop :=
+  s.queueLen ≤ s.maxQueue
+
+def midiStart (s : MidiState) : Option MidiState :=
+  if s.started then none else some { s with started := true }
+
+def midiStop (s : MidiState) : Option MidiState :=
+  if !s.started then none else some { s with started := false }
+
+def midiReset (s : MidiState) : MidiState :=
+  { s with queueLen := 0, inSysEx := false }
+
+def midiIngestShort (s : MidiState) : Option MidiState :=
+  if !s.started ∨ s.totalIngested ≥ s.maxEvents then
+    none
+  else if s.queueLen = s.maxQueue then
+    some { s with totalIngested := s.totalIngested + 1, droppedCount := s.droppedCount + 1 }
+  else
+    some { s with totalIngested := s.totalIngested + 1, queueLen := s.queueLen + 1 }
+
+def midiSysExStart (s : MidiState) : Option MidiState :=
+  if !s.started ∨ s.inSysEx then none else some { s with inSysEx := true }
+
+def midiSysExEnd (s : MidiState) : Option MidiState :=
+  if !s.started ∨ !s.inSysEx ∨ s.totalIngested ≥ s.maxEvents then
+    none
+  else if s.queueLen = s.maxQueue then
+    some { s with
+      inSysEx := false
+      totalIngested := s.totalIngested + 1
+      droppedCount := s.droppedCount + 1 }
+  else
+    some { s with
+      inSysEx := false
+      totalIngested := s.totalIngested + 1
+      queueLen := s.queueLen + 1 }
+
+def midiPoll (s : MidiState) : Option MidiState :=
+  if s.queueLen = 0 then none else some { s with queueLen := s.queueLen - 1 }
+
+theorem midiInit_inv (mq me : Nat) : MidiInv (midiInit mq me) := Nat.zero_le mq
+
+theorem midiReset_inv (s : MidiState) : MidiInv (midiReset s) := Nat.zero_le _
+
+theorem midiIngestShort_inv (s s' : MidiState) (h : MidiInv s)
+    (hstep : midiIngestShort s = some s') : MidiInv s' := by
+  unfold midiIngestShort at hstep
+  split at hstep
+  · cases hstep
+  · split at hstep
+    · injection hstep with hstep; subst hstep; exact h
+    · rename_i _ hne
+      injection hstep with hstep; subst hstep
+      dsimp [MidiInv] at *; omega
+
+theorem midiSysExEnd_inv (s s' : MidiState) (h : MidiInv s)
+    (hstep : midiSysExEnd s = some s') : MidiInv s' := by
+  unfold midiSysExEnd at hstep
+  split at hstep
+  · cases hstep
+  · split at hstep
+    · injection hstep with hstep; subst hstep; exact h
+    · rename_i _ hne
+      injection hstep with hstep; subst hstep
+      dsimp [MidiInv] at *; omega
+
+theorem midiPoll_inv (s s' : MidiState) (h : MidiInv s)
+    (hstep : midiPoll s = some s') : MidiInv s' := by
+  unfold midiPoll at hstep; split at hstep
+  · cases hstep
+  · injection hstep with hstep; subst hstep
+    dsimp [MidiInv] at *; omega
+
+end DxcaCore.FrontendProtocols

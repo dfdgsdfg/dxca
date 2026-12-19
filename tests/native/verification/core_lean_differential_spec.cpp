@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include "asio/asio_core.hpp"
 #include "dsound/dsound_math.hpp"
 #include "dxca/protocol/control_ring_state.hpp"
 #include "dxca/protocol/frontend_protocol_state.hpp"
 #include "dxca/protocol/wire_validate.hpp"
+#include "wasapi/wasapi_math.hpp"
+#include "xact/xact_core.hpp"
+#include "xaudio2/xaudio2_math.hpp"
 
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -172,6 +176,27 @@ std::string fmtHs(bool ok, const dxca::protocol::HotSwitchModel& m) {
   os << (ok ? "ok" : "err") << ' ' << (m.unitRunning ? 1u : 0u) << ' ' << m.configuredRate << ' '
      << m.pendingRate << ' ' << m.reconfigCount << ' ' << m.lastMixedRate << ' '
      << (m.inCallback ? 1u : 0u);
+  return os.str();
+}
+
+std::string fmtWasapi(bool ok, const dxca::protocol::WasapiEventRingModel& m) {
+  std::ostringstream os;
+  os << (ok ? "ok" : "err") << ' ' << m.written << ' ' << m.played << ' '
+     << (m.running ? 1u : 0u) << ' ' << (m.eventSignaled ? 1u : 0u) << ' ' << m.eventsSignaled;
+  return os.str();
+}
+
+std::string fmtAsio(bool ok, const dxca::protocol::AsioPumpModel& m) {
+  std::ostringstream os;
+  os << (ok ? "ok" : "err") << ' ' << static_cast<uint32_t>(m.pumpState) << ' ' << m.activeBuf
+     << ' ' << (m.hostInCallback ? 1u : 0u) << ' ' << m.hostBuf << ' ' << m.switchesCompleted;
+  return os.str();
+}
+
+std::string fmtMidi(bool ok, const dxca::protocol::MidiInFifoModel& m) {
+  std::ostringstream os;
+  os << (ok ? "ok" : "err") << ' ' << (m.started ? 1u : 0u) << ' ' << m.queueLen << ' '
+     << (m.inSysEx ? 1u : 0u) << ' ' << m.droppedCount << ' ' << m.totalIngested;
   return os.str();
 }
 
@@ -620,6 +645,314 @@ bool checkVoiceAndSwitch(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkFrontendProtocols(LeanOracleClient& oracle, SplitMix64& rng) {
+  // WASAPI hnsToFrames, framesToHns, computeWasapiPaddingFrames
+  const uint32_t srs[] = {0u, 8000u, 44100u, 48000u, 96000u, 192000u};
+  for (int i = 0; i < 120; ++i) {
+    const uint32_t sr = srs[rng.range(0u, 5u)];
+    const uint64_t hns = (i % 7 == 0) ? 0ULL : (rng.next() % 5000000000ULL);
+    const uint32_t frames = dxca::wasapi::hnsToFrames(static_cast<int64_t>(hns), sr);
+    std::ostringstream c1;
+    c1 << "wasapi_hns2f " << hns << ' ' << sr;
+    if (!expectEq("wasapi_hns2f", std::to_string(frames), oracle.query(c1.str()))) return false;
+
+    const uint64_t fr = (i % 7 == 0) ? 0ULL : (rng.next() % 100000000ULL);
+    const int64_t outHns = dxca::wasapi::framesToHns(fr, sr);
+    std::ostringstream c2;
+    c2 << "wasapi_f2hns " << fr << ' ' << sr;
+    if (!expectEq("wasapi_f2hns", std::to_string(outHns), oracle.query(c2.str()))) return false;
+
+    const uint64_t w = rng.range(0u, 4096u);
+    const uint64_t p = rng.range(0u, 4096u);
+    const uint32_t buf = (i % 9 == 0) ? 0u : rng.range(1u, 1024u);
+    const uint32_t pad = dxca::wasapi::computeWasapiPaddingFrames(w, p, buf);
+    std::ostringstream c3;
+    c3 << "wasapi_pad " << w << ' ' << p << ' ' << buf;
+    if (!expectEq("wasapi_pad", std::to_string(pad), oracle.query(c3.str()))) return false;
+  }
+
+  // WasapiEventRingModel
+  const uint32_t wBufs[] = {2u, 8u, 64u};
+  for (uint32_t bf : wBufs) {
+    dxca::protocol::WasapiEventRingModel m{};
+    m.bufferFrames = bf;
+    m.maxTotal = bf * 16u;
+    const std::string initCmd = "wasapi_init " + std::to_string(bf) + " " + std::to_string(m.maxTotal);
+    if (!expectEq("wasapi_init", fmtWasapi(true, m), oracle.query(initCmd))) return false;
+    for (int step = 0; step < 100; ++step) {
+      const uint32_t op = rng.range(0u, 5u);
+      bool ok = false;
+      std::string cmd;
+      switch (op) {
+        case 0u: ok = m.startStream(); cmd = "wasapi_start"; break;
+        case 1u: ok = m.stopStream(); cmd = "wasapi_stop"; break;
+        case 2u: ok = m.rewindStream(); cmd = "wasapi_rewind"; break;
+        case 3u: ok = m.writeFrames(); cmd = "wasapi_write"; break;
+        case 4u: ok = m.advancePlay(); cmd = "wasapi_play"; break;
+        default: ok = m.consumeEvent(); cmd = "wasapi_consume"; break;
+      }
+      if (!m.paddingBounded()) return false;
+      if (!expectEq(cmd.c_str(), fmtWasapi(ok, m), oracle.query(cmd))) return false;
+    }
+  }
+
+  // ASIO split64 & clampBufferFrames
+  for (int i = 0; i < 100; ++i) {
+    const uint64_t v = (i == 0) ? 0ULL : ((i == 1) ? 0xFFFFFFFFFFFFFFFFULL : rng.next());
+    const auto sp = dxca::asio::encodeSplit64(v);
+    const uint64_t dec = dxca::asio::decodeSplit64(sp);
+    std::ostringstream cpp;
+    cpp << sp.hi << ' ' << sp.lo << ' ' << dec;
+    if (!expectEq("asio_split64", cpp.str(), oracle.query("asio_split64 " + std::to_string(v)))) {
+      return false;
+    }
+    const uint32_t req = (i < 3) ? i : rng.range(0u, 4096u);
+    const long clamped = dxca::asio::clampBufferFrames(static_cast<long>(req));
+    if (!expectEq("asio_clamp", std::to_string(clamped),
+                  oracle.query("asio_clamp " + std::to_string(req)))) {
+      return false;
+    }
+  }
+
+  // AsioPumpModel
+  for (int trial = 0; trial < 2; ++trial) {
+    dxca::protocol::AsioPumpModel m{};
+    m.maxSwitches = 32u;
+    if (!expectEq("asio_init", fmtAsio(true, m), oracle.query("asio_init 32"))) return false;
+    for (int step = 0; step < 100; ++step) {
+      const uint32_t op = rng.range(0u, 6u);
+      bool ok = false;
+      std::string cmd;
+      switch (op) {
+        case 0u: ok = m.createBuffers(); cmd = "asio_create"; break;
+        case 1u: ok = m.startPump(); cmd = "asio_start"; break;
+        case 2u: ok = m.beginBufferSwitch(); cmd = "asio_begin"; break;
+        case 3u: ok = m.endBufferSwitch(); cmd = "asio_end"; break;
+        case 4u: ok = m.stopPump(); cmd = "asio_stop"; break;
+        case 5u: ok = m.disposeBuffers(); cmd = "asio_dispose"; break;
+        default: ok = m.finishDispose(); cmd = "asio_finish"; break;
+      }
+      if (!m.noUseDuringDispose() || !m.noBufferSwitchRace()) return false;
+      if (!expectEq(cmd.c_str(), fmtAsio(ok, m), oracle.query(cmd))) return false;
+    }
+  }
+
+  // MidiInFifoModel
+  const uint32_t mQueues[] = {2u, 8u, 64u};
+  for (uint32_t mq : mQueues) {
+    dxca::protocol::MidiInFifoModel m{};
+    m.maxQueue = mq;
+    m.maxEvents = 128u;
+    const std::string initCmd = "midi_init " + std::to_string(mq) + " 128";
+    if (!expectEq("midi_init", fmtMidi(true, m), oracle.query(initCmd))) return false;
+    for (int step = 0; step < 100; ++step) {
+      const uint32_t op = rng.range(0u, 6u);
+      bool ok = false;
+      std::string cmd;
+      switch (op) {
+        case 0u: ok = m.startMidi(); cmd = "midi_start"; break;
+        case 1u: ok = m.stopMidi(); cmd = "midi_stop"; break;
+        case 2u: ok = m.resetMidi(); cmd = "midi_reset"; break;
+        case 3u: ok = m.ingestShort(); cmd = "midi_short"; break;
+        case 4u: ok = m.ingestSysExStart(); cmd = "midi_sysex_start"; break;
+        case 5u: ok = m.ingestSysExEnd(); cmd = "midi_sysex_end"; break;
+        default: ok = m.pollEvent(); cmd = "midi_poll"; break;
+      }
+      if (!m.queueBounded()) return false;
+      if (!expectEq(cmd.c_str(), fmtMidi(ok, m), oracle.query(cmd))) return false;
+    }
+  }
+  return true;
+}
+
+bool checkAssetCodecs(LeanOracleClient& oracle, SplitMix64& rng) {
+  // Generic 64-bit table entry slices (including 32-bit wrap probes)
+  for (int i = 0; i < 80; ++i) {
+    const uint64_t fsz = rng.range(0u, 65536u);
+    const uint32_t off = (i == 0) ? 0xFFFFFFFCu : rng.range(0u, 2048u);
+    const uint32_t idx = (i == 0) ? 1u : rng.range(0u, 64u);
+    const uint32_t stride = (i == 1) ? 0u : rng.range(1u, 128u);
+    const bool ok = dxca::protocol::validateTableEntrySlice(fsz, off, idx, stride);
+    std::ostringstream cmd;
+    cmd << "val_table_entry " << fsz << ' ' << off << ' ' << idx << ' ' << stride;
+    if (!expectEq("val_table_entry", ok ? "1" : "0", oracle.query(cmd.str()))) return false;
+  }
+
+  // SDBK & XGSF headers + decodePackedWaveFormat
+  for (int i = 0; i < 80; ++i) {
+    const uint32_t sm = (i % 5 == 0) ? 0u : dxca::protocol::kSdbkMagic;
+    const uint32_t sv = rng.range(30u, 70u);
+    const uint64_t sfsz = rng.range(16u, 512u);
+    const uint32_t sc = rng.range(0u, 40000u);
+    const uint32_t cc = rng.range(0u, 40000u);
+    const bool okS = dxca::protocol::validateSoundBankHeader(sm, sv, sfsz, sc, cc);
+    std::ostringstream cs;
+    cs << "val_sdbk " << sm << ' ' << sv << ' ' << sfsz << ' ' << sc << ' ' << cc;
+    if (!expectEq("val_sdbk", okS ? "1" : "0", oracle.query(cs.str()))) return false;
+
+    const uint32_t xm = (i % 5 == 0) ? 0u : dxca::protocol::kXgsfMagic;
+    const uint32_t xv = rng.range(30u, 70u);
+    const uint64_t xfsz = rng.range(16u, 512u);
+    const uint32_t cats = rng.range(0u, 80u);
+    const uint32_t vars = rng.range(0u, 300u);
+    const uint32_t rpcs = rng.range(0u, 1200u);
+    const bool okX = dxca::protocol::validateGlobalSettingsHeader(xm, xv, xfsz, cats, vars, rpcs);
+    std::ostringstream cx;
+    cx << "val_xgsf " << xm << ' ' << xv << ' ' << xfsz << ' ' << cats << ' ' << vars << ' '
+       << rpcs;
+    if (!expectEq("val_xgsf", okX ? "1" : "0", oracle.query(cx.str()))) return false;
+
+    const uint32_t packed = static_cast<uint32_t>(rng.next());
+    const auto wf = dxca::xact::decodePackedWaveFormat(packed);
+    std::ostringstream cwf;
+    cwf << static_cast<uint32_t>(wf.codec) << ' ' << wf.channels << ' ' << wf.sampleRate << ' '
+        << wf.bitsPerSample << ' ' << wf.blockAlign;
+    if (!expectEq("xact_packed_fmt", cwf.str(),
+                  oracle.query("xact_packed_fmt " + std::to_string(packed)))) {
+      return false;
+    }
+  }
+
+  // DMusic SMF header & RIFF chunk stepping
+  for (int i = 0; i < 80; ++i) {
+    const uint32_t m = (i % 5 == 0) ? 0u : dxca::protocol::kMthdMagic;
+    const uint64_t fsz = rng.range(8u, 4096u);
+    const uint32_t hlen = (i == 0) ? 0xFFFFFFFCu : rng.range(0u, 64u);
+    const uint16_t fmt = static_cast<uint16_t>(rng.range(0u, 3u));
+    const uint16_t trk = static_cast<uint16_t>(rng.range(0u, 80u));
+    const uint16_t div = (i % 6 == 0) ? 0x8001u : static_cast<uint16_t>(rng.range(0u, 1024u));
+    const bool okSmf = dxca::protocol::validateSmfHeader(m, fsz, hlen, fmt, trk, div);
+    std::ostringstream csmf;
+    csmf << "val_smf " << m << ' ' << fsz << ' ' << hlen << ' ' << fmt << ' ' << trk << ' ' << div;
+    if (!expectEq("val_smf", okSmf ? "1" : "0", oracle.query(csmf.str()))) return false;
+
+    const uint64_t total = rng.range(0u, 4096u);
+    const uint64_t pos = rng.range(0u, total + 16u);
+    const uint32_t csz = (i == 1) ? 0xFFFFFFFFu : rng.range(0u, 512u);
+    const auto rs = dxca::protocol::stepRiffChunk(total, pos, csz);
+    std::ostringstream crs;
+    if (rs.valid) {
+      crs << "1 " << rs.bodyStart << ' ' << rs.bodyLen << ' ' << rs.nextPos;
+    } else {
+      crs << "0 0 0 0";
+    }
+    std::ostringstream qrs;
+    qrs << "riff_step " << total << ' ' << pos << ' ' << csz;
+    if (!expectEq("riff_step", crs.str(), oracle.query(qrs.str()))) return false;
+  }
+
+  // MS-ADPCM, IMA-ADPCM, xWMA codec framing
+  for (int i = 0; i < 80; ++i) {
+    const uint16_t ch = static_cast<uint16_t>(rng.range(0u, 3u));
+    const uint16_t ba = static_cast<uint16_t>(rng.range(0u, 256u));
+    const bool okMs = dxca::protocol::validateMsAdpcmConfig(ch, ba);
+    const uint32_t spbMs = dxca::protocol::msAdpcmDefaultSamplesPerBlock(ch, ba);
+    if (!expectEq("val_ms_adpcm", std::string(okMs ? "1 " : "0 ") + std::to_string(spbMs),
+                  oracle.query("val_ms_adpcm " + std::to_string(ch) + " " + std::to_string(ba)))) {
+      return false;
+    }
+    const bool okIma = dxca::protocol::validateImaAdpcmConfig(ch, ba);
+    const uint32_t spbIma = dxca::protocol::imaAdpcmDefaultSamplesPerBlock(ch, ba);
+    if (!expectEq("val_ima_adpcm", std::string(okIma ? "1 " : "0 ") + std::to_string(spbIma),
+                  oracle.query("val_ima_adpcm " + std::to_string(ch) + " " + std::to_string(ba)))) {
+      return false;
+    }
+    const uint16_t tagChoices[] = {0u, 1u, 0x0161u, 0x0162u, 0xFFFEu};
+    const uint16_t tag = tagChoices[rng.range(0u, 4u)];
+    const uint16_t wCh = static_cast<uint16_t>(rng.range(0u, 10u));
+    const uint32_t wSr = (i % 5 == 0) ? 500u : rng.range(1000u, 220000u);
+    const uint16_t wBa = static_cast<uint16_t>(rng.range(0u, 256u));
+    const bool okXw = dxca::protocol::validateXwmaFormat(tag, wCh, wSr, wBa);
+    std::ostringstream cxw;
+    cxw << "val_xwma " << tag << ' ' << wCh << ' ' << wSr << ' ' << wBa;
+    if (!expectEq("val_xwma", okXw ? "1" : "0", oracle.query(cxw.str()))) return false;
+  }
+  return true;
+}
+
+bool checkPoolAndQueue(LeanOracleClient& oracle, SplitMix64& rng) {
+  // SharedPcmPool upload & patch bounds
+  for (int i = 0; i < 80; ++i) {
+    const uint64_t poolSz = rng.range(0u, 65536u);
+    const uint32_t off = (i == 0) ? 0xFFFFFF00u : rng.range(0u, 65536u);
+    const uint32_t len = (i == 0) ? 0x200u : rng.range(0u, 16384u);
+    const bool allowEmpty = (i % 2 == 0);
+    const bool okP = dxca::protocol::validatePcmPoolSlice(poolSz, off, len, allowEmpty);
+    std::ostringstream cp;
+    cp << "val_pcm_pool " << poolSz << ' ' << off << ' ' << len << ' ' << (allowEmpty ? 1u : 0u);
+    if (!expectEq("val_pcm_pool", okP ? "1" : "0", oracle.query(cp.str()))) return false;
+
+    const uint64_t dstSz = rng.range(0u, 65536u);
+    const uint32_t dstOff = rng.range(0u, 65536u);
+    const bool okPatch = dxca::protocol::validatePcmBufferPatch(poolSz, off, len, dstSz, dstOff);
+    std::ostringstream cpa;
+    cpa << "val_pcm_patch " << poolSz << ' ' << off << ' ' << len << ' ' << dstSz << ' ' << dstOff;
+    if (!expectEq("val_pcm_patch", okPatch ? "1" : "0", oracle.query(cpa.str()))) return false;
+  }
+
+  // Live production XAudio2QueueShadow vs Lean PoolAndQueue (including repeated idempotent polls!)
+  for (int trial = 0; trial < 3; ++trial) {
+    dxca::xaudio2::XAudio2QueueShadow q;
+    q.reset();
+    q.setBytesPerFrame(4u);
+    std::vector<dxca::xaudio2::XaCallbackEvent> events;
+    uint32_t totalEnq = 0u;
+    uint32_t totalComp = 0u;
+    uint32_t totalFlushed = 0u;
+    uint32_t watermark = 0u;
+    uint32_t rawProcessed = 0u;
+
+    if (!expectEq("xa2q_init", "0 0 0 0 0 0", oracle.query("xa2q_init"))) return false;
+
+    for (int step = 0; step < 80; ++step) {
+      const uint32_t op = rng.range(0u, 4u);
+      if (op == 0u || op == 1u) {
+        q.enqueue({.context = static_cast<uintptr_t>(0x100u + totalEnq),
+                   .decodedFrames = 256u,
+                   .decodedBytes = 1024u,
+                   .effectiveFrames = 256u,
+                   .endOfStream = false,
+                   .loopCount = 0u});
+        ++totalEnq;
+        std::ostringstream cpp;
+        cpp << q.buffersQueued() << ' ' << watermark << ' ' << totalEnq << ' ' << totalComp << ' '
+            << totalFlushed << " 0";
+        if (!expectEq("xa2q_enq", cpp.str(), oracle.query("xa2q_enq"))) return false;
+      } else if (op == 2u || op == 3u) {
+        // Deliberately repeat the same rawProcessed half the time to stress idempotence!
+        if (op == 2u) {
+          rawProcessed += rng.range(0u, 3u);
+        }
+        q.advanceCursor(0u, rawProcessed, events);
+        uint32_t ended = 0u;
+        for (const auto& ev : events) {
+          if (ev.kind == dxca::xaudio2::XaCallbackEvent::Kind::BufferEnd) {
+            ++ended;
+          }
+        }
+        totalComp += ended;
+        watermark += ended;
+        std::ostringstream cpp;
+        cpp << q.buffersQueued() << ' ' << watermark << ' ' << totalEnq << ' ' << totalComp << ' '
+            << totalFlushed << ' ' << ended;
+        if (!expectEq("xa2q_adv", cpp.str(),
+                      oracle.query("xa2q_adv " + std::to_string(rawProcessed)))) {
+          return false;
+        }
+      } else {
+        const uint32_t fl = q.flush(events);
+        totalFlushed += fl;
+        watermark += fl;
+        std::ostringstream cpp;
+        cpp << q.buffersQueued() << ' ' << watermark << ' ' << totalEnq << ' ' << totalComp << ' '
+            << totalFlushed << ' ' << fl;
+        if (!expectEq("xa2q_flush", cpp.str(), oracle.query("xa2q_flush"))) return false;
+      }
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -646,10 +979,13 @@ int main(int argc, char** argv) {
   if (!checkEpochAndCapture(oracle, rng)) return 1;
   if (!checkWireValidate(oracle, rng)) return 1;
   if (!checkVoiceAndSwitch(oracle, rng)) return 1;
+  if (!checkFrontendProtocols(oracle, rng)) return 1;
+  if (!checkAssetCodecs(oracle, rng)) return 1;
+  if (!checkPoolAndQueue(oracle, rng)) return 1;
 
   std::printf(
       "dxca-core-lean-differential-spec: PASS (ControlRing, DrainStep, DirectSound Lock/Crossed, "
-      "CircularCursor, EpochLifetime, CaptureRing, DXHR/DTTS/DHTR/WBND WireValidate, "
-      "XAudio2Graph/DAG, HotSwitch)\n");
+      "CircularCursor, EpochLifetime, CaptureRing, DXHR/DTTS/DHTR/WBND/SDBK/XGSF/SMF/RIFF/ADPCM/"
+      "xWMA, XAudio2Graph/DAG/QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, SharedPcmPool)\n");
   return 0;
 }

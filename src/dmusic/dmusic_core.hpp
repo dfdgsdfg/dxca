@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/protocol/wire_validate.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -117,18 +119,16 @@ inline bool readVlq(std::span<const uint8_t> s, size_t& cursor, uint32_t& outVal
 
 inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) {
   out = DmusSegmentData{};
-  if (data.size() < 14u || std::memcmp(data.data(), "MThd", 4u) != 0) {
+  if (data.size() < 14u) {
     return false;
   }
+  const uint32_t magic = readU32Le(data, 0u);
   const uint32_t hdrLen = readU32Be(data, 4u);
-  if (hdrLen < 6u || 8u + hdrLen > data.size()) {
-    return false;
-  }
   const uint16_t format = readU16Be(data, 8u);
   const uint16_t numTracks = readU16Be(data, 10u);
   const uint16_t division = readU16Be(data, 12u);
-  if (format > 2u || numTracks == 0u || numTracks > kMaxSmfTracks || division == 0u ||
-      (division & 0x8000u) != 0u) {
+  if (!dxca::protocol::validateSmfHeader(magic, data.size(), hdrLen, format, numTracks,
+                                         division)) {
     return false;
   }
 
@@ -257,16 +257,20 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
   return true;
 }
 
-inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out) {
+inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out, uint32_t depth = 0u) {
+  if (depth >= 16u) {
+    return;
+  }
   size_t pos = 0u;
   while (pos + 8u <= span.size()) {
     const uint32_t chunkSize = readU32Le(span, pos + 4u);
-    if (chunkSize > span.size() - (pos + 8u)) {
+    const auto step = dxca::protocol::stepRiffChunk(span.size(), pos, chunkSize);
+    if (!step.valid) {
       break;
     }
-    const auto body = span.subspan(pos + 8u, chunkSize);
+    const auto body = span.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
     if (std::memcmp(span.data() + pos, "LIST", 4u) == 0 && body.size() >= 4u) {
-      scanDmsgChunks(body.subspan(4u), out);
+      scanDmsgChunks(body.subspan(4u), out, depth + 1u);
     } else if (std::memcmp(span.data() + pos, "segh", 4u) == 0 && body.size() >= 16u) {
       out.repeats = readU32Le(body, 0u);
       const int32_t mtLen = readI32Le(body, 4u);
@@ -312,9 +316,7 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out) 
         out.durationUs = smf.durationUs;
       }
     }
-    const size_t advance = 8u + ((chunkSize + 1u) & ~size_t{1u});
-    if (advance > span.size() - pos) break;
-    pos += advance;
+    pos = static_cast<size_t>(step.nextPos);
   }
 }
 
@@ -324,8 +326,9 @@ inline bool parseRiffContent(std::span<const uint8_t> data, DmusSegmentData& out
     return false;
   }
   const uint32_t riffSize = readU32Le(data, 4u);
-  const size_t total = std::min<size_t>(data.size(), static_cast<size_t>(riffSize) + 8u);
-  if (total < 12u) return false;
+  const uint64_t total64 = std::min<uint64_t>(data.size(), static_cast<uint64_t>(riffSize) + 8u);
+  if (total64 < 12u) return false;
+  const size_t total = static_cast<size_t>(total64);
   const auto form = data.subspan(8u, 4u);
 
   if (std::memcmp(form.data(), "WAVE", 4u) == 0) {
@@ -334,8 +337,9 @@ inline bool parseRiffContent(std::span<const uint8_t> data, DmusSegmentData& out
     bool gotFmt = false;
     while (pos + 8u <= total) {
       const uint32_t cSize = readU32Le(data, pos + 4u);
-      if (cSize > total - (pos + 8u)) break;
-      const auto body = data.subspan(pos + 8u, cSize);
+      const auto step = dxca::protocol::stepRiffChunk(total, pos, cSize);
+      if (!step.valid) break;
+      const auto body = data.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
       if (std::memcmp(data.data() + pos, "fmt ", 4u) == 0 && body.size() >= 16u) {
         const uint16_t tag = readU16Le(body, 0u);
         if (tag == 1u) {
@@ -347,9 +351,7 @@ inline bool parseRiffContent(std::span<const uint8_t> data, DmusSegmentData& out
       } else if (std::memcmp(data.data() + pos, "data", 4u) == 0) {
         out.wavePcmBytes.assign(body.begin(), body.end());
       }
-      const size_t adv = 8u + ((cSize + 1u) & ~size_t{1u});
-      if (adv > total - pos) break;
-      pos += adv;
+      pos = static_cast<size_t>(step.nextPos);
     }
     if (gotFmt && !out.wavePcmBytes.empty()) {
       const uint32_t bpf = std::max<uint32_t>(1u, out.waveChannels * (out.waveBitsPerSample / 8u));

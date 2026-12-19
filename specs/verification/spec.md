@@ -30,7 +30,7 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 1. **Static Symbol Audit:** Inspect object/Mach-O symbol tables and callgraphs rooted at the `AUHAL` IOProc symbol (`dxcaAudioHalRenderCallback`) to reject `malloc`/`free`/`pthread_mutex_lock`/`objc_msgSend`.
 2. **Runtime Alloc Guard (`dxca_rt_alloc_guard`):** Sets a thread-local RT-active flag around `renderBlock()` in debug unit tests and `AUHAL` debug builds to catch accidental allocations immediately.
 
-## Unbounded Lean 4 Core Proof Matrix (`specs/verification/lean/`, 63 theorems)
+## Unbounded Lean 4 Core Proof Matrix (`specs/verification/lean/`, 109 theorems across 8 modules)
 
 | Module | Production Binding | Key Proven Theorems |
 |---|---|---|
@@ -39,6 +39,9 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 | `DxcaCore/EpochLifetime.lean` | `EpochLifetimeModel`, `CaptureRingModel` | `inv_noUseAfterFree`, `finishRender_completed_monotone`, `produceChunk_overrun_exact`, `consumeChunk_inv` |
 | `DxcaCore/WireValidate.lean` | `wire_validate.hpp`, `hrir_loader.hpp`, `macos_tts.cpp`, `head_tracker_coremotion.mm`, `xact_core.hpp` | `dxhrV1_accept_in_bounds`, `dxhrV2_accept_in_bounds`, `dtts_accept_bounded`, `dhtr_accept_valid_len`, `wbnd_accept_segments_in_bounds`, `wbnd_entry_name_slice_in_bounds` |
 | `DxcaCore/VoiceAndSwitch.lean` | `XAudio2GraphModel`, `sendEdgeAllowed`, `HotSwitchModel` | `xa2DestroySubmix_inv`, `stage_monotone_acyclic`, `destroyVoice_preserves_noDangling`, `hsCompleteSwitchBarrier_inv` |
+| `DxcaCore/FrontendProtocols.lean` | `WasapiEventRingModel`, `wasapi_math.hpp`, `AsioPumpModel`, `asio_core.hpp`, `MidiInFifoModel` | `wasapiWrite_inv`, `wasapiPadding_bounded`, `split64_roundtrip`, `clampBufferFrames_bounds`, `asioDisposeBuffers_inv`, `midiIngestShort_inv` |
+| `DxcaCore/AssetCodecs.lean` | `xact_core.hpp` (`SDBK`/`XGSF`/packed fmt), `dmusic_core.hpp` (SMF/VLQ/RIFF), `xaudio2_math.hpp`, `xwma_decoder.hpp` | `tableEntrySlice_in_bounds`, `decodePackedWaveFormat_nonzero`, `smfHeader_in_bounds`, `riffStep_strict_progress`, `vlqAccum_bounded_28bit`, `msAdpcm_config_safe`, `imaAdpcm_config_safe`, `xwmaFormat_safe` |
+| `DxcaCore/PoolAndQueue.lean` | `audio_session.cpp` (`SharedPcmPool`), `XAudio2QueueShadow` (`xaudio2_math.hpp`) | `pcmPoolSlice_wow64_safe`, `pcmBufferPatch_in_bounds`, `queueAdvance_inv`, `queueAdvance_idempotent`, `queueFlush_inv` |
 
 ## Verification
 
@@ -46,4 +49,4 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 |---|---|
 | `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (23 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py` (9/9 models), `check_ephyra_manifest.py` (9 targets), `hunt_ephyra.py`, `hunt_temporal.py`, `dxca-frontends-prop-spec` |
 | `R-VERIF-2.1`–`2.2` | `dxca-rt-symbols-audit` (`--require-symbol _dxcaAudioHalRenderCallback`) + debug `dxca_rt_alloc_guard` tests |
-| `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 63 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` |
+| `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 109 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` |

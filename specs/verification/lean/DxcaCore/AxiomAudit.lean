@@ -72,3 +72,55 @@ import DxcaCore
 #print axioms DxcaCore.VoiceAndSwitch.hsRequestSwitch_inv
 #print axioms DxcaCore.VoiceAndSwitch.hsPauseForSwitch_inv
 #print axioms DxcaCore.VoiceAndSwitch.hsCompleteSwitchBarrier_inv
+
+-- Area 4 (Candidate 1): Remaining Unbounded Frontend Protocols (WASAPI, ASIO, MidiInFifo)
+#print axioms DxcaCore.FrontendProtocols.wasapiPadding_bounded
+#print axioms DxcaCore.FrontendProtocols.wasapiPadding_zero_when_le
+#print axioms DxcaCore.FrontendProtocols.hnsToFrames_bounded
+#print axioms DxcaCore.FrontendProtocols.framesToHns_bounded
+#print axioms DxcaCore.FrontendProtocols.wasapiInit_inv
+#print axioms DxcaCore.FrontendProtocols.wasapiStart_inv
+#print axioms DxcaCore.FrontendProtocols.wasapiStop_inv
+#print axioms DxcaCore.FrontendProtocols.wasapiRewind_inv
+#print axioms DxcaCore.FrontendProtocols.wasapiWrite_inv
+#print axioms DxcaCore.FrontendProtocols.wasapiAdvancePlay_inv
+#print axioms DxcaCore.FrontendProtocols.wasapiConsumeEvent_inv
+#print axioms DxcaCore.FrontendProtocols.split64_roundtrip
+#print axioms DxcaCore.FrontendProtocols.clampBufferFrames_bounds
+#print axioms DxcaCore.FrontendProtocols.asioInit_inv
+#print axioms DxcaCore.FrontendProtocols.asioCreateBuffers_inv
+#print axioms DxcaCore.FrontendProtocols.asioStartPump_inv
+#print axioms DxcaCore.FrontendProtocols.asioBeginSwitch_inv
+#print axioms DxcaCore.FrontendProtocols.asioEndSwitch_inv
+#print axioms DxcaCore.FrontendProtocols.asioStopPump_inv
+#print axioms DxcaCore.FrontendProtocols.asioDisposeBuffers_inv
+#print axioms DxcaCore.FrontendProtocols.asioFinishDispose_inv
+#print axioms DxcaCore.FrontendProtocols.midiInit_inv
+#print axioms DxcaCore.FrontendProtocols.midiReset_inv
+#print axioms DxcaCore.FrontendProtocols.midiIngestShort_inv
+#print axioms DxcaCore.FrontendProtocols.midiSysExEnd_inv
+#print axioms DxcaCore.FrontendProtocols.midiPoll_inv
+
+-- Area 5 (Candidate 2): Untrusted Asset Parsers & Codec Framing (XACT SDBK/XGSF, DMusic, ADPCM/xWMA)
+#print axioms DxcaCore.AssetCodecs.tableEntrySlice_in_bounds
+#print axioms DxcaCore.AssetCodecs.sdbk_accept_bounds
+#print axioms DxcaCore.AssetCodecs.xgsf_accept_bounds
+#print axioms DxcaCore.AssetCodecs.decodePackedWaveFormat_nonzero
+#print axioms DxcaCore.AssetCodecs.smfHeader_in_bounds
+#print axioms DxcaCore.AssetCodecs.riffStep_body_in_bounds
+#print axioms DxcaCore.AssetCodecs.riffStep_strict_progress
+#print axioms DxcaCore.AssetCodecs.vlqAccum_bounded_28bit
+#print axioms DxcaCore.AssetCodecs.msAdpcm_config_safe
+#print axioms DxcaCore.AssetCodecs.imaAdpcm_config_safe
+#print axioms DxcaCore.AssetCodecs.xwmaFormat_safe
+
+-- Area 6 (Candidate 3): SharedPcmPool WoW64 Bounds & XAudio2 Queue Watermark Idempotence
+#print axioms DxcaCore.PoolAndQueue.pcmPoolSlice_in_bounds
+#print axioms DxcaCore.PoolAndQueue.pcmPoolSlice_wow64_safe
+#print axioms DxcaCore.PoolAndQueue.pcmBufferPatch_in_bounds
+#print axioms DxcaCore.PoolAndQueue.queueInit_inv
+#print axioms DxcaCore.PoolAndQueue.queueEnqueue_inv
+#print axioms DxcaCore.PoolAndQueue.queueAdvance_inv
+#print axioms DxcaCore.PoolAndQueue.queueAdvance_idempotent
+#print axioms DxcaCore.PoolAndQueue.queueFlush_inv
+#print axioms DxcaCore.PoolAndQueue.queueSyncWatermark_inv

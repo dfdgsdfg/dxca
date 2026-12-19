@@ -376,18 +376,17 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
 
 inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) {
   out = ParsedSoundBank{};
-  if (data.size() < 48u || std::memcmp(data.data(), "SDBK", 4u) != 0) {
+  if (data.size() < 48u) {
     return false;
   }
+  const uint32_t magic = readU32Le(data, 0u);
   out.version = readU16Le(data, 6u);
-  if (out.version < 35u || out.version > 64u) {
-    return false;
-  }
   const uint16_t simpleCount = readU16Le(data, 18u);
   const uint16_t complexCount = readU16Le(data, 20u);
-  const uint8_t wbCount = (24u < data.size()) ? data[24u] : 0u;
+  const uint8_t wbCount = data[24u];
   const uint16_t soundCount = readU16Le(data, 26u);
-  if (static_cast<uint32_t>(simpleCount) + complexCount > 65536u) {
+  if (!dxca::protocol::validateSoundBankHeader(magic, out.version, data.size(), simpleCount,
+                                               complexCount)) {
     return false;
   }
 
@@ -399,15 +398,15 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
 
   // Parse wavebank name entries (64 bytes each).
   for (uint32_t i = 0u; i < wbCount; ++i) {
-    const size_t off = static_cast<size_t>(wbNamesOff) + i * 64u;
-    if (off + 64u > data.size()) break;
+    if (!dxca::protocol::validateTableEntrySlice(data.size(), wbNamesOff, i, 64u)) break;
+    const size_t off = static_cast<size_t>(wbNamesOff) + static_cast<size_t>(i) * 64u;
     out.waveBankNames.push_back(readFixedAscii(data, off, 64u));
   }
 
   // Parse simple cues (12 bytes: u32 soundOrWavePacked: u16 waveIdx, u8 wbIdx, u8 flags, u16 cat, i16 volCentiDb, i16 pitchCents, u8 maxInst, u8 pad).
   for (uint16_t i = 0u; i < simpleCount; ++i) {
-    const size_t off = static_cast<size_t>(simpleCuesOff) + i * 12u;
-    if (off + 12u > data.size()) break;
+    if (!dxca::protocol::validateTableEntrySlice(data.size(), simpleCuesOff, i, 12u)) break;
+    const size_t off = static_cast<size_t>(simpleCuesOff) + static_cast<size_t>(i) * 12u;
     ParsedCue cue{};
     cue.isComplex = false;
     SoundVariation var{};
@@ -423,8 +422,8 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
 
   // Parse complex cues (16 bytes header + inline variation table offset).
   for (uint16_t i = 0u; i < complexCount; ++i) {
-    const size_t off = static_cast<size_t>(complexCuesOff) + i * 16u;
-    if (off + 16u > data.size()) break;
+    if (!dxca::protocol::validateTableEntrySlice(data.size(), complexCuesOff, i, 16u)) break;
+    const size_t off = static_cast<size_t>(complexCuesOff) + static_cast<size_t>(i) * 16u;
     ParsedCue cue{};
     cue.isComplex = true;
     const uint16_t varCount = readU16Le(data, off + 0u);
@@ -434,8 +433,8 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
     cue.maxInstances = data[off + 8u];
     const uint32_t varOff = readU32Le(data, off + 12u);
     for (uint16_t v = 0u; v < varCount && v < 256u; ++v) {
-      const size_t vOff = static_cast<size_t>(varOff) + v * 6u;
-      if (vOff + 6u > data.size()) break;
+      if (!dxca::protocol::validateTableEntrySlice(data.size(), varOff, v, 6u)) break;
+      const size_t vOff = static_cast<size_t>(varOff) + static_cast<size_t>(v) * 6u;
       SoundVariation var{};
       var.waveIndex = readU16Le(data, vOff + 0u);
       var.waveBankIndex = data[vOff + 2u];
@@ -458,17 +457,16 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
 
 inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSettings& out) {
   out = ParsedGlobalSettings{};
-  if (data.size() < 32u || std::memcmp(data.data(), "XGSF", 4u) != 0) {
+  if (data.size() < 32u) {
     return false;
   }
+  const uint32_t magic = readU32Le(data, 0u);
   out.version = readU16Le(data, 6u);
-  if (out.version < 35u || out.version > 64u) {
-    return false;
-  }
   const uint16_t catCount = readU16Le(data, 8u);
   const uint16_t varCount = readU16Le(data, 10u);
   const uint16_t rpcCount = readU16Le(data, 12u);
-  if (catCount > kMaxCategories || varCount > kMaxVariables || rpcCount > 1024u) {
+  if (!dxca::protocol::validateGlobalSettingsHeader(magic, out.version, data.size(), catCount,
+                                                    varCount, rpcCount)) {
     return false;
   }
   const uint32_t catsOff = readU32Le(data, 16u);
@@ -477,8 +475,8 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
   const uint32_t namesOff = readU32Le(data, 28u);
 
   for (uint16_t i = 0u; i < catCount; ++i) {
-    const size_t off = static_cast<size_t>(catsOff) + i * 12u;
-    if (off + 12u > data.size()) break;
+    if (!dxca::protocol::validateTableEntrySlice(data.size(), catsOff, i, 12u)) break;
+    const size_t off = static_cast<size_t>(catsOff) + static_cast<size_t>(i) * 12u;
     XgsCategory c{};
     c.maxInstances = data[off + 0u];
     c.stealPolicy = static_cast<StealPolicy>(std::min<uint8_t>(data[off + 1u], 4u));
@@ -489,8 +487,8 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
   }
 
   for (uint16_t i = 0u; i < varCount; ++i) {
-    const size_t off = static_cast<size_t>(varsOff) + i * 16u;
-    if (off + 16u > data.size()) break;
+    if (!dxca::protocol::validateTableEntrySlice(data.size(), varsOff, i, 16u)) break;
+    const size_t off = static_cast<size_t>(varsOff) + static_cast<size_t>(i) * 16u;
     XgsVariable v{};
     v.flags = data[off + 0u];
     v.initValue = readF32Le(data, off + 4u);
@@ -500,16 +498,16 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
   }
 
   for (uint16_t i = 0u; i < rpcCount; ++i) {
-    const size_t off = static_cast<size_t>(rpcsOff) + i * 8u;
-    if (off + 8u > data.size()) break;
+    if (!dxca::protocol::validateTableEntrySlice(data.size(), rpcsOff, i, 8u)) break;
+    const size_t off = static_cast<size_t>(rpcsOff) + static_cast<size_t>(i) * 8u;
     RpcCurve r{};
     r.variableIndex = readU16Le(data, off + 0u);
     r.property = data[off + 2u];
     const uint8_t ptCount = data[off + 3u];
     const uint32_t ptsOff = readU32Le(data, off + 4u);
     for (uint8_t p = 0u; p < ptCount && p < 64u; ++p) {
-      const size_t pOff = static_cast<size_t>(ptsOff) + p * 12u;
-      if (pOff + 12u > data.size()) break;
+      if (!dxca::protocol::validateTableEntrySlice(data.size(), ptsOff, p, 12u)) break;
+      const size_t pOff = static_cast<size_t>(ptsOff) + static_cast<size_t>(p) * 12u;
       RpcPoint pt{};
       pt.x = readF32Le(data, pOff + 0u);
       pt.y = readF32Le(data, pOff + 4u);
