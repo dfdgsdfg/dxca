@@ -38,3 +38,9 @@ Defines formal concurrency models and real-time safety enforcement for `dxca`.
 **R-VERIF-3.2** `scripts/check/verify_lean_core.sh` (`dxca-verify-lean-core`) MUST build all `DxcaCore` proof modules and `dxca-core-lean-oracle`, audit `DxcaCore/AxiomAudit.lean` for core-only axioms (>= 190 theorems), and exit `77` (Meson SKIP) when `lake` is unavailable.
 
 **R-VERIF-3.3** Production C++ validators (`src/dxca/protocol/wire_validate.hpp`), protocol state machines (`src/dxca/protocol/`), and DirectSound circular-buffer math (`src/dsound/dsound_math.hpp`) MUST be differentially cross-checked against `dxca-core-lean-oracle` via `dxca-core-lean-differential-spec`.
+
+## 4. First-Class Tri-Oracle Closed-Loop Binding & Lean-Checked Hunting
+
+**R-VERIF-4.1** `scripts/check/verify_tla_prop_binding.py` (`dxca-tla-binding-self-test`) MUST close the direct `TLA+ <-> C++ <-> Lean 4` loop across all 9 TLA+ models: every parsed TLC counterexample trace MUST replay against both `libdxca_ephyra_protocol.dylib` (safe PASS vs unsafe mutant exact `violationCode` FAIL) and `dxca-core-lean-oracle` (verifying Lean 4 safe transitions preserve invariants on the exact TLC schedule). Both artifacts MUST be auto-discovered from default build paths (`build-ephyra/` and `specs/verification/lean/.lake/build/bin/`) when present so `meson test -C build` runs live tri-oracle replay without manual flags.
+
+**R-VERIF-4.2** Cost-guided temporal hunting (`scripts/run_suites/hunt_temporal.py`) MUST validate `ring-doorbell` and `epoch-reclaim` schedules step-by-step against `dxca-core-lean-oracle` (auto-discovered when built) alongside the 4 live C++ `AudioSession`/`MixerRt` targets (`runtime-*`), and `scripts/run_suites/hunt_ephyra.py` MUST cross-check all 9 protocol targets against `libdxca_ephyra_protocol.dylib` with deterministic `--replay`.

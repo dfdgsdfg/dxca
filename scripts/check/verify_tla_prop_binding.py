@@ -16,6 +16,10 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TLA_DIR = REPO_ROOT / "specs" / "verification" / "tla"
+DEFAULT_LIB = REPO_ROOT / "build-ephyra" / "tests" / "ephyra" / "libdxca_ephyra_protocol.dylib"
+DEFAULT_LEAN_ORACLE = (
+    REPO_ROOT / "specs" / "verification" / "lean" / ".lake" / "build" / "bin" / "dxca-core-lean-oracle"
+)
 
 ACTION_RE = re.compile(r"^State \d+:\s*<([A-Za-z0-9_]+)\b(?:\((\d+)\))?")
 
@@ -434,11 +438,219 @@ def replay_and_verify(lib: ct.CDLL, traces: dict[str, list[str]]) -> None:
     )
 
 
+class LeanOracleProcess:
+    def __init__(self, oracle_path: Path) -> None:
+        self._proc = subprocess.Popen(
+            [str(oracle_path)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        assert self.query("ping") == "pong", "Lean oracle failed ping handshake"
+
+    def query(self, cmd: str) -> str:
+        assert self._proc.stdin is not None and self._proc.stdout is not None
+        self._proc.stdin.write(cmd + "\n")
+        self._proc.stdin.flush()
+        line = self._proc.stdout.readline()
+        if not line:
+            raise RuntimeError(f"Lean oracle EOF on command: {cmd}")
+        return line.strip()
+
+    def close(self) -> None:
+        try:
+            if self._proc.stdin is not None:
+                self._proc.stdin.write("quit\n")
+                self._proc.stdin.flush()
+                self._proc.stdin.close()
+        finally:
+            self._proc.wait(timeout=5)
+
+
+def replay_and_verify_lean(oracle_path: Path, traces: dict[str, list[str]]) -> None:
+    """Replay all 9 TLA+ counterexample traces against dxca-core-lean-oracle (R-VERIF-4.1)."""
+    oracle = LeanOracleProcess(oracle_path)
+    try:
+        # 1. SharedControlRing: safe Lean model transitions to recheck (2), never sleeping (3) on lost-wakeup trace.
+        ring_cmds = {
+            0: "ctrl_prod_write",
+            1: "ctrl_prod_check",
+            2: "ctrl_cons_consume",
+            3: "ctrl_cons_trysleep",
+            4: "ctrl_cons_setsleep",
+            5: "ctrl_cons_recheck",
+            6: "ctrl_cons_wake",
+        }
+        ring_seq = parse_tlc_actions(traces["ring_lost_wakeup"], RING_ACTIONS)
+        assert oracle.query("ctrl_init 2").startswith("ok ")
+        last = ""
+        for op in ring_seq:
+            last = oracle.query(ring_cmds[op])
+            assert last.startswith("ok "), f"Lean ControlRing rejected valid step {op}: {last}"
+        toks = last.split()
+        # fmtCtrl: tag writePos readPos doorbell prodPc consPc doorbellWakes packetsSent
+        assert int(toks[5]) != 3, f"Lean ControlRing entered asleep with pending write: {last}"
+        recheck = oracle.query("ctrl_cons_recheck")
+        assert recheck.startswith("ok ") and int(recheck.split()[5]) == 0, (
+            f"Lean ControlRing recheck did not abort sleep back to running: {recheck}"
+        )
+
+        # 2. AudioEpochLifetime: safe Lean model refuses early reclaim while slab retiredEpoch >= completedEpoch.
+        ep_cmds = {0: "ep_start", 1: "ep_finish", 2: "ep_retire", 3: "ep_reclaim"}
+        epoch_seq = parse_tlc_actions(traces["epoch_early_reclaim"], EPOCH_ACTIONS)
+        assert oracle.query("ep_init 4").startswith("ok ")
+        rejected = False
+        for op in epoch_seq:
+            resp = oracle.query(ep_cmds[op])
+            if op == 3 and resp.startswith("err "):
+                rejected = True
+        assert rejected, f"Lean EpochLifetime did not reject early reclaim on trace {epoch_seq}"
+
+        # 3. AudioCircularCursor: safe Lean model rejects forced overlap lock on playPos.
+        cursor_seq = parse_tlc_actions(traces["cursor_overlap"], CURSOR_ACTIONS)
+        assert oracle.query("cur_init 4 1").startswith("ok ")
+        rejected = False
+        for op in cursor_seq:
+            if op == 0:
+                resp = oracle.query("cur_advance")
+            elif op == 1:
+                resp = oracle.query("cur_lock 1 0")
+            elif op == 2:
+                resp = oracle.query("cur_lock 1 1")
+                if resp.startswith("err "):
+                    rejected = True
+            else:
+                resp = oracle.query("cur_unlock")
+        assert rejected, f"Lean CircularCursor did not reject overlap lock on trace {cursor_seq}"
+
+        # 4. SharedCaptureRing: safe Lean model uses drop-oldest to keep writeOffset - readOffset <= cap and overrunCount >= 1.
+        cap_pairs = parse_tlc_actions_with_args(traces["capture_overrun"], CAPTURE_ACTIONS)
+        assert oracle.query("cap_init 4 8").startswith("ok ")
+        last = ""
+        for op, arg in cap_pairs:
+            sz = arg if arg is not None else 4
+            last = oracle.query(f"cap_prod {sz}" if op == 0 else f"cap_cons {sz}")
+            assert last.startswith("ok "), f"Lean CaptureRing unexpected err on {op}({sz}): {last}"
+        # fmtCap: tag writeOffset readOffset overrunCount producedBytes
+        c_toks = last.split()
+        w_off, r_off, overruns = int(c_toks[1]), int(c_toks[2]), int(c_toks[3])
+        assert w_off >= r_off and (w_off - r_off) <= 4 and overruns >= 1, (
+            f"Lean CaptureRing did not enforce drop-oldest cap bound + overrun count: {last}"
+        )
+
+        # 5. AudioHotSwitch: safe Lean model keeps configuredRate unchanged while inCallback == 1.
+        hs_seq = parse_hotswitch_actions(traces["hotswitch_stale_rate"])
+        assert oracle.query("hs_init 2 48000").startswith("ok ")
+        last = ""
+        for op in hs_seq:
+            cmd = {
+                0: "hs_enter",
+                1: "hs_exit",
+                2: "hs_req 44100",
+                3: "hs_req 96000",
+                4: "hs_req 48000",
+                5: "hs_pause",
+                6: "hs_complete",
+            }[op]
+            last = oracle.query(cmd)
+        # fmtHs: tag unitRunning configuredRate pendingRate reconfigCount lastMixedRate inCallback
+        hs_toks = last.split()
+        assert int(hs_toks[6]) == 1 and int(hs_toks[2]) == 48000, (
+            f"Lean HotSwitch mutated configuredRate while inCallback: {last}"
+        )
+
+        # 6. WasapiEventRing: safe Lean model refuses write once padding reaches buffer capacity.
+        wasapi_cmds = {
+            0: "wasapi_start",
+            1: "wasapi_stop",
+            2: "wasapi_rewind",
+            3: "wasapi_write",
+            4: "wasapi_play",
+            5: "wasapi_consume",
+        }
+        wasapi_seq = parse_tlc_actions(traces["wasapi_padding_overflow"], WASAPI_ACTIONS)
+        assert oracle.query("wasapi_init 2 4").startswith("ok ")
+        rejected = False
+        for op in wasapi_seq:
+            resp = oracle.query(wasapi_cmds[op])
+            if resp.startswith("err "):
+                rejected = True
+        assert rejected, f"Lean WasapiEventRing did not reject padding overflow on trace {wasapi_seq}"
+
+        # 7. AsioDoubleBufferPump: safe Lean model refuses dispose while host is in bufferSwitch.
+        asio_cmds = {
+            0: "asio_create",
+            1: "asio_start",
+            2: "asio_begin",
+            3: "asio_end",
+            4: "asio_stop",
+            5: "asio_dispose",
+            6: "asio_finish",
+        }
+        asio_seq = parse_tlc_actions(traces["asio_switch_race"], ASIO_ACTIONS)
+        assert oracle.query("asio_init 2").startswith("ok ")
+        rejected = False
+        for op in asio_seq:
+            resp = oracle.query(asio_cmds[op])
+            if op == 5 and resp.startswith("err "):
+                rejected = True
+        assert rejected, f"Lean AsioPump did not reject dispose during bufferSwitch: {asio_seq}"
+
+        # 8. MidiInFifo: safe Lean model bounds queueLen <= maxQueue and accounts droppedCount >= 1.
+        midi_cmds = {
+            0: "midi_start",
+            1: "midi_stop",
+            2: "midi_reset",
+            3: "midi_short",
+            4: "midi_sysex_start",
+            5: "midi_sysex_end",
+            6: "midi_poll",
+        }
+        midi_seq = parse_tlc_actions(traces["midi_fifo_overflow"], MIDI_ACTIONS)
+        assert oracle.query("midi_init 2 4").startswith("ok ")
+        last = ""
+        for op in midi_seq:
+            last = oracle.query(midi_cmds[op])
+            assert last.startswith("ok "), f"Lean MidiInFifo unexpected err on step {op}: {last}"
+        # fmtMidi: tag started queueLen inSysEx droppedCount totalIngested
+        m_toks = last.split()
+        assert int(m_toks[2]) <= 2 and int(m_toks[4]) >= 1, (
+            f"Lean MidiInFifo did not enforce QueueBounded + drop accounting: {last}"
+        )
+
+        # 9. XAudio2VoiceGraph: safe Lean model refuses destroying submix while source routes to it.
+        xa2_cmds = {
+            0: "xa2_submit",
+            1: "xa2_flush",
+            2: "xa2_to_submix",
+            3: "xa2_to_master",
+            4: "xa2_tick",
+            5: "xa2_destroy_submix",
+            6: "xa2_destroy_source",
+        }
+        xa2_seq = parse_tlc_actions(traces["xa2_dag_violation"], XA2_ACTIONS)
+        assert oracle.query("xa2_init 2 2").startswith("ok ")
+        rejected = False
+        for op in xa2_seq:
+            resp = oracle.query(xa2_cmds[op])
+            if op == 5 and resp.startswith("err "):
+                rejected = True
+        assert rejected, f"Lean XAudio2Graph did not reject dangling submix destroy: {xa2_seq}"
+    finally:
+        oracle.close()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lib", type=Path, help="Path to libdxca_ephyra_protocol.dylib")
+    parser.add_argument("--lib", type=Path, help="Path to libdxca_ephyra_protocol.dylib (auto-discovered if omitted)")
+    parser.add_argument(
+        "--lean-oracle",
+        type=Path,
+        help="Path to dxca-core-lean-oracle binary (auto-discovered if omitted)",
+    )
     parser.add_argument("--offline-traces", action="store_true", help="Use embedded canonical TLC traces")
     parser.add_argument("--allow-missing-lib", action="store_true")
+    parser.add_argument("--allow-missing-lean", action="store_true")
     args = parser.parse_args(argv)
 
     # Always validate trace parser against embedded canonical traces.
@@ -452,12 +664,24 @@ def main(argv: list[str] | None = None) -> int:
     assert parse_tlc_actions(EMBEDDED_TRACES["midi_fifo_overflow"], MIDI_ACTIONS) == [0, 3, 3, 3]
     assert parse_tlc_actions(EMBEDDED_TRACES["xa2_dag_violation"], XA2_ACTIONS) == [2, 5]
 
-    if args.lib is None or not args.lib.is_file():
-        if args.allow_missing_lib:
-            print("TLA<->C++ binding self-test ok (ephyra dylib not built in default dir)")
-            return 0
-        print(f"verify_tla_prop_binding: missing dylib {args.lib}", file=sys.stderr)
+    lib_path = args.lib if args.lib is not None else (DEFAULT_LIB if DEFAULT_LIB.is_file() else None)
+    lean_path = (
+        args.lean_oracle
+        if args.lean_oracle is not None
+        else (DEFAULT_LEAN_ORACLE if DEFAULT_LEAN_ORACLE.is_file() else None)
+    )
+
+    have_lib = lib_path is not None and lib_path.is_file()
+    have_lean = lean_path is not None and lean_path.is_file()
+    if not have_lib and not args.allow_missing_lib:
+        print(f"verify_tla_prop_binding: missing dylib {lib_path or DEFAULT_LIB}", file=sys.stderr)
         return 1
+    if not have_lean and not args.allow_missing_lean:
+        print(f"verify_tla_prop_binding: missing Lean oracle {lean_path or DEFAULT_LEAN_ORACLE}", file=sys.stderr)
+        return 1
+    if not have_lib and not have_lean:
+        print("TLA<->C++<->Lean binding self-test ok (neither ephyra dylib nor Lean oracle built)")
+        return 0
 
     if args.offline_traces:
         traces = EMBEDDED_TRACES
@@ -494,9 +718,17 @@ def main(argv: list[str] | None = None) -> int:
                 ),
             }
 
-    lib = load_protocol_lib(args.lib)
-    replay_and_verify(lib, traces)
-    print("TLA<->C++ counterexample replay ok: 9/9 models matched safe vs mutant")
+    parts: list[str] = []
+    if have_lib:
+        assert lib_path is not None
+        lib = load_protocol_lib(lib_path)
+        replay_and_verify(lib, traces)
+        parts.append("C++ safe-vs-mutant 9/9")
+    if have_lean:
+        assert lean_path is not None
+        replay_and_verify_lean(lean_path, traces)
+        parts.append("Lean 4 safe-oracle 9/9")
+    print(f"TLA<->C++<->Lean tri-oracle replay ok: {', '.join(parts)}")
     return 0
 
 

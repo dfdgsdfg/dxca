@@ -356,9 +356,11 @@ if host_machine.system() == 'darwin'
       python3,
       args: [
         join_paths(meson.project_source_root(), 'scripts', 'check', 'verify_tla_prop_binding.py'),
+        '--offline-traces',
         '--allow-missing-lib',
+        '--allow-missing-lean',
       ],
-      suite: ['tla', 'verification'],
+      suite: ['tla', 'lean', 'verification'],
     )
     test(
       'dxca-verify-lean-core',

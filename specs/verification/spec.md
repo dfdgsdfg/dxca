@@ -50,6 +50,27 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 | `DxcaCore/GraphAndHrir.lean` | `VoiceCore::setSends` XAudio2 DAG (`xaudio2_engine.hpp`), `DXHR` v2 (`"DXH2"`) header & bilinear HRIR LUT | `xaudio2_send_graph_acyclic`, `xaudio2_master_outdegree_zero`, `dxhrV1_v2_magic_disjoint`, `dxhrV2Spec_entry_in_bounds`, `hrirBilinear_corners_in_bounds` |
 | `DxcaCore/OpenAlAndDspBounds.lean` | `openal32.cpp` queue/`attachedCount`, `MixerRt::computeDecodedLayout` / `wrapResampleIndex` / `hrirHist_` | `oalQueueBuffers_inv`, `oalDeleteBuffer_requires_detached`, `pcmLayout_bounds_and_no_overflow`, `wrapResampleIndex_in_bounds`, `hrirHistory_no_underflow` |
 
+## First-Class Tri-Oracle Closed-Loop Architecture (`R-VERIF-4.1`–`4.2`)
+
+```mermaid
+flowchart LR
+    Lean["Tier 1: Lean 4 DxcaCore (15 modules / 192 thm)"]
+    Oracle["dxca-core-lean-oracle"]
+    Cpp["Production C++ Models & Helpers (src/dxca/protocol/, wire_validate.hpp, id_space.h)"]
+    TLA["Tier 2: TLA+ 9 Models / 23 Configs (Safety + Progress + Counterexamples)"]
+    Tri["Tier 3: verify_tla_prop_binding.py (9/9 Tri-Oracle Replay)"]
+    Hunt["Tier 4: Ephyra PBT / hunt_ephyra.py / hunt_temporal.py + dxca-runtime-hunt"]
+
+    Lean --> Oracle
+    Oracle <-->|"dxca-core-lean-differential-spec"| Cpp
+    Cpp <-->|"gen_tla_transition_table.py + libdxca_ephyra_protocol"| TLA
+    TLA -->|"9 TLC Counterexamples"| Tri
+    Oracle -->|"Safe Invariant Check"| Tri
+    Cpp -->|"Safe PASS vs Mutant FAIL"| Tri
+    Cpp --> Hunt
+    Oracle -->|"ring-doorbell / epoch-reclaim Step Check"| Hunt
+```
+
 ## Verification
 
 | Requirement | Verification Target |
@@ -57,3 +78,4 @@ Real-time audio bugs (use-after-free on retired PCM slabs, lost doorbell wakes, 
 | `R-VERIF-1.1`–`1.3` | `verify_tla.sh` (23 configs), `gen_tla_transition_table.py --check`, `verify_tla_prop_binding.py` (9/9 models), `check_ephyra_manifest.py` (9 targets), `hunt_ephyra.py`, `hunt_temporal.py`, `dxca-frontends-prop-spec` |
 | `R-VERIF-2.1`–`2.2` | `dxca-rt-symbols-audit` (`--require-symbol _dxcaAudioHalRenderCallback`) + debug `dxca_rt_alloc_guard` tests |
 | `R-VERIF-3.1`–`3.3` | `dxca-verify-lean-core` (`scripts/check/verify_lean_core.sh`, 192 audited theorems, zero `sorryAx`) + `dxca-core-lean-differential-spec` |
+| `R-VERIF-4.1`–`4.2` | `dxca-tla-binding-self-test` (live 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay with auto-discovered `libdxca_ephyra_protocol.dylib` + `dxca-core-lean-oracle`), `dxca-test-hunt-temporal` (Lean-checked `ring-doorbell`/`epoch-reclaim` + 4 live C++ `runtime-*` targets), `dxca-test-hunt-ephyra` (9/9 Ephyra campaign + replay) |
