@@ -61,7 +61,7 @@ Spec (WHAT) -> Prove (MODEL) -> Generate / Bind (CODE) -> Falsify (VERIFY) -> Gr
    Verify concrete PCM SNR/RMS/frequency parity via `renderBlock()`, RT symbol
    hygiene (`dxca-rt-symbols-audit`), Wine PE conformance/harnesses, and wild
    app audio stability ([test.rules.md](test.rules.md),
-   [realtime_audio_correctness.rules.md](realtime_audio_correctness.rules.md)).
+   [verification_audio.rules.md](verification_audio.rules.md)).
 
 ## Dependency DAG & Directory Ownership
 

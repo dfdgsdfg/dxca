@@ -52,4 +52,4 @@ Also never create relative Markdown links (`[label](path)`) to uncreated files u
 - [documentation_memory.rules.md](documentation_memory.rules.md) - what to capture in rules vs. spec decision logs.
 - [documentation_spec.rules.md](documentation_spec.rules.md) - dxca spec authoring router and shared contracts.
 - [documentation_spec_design.rules.md](documentation_spec_design.rules.md), [documentation_spec_gap.rules.md](documentation_spec_gap.rules.md), [documentation_spec_decisions.rules.md](documentation_spec_decisions.rules.md), [documentation_spec_planning.rules.md](documentation_spec_planning.rules.md) - artifact-scoped spec rules.
-- [git.rules.md](git.rules.md) - commit format and ADR abstraction boundary.
+- [codebase_git.rules.md](codebase_git.rules.md) - commit format and ADR abstraction boundary.

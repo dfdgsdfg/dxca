@@ -12,7 +12,9 @@ alwaysApply: false
 # Formal-Bound Verification (`verification.rules.md`)
 
 This rule bridges proved models ([formal.rules.md](formal.rules.md)) and
-traditional domain/runtime tests ([test.rules.md](test.rules.md)). It owns
+traditional domain/runtime tests ([test.rules.md](test.rules.md)). For real-time
+audio DSP, offline PCM oracle, and hard-RT `AUHAL` correctness gates, see
+[verification_audio.rules.md](verification_audio.rules.md). It owns
 `@formal-binding`, valid-grammar Lean↔C++ differential checks, 9/9 tri-oracle
 counterexample replay, malformed/adversarial fuzzing, and cost/temporal hunting.
 

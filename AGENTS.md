@@ -9,15 +9,14 @@ This file provides orientation for agents working in **dxca** — a Wine-hosted 
 | `agents/rules/codebase_conventions.rules.md` | Any C/C++/ObjC++/Meson change — PE/Unix/CoreAudio boundary, hard-RT IOProc rules, formatting, clean-room LGPL-2.1-or-later policy. |
 | `agents/rules/build.rules.md` | Driving builds — uv Python contract, build-dir naming contract, `install_name` fixup, ABI lockstep, Wine staging pitfalls. |
 | `agents/rules/environment_variables.rules.md` | Any `DXCA_*` runtime knob (must match `specs/configuration/`). |
-| `agents/rules/realtime_audio_correctness.rules.md` | Mixer, ring, cursor, epoch reclamation, or CoreAudio `AUHAL` changes — offline PCM oracle, RT-safety audit, closed-loop formal binding. |
 | `agents/rules/formal.rules.md` (`formal_proven`, `formal_temporal`) | First-class formal modeling (`R-VERIF-5.1`): `specs/ -> formal/ -> src/ -> tests/`, `generator` <-> `generated` reflection, Lean 4 (`DxcaCore`) theorem proving, TLA+/TLC temporal models, `F-<DOMAIN>-*` obligations. |
-| `agents/rules/verification.rules.md` | Formal-bound verification: `@formal-binding`, Lean<->C++ differential oracles, 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay, valid-grammar PBT vs malformed fuzzing, Ephyra & Lean-checked temporal hunting. |
+| `agents/rules/verification.rules.md` (`verification_audio`) | Formal-bound verification (`@formal-binding`, Lean<->C++ differential oracles, 9/9 `TLA+ <-> C++ <-> Lean 4` tri-oracle replay, Ephyra/temporal hunting) and real-time audio correctness gates (offline PCM oracle, RT-safety audit, epoch waterline). |
 | `agents/rules/test.rules.md` | Traditional domain unit, offline PCM oracle, Wine conformance, and wild game qualification tests. |
 | `agents/rules/trace_perfetto.rules.md` | RT trace ring (`RtTraceRing`), `DXCA_TRACE_PATH` JSON drain, and private Unix Perfetto boundary. |
 | `agents/rules/trace_xctrace.rules.md` | CPU/scheduler profiling via `xcrun xctrace` and `audiotrace` (`agents/skills/audiotrace/SKILL.md`). |
 | `agents/rules/debug_rea.rules.md` | Target Windows audio binary inspection (`audioprobe` Tier-1 PE audit and `rea` Tier-2 rules). |
 | `agents/rules/documentation*.rules.md` | Writing specs, gap trackers, ADR logs, or rules (`agents/rules/` and `specs/` are English-only). |
-| `agents/rules/git.rules.md` | Commit message format and commit-body vs `specs/**/log.md` ADR boundary. |
+| `agents/rules/codebase_git.rules.md` | Commit message format and commit-body vs `specs/**/log.md` ADR boundary. |
 | `specs/index.md`, `specs/gap.md` | Full specification map and active implementation/evidence gap status. |
 
 ## Architecture

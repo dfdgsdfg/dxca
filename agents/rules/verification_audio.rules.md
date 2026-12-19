@@ -9,7 +9,7 @@ globs: "{src,tests}/**/*.{h,hpp,c,cpp,mm}"
 alwaysApply: false
 ---
 
-# Real-Time Audio Correctness
+# Real-Time Audio Verification & Correctness (`verification_audio.rules.md`)
 
 Changes to `SharedControlRing`, `SharedPcmPool`, `SharedCursorTable`, epoch reclamation, DSP mixing/resampling, or CoreAudio `AUHAL` lifecycle **MUST** satisfy all four layers below rather than relying on wild game audio listening alone:
 

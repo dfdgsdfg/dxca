@@ -15,7 +15,7 @@ Choose the earliest deterministic verification layer that can observe a change, 
 
 - For unbounded Lean 4 proofs, TLA+ models, and Lean→C++23 `generated/` reflection, see [formal.rules.md](formal.rules.md) (`formal_proven.rules.md`, `formal_temporal.rules.md`).
 - For `@formal-binding`, Lean↔C++ differential specs, 9/9 tri-oracle counterexample replay, Ephyra fuzzing, and cost/temporal hunting, see [verification.rules.md](verification.rules.md).
-- For hard-RT DSP, offline PCM oracles, and `AUHAL` symbol/alloc audits, see [realtime_audio_correctness.rules.md](realtime_audio_correctness.rules.md).
+- For hard-RT DSP, offline PCM oracles, and `AUHAL` symbol/alloc audits, see [verification_audio.rules.md](verification_audio.rules.md).
 
 ## Traditional Domain & Runtime Evidence Order
 
