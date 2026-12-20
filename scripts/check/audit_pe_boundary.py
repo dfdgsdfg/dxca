@@ -37,6 +37,10 @@ FORBIDDEN_PATTERNS = (
     ),
     (re.compile(r"@(interface|implementation|protocol)\b"), "Objective-C directive"),
     (re.compile(r"\bobjc_msgSend\b"), "Objective-C runtime dispatch"),
+    (
+        re.compile(r"\b(?:std::)?mem(?:set|cpy)\s*\([^;]*(?:->|\.)dwSize\b"),
+        "untrusted caller dwSize passed as memset/memcpy length",
+    ),
 )
 
 

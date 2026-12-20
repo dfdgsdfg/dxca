@@ -476,6 +476,22 @@ private def renderFrontendMathHeader : String :=
       as "circularOffsetCrossed"
       (prevPos : "std::uint32_t", curPos : "std::uint32_t", targetPos : "std::uint32_t", bufBytes : "std::uint32_t") -> "bool",
     "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsStructSize
+      as "validateDsStructSize"
+      (actualSize : "std::uint32_t", expectedSize : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.boundedDsStructWriteBytes
+      as "boundedDsStructWriteBytes"
+      (actualSize : "std::uint32_t", expectedSize : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsVersionedStructSize
+      as "validateDsVersionedStructSize"
+      (actualSize : "std::uint32_t", legacySize : "std::uint32_t", currentSize : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsSecondaryFlags
+      as "validateDsSecondaryFlags"
+      (isDs8 : "bool", dwFlags : "std::uint32_t") -> "bool",
+    "",
     dxca_cpp_fn% DxcaCore.FrontendProtocols.computeWasapiPaddingFrames
       as "computeWasapiPaddingFrames"
       (writtenFramesTotal : "std::uint64_t", playedFramesTotal : "std::uint64_t", bufferFrames : "std::uint32_t") -> "std::uint32_t",

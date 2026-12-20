@@ -861,12 +861,16 @@ HRESULT WINAPI DxcaDirectSound::GetCaps(LPDSCAPS lpDSCaps) {
   if (!initialized_) {
     return DSERR_UNINITIALIZED;
   }
-  if (!lpDSCaps || lpDSCaps->dwSize < sizeof(DSCAPS)) {
+  if (!lpDSCaps) {
     return DSERR_INVALIDPARAM;
   }
-  const DWORD sz = lpDSCaps->dwSize;
-  std::memset(lpDSCaps, 0, sz);
-  lpDSCaps->dwSize = sz;
+  const uint32_t clearBytes = dxca::dsound::boundedDsStructWriteBytes(
+      lpDSCaps->dwSize, static_cast<uint32_t>(sizeof(DSCAPS)));
+  if (clearBytes == 0u) {
+    return DSERR_INVALIDPARAM;
+  }
+  std::memset(lpDSCaps, 0, clearBytes);
+  lpDSCaps->dwSize = clearBytes;
   lpDSCaps->dwFlags = DSCAPS_PRIMARYMONO | DSCAPS_PRIMARYSTEREO | DSCAPS_PRIMARY8BIT |
                       DSCAPS_PRIMARY16BIT | DSCAPS_CONTINUOUSRATE | DSCAPS_SECONDARYMONO |
                       DSCAPS_SECONDARYSTEREO | DSCAPS_SECONDARY8BIT | DSCAPS_SECONDARY16BIT;
@@ -1129,7 +1133,9 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
     return DSERR_INVALIDPARAM;
   }
   *lplpDirectSoundBuffer = nullptr;
-  if (lpcDSBufferDesc->dwSize < sizeof(DSBUFFERDESC1)) {
+  if (!dxca::dsound::validateDsVersionedStructSize(
+          lpcDSBufferDesc->dwSize, static_cast<uint32_t>(sizeof(DSBUFFERDESC1)),
+          static_cast<uint32_t>(sizeof(DSBUFFERDESC)))) {
     return DSERR_INVALIDPARAM;
   }
 
@@ -1152,9 +1158,7 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
 
   // DirectSound 8 rejects CTRL3D | CTRLPAN together; DirectSound 7
   // (DirectSoundCreate / CLSID_DirectSound, e.g. 3DMark2001SE sndmfc.dll) allows it.
-  if (isDs8_ &&
-      (lpcDSBufferDesc->dwFlags & (DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)) ==
-          (DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)) {
+  if (!dxca::dsound::validateDsSecondaryFlags(isDs8_, lpcDSBufferDesc->dwFlags)) {
     return DSERR_INVALIDPARAM;
   }
 
@@ -1556,7 +1560,9 @@ void DxcaDirectSoundBuffer::flushDeferred3D() {
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::GetCaps(LPDSBCAPS lpDSBufferCaps) {
-  if (!lpDSBufferCaps || lpDSBufferCaps->dwSize < sizeof(DSBCAPS)) {
+  if (!lpDSBufferCaps ||
+      !dxca::dsound::validateDsStructSize(lpDSBufferCaps->dwSize,
+                                          static_cast<uint32_t>(sizeof(DSBCAPS)))) {
     return DSERR_INVALIDPARAM;
   }
   lpDSBufferCaps->dwFlags = flags_;
@@ -2728,7 +2734,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
   std::vector<DxcaFxNode*> created;
   created.reserve(dwEffectsCount);
   for (DWORD i = 0u; i < dwEffectsCount; ++i) {
-    if (pDSFXDesc[i].dwSize < sizeof(DSEFFECTDESC)) {
+    if (!dxca::dsound::validateDsStructSize(pDSFXDesc[i].dwSize,
+                                            static_cast<uint32_t>(sizeof(DSEFFECTDESC)))) {
       if (pdwResultCodes) pdwResultCodes[i] = DSFXR_FAILED;
       anyFail = true;
       continue;
@@ -2860,7 +2867,9 @@ ULONG WINAPI DxcaDirectSoundBuffer::ListenerTearoff::AddRef() { return owner_->A
 ULONG WINAPI DxcaDirectSoundBuffer::ListenerTearoff::Release() { return owner_->Release(); }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetAllParameters(LPDS3DLISTENER lp) {
-  if (!lp || lp->dwSize < sizeof(DS3DLISTENER)) {
+  if (!lp ||
+      !dxca::dsound::validateDsStructSize(lp->dwSize,
+                                          static_cast<uint32_t>(sizeof(DS3DLISTENER)))) {
     return DSERR_INVALIDPARAM;
   }
   *lp = owner_->device_->listenerCommitted_;
@@ -2900,7 +2909,9 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetVelocity(LPD3DVECTOR v
 
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetAllParameters(LPCDS3DLISTENER lp,
                                                                         DWORD dwApply) {
-  if (!lp || lp->dwSize < sizeof(DS3DLISTENER)) {
+  if (!lp ||
+      !dxca::dsound::validateDsStructSize(lp->dwSize,
+                                          static_cast<uint32_t>(sizeof(DS3DLISTENER)))) {
     return DSERR_INVALIDPARAM;
   }
   auto* ds = owner_->device_;
@@ -3018,7 +3029,10 @@ ULONG WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::AddRef() { return owner_->A
 ULONG WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::Release() { return owner_->Release(); }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetAllParameters(LPDS3DBUFFER lp) {
-  if (!lp || lp->dwSize < sizeof(DS3DBUFFER)) return DSERR_INVALIDPARAM;
+  if (!lp ||
+      !dxca::dsound::validateDsStructSize(lp->dwSize, static_cast<uint32_t>(sizeof(DS3DBUFFER)))) {
+    return DSERR_INVALIDPARAM;
+  }
   *lp = owner_->ds3dCommitted_;
   return DS_OK;
 }
@@ -3065,7 +3079,10 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetVelocity(LPD3DVECTOR v
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetAllParameters(LPCDS3DBUFFER lp,
                                                                         DWORD dwApply) {
-  if (!lp || lp->dwSize < sizeof(DS3DBUFFER)) return DSERR_INVALIDPARAM;
+  if (!lp ||
+      !dxca::dsound::validateDsStructSize(lp->dwSize, static_cast<uint32_t>(sizeof(DS3DBUFFER)))) {
+    return DSERR_INVALIDPARAM;
+  }
   owner_->ds3dDeferred_ = *lp;
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
@@ -3993,7 +4010,11 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   }
 
   HRESULT WINAPI GetCaps(LPDSCBCAPS lpCaps) override {
-    if (!lpCaps || lpCaps->dwSize < sizeof(DSCBCAPS)) return DSERR_INVALIDPARAM;
+    if (!lpCaps ||
+        !dxca::dsound::validateDsStructSize(lpCaps->dwSize,
+                                            static_cast<uint32_t>(sizeof(DSCBCAPS)))) {
+      return DSERR_INVALIDPARAM;
+    }
     lpCaps->dwFlags = flags_;
     lpCaps->dwBufferBytes = bufBytes_;
     lpCaps->dwReserved = 0u;
@@ -4244,7 +4265,11 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
 
   HRESULT WINAPI GetCaps(LPDSCCAPS lpCaps) override {
     if (!initialized_) return DSERR_UNINITIALIZED;
-    if (!lpCaps || lpCaps->dwSize < sizeof(DSCCAPS)) return DSERR_INVALIDPARAM;
+    if (!lpCaps ||
+        !dxca::dsound::validateDsStructSize(lpCaps->dwSize,
+                                            static_cast<uint32_t>(sizeof(DSCCAPS)))) {
+      return DSERR_INVALIDPARAM;
+    }
     lpCaps->dwFlags = 0u;
     lpCaps->dwFormats = WAVE_FORMAT_4S16 | WAVE_FORMAT_4M16 | WAVE_FORMAT_2S16 | WAVE_FORMAT_2M16;
     lpCaps->dwChannels = 2u;
@@ -4256,8 +4281,11 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
                                      LPUNKNOWN pUnkOuter) override {
     if (pUnkOuter) return DSERR_NOAGGREGATION;
     if (!initialized_) return DSERR_UNINITIALIZED;
-    if (!desc || !ppBuf || desc->dwSize < sizeof(DSCBUFFERDESC1) || !desc->lpwfxFormat ||
-        desc->dwBufferBytes == 0u) {
+    if (!desc || !ppBuf ||
+        !dxca::dsound::validateDsVersionedStructSize(
+            desc->dwSize, static_cast<uint32_t>(sizeof(DSCBUFFERDESC1)),
+            static_cast<uint32_t>(sizeof(DSCBUFFERDESC))) ||
+        !desc->lpwfxFormat || desc->dwBufferBytes == 0u) {
       return DSERR_INVALIDPARAM;
     }
     WAVEFORMATEXTENSIBLE ext{};

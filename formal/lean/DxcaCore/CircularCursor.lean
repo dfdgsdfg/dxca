@@ -344,4 +344,73 @@ theorem computeCircularLockSlicesFlat_matches (bufBytes offset reqBytes : Nat) (
       · rfl
       · dsimp only; split <;> rfl
 
+/-- Exact-size validation for fixed-size DirectSound COM structs (`DSCAPS`, `DSBCAPS`,
+    `DS3DLISTENER`, `DS3DBUFFER`, `DSEFFECTDESC`, `DSCCAPS`, `DSCBCAPS`). -/
+def validateDsStructSize (actualSize expectedSize : Nat) : Bool :=
+  actualSize == expectedSize
+
+/-- Bounded write length for DirectSound out-structs: returns `expectedSize` iff
+    `actualSize = expectedSize`, and `0` otherwise so uninitialized oversized `dwSize`
+    values (e.g., Oblivion `BSAudioManager`) can never overrun caller stack memory. -/
+def boundedDsStructWriteBytes (actualSize expectedSize : Nat) : Nat :=
+  if actualSize = expectedSize then expectedSize else 0
+
+/-- Versioned DirectSound struct size check (`DSBUFFERDESC1`/`DSBUFFERDESC`,
+    `DSCBUFFERDESC1`/`DSCBUFFERDESC`). -/
+def validateDsVersionedStructSize (actualSize legacySize currentSize : Nat) : Bool :=
+  actualSize == legacySize || actualSize == currentSize
+
+/-- DirectSound secondary buffer flag compatibility: DirectSound 8 rejects
+    `DSBCAPS_CTRL3D (0x10) | DSBCAPS_CTRLPAN (0x40)` (`0x50 = 80`) together, whereas
+    DirectSound 7 (`DirectSoundCreate` / `CLSID_DirectSound`, e.g., 3DMark2001SE
+    `sndmfc.dll`) allows them together. -/
+def validateDsSecondaryFlags (isDs8 : Bool) (dwFlags : Nat) : Bool :=
+  if isDs8 then
+    (dwFlags &&& 80) != 80
+  else
+    true
+
+theorem boundedDsStructWriteBytes_le_expected (actual expected : Nat) :
+    boundedDsStructWriteBytes actual expected ≤ expected := by
+  unfold boundedDsStructWriteBytes
+  split <;> omega
+
+theorem boundedDsStructWriteBytes_rejects_oversize (actual expected : Nat)
+    (h : actual > expected) :
+    boundedDsStructWriteBytes actual expected = 0 := by
+  unfold boundedDsStructWriteBytes
+  have hne : actual ≠ expected := by omega
+  simp [hne]
+
+theorem boundedDsStructWriteBytes_rejects_undersize (actual expected : Nat)
+    (h : actual < expected) :
+    boundedDsStructWriteBytes actual expected = 0 := by
+  unfold boundedDsStructWriteBytes
+  have hne : actual ≠ expected := by omega
+  simp [hne]
+
+theorem boundedDsStructWriteBytes_exact_iff (actual expected : Nat) (hpos : expected > 0) :
+    boundedDsStructWriteBytes actual expected = expected ↔
+      validateDsStructSize actual expected = true := by
+  unfold boundedDsStructWriteBytes validateDsStructSize
+  by_cases h : actual = expected
+  · simp [h]
+  · simp [h]; omega
+
+theorem validateDsVersionedStructSize_rejects_other (actual legacy current : Nat)
+    (h1 : actual ≠ legacy) (h2 : actual ≠ current) :
+    validateDsVersionedStructSize actual legacy current = false := by
+  unfold validateDsVersionedStructSize
+  simp [h1, h2]
+
+theorem validateDsSecondaryFlags_ds7_allows_all (dwFlags : Nat) :
+    validateDsSecondaryFlags false dwFlags = true := by
+  rfl
+
+theorem validateDsSecondaryFlags_ds8_rejects_ctrl3d_ctrlpan (dwFlags : Nat)
+    (h : (dwFlags &&& 80) = 80) :
+    validateDsSecondaryFlags true dwFlags = false := by
+  unfold validateDsSecondaryFlags
+  simp [h]
+
 end DxcaCore.CircularCursor

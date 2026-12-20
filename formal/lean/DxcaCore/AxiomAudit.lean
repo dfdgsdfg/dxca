@@ -28,6 +28,13 @@ import DxcaCore
 #print axioms DxcaCore.CircularCursor.advancePlay_inv
 #print axioms DxcaCore.CircularCursor.beginLockWrite_inv
 #print axioms DxcaCore.CircularCursor.endLockWrite_inv
+#print axioms DxcaCore.CircularCursor.boundedDsStructWriteBytes_le_expected
+#print axioms DxcaCore.CircularCursor.boundedDsStructWriteBytes_rejects_oversize
+#print axioms DxcaCore.CircularCursor.boundedDsStructWriteBytes_rejects_undersize
+#print axioms DxcaCore.CircularCursor.boundedDsStructWriteBytes_exact_iff
+#print axioms DxcaCore.CircularCursor.validateDsVersionedStructSize_rejects_other
+#print axioms DxcaCore.CircularCursor.validateDsSecondaryFlags_ds7_allows_all
+#print axioms DxcaCore.CircularCursor.validateDsSecondaryFlags_ds8_rejects_ctrl3d_ctrlpan
 
 -- Area 1c: Epoch Lifetime & SharedCaptureRing
 #print axioms DxcaCore.EpochLifetime.init_inv

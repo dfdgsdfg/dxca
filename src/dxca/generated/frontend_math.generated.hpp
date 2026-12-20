@@ -99,6 +99,34 @@ struct AvrtPriorityFlat {
   }
 }
 
+// @lean-extracted: DxcaCore.CircularCursor.validateDsStructSize
+[[nodiscard]] inline constexpr bool validateDsStructSize(std::uint32_t actualSize, std::uint32_t expectedSize) noexcept {
+  return ((actualSize) == (expectedSize));
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.boundedDsStructWriteBytes
+[[nodiscard]] inline constexpr std::uint32_t boundedDsStructWriteBytes(std::uint32_t actualSize, std::uint32_t expectedSize) noexcept {
+  if ((actualSize) == (expectedSize)) {
+    return static_cast<std::uint32_t>(expectedSize);
+  } else {
+    return static_cast<std::uint32_t>(0u);
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsVersionedStructSize
+[[nodiscard]] inline constexpr bool validateDsVersionedStructSize(std::uint32_t actualSize, std::uint32_t legacySize, std::uint32_t currentSize) noexcept {
+  return ((((actualSize) == (legacySize))) || (((actualSize) == (currentSize))));
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsSecondaryFlags
+[[nodiscard]] inline constexpr bool validateDsSecondaryFlags(bool isDs8, std::uint32_t dwFlags) noexcept {
+  if (isDs8) {
+    return ((((dwFlags) & (80u))) != (80u));
+  } else {
+    return true;
+  }
+}
+
 // @lean-extracted: DxcaCore.FrontendProtocols.computeWasapiPaddingFrames
 [[nodiscard]] inline constexpr std::uint32_t computeWasapiPaddingFrames(std::uint64_t writtenFramesTotal, std::uint64_t playedFramesTotal, std::uint32_t bufferFrames) noexcept {
   if ((((static_cast<std::uint64_t>(bufferFrames)) == (0ull))) || (((writtenFramesTotal) <= (playedFramesTotal)))) {

@@ -71,6 +71,23 @@ int main() {
     return 1;
   }
 
+  // 2b. Lean-extracted DirectSound struct dwSize & DS7/DS8 flag validators.
+  if (!check(dxca::dsound::validateDsStructSize(96u, 96u) &&
+                 !dxca::dsound::validateDsStructSize(95u, 96u) &&
+                 !dxca::dsound::validateDsStructSize(128u, 96u) &&
+                 dxca::dsound::boundedDsStructWriteBytes(96u, 96u) == 96u &&
+                 dxca::dsound::boundedDsStructWriteBytes(0u, 96u) == 0u &&
+                 dxca::dsound::boundedDsStructWriteBytes(0x0019f000u, 96u) == 0u &&
+                 dxca::dsound::validateDsVersionedStructSize(20u, 20u, 36u) &&
+                 dxca::dsound::validateDsVersionedStructSize(36u, 20u, 36u) &&
+                 !dxca::dsound::validateDsVersionedStructSize(40u, 20u, 36u) &&
+                 dxca::dsound::validateDsSecondaryFlags(false, 0x000300F0u) &&
+                 !dxca::dsound::validateDsSecondaryFlags(true, 0x000300F0u) &&
+                 dxca::dsound::validateDsSecondaryFlags(true, 0x000300B0u),
+             "DirectSound Lean-extracted struct/flag validation mismatch")) {
+    return 1;
+  }
+
   // 3. Seeded PBT over circular lock slices and wrap-around offset notifications.
   constexpr uint64_t kSeed = 0xD500112233445566ull;
   dxca::test::SplitMix64 rng(kSeed);

@@ -168,6 +168,22 @@ bool suiteDsound8Surface() {
   ctx.expect(SUCCEEDED(DirectSoundCreate8(nullptr, &ds8, nullptr)) && ds8 != nullptr,
              "DirectSoundCreate8");
   if (ds8) {
+    // Oblivion BSAudioManager calls GetCaps with uninitialized dwSize > sizeof(DSCAPS);
+    // GetCaps must reject non-exact dwSize without zeroing past sizeof(DSCAPS).
+    struct GuardedCaps {
+      DSCAPS caps;
+      uint32_t canary[8];
+    } guarded{};
+    for (uint32_t& c : guarded.canary) c = 0xCAFEBABEu;
+    guarded.caps.dwSize = sizeof(DSCAPS) + 32u;
+    ctx.expect(ds8->GetCaps(&guarded.caps) == DSERR_INVALIDPARAM,
+               "GetCaps rejects oversized dwSize");
+    bool canaryIntact = true;
+    for (uint32_t c : guarded.canary) {
+      if (c != 0xCAFEBABEu) canaryIntact = false;
+    }
+    ctx.expect(canaryIntact, "GetCaps oversized dwSize does not overwrite adjacent stack");
+
     DWORD cert = 0u;
     ctx.expect(ds8->VerifyCertification(nullptr) == DSERR_INVALIDPARAM, "VerifyCertification(NULL)");
     ctx.expect(SUCCEEDED(ds8->VerifyCertification(&cert)) && cert == DS_CERTIFIED,

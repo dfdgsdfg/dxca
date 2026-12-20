@@ -73,6 +73,25 @@ inline bool circularOffsetCrossed(uint32_t prevPos,
                                                                bufBytes);
 }
 
+inline bool validateDsStructSize(uint32_t actualSize, uint32_t expectedSize) noexcept {
+  return dxca::generated::frontend_math::validateDsStructSize(actualSize, expectedSize);
+}
+
+inline uint32_t boundedDsStructWriteBytes(uint32_t actualSize, uint32_t expectedSize) noexcept {
+  return dxca::generated::frontend_math::boundedDsStructWriteBytes(actualSize, expectedSize);
+}
+
+inline bool validateDsVersionedStructSize(uint32_t actualSize,
+                                          uint32_t legacySize,
+                                          uint32_t currentSize) noexcept {
+  return dxca::generated::frontend_math::validateDsVersionedStructSize(actualSize, legacySize,
+                                                                       currentSize);
+}
+
+inline bool validateDsSecondaryFlags(bool isDs8, uint32_t dwFlags) noexcept {
+  return dxca::generated::frontend_math::validateDsSecondaryFlags(isDs8, dwFlags);
+}
+
 inline uint32_t waveFormatToDxcaFormat(uint16_t formatTag,
                                        uint16_t channels,
                                        uint16_t bitsPerSample,
