@@ -176,6 +176,19 @@ theorem capturePush_in_bounds (w r cap sz : Nat) (p : CapturePushPlan)
       · simp only [hlt, ↓reduceIte]
         refine ⟨by omega, hpos, by omega, by omega, by omega, by omega, trivial⟩
 
+/-- Negative control: an oversized capture push (`sz > cap`) must truncate to the newest `cap`
+    bytes (`srcSkip = sz - cap`, `writeLen = cap`) and record `overrunDelta ≥ 1`. -/
+theorem capturePush_oversize_truncates_and_counts_overrun (w r cap sz : Nat)
+    (hcap : cap > 0) (hgt : sz > cap) :
+    ∃ p, planCaptureRingPush w r cap sz = some p ∧
+      p.writeLen = cap ∧ p.srcSkip = sz - cap ∧ p.overrunDelta ≥ 1 := by
+  unfold planCaptureRingPush
+  have hne : ¬ (cap = 0 ∨ sz = 0) := by omega
+  simp only [hne, ↓reduceIte, hgt]
+  refine ⟨_, rfl, rfl, rfl, ?_⟩
+  dsimp only
+  omega
+
 theorem capturePush_overrun_bounded (w r cap sz : Nat) (p : CapturePushPlan)
     (h : planCaptureRingPush w r cap sz = some p) :
     p.overrunDelta ≤ 2 := by

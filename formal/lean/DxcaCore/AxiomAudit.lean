@@ -241,3 +241,6 @@ import DxcaCore
 #print axioms DxcaCore.UpperStateMachines.sapiIsRunningFlat_matches
 #print axioms DxcaCore.UpperStateMachines.resolveAvrtPriorityFlat_matches
 #print axioms DxcaCore.EpochLifetime.waterlineMargin2_refines_noUseAfterFree
+#print axioms DxcaCore.FrontendProtocols.wasapiPadding_underrun_never_underflows
+#print axioms DxcaCore.RtPeripherals.capturePush_oversize_truncates_and_counts_overrun
+#print axioms DxcaCore.OpenAlAndDspBounds.pcmLayout_rejects_invalid_format

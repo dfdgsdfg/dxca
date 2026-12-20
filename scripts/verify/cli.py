@@ -127,6 +127,7 @@ def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = Fal
                         "-C",
                         "build",
                         "dxca-pe-boundary-audit",
+                        "dxca-pe-exports-audit",
                         "dxca-rt-symbols-audit",
                         "dxca-core-lean-differential-spec",
                         "dxca-dsp-differential-spec",

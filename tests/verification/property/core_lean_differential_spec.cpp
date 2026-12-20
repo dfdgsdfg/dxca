@@ -9,6 +9,7 @@
 #include "dxca/protocol/control_ring_state.hpp"
 #include "dxca/protocol/frontend_protocol_state.hpp"
 #include "dxca/protocol/wire_validate.hpp"
+#include "dxca/runtime/hrir_loader.hpp"
 #include "dxca/tracing.hpp"
 #include "sapi/sapi_core.hpp"
 #include "wasapi/wasapi_math.hpp"
@@ -24,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -96,6 +98,9 @@ class LeanOracleClient {
 
   std::string query(const std::string& cmd) {
     if (!in_ || !out_) return {};
+    if (cmd != "ping") {
+      ++queryCount_;
+    }
     std::fprintf(in_, "%s\n", cmd.c_str());
     std::fflush(in_);
     char buf[1024]{};
@@ -108,6 +113,8 @@ class LeanOracleClient {
     }
     return line;
   }
+
+  uint64_t queryCount() const noexcept { return queryCount_; }
 
   void stop() {
     if (in_) {
@@ -131,6 +138,7 @@ class LeanOracleClient {
   pid_t pid_ = -1;
   std::FILE* in_ = nullptr;
   std::FILE* out_ = nullptr;
+  uint64_t queryCount_ = 0u;
 };
 
 bool expectEq(const char* tag, const std::string& cppOut, const std::string& leanOut) {
@@ -1114,6 +1122,164 @@ bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
       return false;
     }
   }
+
+  // Live production MixerRt per-voice circular queue replay (saturation + incremental consume + stop flush)
+  // cross-checked against Lean RtRings.VoiceQueueState (`vq_*`).
+  {
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    constexpr uint32_t kBufFrames = 16u;
+    std::array<float, kBufFrames> monoBuf{};
+    monoBuf.fill(0.25f);
+
+    dxca::dsp::RtCommand bindCmd{};
+    bindCmd.op = dxca::dsp::RtOp::BindBuffer;
+    bindCmd.argU32 = 1u;
+    bindCmd.bufferView.interleavedSamples = monoBuf.data();
+    bindCmd.bufferView.frameCount = kBufFrames;
+    bindCmd.bufferView.channels = 1u;
+    bindCmd.bufferView.sampleRate = 48000u;
+    bindCmd.bufferView.byteSize = kBufFrames * 2u;
+    bindCmd.bufferView.bytesPerFrame = 2u;
+    bindCmd.bufferView.valid = 1u;
+    if (!mixer->tryPushCommand(bindCmd)) return false;
+
+    dxca::dsp::RtCommand createCmd{};
+    createCmd.op = dxca::dsp::RtOp::VoiceCreate;
+    createCmd.voiceId = 1u;
+    createCmd.sequenceId = 1u;
+    if (!mixer->tryPushCommand(createCmd)) return false;
+
+    dxca::dsp::RtCommand paramCmd{};
+    paramCmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    paramCmd.voiceId = 1u;
+    paramCmd.voiceParams.gain = 1.0f;
+    paramCmd.voiceParams.pitch = 1.0f;
+    paramCmd.voiceParams.sourceRelative = 1u;
+    paramCmd.voiceParams.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_SOURCE_REL;
+    if (!mixer->tryPushCommand(paramCmd)) return false;
+
+    std::array<DxcaSharedCursorSlot, 2u> cursors{};
+    std::array<float, 64u * 2u> renderScratch{};
+    const uint32_t cap = dxca::dsp::kMaxVoiceQueue;
+    if (!expectEq("live_vq_init", "ok 0 0 0 0", oracle.query("vq_init " + std::to_string(cap)))) {
+      return false;
+    }
+
+    uint32_t seqCounter = 0u;
+    uint32_t queuedCount = 0u;
+    uint32_t curFramePos = 0u;
+    uint32_t expectedProcessed = 0u;
+
+    // Part A: Randomized enqueue / exact-1-buffer consume / VoiceStop flush replay
+    for (int step = 0; step < 48; ++step) {
+      const uint32_t op = rng.range(0u, 4u);
+      if (op <= 1u) {
+        // Enqueue one buffer
+        ++seqCounter;
+        dxca::dsp::RtCommand qCmd{};
+        qCmd.op = dxca::dsp::RtOp::VoiceQueueBuffer;
+        qCmd.voiceId = 1u;
+        qCmd.argU32 = 1u;
+        qCmd.argSeq = seqCounter;
+        if (!mixer->tryPushCommand(qCmd)) return false;
+        const std::string leanOut = oracle.query("vq_enq");
+        const bool leanOk = leanOut.rfind("ok ", 0) == 0;
+        if (leanOk != (queuedCount < cap)) {
+          std::fprintf(stderr, "live MixerRt vq_enq saturation mismatch at step %d\n", step);
+          return false;
+        }
+        if (leanOk) {
+          ++queuedCount;
+        }
+      } else if (op <= 3u) {
+        // Play + render exact frames to consume 1 buffer (if non-empty)
+        dxca::dsp::RtCommand playCmd{};
+        playCmd.op = dxca::dsp::RtOp::VoicePlay;
+        playCmd.voiceId = 1u;
+        playCmd.sequenceId = static_cast<uint32_t>(step + 10);
+        if (!mixer->tryPushCommand(playCmd)) return false;
+        const uint32_t framesToRender = (queuedCount > 0u) ? (kBufFrames - curFramePos + 1u) : 8u;
+        mixer->renderBlock(renderScratch.data(), framesToRender, 48000u, cursors.data(), 2u);
+        const std::string leanOut = oracle.query("vq_consume");
+        const bool leanOk = leanOut.rfind("ok ", 0) == 0;
+        if (leanOk != (queuedCount > 0u)) {
+          std::fprintf(stderr, "live MixerRt vq_consume mismatch at step %d\n", step);
+          return false;
+        }
+        if (leanOk) {
+          --queuedCount;
+          ++expectedProcessed;
+          curFramePos = (queuedCount > 0u) ? 1u : 0u;
+        }
+        if (cursors[1].buffersProcessed != expectedProcessed) {
+          std::fprintf(stderr,
+                       "live MixerRt buffersProcessed mismatch at step %d: live=%u expected=%u\n",
+                       step, cursors[1].buffersProcessed, expectedProcessed);
+          return false;
+        }
+      } else {
+        // VoiceStop flushes remaining queued entries and advances buffersProcessed to last seq
+        dxca::dsp::RtCommand stopCmd{};
+        stopCmd.op = dxca::dsp::RtOp::VoiceStop;
+        stopCmd.voiceId = 1u;
+        stopCmd.sequenceId = static_cast<uint32_t>(step + 100);
+        if (!mixer->tryPushCommand(stopCmd)) return false;
+        mixer->renderBlock(renderScratch.data(), 4u, 48000u, cursors.data(), 2u);
+        while (queuedCount > 0u) {
+          if (oracle.query("vq_consume").rfind("ok ", 0) != 0) return false;
+          --queuedCount;
+          ++expectedProcessed;
+        }
+        if (oracle.query("vq_reset").rfind("ok ", 0) != 0) return false;
+        curFramePos = 0u;
+        if (cursors[1].buffersProcessed != expectedProcessed ||
+            cursors[1].voiceState != DXCA_VOICE_STOPPED) {
+          std::fprintf(stderr, "live MixerRt VoiceStop flush mismatch at step %d\n", step);
+          return false;
+        }
+      }
+    }
+
+    // Part B: Saturate past kMaxVoiceQueue (128) and verify overflow entries are dropped cleanly
+    dxca::dsp::RtCommand flushCmd{};
+    flushCmd.op = dxca::dsp::RtOp::VoiceStop;
+    flushCmd.voiceId = 1u;
+    flushCmd.sequenceId = 999u;
+    if (!mixer->tryPushCommand(flushCmd)) return false;
+    mixer->renderBlock(renderScratch.data(), 4u, 48000u, cursors.data(), 2u);
+    if (!expectEq("live_vq_sat_init", "ok 0 0 0 0", oracle.query("vq_init " + std::to_string(cap)))) {
+      return false;
+    }
+    const uint32_t baseSeq = cursors[1].buffersProcessed;
+    for (uint32_t i = 1u; i <= cap + 3u; ++i) {
+      dxca::dsp::RtCommand qCmd{};
+      qCmd.op = dxca::dsp::RtOp::VoiceQueueBuffer;
+      qCmd.voiceId = 1u;
+      qCmd.argU32 = 1u;
+      qCmd.argSeq = baseSeq + i;
+      if (!mixer->tryPushCommand(qCmd)) return false;
+      const bool leanOk = oracle.query("vq_enq").rfind("ok ", 0) == 0;
+      if (leanOk != (i <= cap)) {
+        std::fprintf(stderr, "live MixerRt saturation lean mismatch at i=%u\n", i);
+        return false;
+      }
+    }
+    dxca::dsp::RtCommand playAll{};
+    playAll.op = dxca::dsp::RtOp::VoicePlay;
+    playAll.voiceId = 1u;
+    playAll.sequenceId = 1000u;
+    if (!mixer->tryPushCommand(playAll)) return false;
+    std::vector<float> bigOut((cap * kBufFrames + 4u) * 2u, 0.0f);
+    mixer->renderBlock(bigOut.data(), cap * kBufFrames + 4u, 48000u, cursors.data(), 2u);
+    if (cursors[1].buffersProcessed != baseSeq + cap ||
+        cursors[1].voiceState != DXCA_VOICE_STOPPED) {
+      std::fprintf(stderr, "live MixerRt saturation drain mismatch: got=%u expected=%u state=%u\n",
+                   cursors[1].buffersProcessed, baseSeq + cap, cursors[1].voiceState);
+      return false;
+    }
+  }
   return true;
 }
 
@@ -1189,6 +1355,135 @@ bool checkBridgeRoundTrip(LeanOracleClient& oracle, SplitMix64& rng) {
     std::ostringstream cmd;
     cmd << "pcm_alloc_plan " << poolSz << ' ' << cur << ' ' << sz << ' ' << align;
     if (!expectEq("pcm_alloc_plan", cpp.str(), oracle.query(cmd.str()))) return false;
+  }
+
+  // Real byte-buffer SharedControlRing write -> drain packet round-trip across wrap boundaries
+  {
+    constexpr uint32_t kRingCap = 512u;
+    std::array<uint8_t, kRingCap> ringBytes{};
+    uint64_t r = 0u;
+    uint64_t w = 0u;
+    uint32_t nextSeq = 1u;
+    struct ExpectedPkt {
+      uint16_t opcode = 0u;
+      uint32_t voiceId = 0u;
+      uint32_t seq = 0u;
+      std::vector<uint8_t> payload{};
+    };
+    std::vector<ExpectedPkt> inflight;
+    const uint32_t payloadChoices[] = {0u, 8u, 16u, 24u, 32u, 48u, 64u};
+
+    auto drainOne = [&]() -> bool {
+      if (r >= w) return true;
+      const uint32_t rPos = static_cast<uint32_t>(r % kRingCap);
+      uint32_t hdrPayload = 0u;
+      if (kRingCap - rPos >= sizeof(DxcaControlPacketHeader)) {
+        DxcaControlPacketHeader hdr{};
+        std::memcpy(&hdr, ringBytes.data() + rPos, sizeof(hdr));
+        hdrPayload = hdr.payloadBytes;
+      }
+      const auto d = dxca::protocol::stepControlRingDrain(kRingCap, r, w, hdrPayload);
+      std::ostringstream q;
+      q << "ctrl_drain_step " << kRingCap << ' ' << r << ' ' << w << ' ' << hdrPayload;
+      std::ostringstream cpp;
+      switch (d.action) {
+        case dxca::protocol::ControlRingDrainAction::Idle:
+          cpp << "idle " << d.nextRead << " 0 0";
+          break;
+        case dxca::protocol::ControlRingDrainAction::SkipWrapPad:
+          cpp << "wrap " << d.nextRead << " 0 0";
+          break;
+        case dxca::protocol::ControlRingDrainAction::DispatchPacket:
+          cpp << "dispatch " << d.nextRead << ' ' << d.ringPos << ' ' << d.payloadBytes;
+          break;
+        case dxca::protocol::ControlRingDrainAction::DropAndSkip:
+          cpp << "drop " << d.nextRead << ' ' << d.dropped << " 0";
+          break;
+      }
+      if (!expectEq("live_ring_drain", cpp.str(), oracle.query(q.str()))) return false;
+      if (d.action == dxca::protocol::ControlRingDrainAction::DropAndSkip) {
+        std::fprintf(stderr, "live SharedControlRing unexpected DropAndSkip!\n");
+        return false;
+      }
+      if (d.action == dxca::protocol::ControlRingDrainAction::DispatchPacket) {
+        DxcaControlPacketHeader hdr{};
+        std::memcpy(&hdr, ringBytes.data() + d.ringPos, sizeof(hdr));
+        if (hdr.opcode != DXCA_CMD_NOP) {
+          if (inflight.empty()) {
+            std::fprintf(stderr, "live SharedControlRing drained unexpected packet!\n");
+            return false;
+          }
+          const ExpectedPkt exp = inflight.front();
+          inflight.erase(inflight.begin());
+          if (hdr.opcode != exp.opcode || hdr.voiceId != exp.voiceId ||
+              hdr.sequenceId != exp.seq || hdr.payloadBytes != exp.payload.size()) {
+            std::fprintf(stderr, "live SharedControlRing header mismatch!\n");
+            return false;
+          }
+          if (!exp.payload.empty() &&
+              std::memcmp(ringBytes.data() + d.ringPos + sizeof(DxcaControlPacketHeader),
+                          exp.payload.data(), exp.payload.size()) != 0) {
+            std::fprintf(stderr, "live SharedControlRing payload mismatch!\n");
+            return false;
+          }
+        }
+      }
+      r = d.nextRead;
+      return true;
+    };
+
+    for (int step = 0; step < 90; ++step) {
+      if (rng.range(0u, 2u) <= 1u) {
+        const uint32_t pb = payloadChoices[rng.range(0u, 6u)];
+        const auto plan = dxca::protocol::planPeControlWrite(kRingCap, r, w, pb);
+        std::ostringstream q;
+        q << "pe_write_plan " << kRingCap << ' ' << r << ' ' << w << ' ' << pb;
+        std::ostringstream cpp;
+        if (!plan.ok) {
+          cpp << "0 0 0 0 0";
+        } else {
+          cpp << "1 " << static_cast<uint32_t>(plan.mode) << ' ' << plan.nopPayloadBytes << ' '
+              << plan.pktRingPos << ' ' << plan.nextWrite;
+        }
+        if (!expectEq("live_ring_write", cpp.str(), oracle.query(q.str()))) return false;
+        if (plan.ok) {
+          if (plan.mode == dxca::protocol::PeWriteMode::WrapNop) {
+            DxcaControlPacketHeader nop{};
+            nop.opcode = DXCA_CMD_NOP;
+            nop.payloadBytes = plan.nopPayloadBytes;
+            std::memcpy(ringBytes.data() + (w % kRingCap), &nop, sizeof(nop));
+          }
+          ExpectedPkt exp{};
+          exp.opcode = static_cast<uint16_t>(DXCA_CMD_VOICE_SET_PARAMS);
+          exp.voiceId = static_cast<uint32_t>(step + 1);
+          exp.seq = nextSeq++;
+          exp.payload.resize(pb);
+          for (uint32_t b = 0u; b < pb; ++b) {
+            exp.payload[b] = static_cast<uint8_t>((exp.seq * 31u + b * 7u) & 0xFFu);
+          }
+          DxcaControlPacketHeader hdr{};
+          hdr.opcode = exp.opcode;
+          hdr.payloadBytes = pb;
+          hdr.voiceId = exp.voiceId;
+          hdr.sequenceId = exp.seq;
+          std::memcpy(ringBytes.data() + plan.pktRingPos, &hdr, sizeof(hdr));
+          if (pb > 0u) {
+            std::memcpy(ringBytes.data() + plan.pktRingPos + sizeof(hdr), exp.payload.data(), pb);
+          }
+          w = plan.nextWrite;
+          inflight.push_back(std::move(exp));
+        }
+      } else {
+        if (!drainOne()) return false;
+      }
+    }
+    while (r < w) {
+      if (!drainOne()) return false;
+    }
+    if (!inflight.empty() || r != w) {
+      std::fprintf(stderr, "live SharedControlRing left %zu undrained packets!\n", inflight.size());
+      return false;
+    }
   }
   return true;
 }
@@ -1609,6 +1904,366 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
+  auto putU16Le = [](std::vector<uint8_t>& b, size_t off, uint16_t v) {
+    b[off + 0u] = static_cast<uint8_t>(v & 0xFFu);
+    b[off + 1u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+  };
+  auto putU32Le = [](std::vector<uint8_t>& b, size_t off, uint32_t v) {
+    b[off + 0u] = static_cast<uint8_t>(v & 0xFFu);
+    b[off + 1u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+    b[off + 2u] = static_cast<uint8_t>((v >> 16u) & 0xFFu);
+    b[off + 3u] = static_cast<uint8_t>((v >> 24u) & 0xFFu);
+  };
+  auto putU16Be = [](std::vector<uint8_t>& b, size_t off, uint16_t v) {
+    b[off + 0u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+    b[off + 1u] = static_cast<uint8_t>(v & 0xFFu);
+  };
+  auto putU32Be = [](std::vector<uint8_t>& b, size_t off, uint32_t v) {
+    b[off + 0u] = static_cast<uint8_t>((v >> 24u) & 0xFFu);
+    b[off + 1u] = static_cast<uint8_t>((v >> 16u) & 0xFFu);
+    b[off + 2u] = static_cast<uint8_t>((v >> 8u) & 0xFFu);
+    b[off + 3u] = static_cast<uint8_t>(v & 0xFFu);
+  };
+  auto putF32Le = [](std::vector<uint8_t>& b, size_t off, float v) {
+    std::memcpy(b.data() + off, &v, sizeof(float));
+  };
+
+  // 1. Real XACT WaveBank ("WBND") parser mutation checks against Lean val_wbnd / val_wbnd_slice
+  {
+    std::vector<uint8_t> canonical(384u, 0u);
+    std::memcpy(canonical.data(), "WBND", 4u);
+    putU32Le(canonical, 4u, 46u);   // version
+    putU32Le(canonical, 8u, 44u);   // headerVersion
+    // 5 segments starting at offset 12: BankData(52,80), EntryMeta(132,48), EntryNames(180,128), Extra(0,0), WaveData(320,64)
+    putU32Le(canonical, 12u, 52u);  putU32Le(canonical, 16u, 80u);
+    putU32Le(canonical, 20u, 132u); putU32Le(canonical, 24u, 48u);
+    putU32Le(canonical, 28u, 180u); putU32Le(canonical, 32u, 128u);
+    putU32Le(canonical, 44u, 320u); putU32Le(canonical, 48u, 64u);
+    // BankData @ 52
+    putU32Le(canonical, 52u, 0u);   // flags (non-compact)
+    putU32Le(canonical, 56u, 2u);   // entryCount
+    std::memcpy(canonical.data() + 60u, "DIFF_WB", 7u);
+    putU32Le(canonical, 124u, 24u); // elemMetaSize
+    putU32Le(canonical, 128u, 64u); // elemNameSize
+    // EntryMeta @ 132 (2 * 24B)
+    const uint32_t pcmFmt = dxca::xact::encodePackedWaveFormat(dxca::xact::CodecTag::Pcm, 1u, 48000u, 2u, true);
+    for (uint32_t e = 0u; e < 2u; ++e) {
+      const size_t eo = 132u + e * 24u;
+      putU32Le(canonical, eo + 0u, 16u << 4u);
+      putU32Le(canonical, eo + 4u, pcmFmt);
+      putU32Le(canonical, eo + 8u, e * 32u);
+      putU32Le(canonical, eo + 12u, 32u);
+    }
+    std::memcpy(canonical.data() + 180u, "w0", 2u);
+    std::memcpy(canonical.data() + 244u, "w1", 2u);
+
+    dxca::xact::ParsedWaveBank wb{};
+    std::vector<int16_t> pcm;
+    if (!dxca::xact::parseWaveBank(canonical, wb) || wb.entries.size() != 2u ||
+        !dxca::xact::decodeWaveEntryPcm16(canonical, wb, 0u, pcm) ||
+        !dxca::xact::decodeWaveEntryPcm16(canonical, wb, 1u, pcm)) {
+      std::fprintf(stderr, "Canonical WBND parse/decode failed!\n");
+      return false;
+    }
+
+    for (int i = 0; i < 80; ++i) {
+      std::vector<uint8_t> mut = canonical;
+      const uint32_t kind = rng.range(0u, 9u);
+      switch (kind) {
+        case 0u: mut[0] = 'X'; break;                                  // bad magic
+        case 1u: putU32Le(mut, 4u, rng.range(0u, 90u)); break;         // version
+        case 2u: putU32Le(mut, 12u, rng.range(0u, 512u)); break;       // bankDataOff
+        case 3u: putU32Le(mut, 16u, rng.range(0u, 128u)); break;       // bankDataLen
+        case 4u: putU32Le(mut, 20u, rng.range(0u, 512u)); break;       // entryMetaOff
+        case 5u: putU32Le(mut, 24u, rng.range(0u, 96u)); break;        // entryMetaLen
+        case 6u: putU32Le(mut, 44u, rng.range(0u, 512u)); break;       // waveDataOff
+        case 7u: putU32Le(mut, 56u, rng.range(0u, 200000u)); break;    // entryCount
+        case 8u: putU32Le(mut, 140u, rng.range(0u, 512u));             // entry0 playOff
+                 putU32Le(mut, 144u, rng.range(0u, 512u)); break;      // entry0 playLen
+        default: mut.resize(rng.range(0u, 380u)); break;               // file truncation
+      }
+      dxca::xact::ParsedWaveBank parsed{};
+      const bool cppOk = dxca::xact::parseWaveBank(mut, parsed);
+      if (mut.size() >= 52u) {
+        const uint32_t magic = dxca::xact::readU32Le(mut, 0u);
+        const uint32_t ver = dxca::xact::readU32Le(mut, 4u);
+        const size_t segBase = (ver >= 42u) ? 12u : 8u;
+        const uint32_t bOff = dxca::xact::readU32Le(mut, segBase + 0u);
+        const uint32_t bLen = dxca::xact::readU32Le(mut, segBase + 4u);
+        const uint32_t mOff = dxca::xact::readU32Le(mut, segBase + 8u);
+        const uint32_t mLen = dxca::xact::readU32Le(mut, segBase + 12u);
+        const uint32_t wOff = dxca::xact::readU32Le(mut, segBase + 32u);
+        const uint32_t wLen = dxca::xact::readU32Le(mut, segBase + 36u);
+        if (bLen >= 80u && static_cast<uint64_t>(bOff) + bLen <= mut.size()) {
+          const uint32_t flags = dxca::xact::readU32Le(mut, bOff);
+          const uint32_t cnt = dxca::xact::readU32Le(mut, bOff + 4u);
+          const uint32_t elemMeta = dxca::xact::readU32Le(mut, bOff + 72u);
+          const uint32_t cmp = ((flags & 0x00020000u) != 0u) ? 1u : 0u;
+          std::ostringstream q;
+          q << "val_wbnd " << magic << ' ' << ver << ' ' << mut.size() << ' ' << bOff << ' ' << bLen
+            << ' ' << mOff << ' ' << mLen << ' ' << wOff << ' ' << wLen << ' ' << cnt << ' '
+            << elemMeta << ' ' << cmp;
+          const std::string leanRes = oracle.query(q.str());
+          if (!expectEq("mut_wbnd_parser", cppOk ? "1" : "0", leanRes)) return false;
+        } else if (cppOk) {
+          std::fprintf(stderr, "WBND parser accepted out-of-bounds bankData segment!\n");
+          return false;
+        }
+      } else if (cppOk) {
+        std::fprintf(stderr, "WBND parser accepted <52B truncated blob!\n");
+        return false;
+      }
+      if (cppOk && !parsed.entries.empty()) {
+        std::vector<int16_t> dec;
+        const bool decOk = dxca::xact::decodeWaveEntryPcm16(mut, parsed, 0u, dec);
+        std::ostringstream qs;
+        qs << "val_wbnd_slice " << mut.size() << ' ' << parsed.waveDataBaseOffset << ' '
+           << parsed.entries[0].playOffset << ' ' << parsed.entries[0].playLength;
+        const std::string leanSlice = oracle.query(qs.str());
+        if (leanSlice == "0" && decOk) {
+          std::fprintf(stderr, "WBND decodeWaveEntryPcm16 bypassed Lean val_wbnd_slice reject!\n");
+          return false;
+        }
+      }
+    }
+  }
+
+  // 2. Real XACT SoundBank ("SDBK") parser mutation checks against Lean val_sdbk
+  {
+    std::vector<uint8_t> canonical(160u, 0u);
+    std::memcpy(canonical.data(), "SDBK", 4u);
+    putU16Le(canonical, 6u, 46u);   // version
+    putU16Le(canonical, 18u, 1u);   // simpleCount
+    putU16Le(canonical, 20u, 0u);   // complexCount
+    canonical[24u] = 1u;            // wbCount
+    putU32Le(canonical, 28u, 112u); // simpleCuesOff
+    putU32Le(canonical, 36u, 128u); // cueNamesOff
+    putU32Le(canonical, 40u, 44u);  // wbNamesOff
+    std::memcpy(canonical.data() + 44u, "WB0", 3u);
+    std::memcpy(canonical.data() + 128u, "cue0", 4u);
+
+    dxca::xact::ParsedSoundBank sb{};
+    if (!dxca::xact::parseSoundBank(canonical, sb)) {
+      std::fprintf(stderr, "Canonical SDBK parse failed!\n");
+      return false;
+    }
+    for (int i = 0; i < 60; ++i) {
+      std::vector<uint8_t> mut = canonical;
+      const uint32_t kind = rng.range(0u, 4u);
+      switch (kind) {
+        case 0u: mut[0] = 'Z'; break;
+        case 1u: putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 90u))); break;
+        case 2u: putU16Le(mut, 18u, static_cast<uint16_t>(rng.range(0u, 45000u))); break;
+        case 3u: putU16Le(mut, 20u, static_cast<uint16_t>(rng.range(0u, 45000u))); break;
+        default: mut.resize(rng.range(0u, 64u)); break;
+      }
+      dxca::xact::ParsedSoundBank parsed{};
+      const bool cppOk = dxca::xact::parseSoundBank(mut, parsed);
+      const uint32_t magic = dxca::xact::readU32Le(mut, 0u);
+      const uint32_t ver = dxca::xact::readU16Le(mut, 6u);
+      const uint32_t sc = dxca::xact::readU16Le(mut, 18u);
+      const uint32_t cc = dxca::xact::readU16Le(mut, 20u);
+      std::ostringstream q;
+      q << "val_sdbk " << magic << ' ' << ver << ' ' << mut.size() << ' ' << sc << ' ' << cc;
+      if (!expectEq("mut_sdbk_parser", cppOk ? "1" : "0", oracle.query(q.str()))) return false;
+    }
+  }
+
+  // 3. Real XACT GlobalSettings ("XGSF") parser mutation checks against Lean val_xgsf
+  {
+    std::vector<uint8_t> canonical(96u, 0u);
+    std::memcpy(canonical.data(), "XGSF", 4u);
+    putU16Le(canonical, 6u, 46u);  // version
+    putU16Le(canonical, 8u, 1u);   // catCount
+    putU16Le(canonical, 10u, 1u);  // varCount
+    putU16Le(canonical, 12u, 0u);  // rpcCount
+    putU32Le(canonical, 16u, 32u); // catsOff
+    putU32Le(canonical, 20u, 44u); // varsOff
+    putU32Le(canonical, 28u, 64u); // namesOff
+    std::memcpy(canonical.data() + 64u, "Global\0Var0\0", 12u);
+
+    dxca::xact::ParsedGlobalSettings gs{};
+    if (!dxca::xact::parseGlobalSettings(canonical, gs)) {
+      std::fprintf(stderr, "Canonical XGSF parse failed!\n");
+      return false;
+    }
+    for (int i = 0; i < 60; ++i) {
+      std::vector<uint8_t> mut = canonical;
+      const uint32_t kind = rng.range(0u, 5u);
+      switch (kind) {
+        case 0u: mut[0] = 'Q'; break;
+        case 1u: putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 90u))); break;
+        case 2u: putU16Le(mut, 8u, static_cast<uint16_t>(rng.range(0u, 120u))); break;
+        case 3u: putU16Le(mut, 10u, static_cast<uint16_t>(rng.range(0u, 400u))); break;
+        case 4u: putU16Le(mut, 12u, static_cast<uint16_t>(rng.range(0u, 1500u))); break;
+        default: mut.resize(rng.range(0u, 48u)); break;
+      }
+      dxca::xact::ParsedGlobalSettings parsed{};
+      const bool cppOk = dxca::xact::parseGlobalSettings(mut, parsed);
+      const uint32_t magic = dxca::xact::readU32Le(mut, 0u);
+      const uint32_t ver = dxca::xact::readU16Le(mut, 6u);
+      const uint32_t cats = dxca::xact::readU16Le(mut, 8u);
+      const uint32_t vars = dxca::xact::readU16Le(mut, 10u);
+      const uint32_t rpcs = dxca::xact::readU16Le(mut, 12u);
+      std::ostringstream q;
+      q << "val_xgsf " << magic << ' ' << ver << ' ' << mut.size() << ' ' << cats << ' ' << vars
+        << ' ' << rpcs;
+      if (!expectEq("mut_xgsf_parser", cppOk ? "1" : "0", oracle.query(q.str()))) return false;
+    }
+  }
+
+  // 4. Real DirectMusic SMF ("MThd") parser mutation checks against Lean val_smf
+  {
+    std::vector<uint8_t> canonical = {
+        'M', 'T', 'h', 'd', 0x00u, 0x00u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u, 0x01u, 0x01u, 0xE0u,
+        'M', 'T', 'r', 'k', 0x00u, 0x00u, 0x00u, 0x08u, 0x00u, 0x90u, 0x3Cu, 0x64u, 0x00u, 0xFFu,
+        0x2Fu, 0x00u};
+    dxca::dmusic::DmusSegmentData seg{};
+    if (!dxca::dmusic::parseSmfEvents(canonical, seg) || seg.midiEvents.empty()) {
+      std::fprintf(stderr, "Canonical SMF parse failed!\n");
+      return false;
+    }
+    for (int i = 0; i < 60; ++i) {
+      std::vector<uint8_t> mut = canonical;
+      const uint32_t kind = rng.range(0u, 5u);
+      switch (kind) {
+        case 0u: mut[0] = 'X'; break;
+        case 1u: putU32Be(mut, 4u, rng.range(0u, 48u)); break;
+        case 2u: putU16Be(mut, 8u, static_cast<uint16_t>(rng.range(0u, 4u))); break;
+        case 3u: putU16Be(mut, 10u, static_cast<uint16_t>(rng.range(0u, 90u))); break;
+        case 4u: putU16Be(mut, 12u, (i % 3 == 0) ? 0x8001u : static_cast<uint16_t>(rng.range(0u, 960u))); break;
+        default: mut.resize(rng.range(0u, 20u)); break;
+      }
+      dxca::dmusic::DmusSegmentData parsed{};
+      const bool cppOk = dxca::dmusic::parseSmfEvents(mut, parsed);
+      const uint32_t magic = dxca::dmusic::readU32Le(mut, 0u);
+      const uint32_t hlen = dxca::dmusic::readU32Be(mut, 4u);
+      const uint16_t fmt = dxca::dmusic::readU16Be(mut, 8u);
+      const uint16_t trk = dxca::dmusic::readU16Be(mut, 10u);
+      const uint16_t div = dxca::dmusic::readU16Be(mut, 12u);
+      std::ostringstream q;
+      q << "val_smf " << magic << ' ' << mut.size() << ' ' << hlen << ' ' << fmt << ' ' << trk
+        << ' ' << div;
+      if (!expectEq("mut_smf_parser", cppOk ? "1" : "0", oracle.query(q.str()))) return false;
+    }
+  }
+
+  // 5. Real DXHR v1 ("DXHR") & v2 ("DXH2") file-loader mutation checks against Lean validators
+  {
+    struct TempFileGuard {
+      std::string path;
+      ~TempFileGuard() {
+        if (!path.empty()) std::remove(path.c_str());
+      }
+      bool write(const std::vector<uint8_t>& bytes) const {
+        std::FILE* fp = std::fopen(path.c_str(), "wb");
+        if (!fp) return false;
+        const size_t nw = bytes.empty() ? 0u : std::fwrite(bytes.data(), 1u, bytes.size(), fp);
+        std::fclose(fp);
+        return nw == bytes.size();
+      }
+    };
+    TempFileGuard tmp{"/tmp/dxca_diff_hrir_" + std::to_string(::getpid()) + ".dxhr"};
+
+    // DXHR v1 canonical blob: 20 + 24 * 5 * (2 + 2 * 32 * 4) = 30980 bytes
+    constexpr uint32_t kV1Entries = dxca::protocol::kDxhrV1AzBins * dxca::protocol::kDxhrV1ElBins;
+    constexpr size_t kV1Size = dxca::protocol::kDxhrV1HeaderBytes +
+                               kV1Entries * (2u + 2u * dxca::protocol::kDxhrV1Taps * sizeof(float));
+    std::vector<uint8_t> canonV1(kV1Size, 0u);
+    putU32Le(canonV1, 0u, dxca::protocol::kDxhrMagic);
+    putU32Le(canonV1, 4u, 48000u);
+    putU32Le(canonV1, 8u, dxca::protocol::kDxhrV1AzBins);
+    putU32Le(canonV1, 12u, dxca::protocol::kDxhrV1ElBins);
+    putU32Le(canonV1, 16u, dxca::protocol::kDxhrV1Taps);
+    if (!tmp.write(canonV1) || !dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u)) {
+      std::fprintf(stderr, "Canonical DXHR v1 loadHrirTableFromFile failed!\n");
+      return false;
+    }
+    for (int i = 0; i < 40; ++i) {
+      std::vector<uint8_t> mut = canonV1;
+      const uint32_t kind = rng.range(0u, 5u);
+      switch (kind) {
+        case 0u: mut[0] = 'B'; break;
+        case 1u: putU32Le(mut, 8u, rng.range(0u, 32u)); break;
+        case 2u: putU32Le(mut, 12u, rng.range(0u, 10u)); break;
+        case 3u: putU32Le(mut, 16u, rng.range(0u, 64u)); break;
+        case 4u: mut.resize(rng.range(0u, static_cast<uint32_t>(kV1Size - 1u))); break;
+        default: putF32Le(mut, 22u, std::numeric_limits<float>::quiet_NaN()); break;
+      }
+      if (!tmp.write(mut)) return false;
+      const bool cppOk = (dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u) != nullptr);
+      const uint32_t magic = (mut.size() >= 4u) ? dxca::xact::readU32Le(mut, 0u) : 0u;
+      const uint32_t az = (mut.size() >= 12u) ? dxca::xact::readU32Le(mut, 8u) : 0u;
+      const uint32_t el = (mut.size() >= 16u) ? dxca::xact::readU32Le(mut, 12u) : 0u;
+      const uint32_t taps = (mut.size() >= 20u) ? dxca::xact::readU32Le(mut, 16u) : 0u;
+      std::ostringstream q;
+      q << "val_dxhr_v1 " << magic << ' ' << mut.size() << ' ' << az << ' ' << el << ' ' << taps;
+      const std::string leanRes = oracle.query(q.str());
+      if (leanRes == "0" && cppOk) {
+        std::fprintf(stderr, "loadHrirTableFromFile(v1) bypassed Lean val_dxhr_v1 reject!\n");
+        return false;
+      }
+      if (kind == 5u && cppOk) {
+        std::fprintf(stderr, "loadHrirTableFromFile(v1) accepted NaN IR coefficient!\n");
+        return false;
+      }
+    }
+
+    // DXHR v2 ("DXH2") canonical blob: az=4, el=2, taps=32 -> 24 + 4*2 + 4*2*(8 + 8*32) = 2144 bytes
+    constexpr uint32_t kAz = 4u, kEl = 2u, kTaps = 32u;
+    constexpr size_t kV2Size = 24u + 4u * kEl + kAz * kEl * (8u + 8u * kTaps);
+    std::vector<uint8_t> canonV2(kV2Size, 0u);
+    putU32Le(canonV2, 0u, dxca::protocol::kDxhrV2Magic);
+    putU16Le(canonV2, 4u, 2u);
+    putU16Le(canonV2, 6u, 0u);
+    putU32Le(canonV2, 8u, 48000u);
+    putU32Le(canonV2, 12u, kAz);
+    putU32Le(canonV2, 16u, kEl);
+    putU32Le(canonV2, 20u, kTaps);
+    if (!tmp.write(canonV2) || !dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u)) {
+      std::fprintf(stderr, "Canonical DXHR v2 loadHrirTableFromFile failed!\n");
+      return false;
+    }
+    for (int i = 0; i < 40; ++i) {
+      std::vector<uint8_t> mut = canonV2;
+      const uint32_t kind = rng.range(0u, 7u);
+      switch (kind) {
+        case 0u: mut[3] = '9'; break;
+        case 1u: putU16Le(mut, 4u, static_cast<uint16_t>(rng.range(0u, 4u))); break;
+        case 2u: putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 5u))); break;
+        case 3u: putU32Le(mut, 8u, rng.range(1000u, 250000u)); break;
+        case 4u: putU32Le(mut, 12u, rng.range(0u, 80u)); break;
+        case 5u: putU32Le(mut, 20u, rng.range(0u, 140u)); break;
+        case 6u: mut.resize(rng.range(0u, static_cast<uint32_t>(kV2Size - 1u))); break;
+        default: putF32Le(mut, 24u + 4u * kEl, std::numeric_limits<float>::infinity()); break;
+      }
+      if (!tmp.write(mut)) return false;
+      const bool cppOk = (dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u) != nullptr);
+      const uint32_t magic = (mut.size() >= 4u) ? dxca::xact::readU32Le(mut, 0u) : 0u;
+      const uint16_t ver = (mut.size() >= 6u) ? dxca::xact::readU16Le(mut, 4u) : 0u;
+      const uint16_t flg = (mut.size() >= 8u) ? dxca::xact::readU16Le(mut, 6u) : 0u;
+      const uint32_t sr = (mut.size() >= 12u) ? dxca::xact::readU32Le(mut, 8u) : 0u;
+      const uint32_t az = (mut.size() >= 16u) ? dxca::xact::readU32Le(mut, 12u) : 0u;
+      const uint32_t el = (mut.size() >= 20u) ? dxca::xact::readU32Le(mut, 16u) : 0u;
+      const uint32_t taps = (mut.size() >= 24u) ? dxca::xact::readU32Le(mut, 20u) : 0u;
+      std::ostringstream q;
+      q << "val_dxhr_v2_spec " << magic << ' ' << ver << ' ' << flg << ' ' << mut.size() << ' '
+        << sr << ' ' << az << ' ' << el << ' ' << taps;
+      const std::string leanRes = oracle.query(q.str());
+      if (leanRes == "0" && cppOk) {
+        std::fprintf(stderr, "loadHrirTableFromFile(v2) bypassed Lean val_dxhr_v2_spec reject!\n");
+        return false;
+      }
+      if (kind == 7u && cppOk) {
+        std::fprintf(stderr, "loadHrirTableFromFile(v2) accepted Inf delay!\n");
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1657,12 +2312,15 @@ int main(int argc, char** argv) {
   if (!checkRtPeripherals(oracle, rng)) return 1;
   if (!checkGraphAndHrir(oracle, rng)) return 1;
   if (!checkOpenAlAndDspBounds(oracle, rng)) return 1;
+  if (!checkProductionBinaryMutations(oracle, rng)) return 1;
 
   std::printf(
-      "dxca-core-lean-differential-spec: PASS (15 modules: ControlRing, DrainStep, DirectSound "
-      "Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, WireValidate, XAudio2Graph/DAG/"
-      "QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, AssetCodecs, SharedPcmPool, RtRings, "
-      "BridgeRoundTrip, UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir, "
-      "OpenAlAndDspBounds)\n");
+      "dxca-core-lean-differential-spec: PASS (16 suites, %llu Lean oracle queries: ControlRing, "
+      "DrainStep, DirectSound Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, "
+      "WireValidate, XAudio2Graph/DAG/QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, "
+      "AssetCodecs, SharedPcmPool, RtRings/LiveMixerQueue, BridgeRoundTrip/LiveByteRing, "
+      "UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir, OpenAlAndDspBounds, "
+      "BinaryParserMutations[WBND/SDBK/XGSF/SMF/DXHRv1/DXH2v2])\n",
+      static_cast<unsigned long long>(oracle.queryCount()));
   return 0;
 }

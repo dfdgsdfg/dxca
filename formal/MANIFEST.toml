@@ -15,7 +15,7 @@ generated_dir = "src/dxca/generated"
 package = "DxcaCore"
 oracle_binary = "formal/lean/.lake/build/bin/dxca-core-lean-oracle"
 codegen_binary = "formal/lean/.lake/build/bin/dxca-core-lean-codegen"
-min_theorems = 190
+min_theorems = 213
 modules = [
   "ControlRing",
   "CircularCursor",
@@ -84,6 +84,13 @@ name = "bridge"
 spec = "specs/bridge/requirements.md"
 prefix = "F-BRG"
 paths = ["include/dxca/id_space.h", "src/dxca/protocol/", "src/winedxca/"]
+bound_sources = [
+  "include/dxca/id_space.h",
+  "src/dxca/protocol/wire_validate.hpp",
+  "src/dxca/protocol/control_ring_state.hpp",
+  "src/dxca/protocol/frontend_protocol_state.hpp",
+  "src/winedxca/pe/winedxca_bridge.cpp",
+]
 lean_modules = ["ControlRing", "BridgeRoundTrip", "PoolAndQueue", "IdSpace"]
 tla_models = ["SharedControlRing"]
 
@@ -92,6 +99,15 @@ name = "backend"
 spec = "specs/backend/requirements.md"
 prefix = "F-BACK"
 paths = ["src/dxca/dsp/", "src/dxca/coreaudio/", "src/dxca/runtime/", "src/dxca/generated/"]
+bound_sources = [
+  "src/dxca/runtime/audio_session.cpp",
+  "src/dxca/runtime/hrir_loader.hpp",
+  "src/dxca/dsp/mixer_rt.cpp",
+  "src/dxca/coreaudio/auhal_output.cpp",
+  "src/dxca/coreaudio/auhal_capture.cpp",
+  "src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp",
+  "src/dxca/coreaudio/head_tracker_coremotion.mm",
+]
 lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds"]
 tla_models = ["AudioEpochLifetime", "AudioHotSwitch", "SharedCaptureRing"]
 
@@ -100,6 +116,7 @@ name = "openal"
 spec = "specs/openal/requirements.md"
 prefix = "F-OAL"
 paths = ["src/openal/"]
+bound_sources = ["src/openal/openal32.cpp"]
 lean_modules = ["OpenAlAndDspBounds", "IdSpace"]
 tla_models = []
 
@@ -108,6 +125,10 @@ name = "dsound"
 spec = "specs/dsound/requirements.md"
 prefix = "F-DS"
 paths = ["src/dsound/"]
+bound_sources = [
+  "src/dsound/dsound.cpp",
+  "src/dsound/dsound_math.hpp",
+]
 lean_modules = ["CircularCursor", "IdSpace"]
 tla_models = ["AudioCircularCursor"]
 
@@ -116,6 +137,10 @@ name = "wasapi"
 spec = "specs/wasapi/requirements.md"
 prefix = "F-WASAPI"
 paths = ["src/wasapi/"]
+bound_sources = [
+  "src/wasapi/mmdevapi.cpp",
+  "src/wasapi/wasapi_math.hpp",
+]
 lean_modules = ["FrontendProtocols", "IdSpace"]
 tla_models = ["WasapiEventRing"]
 
@@ -124,6 +149,11 @@ name = "xaudio2"
 spec = "specs/xaudio2/requirements.md"
 prefix = "F-XA2"
 paths = ["src/xaudio2/"]
+bound_sources = [
+  "src/xaudio2/xaudio2_7.cpp",
+  "src/xaudio2/xaudio2_9.cpp",
+  "src/xaudio2/xaudio2_math.hpp",
+]
 lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace"]
 tla_models = ["XAudio2VoiceGraph"]
 
@@ -136,6 +166,11 @@ paths = [
   "src/dxca/coreaudio/coremidi_output.cpp",
   "src/dxca/coreaudio/dlssynth_midi.cpp",
 ]
+bound_sources = [
+  "src/dxca/coreaudio/coremidi_input.cpp",
+  "src/dxca/coreaudio/coremidi_output.cpp",
+  "src/dxca/coreaudio/dlssynth_midi.cpp",
+]
 lean_modules = ["FrontendProtocols", "RtPeripherals"]
 tla_models = ["MidiInFifo"]
 
@@ -144,6 +179,10 @@ name = "asio"
 spec = "specs/asio/requirements.md"
 prefix = "F-ASIO"
 paths = ["src/asio/"]
+bound_sources = [
+  "src/asio/dxcaasio.cpp",
+  "src/asio/asio_core.hpp",
+]
 lean_modules = ["FrontendProtocols", "IdSpace"]
 tla_models = ["AsioDoubleBufferPump"]
 
@@ -152,6 +191,10 @@ name = "dmusic"
 spec = "specs/dmusic/requirements.md"
 prefix = "F-DMUS"
 paths = ["src/dmusic/"]
+bound_sources = [
+  "src/dmusic/dmusic_com.cpp",
+  "src/dmusic/dmusic_core.hpp",
+]
 lean_modules = ["AssetCodecs", "UpperStateMachines"]
 tla_models = []
 
@@ -160,6 +203,10 @@ name = "xact"
 spec = "specs/xact/requirements.md"
 prefix = "F-XACT"
 paths = ["src/xact/"]
+bound_sources = [
+  "src/xact/xactengine.cpp",
+  "src/xact/xact_core.hpp",
+]
 lean_modules = ["WireValidate", "AssetCodecs", "UpperStateMachines"]
 tla_models = []
 
@@ -168,6 +215,11 @@ name = "sapi"
 spec = "specs/sapi/requirements.md"
 prefix = "F-SAPI"
 paths = ["src/sapi/", "src/dxca/coreaudio/macos_tts.cpp", "src/dxca/coreaudio/macos_tts_avspeech.mm"]
+bound_sources = [
+  "src/sapi/sapi_com.cpp",
+  "src/sapi/sapi_core.hpp",
+  "src/dxca/coreaudio/macos_tts.cpp",
+]
 lean_modules = ["WireValidate", "UpperStateMachines", "IdSpace"]
 tla_models = []
 
@@ -176,6 +228,11 @@ name = "configuration"
 spec = "specs/configuration/requirements.md"
 prefix = "F-CFG"
 paths = ["src/dxca/config/", "src/avrt/"]
+bound_sources = [
+  "src/dxca/config/config_parser.hpp",
+  "src/avrt/avrt.cpp",
+  "src/avrt/avrt_policy.hpp",
+]
 lean_modules = ["UpperStateMachines"]
 tla_models = []
 
@@ -184,5 +241,6 @@ name = "tracing"
 spec = "specs/tracing/requirements.md"
 prefix = "F-TRACE"
 paths = ["include/dxca/tracing.hpp", "src/dxca/tracing/"]
+bound_sources = ["include/dxca/tracing.hpp"]
 lean_modules = ["RtRings"]
 tla_models = []

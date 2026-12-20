@@ -190,11 +190,14 @@ meson_targets = [
   "dxca-bridge-abi-spec",
   "dxca-control-ring-prop-spec",
   "dxca-pe-boundary-audit",
+  "dxca-pe-exports-audit",
 ]
 evidence = [
   "tests/native/bridge/bridge_abi_spec.cpp",
   "tests/native/bridge/control_ring_prop_spec.cpp",
   "scripts/check/audit_pe_boundary.py",
+  "scripts/check/audit_pe_exports.py",
+  "scripts/check/pe_exports_manifest.toml",
 ]
 next = ["Extend ABI specs when Phase 2 DirectSound packets land in include/dxca/audio_c.h."]
 

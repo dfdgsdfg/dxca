@@ -319,4 +319,13 @@ theorem hrirHistoryReadIdx_in_bounds (writeIdx delay tap taps : Nat) (ht : taps 
   simp only [hne, ↓reduceIte]
   exact Nat.mod_lt _ (by omega)
 
+/-- Negative control: out-of-range PCM format codes (`0` or `> 25`) are unconditionally rejected
+    by `computeDecodedLayout`. -/
+theorem pcmLayout_rejects_invalid_format (fmt byteLen : Nat) (hbad : fmt = 0 ∨ fmt > 25) :
+    computeDecodedLayout fmt byteLen = none := by
+  have hnone : inspectFormat fmt = none := by
+    unfold inspectFormat
+    split <;> first | rfl | omega
+  simp [computeDecodedLayout, hnone]
+
 end DxcaCore.OpenAlAndDspBounds

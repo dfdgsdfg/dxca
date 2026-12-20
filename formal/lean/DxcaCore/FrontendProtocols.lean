@@ -92,6 +92,15 @@ theorem wasapiPadding_zero_when_le (written played buf : Nat) (hle : written ≤
   unfold computeWasapiPaddingFrames
   simp [hle]
 
+/-- Negative control: lock-time underrun (`written < played`) clamps padding to `0` rather than
+    underflowing or exceeding `buf`. -/
+theorem wasapiPadding_underrun_never_underflows (written played buf : Nat)
+    (hlt : written < played) :
+    computeWasapiPaddingFrames written played buf = 0 ∧
+    computeWasapiPaddingFrames written played buf ≤ buf :=
+  ⟨wasapiPadding_zero_when_le written played buf (Nat.le_of_lt hlt),
+   wasapiPadding_bounded written played buf⟩
+
 theorem hnsToFrames_bounded (hns sr : Nat) : hnsToFrames hns sr ≤ kU32Max := by
   unfold hnsToFrames
   split

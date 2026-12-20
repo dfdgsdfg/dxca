@@ -26,50 +26,9 @@ MANIFEST_PATH = REPO_ROOT / "formal" / "MANIFEST.toml"
 LEAN_DIR = REPO_ROOT / "formal" / "lean" / "DxcaCore"
 TLA_DIR = REPO_ROOT / "formal" / "tla"
 
-REQUIRED_BOUND_FILES = [
-    "include/dxca/id_space.h",
-    "include/dxca/tracing.hpp",
-    "src/dxca/generated/id_space.generated.hpp",
-    "src/dxca/generated/pcm_format.generated.hpp",
-    "src/dxca/generated/midi_tables.generated.hpp",
-    "src/dxca/generated/wire_validate.generated.hpp",
-    "src/dxca/generated/frontend_math.generated.hpp",
-    "src/dxca/protocol/wire_validate.hpp",
-    "src/dxca/protocol/control_ring_state.hpp",
-    "src/dxca/protocol/frontend_protocol_state.hpp",
-    "src/dxca/runtime/audio_session.cpp",
-    "src/dxca/runtime/hrir_loader.hpp",
-    "src/dxca/dsp/mixer_rt.cpp",
-    "src/dxca/coreaudio/auhal_output.cpp",
-    "src/dxca/coreaudio/auhal_capture.cpp",
-    "src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp",
-    "src/dxca/coreaudio/coremidi_input.cpp",
-    "src/dxca/coreaudio/coremidi_output.cpp",
-    "src/dxca/coreaudio/dlssynth_midi.cpp",
-    "src/dxca/coreaudio/head_tracker_coremotion.mm",
-    "src/dxca/coreaudio/macos_tts.cpp",
-    "src/winedxca/pe/winedxca_bridge.cpp",
-    "src/openal/openal32.cpp",
-    "src/dsound/dsound.cpp",
-    "src/dsound/dsound_math.hpp",
-    "src/wasapi/mmdevapi.cpp",
-    "src/wasapi/wasapi_math.hpp",
-    "src/xaudio2/xaudio2_7.cpp",
-    "src/xaudio2/xaudio2_9.cpp",
-    "src/xaudio2/xaudio2_math.hpp",
-    "src/asio/dxcaasio.cpp",
-    "src/asio/asio_core.hpp",
-    "src/avrt/avrt.cpp",
-    "src/avrt/avrt_policy.hpp",
-    "src/dxca/config/config_parser.hpp",
-    "src/dmusic/dmusic_com.cpp",
-    "src/dmusic/dmusic_core.hpp",
-    "src/xact/xactengine.cpp",
-    "src/xact/xact_core.hpp",
-    "src/sapi/sapi_com.cpp",
-    "src/sapi/sapi_core.hpp",
-]
-
+# Required bound files are sourced from formal/MANIFEST.toml:
+#   - [lean].generated_headers
+#   - [[domain]].bound_sources
 # Thin facade headers whose own inline wrapper definitions must not count as
 # terminal runtime callers for #5b unless a real runtime file calls the wrapper.
 WRAPPER_FACADE_FILES = {
@@ -230,8 +189,17 @@ def main() -> int:
             if rel not in registered_lean:
                 errors.append(f"unregistered Lean file on disk: formal/lean/DxcaCore/{rel}")
 
-    # 3. Required @formal-binding files & 100% F-* coverage
-    required_files = sorted(set(REQUIRED_BOUND_FILES) | registered_gen_headers)
+    # 3. Required @formal-binding files (SSOT: formal/MANIFEST.toml) & 100% F-* coverage
+    manifest_bound_sources: set[str] = set()
+    for dom in manifest.get("domain", []):
+        for rel in dom.get("bound_sources", []):
+            manifest_bound_sources.add(rel)
+            if not (REPO_ROOT / rel).is_file():
+                errors.append(f"formal/MANIFEST.toml: missing bound_source on disk: {rel}")
+    if not manifest_bound_sources:
+        errors.append("formal/MANIFEST.toml: no [[domain]].bound_sources entries declared")
+
+    required_files = sorted(manifest_bound_sources | registered_gen_headers)
     for req in required_files:
         if req not in bound_files:
             errors.append(f"{req}: missing required @formal-binding annotation")

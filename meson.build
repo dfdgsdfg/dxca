@@ -223,6 +223,14 @@ if host_machine.system() == 'darwin'
       suite: ['boundary', 'audits'],
     )
     test(
+      'dxca-pe-exports-audit',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_pe_exports.py'),
+      ],
+      suite: ['boundary', 'audits'],
+    )
+    test(
       'dxca-audioprobe-pe-spec',
       python3,
       args: [

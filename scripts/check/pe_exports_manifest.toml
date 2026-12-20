@@ -1,0 +1,330 @@
+# Single Source of Truth (SSOT) for dxca Windows PE DLL export ABI (.def / .def.in).
+# Audited by scripts/check/audit_pe_exports.py (`dxca-pe-exports-audit`).
+
+schema = 1
+
+[[dll]]
+def = "src/winedxca/pe/winedxca.def"
+library = "winedxca.dll"
+exact_exports = [
+  "winedxca_session_open",
+  "winedxca_session_close",
+  "winedxca_submit_packet",
+  "winedxca_alloc_pcm_slice",
+  "winedxca_pcm_pool_base",
+  "winedxca_upload_buffer_sync",
+  "winedxca_flush_sync",
+  "winedxca_get_cursor_slot",
+  "winedxca_get_config",
+  "winedxca_inc_cursor_poll",
+  "winedxca_inc_coalesced",
+  "winedxca_report_metrics",
+  "winedxca_enumerate_device",
+  "winedxca_get_capture_ring_hdr",
+  "winedxca_get_capture_ring_data",
+  "winedxca_get_pe_unix_call_count",
+  "winedxca_midi_command",
+  "winedxca_set_thread_qos",
+  "winedxca_tts_command",
+  "winedxca_get_tts_voice",
+]
+
+[[dll]]
+def = "src/openal/openal32.def"
+library = "openal32.dll"
+min_exports = 146
+required_exports = [
+  '"?pLog@@3P6AXPAD@ZA"',
+  "EAXGet",
+  "EAXSet",
+  "alGenBuffers",
+  "alDeleteBuffers",
+  "alBufferData",
+  "alBufferDataStatic",
+  "alGenSources",
+  "alDeleteSources",
+  "alSourcePlay",
+  "alSourceStop",
+  "alSourceQueueBuffers",
+  "alSourceUnqueueBuffers",
+  "alGetSourcei",
+  "alGenEffects",
+  "alDeleteEffects",
+  "alGenFilters",
+  "alDeleteFilters",
+  "alGenAuxiliaryEffectSlots",
+  "alDeleteAuxiliaryEffectSlots",
+  "alcOpenDevice",
+  "alcCloseDevice",
+  "alcCreateContext",
+  "alcMakeContextCurrent",
+  "alcDestroyContext",
+  "alcCaptureOpenDevice",
+  "alcCaptureSamples",
+  "alcRenderSamplesSOFT",
+]
+
+[[dll]]
+def = "src/dsound/dsound.def"
+library = "dsound.dll"
+exact_exports = [
+  "DirectSoundCreate @1",
+  "DirectSoundEnumerateA @2",
+  "DirectSoundEnumerateW @3",
+  "DllCanUnloadNow",
+  "DllGetClassObject",
+  "DirectSoundCaptureCreate @6",
+  "DirectSoundCaptureEnumerateA @7",
+  "DirectSoundCaptureEnumerateW @8",
+  "GetDeviceID @9",
+  "DirectSoundFullDuplexCreate @10",
+  "DirectSoundCreate8 @11",
+  "DirectSoundCaptureCreate8 @12",
+]
+
+[[dll]]
+def = "src/dsound/dsdmo.def"
+library = "dsdmo.dll"
+exact_exports = [
+  "DllCanUnloadNow",
+  "DllGetClassObject",
+  "DllRegisterServer",
+  "DllUnregisterServer",
+]
+
+[[dll]]
+def = "src/wasapi/mmdevapi.def"
+library = "mmdevapi.dll"
+exact_exports = [
+  "ActivateAudioInterfaceAsync @17",
+  "DllCanUnloadNow @18",
+  "DllGetClassObject @19",
+  "DllRegisterServer @20",
+  "DllUnregisterServer @21",
+  "DriverProc @22",
+  "auxMessage @23",
+  "midMessage @24",
+  "modMessage @25",
+]
+
+[[dll]]
+def = "src/asio/dxcaasio.def"
+library = "dxcaasio.dll"
+exact_exports = [
+  "DllCanUnloadNow",
+  "DllGetClassObject",
+  "DllRegisterServer",
+  "DllUnregisterServer",
+]
+
+[[dll]]
+def = "src/avrt/avrt.def"
+library = "avrt.dll"
+exact_exports = [
+  "AvQuerySystemResponsiveness",
+  "AvRevertMmThreadCharacteristics",
+  "AvRtCreateThreadOrderingGroup",
+  "AvRtCreateThreadOrderingGroupExA",
+  "AvRtCreateThreadOrderingGroupExW",
+  "AvRtDeleteThreadOrderingGroup",
+  "AvRtJoinThreadOrderingGroup",
+  "AvRtLeaveThreadOrderingGroup",
+  "AvRtWaitOnThreadOrderingGroup",
+  "AvSetMmMaxThreadCharacteristicsA",
+  "AvSetMmMaxThreadCharacteristicsW",
+  "AvSetMmThreadCharacteristicsA",
+  "AvSetMmThreadCharacteristicsW",
+  "AvSetMmThreadPriority",
+]
+
+[[dll]]
+def = "src/dmusic/dmusic.def.in"
+library = "@DLL_NAME@"
+exact_exports = [
+  "DllCanUnloadNow",
+  "DllGetClassObject",
+  "DllRegisterServer",
+  "DllUnregisterServer",
+]
+
+[[dll]]
+def = "src/xact/xactengine.def.in"
+library = "@DLL_NAME@"
+exact_exports = [
+  "DllCanUnloadNow",
+  "DllGetClassObject",
+  "DllRegisterServer",
+  "DllUnregisterServer",
+]
+
+[[dll]]
+def = "src/sapi/sapi.def"
+library = "sapi.dll"
+exact_exports = [
+  "DllCanUnloadNow",
+  "DllGetClassObject",
+  "DllRegisterServer",
+  "DllUnregisterServer",
+]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_0.def"
+library = "xaudio2_0.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_1.def"
+library = "xaudio2_1.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_2.def"
+library = "xaudio2_2.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_3.def"
+library = "xaudio2_3.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_4.def"
+library = "xaudio2_4.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_5.def"
+library = "xaudio2_5.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_6.def"
+library = "xaudio2_6.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_7.def"
+library = "xaudio2_7.dll"
+exact_exports = ["DllGetClassObject", "DllCanUnloadNow", "DllRegisterServer", "DllUnregisterServer"]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_8.def"
+library = "xaudio2_8.dll"
+exact_exports = [
+  "XAudio2Create @1",
+  "CreateAudioReverb @2",
+  "CreateAudioVolumeMeter @3",
+  "CreateFX @4",
+  "X3DAudioCalculate @5",
+  "X3DAudioInitialize @6",
+]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_9.def"
+library = "xaudio2_9.dll"
+exact_exports = [
+  "XAudio2Create @1",
+  "CreateAudioReverb @2",
+  "CreateAudioVolumeMeter @3",
+  "CreateFX @4",
+  "X3DAudioCalculate @5",
+  "X3DAudioInitialize @6",
+  "XAudio2CreateWithVersionInfo @7",
+]
+
+[[dll]]
+def = "src/xaudio2/xaudio2_9redist.def"
+library = "xaudio2_9redist.dll"
+exact_exports = [
+  "XAudio2Create @1",
+  "CreateAudioReverb @2",
+  "CreateAudioVolumeMeter @3",
+  "CreateFX @4",
+  "X3DAudioCalculate @5",
+  "X3DAudioInitialize @6",
+]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_0.def"
+library = "x3daudio1_0.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_0_i386.def"
+library = "x3daudio1_0.dll"
+exact_exports = ["_X3DAudioInitialize@12", "_X3DAudioCalculate@20"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_1.def"
+library = "x3daudio1_1.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_1_i386.def"
+library = "x3daudio1_1.dll"
+exact_exports = ["_X3DAudioInitialize@12", "_X3DAudioCalculate@20"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_2.def"
+library = "x3daudio1_2.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_2_i386.def"
+library = "x3daudio1_2.dll"
+exact_exports = ["_X3DAudioInitialize@12", "_X3DAudioCalculate@20"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_3.def"
+library = "x3daudio1_3.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_4.def"
+library = "x3daudio1_4.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_5.def"
+library = "x3daudio1_5.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_6.def"
+library = "x3daudio1_6.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/x3daudio1_7.def"
+library = "x3daudio1_7.dll"
+exact_exports = ["X3DAudioInitialize", "X3DAudioCalculate"]
+
+[[dll]]
+def = "src/xaudio2/xapofx1_0.def"
+library = "xapofx1_0.dll"
+exact_exports = ["CreateFX"]
+
+[[dll]]
+def = "src/xaudio2/xapofx1_1.def"
+library = "xapofx1_1.dll"
+exact_exports = ["CreateFX"]
+
+[[dll]]
+def = "src/xaudio2/xapofx1_2.def"
+library = "xapofx1_2.dll"
+exact_exports = ["CreateFX"]
+
+[[dll]]
+def = "src/xaudio2/xapofx1_3.def"
+library = "xapofx1_3.dll"
+exact_exports = ["CreateFX"]
+
+[[dll]]
+def = "src/xaudio2/xapofx1_4.def"
+library = "xapofx1_4.dll"
+exact_exports = ["CreateFX"]
+
+[[dll]]
+def = "src/xaudio2/xapofx1_5.def"
+library = "xapofx1_5.dll"
+exact_exports = ["CreateFX"]
