@@ -466,6 +466,47 @@ class RunExperimentTest(unittest.TestCase):
             self.assertTrue(c_3d["fmod_dialog_dismissed"])
             self.assertTrue(c_3d["errors"])
 
+            (leg_dir / "sanctuary_log.html").write_text(
+                "OpenAL vendor: dxca\nFound ALC_EXT_EFX\nFound EFX Reverb\nPhoronix running\n",
+                encoding="utf-8",
+            )
+            c_san = wild_mod.evaluate_wild_conditions(
+                "app-openal-sanctuary-bench",
+                "dxca",
+                "[sanctuary] launch=auto sound_app=openal resolution=1280x720\n[sanctuary] phoronix=running\n",
+                "",
+                leg_dir,
+                {"ring_packets_sent": 420, "rt_underruns": 0, "control_ring_stalls": 0},
+            )
+            assert c_san is not None
+            self.assertEqual(c_san["sound_app"], "openal")
+            self.assertTrue(c_san["sound_init_openal"])
+            self.assertTrue(c_san["efx_found"])
+            self.assertTrue(c_san["phoronix_running"])
+
+            c_dmc4 = wild_mod.evaluate_wild_conditions(
+                "app-dsound-dmc4-bench",
+                "dxca",
+                "[dmc4] launch=auto resolution=1280x720\n[dmc4] menu-enter=sent\n",
+                "",
+                leg_dir,
+                {"ring_packets_sent": 100, "rt_underruns": 0, "control_ring_stalls": 0},
+            )
+            assert c_dmc4 is not None
+            self.assertEqual(c_dmc4["launch"], "auto")
+            self.assertTrue(c_dmc4["menu_enter_sent"])
+
+            c_2001 = wild_mod.evaluate_wild_conditions(
+                "app-dsound-3dmark2001se",
+                "dxca",
+                "[3dmark2001se] mode=benchmark\n",
+                "",
+                leg_dir,
+                {"ring_packets_sent": 80, "rt_underruns": 0, "control_ring_stalls": 0},
+            )
+            assert c_2001 is not None
+            self.assertEqual(c_2001["mode"], "benchmark")
+
             # Pure in-memory SFIV INI update check
             ini = sfiv_mod.update_display_config(b"[SOUND]\r\nVolume=10\r\n", "1280x800", True)
             self.assertIn(b"[DISPLAY]", ini)

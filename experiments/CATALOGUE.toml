@@ -390,6 +390,120 @@ baseline_dll_overrides = "dsound=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
 
 [[app]]
+name = "app-dsound-3dmark2001se"
+source = "https://benchmarks.ul.com/legacy-benchmarks (3DMark2001 SE Build 330, sndmfc.dll DirectSound 7 + DS3D + DirectMusic)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_3DMARK2001SE_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-3dmark2001se"
+binary_rel = "3DMark2001SE.exe"
+launcher = "experiments/launchers/app-dsound-3dmark2001se.sh"
+launcher_env = { WINEESYNC = "0", DXCA_3DMARK2001_MODE = "benchmark" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+stage_dmusic = true
+status = "exploratory"
+timeout_sec = 120
+features = ["commercial-benchmark", "dsound", "dsound7", "ds3d", "dmusic", "max-fx"]
+baseline_dll_overrides = "dsound,dmusic,dmime,dmloader=b"
+extra_dll_overrides = "d3d8=n,b;quartz=d"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-dsound-dmc4-bench"
+source = "https://download.nvidia.com/downloads/nZone/demos/nzd_DevilMayCry4_Benchmark.exe (Devil May Cry 4 Benchmark, Capcom MT Framework 1.3 DirectSound 8)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_DMC4_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-dmc4-benchmark"
+binary_rel = "DevilMayCry4_Benchmark_DX9.exe"
+launcher = "experiments/launchers/app-dsound-dmc4-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_DMC4_LAUNCH = "menu" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "dsound", "dsound8", "mt-framework"]
+baseline_dll_overrides = "dsound=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-dsound-re5-bench"
+source = "https://download.nvidia.com/downloads/nZone/demos/nzd_ResidentEvil5_Benchmark.exe (Resident Evil 5 Benchmark Version, Capcom MT Framework 1.4 DirectSound 8)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_RE5_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-re5-benchmark"
+binary_rel = "RE5DX9.EXE"
+launcher = "experiments/launchers/app-dsound-re5-bench.sh"
+launcher_env = { WINEESYNC = "0" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "dsound", "dsound8", "mt-framework"]
+baseline_dll_overrides = "dsound=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-openal-sanctuary-bench"
+source = "https://assets.unigine.com/d/Unigine_Sanctuary-2.3.msi (Unigine Sanctuary Demo v2.3, OpenAL 1.1 + EFX)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_SANCTUARY_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-sanctuary-benchmark"
+binary_rel = "Sanctuary.exe"
+launcher = "experiments/launchers/app-openal-sanctuary-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_SANCTUARY_LAUNCH = "auto", DXCA_SANCTUARY_SOUND_APP = "openal" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "openal", "efx", "unigine", "phoronix-auto"]
+baseline_dll_overrides = "openal32=n,b"
+extra_dll_overrides = "d3dx9_42,d3dcompiler_42=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-openal-tropics-bench"
+source = "https://assets.unigine.com/d/Unigine_Tropics-1.3.msi (Unigine Tropics Demo v1.3, OpenAL 1.1 + EFX)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_TROPICS_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-tropics-benchmark"
+binary_rel = "Tropics.exe"
+launcher = "experiments/launchers/app-openal-tropics-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_TROPICS_LAUNCH = "auto", DXCA_TROPICS_SOUND_APP = "openal" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "openal", "efx", "unigine", "phoronix-auto"]
+baseline_dll_overrides = "openal32=n,b"
+extra_dll_overrides = "d3dx9_42,d3dcompiler_42=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
 name = "harness-midi-winmm-x86"
 source = "tests/integration/midi_winmm_harness_x86.cpp"
 source_kind = "project-authored"

@@ -19,6 +19,11 @@ WILD_TITLES = {
     "app-xaudio2-ffxiv-arr-bench": "ffxiv",
     "app-dsound-tlr-bench": "tlr",
     "app-dsound-3dmark03": "3dmark03",
+    "app-dsound-3dmark2001se": "3dmark2001se",
+    "app-dsound-dmc4-bench": "dmc4",
+    "app-dsound-re5-bench": "re5",
+    "app-openal-sanctuary-bench": "sanctuary",
+    "app-openal-tropics-bench": "tropics",
 }
 
 _STKCOP_CFG_RE = re.compile(
@@ -27,10 +32,16 @@ _STKCOP_CFG_RE = re.compile(
 _UNIGINE_LAUNCH_RE = re.compile(
     r"^\[(heaven|valley)\]\s+launch=(\S+)\s+sound_app=(\S+)\s+quality=(\S+)\s+resolution=(\d+x\d+)"
 )
+_UNIGINE_LEGACY_LAUNCH_RE = re.compile(
+    r"^\[(sanctuary|tropics)\]\s+launch=(\S+)\s+sound_app=(\S+)\s+resolution=(\d+x\d+)"
+)
 _TLR_LAUNCH_RE = re.compile(r"^\[tlr\]\s+launch=(\S+)\s+resolution=(\d+x\d+)")
 _FFXI_LAUNCH_RE = re.compile(r"^\[ffxi-bench3\]\s+mode=(\S+)")
 _FFXIV_LAUNCH_RE = re.compile(r"^\[ffxiv-arr\]\s+preset=(\S+)\s+resolution=(\d+x\d+)")
 _3DMARK_LANE_RE = re.compile(r"^\[3dmark-lane\]\s+product=(\S+)\s+lane=(\S+)\s+source=(\S+)")
+_3DMARK2001_LAUNCH_RE = re.compile(r"^\[3dmark2001se\]\s+mode=(\S+)")
+_DMC4_LAUNCH_RE = re.compile(r"^\[dmc4\]\s+launch=(\S+)\s+resolution=(\d+x\d+)")
+_RE5_LAUNCH_RE = re.compile(r"^\[re5\]\s+resolution=(\d+x\d+)")
 _SFIV_LAUNCH_RE = re.compile(r"^\[sfiv\]\s+launch=(\S+)")
 
 
@@ -130,6 +141,47 @@ def evaluate_wild_conditions(
             m = _FFXIV_LAUNCH_RE.match(ln)
             if m:
                 cond.update(preset=m.group(1), resolution=m.group(2))
+
+    elif title in ("sanctuary", "tropics"):
+        for ln in lines:
+            m = _UNIGINE_LEGACY_LAUNCH_RE.match(ln)
+            if m:
+                cond.update(launch=m.group(2), sound_app=m.group(3), resolution=m.group(4))
+            if ln == f"[{title}] phoronix=running":
+                cond["phoronix_running"] = True
+        log_html = leg_dir / f"{title}_log.html"
+        if log_html.is_file():
+            htxt = log_html.read_text(encoding="utf-8", errors="replace")
+            cond["unigine_log_present"] = True
+            cond["phoronix_running"] = cond.get("phoronix_running", False) or (
+                "Phoronix running" in htxt
+            )
+            cond["sound_init_openal"] = "ALSound" in htxt or "OpenAL" in htxt
+            cond["efx_found"] = "Found ALC_EXT_EFX" in htxt or "Found EFX Reverb" in htxt
+            if "sound_app" in cond and cond["sound_app"] == "null":
+                cond["warnings"].append("Unigine launched with -sound_app null (audio disabled)")
+        else:
+            cond["unigine_log_present"] = False
+
+    elif title == "3dmark2001se":
+        for ln in lines:
+            m = _3DMARK2001_LAUNCH_RE.match(ln)
+            if m:
+                cond["mode"] = m.group(1)
+
+    elif title == "dmc4":
+        for ln in lines:
+            m = _DMC4_LAUNCH_RE.match(ln)
+            if m:
+                cond.update(launch=m.group(1), resolution=m.group(2))
+            if ln == "[dmc4] menu-enter=sent":
+                cond["menu_enter_sent"] = True
+
+    elif title == "re5":
+        for ln in lines:
+            m = _RE5_LAUNCH_RE.match(ln)
+            if m:
+                cond["resolution"] = m.group(1)
 
     elif title == "3dmark03":
         fmod_dialog_dismissed = False
