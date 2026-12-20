@@ -570,4 +570,117 @@ theorem encodeSplit64Flat_matches (v : Nat) :
     (s.hi, s.lo) = encodeSplit64 v := by
   rfl
 
+/-! ## 4. WinMM Caps Write Bounds, XAPO Out-Copy Clamping & `WAVEFORMATEX` Validation -/
+
+/-- Bounded out-buffer copy/clear length: never exceeds caller buffer or struct size. -/
+def boundedOutCopyBytes (callerLen structSize : Nat) : Nat :=
+  if callerLen ≤ structSize then callerLen else structSize
+
+theorem boundedOutCopyBytes_le_caller (callerLen structSize : Nat) :
+    boundedOutCopyBytes callerLen structSize ≤ callerLen := by
+  unfold boundedOutCopyBytes
+  split <;> omega
+
+theorem boundedOutCopyBytes_le_struct (callerLen structSize : Nat) :
+    boundedOutCopyBytes callerLen structSize ≤ structSize := by
+  unfold boundedOutCopyBytes
+  split <;> omega
+
+/-- Flat POD projection for WinMM `GETDEVCAPS` ANSI/Wide selection with bounded write size.
+    `mode = 0` invalid, `mode = 1` ANSI (`ansiSize`), `mode = 2` Wide (`wideSize`). -/
+structure WinmmCapsWriteFlat where
+  mode : Nat
+  writeBytes : Nat
+  deriving DecidableEq, Repr
+
+def selectWinmmCapsWriteFlat (cbSize ansiSize wideSize : Nat) : WinmmCapsWriteFlat :=
+  if cbSize ≥ wideSize then
+    { mode := 2, writeBytes := wideSize }
+  else if cbSize ≥ ansiSize then
+    { mode := 1, writeBytes := ansiSize }
+  else
+    { mode := 0, writeBytes := 0 }
+
+theorem winmmCapsWrite_le_caller (cbSize ansiSize wideSize : Nat) :
+    (selectWinmmCapsWriteFlat cbSize ansiSize wideSize).writeBytes ≤ cbSize := by
+  unfold selectWinmmCapsWriteFlat
+  split
+  · dsimp; omega
+  · split <;> (dsimp; omega)
+
+theorem winmmCapsWrite_le_max (cbSize ansiSize wideSize : Nat) (h : ansiSize ≤ wideSize) :
+    (selectWinmmCapsWriteFlat cbSize ansiSize wideSize).writeBytes ≤ wideSize := by
+  unfold selectWinmmCapsWriteFlat
+  split
+  · dsimp; omega
+  · split <;> (dsimp; omega)
+
+theorem winmmCapsWrite_rejects_short (cbSize ansiSize wideSize : Nat)
+    (hlt : cbSize < ansiSize) (hle : ansiSize ≤ wideSize) :
+    (selectWinmmCapsWriteFlat cbSize ansiSize wideSize).mode = 0 ∧
+      (selectWinmmCapsWriteFlat cbSize ansiSize wideSize).writeBytes = 0 := by
+  unfold selectWinmmCapsWriteFlat
+  have h1 : ¬(cbSize ≥ wideSize) := by omega
+  have h2 : ¬(cbSize ≥ ansiSize) := by omega
+  simp [h1, h2]
+
+/-- Single-source-of-truth `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE` header validation
+    shared by DirectSound (`dsound.dll`) and WASAPI (`mmdevapi.dll`). -/
+def validateWaveFormatEx (formatTag channels sampleRate bitsPerSample blockAlign
+    avgBytesPerSec cbSize minRate maxRate maxChannels : Nat) : Bool :=
+  if channels = 0 ∨ channels > maxChannels ∨ sampleRate < minRate ∨ sampleRate > maxRate ∨
+      bitsPerSample = 0 ∨ bitsPerSample % 8 ≠ 0 then
+    false
+  else
+    let expectedAlign := (channels * bitsPerSample) / 8
+    if expectedAlign = 0 ∨ blockAlign ≠ expectedAlign ∨
+        avgBytesPerSec ≠ sampleRate * expectedAlign then
+      false
+    else if formatTag = 65534 then
+      cbSize ≥ 22
+    else
+      formatTag = 1 ∨ formatTag = 3
+
+theorem validateWaveFormatEx_align_exact
+    (tag ch sr bits align avg cb minR maxR maxCh : Nat)
+    (h : validateWaveFormatEx tag ch sr bits align avg cb minR maxR maxCh = true) :
+    align = (ch * bits) / 8 ∧ align > 0 := by
+  unfold validateWaveFormatEx at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · rename_i hbad
+      omega
+
+theorem validateWaveFormatEx_avg_exact
+    (tag ch sr bits align avg cb minR maxR maxCh : Nat)
+    (h : validateWaveFormatEx tag ch sr bits align avg cb minR maxR maxCh = true) :
+    avg = sr * align := by
+  unfold validateWaveFormatEx at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · rename_i hbad
+      have h1 : align = (ch * bits) / 8 := by omega
+      have h2 : avg = sr * ((ch * bits) / 8) := by omega
+      rw [h1]
+      exact h2
+
+theorem validateWaveFormatEx_extensible_cbSize
+    (ch sr bits align avg cb minR maxR maxCh : Nat)
+    (h : validateWaveFormatEx 65534 ch sr bits align avg cb minR maxR maxCh = true) :
+    cb ≥ 22 := by
+  unfold validateWaveFormatEx at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · simp only [↓reduceIte, decide_eq_true_eq] at h
+      exact h
+
 end DxcaCore.FrontendProtocols

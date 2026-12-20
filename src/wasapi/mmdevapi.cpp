@@ -15,6 +15,7 @@
 #include <spatialaudioclient.h>
 #include <propsys.h>
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 
 #ifndef __IAudioMeterInformation_INTERFACE_DEFINED__
@@ -260,23 +261,15 @@ bool parseClientWaveFormat(const WAVEFORMATEX* wfx,
   if (!wfx || !outExt || !outDxcaFmt) {
     return false;
   }
-  if (wfx->nChannels == 0u || wfx->nChannels > 8u || wfx->nSamplesPerSec < 8000u ||
-      wfx->nSamplesPerSec > 192000u || wfx->wBitsPerSample == 0u || wfx->nBlockAlign == 0u) {
-    return false;
-  }
-  const uint32_t expectedAlign =
-      (static_cast<uint32_t>(wfx->nChannels) * static_cast<uint32_t>(wfx->wBitsPerSample)) / 8u;
-  if (expectedAlign == 0u || wfx->nBlockAlign != expectedAlign ||
-      wfx->nAvgBytesPerSec != static_cast<DWORD>(wfx->nSamplesPerSec) * expectedAlign) {
+  if (!dxca::generated::frontend_math::validateWaveFormatEx(
+          wfx->wFormatTag, wfx->nChannels, wfx->nSamplesPerSec, wfx->wBitsPerSample,
+          wfx->nBlockAlign, wfx->nAvgBytesPerSec, wfx->cbSize, 8000u, 192000u, 8u)) {
     return false;
   }
 
   std::memset(outExt, 0, sizeof(*outExt));
   bool isFloat = (wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
   if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
-    if (wfx->cbSize < sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) {
-      return false;
-    }
     const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(wfx);
     if (IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)) {
       isFloat = true;
@@ -286,14 +279,12 @@ bool parseClientWaveFormat(const WAVEFORMATEX* wfx,
       return false;
     }
     *outExt = *ext;
-  } else if (wfx->wFormatTag == WAVE_FORMAT_PCM || wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) {
+  } else {
     outExt->Format = *wfx;
     outExt->Format.cbSize = 0u;
     outExt->Samples.wValidBitsPerSample = wfx->wBitsPerSample;
     outExt->dwChannelMask = defaultChannelMask(wfx->nChannels);
     outExt->SubFormat = isFloat ? kSubformatIeeeFloat : kSubformatPcm;
-  } else {
-    return false;
   }
 
   const uint32_t dxcaFmt = mapPcmFormat(wfx->nChannels, wfx->wBitsPerSample, isFloat);
@@ -4349,9 +4340,12 @@ DWORD WINAPI midMessage(UINT uDeviceID,
       char nameUtf8[128] = "dxca CoreMIDI In";
       (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_GET_NAME, uDeviceID, nameUtf8,
                                   sizeof(nameUtf8), nullptr);
-      if (dwParam2 >= sizeof(MIDIINCAPSW)) {
+      const auto plan = dxca::generated::frontend_math::selectWinmmCapsWrite(
+          static_cast<uint32_t>(std::min<DWORD_PTR>(dwParam2, UINT32_MAX)),
+          static_cast<uint32_t>(sizeof(MIDIINCAPSA)), static_cast<uint32_t>(sizeof(MIDIINCAPSW)));
+      if (plan.mode == 2u) {
         auto* caps = reinterpret_cast<MIDIINCAPSW*>(dwParam1);
-        std::memset(reinterpret_cast<void*>(dwParam1), 0, dwParam2);
+        std::memset(caps, 0, static_cast<size_t>(plan.writeBytes));
         caps->wMid = 0xFFFFu;
         caps->wPid = 0xFFFFu;
         caps->vDriverVersion = 0x0100u;
@@ -4359,9 +4353,9 @@ DWORD WINAPI midMessage(UINT uDeviceID,
         caps->dwSupport = 0u;
         return MMSYSERR_NOERROR;
       }
-      if (dwParam2 >= sizeof(MIDIINCAPSA)) {
+      if (plan.mode == 1u) {
         auto* caps = reinterpret_cast<MIDIINCAPSA*>(dwParam1);
-        std::memset(reinterpret_cast<void*>(dwParam1), 0, dwParam2);
+        std::memset(caps, 0, static_cast<size_t>(plan.writeBytes));
         caps->wMid = 0xFFFFu;
         caps->wPid = 0xFFFFu;
         caps->vDriverVersion = 0x0100u;
@@ -4570,9 +4564,12 @@ DWORD WINAPI modMessage(UINT uDeviceID,
       const WORD notes = isSynth ? 64u : 0u;
       const DWORD support = isSynth ? (MIDICAPS_VOLUME | MIDICAPS_LRVOLUME | MIDICAPS_CACHE) : 0u;
 
-      if (dwParam2 >= sizeof(MIDIOUTCAPSW)) {
+      const auto plan = dxca::generated::frontend_math::selectWinmmCapsWrite(
+          static_cast<uint32_t>(std::min<DWORD_PTR>(dwParam2, UINT32_MAX)),
+          static_cast<uint32_t>(sizeof(MIDIOUTCAPSA)), static_cast<uint32_t>(sizeof(MIDIOUTCAPSW)));
+      if (plan.mode == 2u) {
         auto* caps = reinterpret_cast<MIDIOUTCAPSW*>(dwParam1);
-        std::memset(reinterpret_cast<void*>(dwParam1), 0, dwParam2);
+        std::memset(caps, 0, static_cast<size_t>(plan.writeBytes));
         caps->wMid = 0xFFFFu;
         caps->wPid = 0xFFFFu;
         caps->vDriverVersion = 0x0100u;
@@ -4587,9 +4584,9 @@ DWORD WINAPI modMessage(UINT uDeviceID,
         caps->dwSupport = support;
         return MMSYSERR_NOERROR;
       }
-      if (dwParam2 >= sizeof(MIDIOUTCAPSA)) {
+      if (plan.mode == 1u) {
         auto* caps = reinterpret_cast<MIDIOUTCAPSA*>(dwParam1);
-        std::memset(reinterpret_cast<void*>(dwParam1), 0, dwParam2);
+        std::memset(caps, 0, static_cast<size_t>(plan.writeBytes));
         caps->wMid = 0xFFFFu;
         caps->wPid = 0xFFFFu;
         caps->vDriverVersion = 0x0100u;

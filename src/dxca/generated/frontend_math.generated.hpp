@@ -40,6 +40,11 @@ struct AvrtPriorityFlat {
   std::int64_t winPriority = 0;
 };
 
+struct WinmmCapsWriteFlat {
+  std::uint64_t mode = 0u;
+  std::uint64_t writeBytes = 0u;
+};
+
 // @lean-extracted: DxcaCore.CircularCursor.computeCircularLockSlicesFlat
 [[nodiscard]] inline constexpr LockSlicesFlat computeCircularLockSlices(std::uint32_t bufBytes, std::uint32_t offset, std::uint32_t reqBytes, bool entireBuffer) noexcept {
   if ((static_cast<std::uint64_t>(bufBytes)) == (0ull)) {
@@ -207,6 +212,46 @@ struct AvrtPriorityFlat {
         return static_cast<std::int64_t>(9223372036854775807ll);
       } else {
         return static_cast<std::int64_t>(((wholeHns_2) + (remHns_3)));
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.boundedOutCopyBytes
+[[nodiscard]] inline constexpr std::uint32_t boundedOutCopyBytes(std::uint32_t callerLen, std::uint32_t structSize) noexcept {
+  if ((callerLen) <= (structSize)) {
+    return static_cast<std::uint32_t>(callerLen);
+  } else {
+    return static_cast<std::uint32_t>(structSize);
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.selectWinmmCapsWriteFlat
+[[nodiscard]] inline constexpr WinmmCapsWriteFlat selectWinmmCapsWrite(std::uint32_t cbSize, std::uint32_t ansiSize, std::uint32_t wideSize) noexcept {
+  if ((static_cast<std::uint64_t>(cbSize)) >= (static_cast<std::uint64_t>(wideSize))) {
+    return WinmmCapsWriteFlat{2ull, static_cast<std::uint64_t>(wideSize)};
+  } else {
+    if ((static_cast<std::uint64_t>(cbSize)) >= (static_cast<std::uint64_t>(ansiSize))) {
+      return WinmmCapsWriteFlat{1ull, static_cast<std::uint64_t>(ansiSize)};
+    } else {
+      return WinmmCapsWriteFlat{0ull, 0ull};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.validateWaveFormatEx
+[[nodiscard]] inline constexpr bool validateWaveFormatEx(std::uint32_t formatTag, std::uint32_t channels, std::uint32_t sampleRate, std::uint32_t bitsPerSample, std::uint32_t blockAlign, std::uint32_t avgBytesPerSec, std::uint32_t cbSize, std::uint32_t minRate, std::uint32_t maxRate, std::uint32_t maxChannels) noexcept {
+  if ((((static_cast<std::uint64_t>(channels)) == (0ull))) || (((((static_cast<std::uint64_t>(channels)) > (static_cast<std::uint64_t>(maxChannels)))) || (((((static_cast<std::uint64_t>(sampleRate)) < (static_cast<std::uint64_t>(minRate)))) || (((((static_cast<std::uint64_t>(sampleRate)) > (static_cast<std::uint64_t>(maxRate)))) || (((((static_cast<std::uint64_t>(bitsPerSample)) == (0ull))) || (((((8ull) == 0ull ? (static_cast<std::uint64_t>(bitsPerSample)) : ((static_cast<std::uint64_t>(bitsPerSample)) % (8ull)))) != (0ull)))))))))))) {
+    return false;
+  } else {
+    const auto expectedAlign_0 = ((8ull) == 0ull ? 0ull : ((((static_cast<std::uint64_t>(channels)) * (static_cast<std::uint64_t>(bitsPerSample)))) / (8ull)));
+    if ((((expectedAlign_0) == (0ull))) || (((((static_cast<std::uint64_t>(blockAlign)) != (expectedAlign_0))) || (((static_cast<std::uint64_t>(avgBytesPerSec)) != (((static_cast<std::uint64_t>(sampleRate)) * (expectedAlign_0)))))))) {
+      return false;
+    } else {
+      if ((static_cast<std::uint64_t>(formatTag)) == (65534ull)) {
+        return ((static_cast<std::uint64_t>(cbSize)) >= (22ull));
+      } else {
+        return ((((static_cast<std::uint64_t>(formatTag)) == (1ull))) || (((static_cast<std::uint64_t>(formatTag)) == (3ull))));
       }
     }
   }

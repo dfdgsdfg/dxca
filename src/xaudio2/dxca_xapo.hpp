@@ -13,6 +13,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "xaudio2/xaudio2_math.hpp"
 
 namespace dxca::xaudio2 {
@@ -271,23 +272,28 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     DxcaXapoHost* host = nullptr;
     if (kind_ == Kind::Reverb) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams)));
       std::memcpy(&reverbParams_, params, copyBytes);
       host = ownerHost_;
     } else if (kind_ == Kind::FxReverb) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxReverbSimpleParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxReverbSimpleParams)));
       std::memcpy(&fxReverbParams_, params, copyBytes);
       host = ownerHost_;
     } else if (kind_ == Kind::FxEq) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEqParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEqParams)));
       std::memcpy(&fxEqParams_, params, copyBytes);
       host = ownerHost_;
     } else if (kind_ == Kind::FxEcho) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEchoParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEchoParams)));
       std::memcpy(&fxEchoParams_, params, copyBytes);
       host = ownerHost_;
     } else if (kind_ == Kind::FxMasteringLimiter) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxLimiterParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxLimiterParams)));
       std::memcpy(&fxLimiterParams_, params, copyBytes);
       host = ownerHost_;
     }
@@ -302,23 +308,31 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     }
     std::lock_guard<std::recursive_mutex> lock(mu_);
     if (kind_ == Kind::Reverb) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams)));
       std::memcpy(params, &reverbParams_, copyBytes);
     } else if (kind_ == Kind::FxReverb) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxReverbSimpleParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxReverbSimpleParams)));
       std::memcpy(params, &fxReverbParams_, copyBytes);
     } else if (kind_ == Kind::FxEq) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEqParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEqParams)));
       std::memcpy(params, &fxEqParams_, copyBytes);
     } else if (kind_ == Kind::FxEcho) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEchoParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEchoParams)));
       std::memcpy(params, &fxEchoParams_, copyBytes);
     } else if (kind_ == Kind::FxMasteringLimiter) {
-      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxLimiterParams));
+      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxLimiterParams)));
       std::memcpy(params, &fxLimiterParams_, copyBytes);
     } else {
-      std::memset(params, 0, paramsLen);
-      if (kind_ == Kind::VolumeMeter && paramsLen >= sizeof(float) * 2u) {
+      constexpr uint32_t kMaxVolumeMeterOutBytes = 24u;
+      const size_t clearBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+          paramsLen, kMaxVolumeMeterOutBytes);
+      std::memset(params, 0, clearBytes);
+      if (kind_ == Kind::VolumeMeter && clearBytes >= sizeof(float) * 2u) {
         auto* f = static_cast<float*>(params);
         f[0] = lastPeak_;
         f[1] = lastRms_;

@@ -6,6 +6,7 @@
 
 #include "dmusic/dmusic_core.hpp"
 #include "dxca/audio_c.h"
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
@@ -626,6 +627,10 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
   HRESULT STDMETHODCALLTYPE GetObject(DmusObjectDesc* pDesc, REFIID riid, void** ppv) override {
     if (!pDesc || !ppv) return E_POINTER;
     *ppv = nullptr;
+    if (!dxca::generated::frontend_math::validateDsStructSize(
+            pDesc->dwSize, static_cast<uint32_t>(sizeof(DmusObjectDesc)))) {
+      return E_INVALIDARG;
+    }
 
     std::vector<uint8_t> bytes;
     if ((pDesc->dwValidData & kDmusObjMemory) != 0u && pDesc->pbMemData && pDesc->llMemLength > 0) {

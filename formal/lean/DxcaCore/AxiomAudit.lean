@@ -107,6 +107,14 @@ import DxcaCore
 #print axioms DxcaCore.FrontendProtocols.midiIngestShort_inv
 #print axioms DxcaCore.FrontendProtocols.midiSysExEnd_inv
 #print axioms DxcaCore.FrontendProtocols.midiPoll_inv
+#print axioms DxcaCore.FrontendProtocols.boundedOutCopyBytes_le_caller
+#print axioms DxcaCore.FrontendProtocols.boundedOutCopyBytes_le_struct
+#print axioms DxcaCore.FrontendProtocols.winmmCapsWrite_le_caller
+#print axioms DxcaCore.FrontendProtocols.winmmCapsWrite_le_max
+#print axioms DxcaCore.FrontendProtocols.winmmCapsWrite_rejects_short
+#print axioms DxcaCore.FrontendProtocols.validateWaveFormatEx_align_exact
+#print axioms DxcaCore.FrontendProtocols.validateWaveFormatEx_avg_exact
+#print axioms DxcaCore.FrontendProtocols.validateWaveFormatEx_extensible_cbSize
 
 -- Area 5 (Candidate 2): Untrusted Asset Parsers & Codec Framing (XACT SDBK/XGSF, DMusic, ADPCM/xWMA)
 #print axioms DxcaCore.AssetCodecs.tableEntrySlice_in_bounds

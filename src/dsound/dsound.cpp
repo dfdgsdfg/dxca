@@ -273,23 +273,15 @@ bool isValidWaveFormat(const WAVEFORMATEX* wfx,
   if (!wfx || !outExt || !outDxcaFmt) {
     return false;
   }
-  if (wfx->nChannels == 0u || wfx->nSamplesPerSec < 100u || wfx->nSamplesPerSec > 200000u ||
-      wfx->wBitsPerSample == 0u || wfx->nBlockAlign == 0u) {
-    return false;
-  }
-  const uint32_t expectedAlign =
-      (static_cast<uint32_t>(wfx->nChannels) * static_cast<uint32_t>(wfx->wBitsPerSample)) / 8u;
-  if (wfx->nBlockAlign != expectedAlign ||
-      wfx->nAvgBytesPerSec != static_cast<DWORD>(wfx->nSamplesPerSec) * expectedAlign) {
+  if (!dxca::generated::frontend_math::validateWaveFormatEx(
+          wfx->wFormatTag, wfx->nChannels, wfx->nSamplesPerSec, wfx->wBitsPerSample,
+          wfx->nBlockAlign, wfx->nAvgBytesPerSec, wfx->cbSize, 100u, 200000u, 8u)) {
     return false;
   }
 
   std::memset(outExt, 0, sizeof(*outExt));
   bool isFloat = (wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
   if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
-    if (wfx->cbSize < sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)) {
-      return false;
-    }
     std::memcpy(outExt, wfx, sizeof(WAVEFORMATEXTENSIBLE));
     if (IsEqualGUID(outExt->SubFormat, kSubformatIeeeFloat)) {
       isFloat = true;

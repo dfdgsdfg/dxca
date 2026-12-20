@@ -461,6 +461,11 @@ private def renderFrontendMathHeader : String :=
     "  std::int64_t winPriority = 0;",
     "};",
     "",
+    "struct WinmmCapsWriteFlat {",
+    "  std::uint64_t mode = 0u;",
+    "  std::uint64_t writeBytes = 0u;",
+    "};",
+    "",
     dxca_cpp_fn% DxcaCore.CircularCursor.computeCircularLockSlicesFlat
       as "computeCircularLockSlices"
       (bufBytes : "std::uint32_t", offset : "std::uint32_t", reqBytes : "std::uint32_t", entireBuffer : "bool") -> "LockSlicesFlat"
@@ -514,6 +519,24 @@ private def renderFrontendMathHeader : String :=
     dxca_cpp_fn% DxcaCore.FrontendProtocols.framesToHnsSafe
       as "framesToHns"
       (frames : "std::uint64_t", sampleRate : "std::uint32_t") -> "std::int64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.boundedOutCopyBytes
+      as "boundedOutCopyBytes"
+      (callerLen : "std::uint32_t", structSize : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.selectWinmmCapsWriteFlat
+      as "selectWinmmCapsWrite"
+      (cbSize : "std::uint32_t", ansiSize : "std::uint32_t", wideSize : "std::uint32_t") -> "WinmmCapsWriteFlat"
+      structs (DxcaCore.FrontendProtocols.WinmmCapsWriteFlat.mk => "WinmmCapsWriteFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.validateWaveFormatEx
+      as "validateWaveFormatEx"
+      (formatTag : "std::uint32_t", channels : "std::uint32_t", sampleRate : "std::uint32_t",
+       bitsPerSample : "std::uint32_t", blockAlign : "std::uint32_t", avgBytesPerSec : "std::uint32_t",
+       cbSize : "std::uint32_t", minRate : "std::uint32_t", maxRate : "std::uint32_t",
+       maxChannels : "std::uint32_t") -> "bool"
       wide64,
     "",
     dxca_cpp_fn% DxcaCore.UpperStateMachines.dmusStepLoopFlat

@@ -42,6 +42,28 @@ int main() {
   }
 
   // 2. Stereo gain & pan mapping from WASAPI ISimpleAudioVolume + IAudioStreamVolume.
+  // 2b. Lean-extracted WinMM caps write bounds, XAPO out-copy clamping, and WAVEFORMATEX check.
+  {
+    const auto wPlan = dxca::generated::frontend_math::selectWinmmCapsWrite(4096u, 52u, 84u);
+    const auto aPlan = dxca::generated::frontend_math::selectWinmmCapsWrite(64u, 52u, 84u);
+    const auto badPlan = dxca::generated::frontend_math::selectWinmmCapsWrite(16u, 52u, 84u);
+    if (!check(wPlan.mode == 2u && wPlan.writeBytes == 84u &&
+                   aPlan.mode == 1u && aPlan.writeBytes == 52u &&
+                   badPlan.mode == 0u && badPlan.writeBytes == 0u &&
+                   dxca::generated::frontend_math::boundedOutCopyBytes(1024u, 24u) == 24u &&
+                   dxca::generated::frontend_math::boundedOutCopyBytes(8u, 24u) == 8u &&
+                   dxca::generated::frontend_math::validateWaveFormatEx(
+                       1u, 2u, 48000u, 16u, 4u, 192000u, 0u, 8000u, 192000u, 8u) &&
+                   dxca::generated::frontend_math::validateWaveFormatEx(
+                       0xFFFEu, 6u, 48000u, 16u, 12u, 576000u, 22u, 100u, 200000u, 8u) &&
+                   !dxca::generated::frontend_math::validateWaveFormatEx(
+                       0xFFFEu, 6u, 48000u, 16u, 12u, 576000u, 8u, 100u, 200000u, 8u) &&
+                   !dxca::generated::frontend_math::validateWaveFormatEx(
+                       1u, 2u, 48000u, 16u, 8u, 384000u, 0u, 8000u, 192000u, 8u),
+               "WinMM/XAPO/WAVEFORMATEX Lean-extracted validation mismatch")) {
+      return 1;
+    }
+  }
   {
     float gain = 0.0f;
     float pan = 0.0f;

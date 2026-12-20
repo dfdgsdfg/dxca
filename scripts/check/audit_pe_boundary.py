@@ -41,6 +41,10 @@ FORBIDDEN_PATTERNS = (
         re.compile(r"\b(?:std::)?mem(?:set|cpy)\s*\([^;]*(?:->|\.)dwSize\b"),
         "untrusted caller dwSize passed as memset/memcpy length",
     ),
+    (
+        re.compile(r"\b(?:std::)?memset\s*\([^,]+,\s*0\s*,\s*(?:dwParam2|paramsLen|cbPropData)\s*\)"),
+        "unbounded caller length passed directly to memset",
+    ),
 )
 
 
