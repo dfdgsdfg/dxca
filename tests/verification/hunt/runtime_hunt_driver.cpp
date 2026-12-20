@@ -1,4 +1,5 @@
 #include "asio/asio_core.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/rt_guard.hpp"
 
@@ -41,29 +42,22 @@ struct HuntProducer {
   uint64_t packetsSent = 0u;
 
   bool submit(uint16_t opcode, uint32_t voiceId, const void* payload, uint32_t payloadBytes) {
-    const uint32_t mask = cap - 1u;
-    const uint32_t totalBytes =
-        static_cast<uint32_t>(sizeof(DxcaControlPacketHeader)) + payloadBytes;
-
     for (int attempt = 0; attempt < 2; ++attempt) {
-      uint64_t w = __atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED);
+      const uint64_t w = __atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED);
       const uint64_t r = __atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE);
-      const uint32_t used = static_cast<uint32_t>(w - r);
-      const uint32_t contig = cap - static_cast<uint32_t>(w & mask);
-      const uint32_t need = (contig < totalBytes) ? (contig + totalBytes) : totalBytes;
-      if ((cap - used) >= need) {
-        if (contig < totalBytes) {
+      const auto plan = dxca::protocol::planPeControlWrite(cap, r, w, payloadBytes);
+      if (plan.ok) {
+        if (plan.mode == dxca::protocol::PeWriteMode::WrapNop) {
           ++ringWraps;
-          if (contig >= sizeof(DxcaControlPacketHeader)) {
-            DxcaControlPacketHeader nop{};
-            nop.opcode = DXCA_CMD_NOP;
-            nop.payloadBytes = contig - static_cast<uint32_t>(sizeof(DxcaControlPacketHeader));
-            std::memcpy(&data[w & mask], &nop, sizeof(nop));
-          } else {
-            ++wrapPad8bHits;
-          }
-          w += contig;
-        } else if ((w & mask) + totalBytes == cap) {
+          const uint32_t nopPos = static_cast<uint32_t>(w % cap);
+          DxcaControlPacketHeader nop{};
+          nop.opcode = DXCA_CMD_NOP;
+          nop.payloadBytes = plan.nopPayloadBytes;
+          std::memcpy(&data[nopPos], &nop, sizeof(nop));
+        } else if (plan.mode == dxca::protocol::PeWriteMode::WrapPad) {
+          ++ringWraps;
+          ++wrapPad8bHits;
+        } else if (plan.pktRingPos + sizeof(DxcaControlPacketHeader) + payloadBytes == cap) {
           ++ringWraps;
         }
 
@@ -72,11 +66,11 @@ struct HuntProducer {
         pkt.payloadBytes = payloadBytes;
         pkt.voiceId = voiceId;
         pkt.sequenceId = seq++;
-        std::memcpy(&data[w & mask], &pkt, sizeof(pkt));
+        std::memcpy(&data[plan.pktRingPos], &pkt, sizeof(pkt));
         if (payload && payloadBytes > 0u) {
-          std::memcpy(&data[(w + sizeof(pkt)) & mask], payload, payloadBytes);
+          std::memcpy(&data[plan.pktRingPos + sizeof(pkt)], payload, payloadBytes);
         }
-        __atomic_store_n(&hdr->writeOffset, w + totalBytes, __ATOMIC_RELEASE);
+        __atomic_store_n(&hdr->writeOffset, plan.nextWrite, __ATOMIC_SEQ_CST);
         ++packetsSent;
         ++wakesEager;
         if (__atomic_load_n(&hdr->doorbellState, __ATOMIC_SEQ_CST) != DXCA_DOORBELL_AWAKE) {

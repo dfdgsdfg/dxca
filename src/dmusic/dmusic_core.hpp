@@ -16,7 +16,7 @@ namespace dxca::dmusic {
 
 inline constexpr int64_t kDmusPpq = 768;  // DirectMusic fixed 768 parts per quarter note.
 inline constexpr uint32_t kDmusRepeatInfinite = 0xFFFFFFFFu;
-inline constexpr uint32_t kMaxSmfTracks = 128u;
+inline constexpr uint32_t kMaxSmfTracks = dxca::protocol::kMaxSmfTracks;
 inline constexpr uint32_t kMaxSegmentEvents = 262144u;
 
 enum class SegmentKind : uint8_t {

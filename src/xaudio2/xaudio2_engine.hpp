@@ -271,6 +271,15 @@ class VoiceCore {
     return S_OK;
   }
 
+  bool routesToReverb(uint32_t depth = 0u) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return routesToReverbLocked(depth);
+  }
+  bool routesToFx(uint32_t depth = 0u) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return routesToFxLocked(depth);
+  }
+
   void detachSendTarget(const VoiceCore* dying) {
     std::lock_guard<std::mutex> lock(mu_);
     const size_t before = sends_.size();
@@ -503,7 +512,7 @@ inline bool VoiceCore::routesToReverbLocked(uint32_t depth) const {
   }
   for (const auto& s : sends_) {
     auto* target = static_cast<const VoiceCore*>(s.targetCore);
-    if (target && target->hasReverb()) {
+    if (target && target->routesToReverb(depth + 1u)) {
       return true;
     }
   }
@@ -519,7 +528,7 @@ inline bool VoiceCore::routesToFxLocked(uint32_t depth) const {
   }
   for (const auto& s : sends_) {
     auto* target = static_cast<const VoiceCore*>(s.targetCore);
-    if (target && target->hasFx()) {
+    if (target && target->routesToFx(depth + 1u)) {
       return true;
     }
   }
@@ -751,8 +760,10 @@ inline SourceVoiceCore::SourceVoiceCore(
       const auto* extra = reinterpret_cast<const uint8_t*>(&wfx) + sizeof(WAVEFORMATEX);
       imaAdpcmCfg_.samplesPerBlock = static_cast<uint16_t>(extra[0] | (extra[1] << 8));
     }
-  } else if (parseXwmaWaveFormat(wfx, xwmaCfg_)) {
+  } else if (tag == dxca::protocol::kWaveFormatWmaAudio2 ||
+             tag == dxca::protocol::kWaveFormatWmaAudio3 || parseXwmaWaveFormat(wfx, xwmaCfg_)) {
     isXwma_ = true;
+    (void)parseXwmaWaveFormat(wfx, xwmaCfg_);
     decodedDxcaFormat_ = (ch == 1u) ? DXCA_FMT_MONO16 : DXCA_FMT_STEREO16;
     decodedBytesPerFrame_ = static_cast<uint32_t>(std::min<uint32_t>(ch, 2u)) * 2u;
   } else {

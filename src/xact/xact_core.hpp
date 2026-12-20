@@ -363,12 +363,12 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
     dxca::xaudio2::MsAdpcmConfig cfg{};
     cfg.channels = e.format.channels;
     cfg.blockAlign = e.format.blockAlign;
-    const uint32_t hdrBytes = cfg.channels * 7u;
-    if (cfg.blockAlign <= hdrBytes) {
+    if (!dxca::protocol::validateMsAdpcmConfig(cfg.channels, cfg.blockAlign)) {
       return false;
     }
     cfg.samplesPerBlock =
-        static_cast<uint16_t>(2u + ((cfg.blockAlign - hdrBytes) * 2u) / cfg.channels);
+        static_cast<uint16_t>(dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels,
+                                                                           cfg.blockAlign));
     return dxca::xaudio2::decodeMsAdpcmToS16(payload, cfg, outPcm16);
   }
 

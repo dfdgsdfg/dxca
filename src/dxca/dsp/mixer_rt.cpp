@@ -1482,12 +1482,12 @@ void MixerRt::sampleVoice(const RtBufferView* buf,
   const uint32_t i0 = static_cast<uint32_t>(cursor);
   const float frac = static_cast<float>(cursor - static_cast<double>(i0));
 
-  auto wrapIdx = [fc, wrapLoop](int32_t idx) noexcept -> uint32_t {
-    return dxca::protocol::wrapResampleIndex(static_cast<int64_t>(idx), fc, wrapLoop);
+  auto wrapIdx = [fc, wrapLoop](int64_t idx) noexcept -> uint32_t {
+    return dxca::protocol::wrapResampleIndex(idx, fc, wrapLoop);
   };
 
   if (resamplerMode_ == DXCA_RESAMPLER_LINEAR) {
-    const uint32_t i1 = wrapIdx(static_cast<int32_t>(i0) + 1);
+    const uint32_t i1 = wrapIdx(static_cast<int64_t>(i0) + 1);
     if (buf->channels == 1u) {
       const float s0 = buf->interleavedSamples[i0];
       const float s1 = buf->interleavedSamples[i1];
@@ -1505,7 +1505,7 @@ void MixerRt::sampleVoice(const RtBufferView* buf,
   }
 
   if (resamplerMode_ == DXCA_RESAMPLER_CUBIC) {
-    const int32_t base = static_cast<int32_t>(i0);
+    const int64_t base = static_cast<int64_t>(i0);
     const uint32_t im1 = wrapIdx(base - 1);
     const uint32_t i1 = wrapIdx(base + 1);
     const uint32_t i2 = wrapIdx(base + 2);
@@ -1540,11 +1540,11 @@ void MixerRt::sampleVoice(const RtBufferView* buf,
     phase = kSincPhases - 1u;
   }
   const auto& coeffs = sincLut_[phase];
-  const int32_t base = static_cast<int32_t>(i0);
+  const int64_t base = static_cast<int64_t>(i0);
   if (buf->channels == 1u) {
     float acc = 0.0f;
     for (uint32_t k = 0u; k < kSincTaps; ++k) {
-      acc += buf->interleavedSamples[wrapIdx(base + static_cast<int32_t>(k) - 3)] * coeffs[k];
+      acc += buf->interleavedSamples[wrapIdx(base + static_cast<int64_t>(k) - 3)] * coeffs[k];
     }
     *outL = acc;
     *outR = acc;
@@ -1552,7 +1552,7 @@ void MixerRt::sampleVoice(const RtBufferView* buf,
     float accL = 0.0f;
     float accR = 0.0f;
     for (uint32_t k = 0u; k < kSincTaps; ++k) {
-      const uint32_t sIdx = wrapIdx(base + static_cast<int32_t>(k) - 3);
+      const uint32_t sIdx = wrapIdx(base + static_cast<int64_t>(k) - 3);
       accL += buf->interleavedSamples[sIdx * 2u] * coeffs[k];
       accR += buf->interleavedSamples[sIdx * 2u + 1u] * coeffs[k];
     }

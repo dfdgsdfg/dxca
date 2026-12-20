@@ -101,6 +101,8 @@ inline bool parseXwmaWaveFormat(const WaveFmtT& wfx, XwmaFormatConfig& out) {
                                 std::span<const uint8_t>(extra, wfx.cbSize), out);
 }
 
+inline constexpr uint32_t kMaxXwmaDecodedBytes = 64u * 1024u * 1024u;
+
 inline bool validateXwmaBuffer(const XwmaBufferMeta* meta,
                                uint32_t audioBytes,
                                uint16_t blockAlign,
@@ -114,7 +116,7 @@ inline bool validateXwmaBuffer(const XwmaBufferMeta* meta,
   uint32_t prev = 0u;
   for (uint32_t i = 0u; i < meta->packetCount; ++i) {
     const uint32_t cur = meta->decodedPacketCumulativeBytes[i];
-    if (cur < prev) {
+    if (cur < prev || cur > kMaxXwmaDecodedBytes) {
       return false;
     }
     prev = cur;

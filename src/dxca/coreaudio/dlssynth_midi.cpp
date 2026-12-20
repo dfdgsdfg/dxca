@@ -1,4 +1,5 @@
 #include "dxca/coreaudio/dlssynth_midi.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
@@ -249,9 +250,13 @@ bool DlsSynthMidi::sendShortMsg(uint32_t msg) {
   if (!open_ || !synthUnit_) {
     return false;
   }
-  const UInt32 status = msg & 0xFFu;
-  const UInt32 data1 = (msg >> 8u) & 0xFFu;
-  const UInt32 data2 = (msg >> 16u) & 0xFFu;
+  const uint8_t status = static_cast<uint8_t>(msg & 0xFFu);
+  const uint32_t msgLen = dxca::protocol::encodeMidiShortMsgLen(status);
+  if (msgLen == 0u) {
+    return false;
+  }
+  const UInt32 data1 = (msgLen >= 2u) ? ((msg >> 8u) & 0x7Fu) : 0u;
+  const UInt32 data2 = (msgLen >= 3u) ? ((msg >> 16u) & 0x7Fu) : 0u;
   return MusicDeviceMIDIEvent(synthUnit_, status, data1, data2, 0u) == noErr;
 }
 

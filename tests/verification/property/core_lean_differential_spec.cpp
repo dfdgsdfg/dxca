@@ -1158,6 +1158,37 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
       return false;
     }
   }
+  // Live production DmusTimelinePlayer multi-tick differential check against Lean dmus_loop_step.
+  for (int tc = 0; tc < 20; ++tc) {
+    const uint64_t dur = rng.range(50u, 500u);
+    const uint32_t rmax = (tc % 4 == 0) ? dxca::dmusic::kDmusRepeatInfinite : rng.range(0u, 3u);
+    dxca::dmusic::DmusSegmentData seg{};
+    seg.durationUs = dur;
+    dxca::dmusic::DmusTimelinePlayer player;
+    player.load(&seg, rmax);
+    uint64_t total = 0ull;
+    uint64_t leanCur = 0ull;
+    uint32_t leanComp = 0u;
+    bool leanFin = false;
+    for (int tick = 0; tick < 12; ++tick) {
+      const uint64_t dt = rng.range(1u, static_cast<uint32_t>(dur * 2u));
+      total += dt;
+      leanCur += dt;
+      player.advanceTo(total, [](const dxca::dmusic::DmusMidiEvent&) {});
+      while (!leanFin && leanCur >= dur) {
+        std::ostringstream cmd;
+        cmd << "dmus_loop_step " << dur << ' ' << rmax << ' ' << leanComp << ' ' << leanCur << " 0";
+        std::istringstream iss(oracle.query(cmd.str()));
+        uint32_t f = 0u;
+        iss >> leanComp >> leanCur >> f;
+        leanFin = (f != 0u);
+      }
+      if (player.completedRepeats() != leanComp || player.isFinished() != leanFin) {
+        std::fprintf(stderr, "DmusTimelinePlayer live differential mismatch!\n");
+        return false;
+      }
+    }
+  }
   for (int i = 0; i < 60; ++i) {
     const uint64_t dur = (i % 6 == 0) ? 0u : rng.range(1u, 1000u);
     const uint32_t rmax = (i % 5 == 0) ? dxca::dmusic::kDmusRepeatInfinite : rng.range(0u, 4u);
@@ -1197,17 +1228,14 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
       if (op == 0u) {
         const bool purge = (rng.range(0u, 3u) == 0u);
         const uint32_t num = sq.enqueue({}, "v", purge);
-        std::ostringstream cpp;
-        cpp << sq.pendingCount() << ' ' << num << ' ' << sq.currentStream() << ' '
-            << sq.generation() << ' ' << (sq.isIdle() ? 0u : (sq.pendingCount() == 0u ? 1u : 0u));
-        // Build exact speaking flag directly by tracking runningState & pendingCount
         const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
         const std::string leanOut = oracle.query(std::string("sapi_enq ") + (purge ? "1" : "0"));
         std::istringstream iss(leanOut);
         uint32_t lp = 0u, lnum = 0u, lcur = 0u, lgen = 0u, lsp = 0u, lrun = 0u;
         iss >> lp >> lnum >> lcur >> lgen >> lsp >> lrun;
         if (lp != sq.pendingCount() || lnum != num || lcur != sq.currentStream() ||
-            lgen != sq.generation() || (lrun != 0u) != running) {
+            lgen != sq.generation() || (lsp != 0u) != sq.isSpeaking() ||
+            (lrun != 0u) != running) {
           std::fprintf(stderr, "SapiQueueState enqueue mismatch with Lean: '%s'\n", leanOut.c_str());
           return false;
         }

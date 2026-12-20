@@ -24,14 +24,6 @@ uint64_t monotonicNowNs() noexcept {
           .count());
 }
 
-uint32_t channelVoiceDataLen(uint8_t status) noexcept {
-  const uint8_t hi = status & 0xF0u;
-  if (hi == 0xC0u || hi == 0xD0u) {
-    return 1u;
-  }
-  return 2u;
-}
-
 bool queryEndpointNameUtf8(MIDIEndpointRef endpoint, char* outUtf8, uint32_t cap) {
   if (!endpoint || !outUtf8 || cap == 0u) {
     return false;
@@ -268,6 +260,11 @@ bool CoreMidiInput::injectTestEvent(uint32_t shortMsg,
   return true;
 }
 
+uint64_t CoreMidiInput::droppedEvents() const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return droppedEvents_;
+}
+
 void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
   if (!pktList) {
     return;
@@ -286,10 +283,24 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
         static_assert(sizeof(DxcaMidiInEvent::data) == dxca::protocol::kMidiInMaxSysExBytes);
         const auto step = dxca::protocol::stepMidiInSysEx(
             static_cast<uint32_t>(sysExAccum_.size()), b);
+        if (b >= 0xF8u) {
+          // System Realtime messages may be interleaved inside SysEx without aborting it.
+          DxcaMidiInEvent rtEv{};
+          rtEv.isSysEx = 0u;
+          rtEv.timestampMs = elapsedMsLocked();
+          rtEv.shortMsg = static_cast<uint32_t>(b);
+          pushEventLocked(rtEv);
+          ++i;
+          inSysEx_ = step.nextInSysEx;
+          continue;
+        }
         if (step.appendByte) {
           sysExAccum_.push_back(b);
         }
-        ++i;
+        const bool consumeByte = !(step.emitEvent && b != 0xF7u);
+        if (consumeByte) {
+          ++i;
+        }
         if (step.emitEvent) {
           DxcaMidiInEvent ev{};
           ev.isSysEx = 1u;
@@ -311,24 +322,18 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
         continue;
       }
 
-      if (b >= 0x80u && b <= 0xEFu) {
-        const uint32_t need = channelVoiceDataLen(b);
-        if (static_cast<uint32_t>(i) + need < static_cast<uint32_t>(len)) {
-          const uint8_t d1 = pkt->data[i + 1u];
-          const uint8_t d2 = (need >= 2u) ? pkt->data[i + 2u] : 0u;
-          DxcaMidiInEvent ev{};
-          ev.isSysEx = 0u;
-          ev.timestampMs = elapsedMsLocked();
-          ev.shortMsg = static_cast<uint32_t>(b) | (static_cast<uint32_t>(d1) << 8u) |
-                        (static_cast<uint32_t>(d2) << 16u);
-          pushEventLocked(ev);
-          i = static_cast<uint16_t>(i + 1u + need);
-        } else {
-          break;
-        }
-      } else if (b == 0xF1u || b == 0xF3u) {
+      const uint32_t msgLen = dxca::protocol::encodeMidiShortMsgLen(b);
+      if (msgLen == 1u) {
+        DxcaMidiInEvent ev{};
+        ev.isSysEx = 0u;
+        ev.timestampMs = elapsedMsLocked();
+        ev.shortMsg = static_cast<uint32_t>(b);
+        pushEventLocked(ev);
+        ++i;
+      } else if (msgLen == 2u) {
         if (i + 1u < len) {
           DxcaMidiInEvent ev{};
+          ev.isSysEx = 0u;
           ev.timestampMs = elapsedMsLocked();
           ev.shortMsg = static_cast<uint32_t>(b) | (static_cast<uint32_t>(pkt->data[i + 1u]) << 8u);
           pushEventLocked(ev);
@@ -336,9 +341,10 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
         } else {
           break;
         }
-      } else if (b == 0xF2u) {
+      } else if (msgLen == 3u) {
         if (i + 2u < len) {
           DxcaMidiInEvent ev{};
+          ev.isSysEx = 0u;
           ev.timestampMs = elapsedMsLocked();
           ev.shortMsg = static_cast<uint32_t>(b) | (static_cast<uint32_t>(pkt->data[i + 1u]) << 8u) |
                         (static_cast<uint32_t>(pkt->data[i + 2u]) << 16u);
@@ -383,6 +389,7 @@ void CoreMidiInput::teardownLocked() {
 void CoreMidiInput::pushEventLocked(const DxcaMidiInEvent& ev) {
   if (queue_.size() >= kMaxMidiInQueueEvents) {
     queue_.pop_front();
+    ++droppedEvents_;
   }
   queue_.push_back(ev);
 }

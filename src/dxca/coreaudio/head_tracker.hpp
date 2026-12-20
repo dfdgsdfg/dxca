@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 
 namespace dxca::coreaudio {
 
@@ -41,6 +42,7 @@ class HeadTracker {
   std::atomic<bool> ipcActive_{false};
   std::atomic<uint32_t> seq_{0u};
   std::array<std::atomic<float>, 4> quat_{};  // w, x, y, z
+  mutable std::mutex writeMu_{};              // Non-RT writer serializer (SeqLock single-writer invariant)
 };
 
 }  // namespace dxca::coreaudio

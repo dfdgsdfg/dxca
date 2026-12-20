@@ -82,6 +82,23 @@ void testCoreMidiPacketListParsing() {
   assert(ev.data[0] == 0xF0u && ev.data[5] == 0xF7u);
   assert(!in.pollEvent(&ev));
 
+  // SysEx interrupted by Realtime (0xF8) + aborted by Note On (0x90) + Tune Request (0xF6) + reserved 0xF4/0xF5.
+  const uint8_t edgeBytes[10] = {
+      0xF0u, 0x7Du, 0xF8u, 0x11u,   // SysEx with interleaved Realtime 0xF8
+      0x90u, 0x40u, 0x60u,          // Aborts SysEx without being swallowed -> Note On E4
+      0xF4u, 0xF5u, 0xF6u,          // Reserved 0xF4/0xF5 skipped, Tune Request 0xF6 emitted
+  };
+  list->packet[0].length = sizeof(edgeBytes);
+  std::memcpy(list->packet[0].data, edgeBytes, sizeof(edgeBytes));
+  in.ingestPacketList(list);
+
+  assert(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F8u);
+  assert(in.pollEvent(&ev) && ev.isSysEx == 1u && ev.dataBytes == 3u &&
+         ev.data[0] == 0xF0u && ev.data[1] == 0x7Du && ev.data[2] == 0x11u);
+  assert(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x00604090u);
+  assert(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F6u);
+  assert(!in.pollEvent(&ev));
+
   in.close();
 }
 

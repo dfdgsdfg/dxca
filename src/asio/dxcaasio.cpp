@@ -743,7 +743,10 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return;
     }
     const uint64_t writeOff = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
-    const uint64_t readOff = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
+    uint64_t readOff = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
+    if (writeOff > readOff && (writeOff - readOff) > hdr->capacityBytes) {
+      readOff = writeOff - hdr->capacityBytes;
+    }
     const uint32_t srcBpf = std::max<uint32_t>(4u, hdr->channels * 2u);
     const uint64_t availBytes = (writeOff > readOff) ? (writeOff - readOff) : 0ull;
     const uint32_t wantBytes = frames * srcBpf;

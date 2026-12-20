@@ -845,7 +845,11 @@ void AudioSession::bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab
       1u,
   };
   activeSlabs_[bufferId] = std::move(slab);
-  pushRtCommandWithWait(cmd);
+  if (!pushRtCommandWithWait(cmd)) {
+    // Do not retire `previous` if MixerRt never received the BindBuffer replacement.
+    activeSlabs_[bufferId] = std::move(previous);
+    return;
+  }
 
   if (previous) {
     previous->retireEpoch = mixer_->completedRenderEpoch() + 2u;
@@ -858,7 +862,11 @@ void AudioSession::retireBufferSlot(uint32_t bufferId) {
   dsp::RtCommand cmd{};
   cmd.op = dsp::RtOp::UnbindBuffer;
   cmd.argU32 = bufferId;
-  pushRtCommandWithWait(cmd);
+  if (!pushRtCommandWithWait(cmd)) {
+    // Keep `previous` alive while MixerRt may still hold a pointer to it.
+    activeSlabs_[bufferId] = std::move(previous);
+    return;
+  }
   if (previous) {
     previous->retireEpoch = mixer_->completedRenderEpoch() + 2u;
     retiredSlabs_.push_back(std::move(previous));

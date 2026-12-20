@@ -193,7 +193,7 @@ theorem capturePush_overrun_bounded (w r cap sz : Nat) (p : CapturePushPlan)
 def kMidiInMaxSysExBytes : Nat := 256
 
 def encodeMidiShortMsgLen (status : Nat) : Nat :=
-  if status < 0x80 ∨ status = 0xF0 ∨ status = 0xF7 ∨ status ≥ 0x100 then
+  if status < 0x80 ∨ status = 0xF0 ∨ status = 0xF4 ∨ status = 0xF5 ∨ status = 0xF7 ∨ status ≥ 0x100 then
     0
   else if status = 0xF6 ∨ status ≥ 0xF8 then
     1
@@ -215,17 +215,17 @@ theorem encodeMidiShortMsgLen_range (status : Nat) :
       split <;> omega
 
 theorem encodeMidiShortMsgLen_rejects_data_and_sysex (status : Nat)
-    (h : status < 0x80 ∨ status = 0xF0 ∨ status = 0xF7) :
+    (h : status < 0x80 ∨ status = 0xF0 ∨ status = 0xF4 ∨ status = 0xF5 ∨ status = 0xF7) :
     encodeMidiShortMsgLen status = 0 := by
   unfold encodeMidiShortMsgLen
-  have hc : status < 0x80 ∨ status = 0xF0 ∨ status = 0xF7 ∨ status ≥ 0x100 := by omega
+  have hc : status < 0x80 ∨ status = 0xF0 ∨ status = 0xF4 ∨ status = 0xF5 ∨ status = 0xF7 ∨ status ≥ 0x100 := by omega
   simp [hc]
 
 theorem encodeMidiShortMsgLen_realtime_one (status : Nat)
     (hlo : 0xF8 ≤ status) (hhi : status < 0x100) :
     encodeMidiShortMsgLen status = 1 := by
   unfold encodeMidiShortMsgLen
-  have h1 : ¬ (status < 0x80 ∨ status = 0xF0 ∨ status = 0xF7 ∨ status ≥ 0x100) := by omega
+  have h1 : ¬ (status < 0x80 ∨ status = 0xF0 ∨ status = 0xF4 ∨ status = 0xF5 ∨ status = 0xF7 ∨ status ≥ 0x100) := by omega
   have h2 : status = 0xF6 ∨ status ≥ 0xF8 := by omega
   simp [h1, h2]
 
@@ -242,8 +242,10 @@ def stepMidiInSysEx (accumLen byte : Nat) : MidiSysExStep :=
   else
     let canAppend := decide (accumLen < kMidiInMaxSysExBytes)
     let afterAppend := if canAppend then accumLen + 1 else accumLen
-    if byte = 0xF7 ∨ byte ≥ 0x80 then
+    if byte = 0xF7 then
       { nextInSysEx := false, appendByte := canAppend, emitEvent := true, nextAccumLen := 0 }
+    else if byte ≥ 0x80 then
+      { nextInSysEx := false, appendByte := false, emitEvent := true, nextAccumLen := 0 }
     else
       { nextInSysEx := true, appendByte := canAppend, emitEvent := false, nextAccumLen := afterAppend }
 
@@ -256,8 +258,10 @@ theorem midiSysEx_accum_bounded (accumLen byte : Nat)
   · dsimp only
     split
     · dsimp only; omega
-    · dsimp only
-      by_cases hlt : accumLen < 256 <;> simp [hlt] <;> omega
+    · split
+      · dsimp only; omega
+      · dsimp only
+        by_cases hlt : accumLen < 256 <;> simp [hlt] <;> omega
 
 theorem midiSysEx_realtime_preserves_state (accumLen byte : Nat) (hrt : byte ≥ 0xF8) :
     let r := stepMidiInSysEx accumLen byte

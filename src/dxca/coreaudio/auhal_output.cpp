@@ -150,8 +150,15 @@ void AuhalOutput::notifyPropertyChanged() noexcept {
     return;
   }
   reconfigPending_.store(true, std::memory_order_release);
-  if (deviceChangeFn_) {
-    deviceChangeFn_(deviceChangeUserData_);
+  DeviceChangeFn fn = nullptr;
+  void* ud = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(deviceChangeMu_);
+    fn = deviceChangeFn_;
+    ud = deviceChangeUserData_;
+  }
+  if (fn) {
+    fn(ud);
   }
 }
 
@@ -388,8 +395,11 @@ bool AuhalOutput::start(uint32_t requestedSampleRate,
 
   callback_ = callback;
   userData_ = userData;
-  deviceChangeFn_ = onDeviceChange;
-  deviceChangeUserData_ = deviceChangeUserData;
+  {
+    std::lock_guard<std::mutex> lock(deviceChangeMu_);
+    deviceChangeFn_ = onDeviceChange;
+    deviceChangeUserData_ = deviceChangeUserData;
+  }
   forceFallbackClock_ = forceFallbackClock;
   btPopGuardEnabled_ = btPopGuardEnabled;
   requestedSampleRate_ = requestedSampleRate;
@@ -429,8 +439,11 @@ void AuhalOutput::stop() noexcept {
   unregisterSystemListeners();
   closeHardwareUnit();
   stopFallbackClock();
-  deviceChangeFn_ = nullptr;
-  deviceChangeUserData_ = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(deviceChangeMu_);
+    deviceChangeFn_ = nullptr;
+    deviceChangeUserData_ = nullptr;
+  }
 }
 
 bool AuhalOutput::pollReconfigure() noexcept {
@@ -466,6 +479,9 @@ bool AuhalOutput::pollReconfigure() noexcept {
 
 void AuhalOutput::simulateHotSwitch(uint32_t newSampleRate) noexcept {
   if (!started_.load(std::memory_order_acquire)) {
+    return;
+  }
+  if (newSampleRate == 0u || newSampleRate == sampleRate_.load(std::memory_order_acquire)) {
     return;
   }
   simulatedSampleRate_.store(newSampleRate, std::memory_order_release);

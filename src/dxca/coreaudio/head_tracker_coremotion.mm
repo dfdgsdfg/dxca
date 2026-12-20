@@ -87,7 +87,10 @@ void HeadTracker::publishQuaternion(float w, float x, float y, float z) noexcept
   double dy = y;
   double dz = z;
   normalizeQuat(dw, dx, dy, dz);
-  // Single-writer SeqLock: bump to odd, release-fence before payload stores, then release-store even.
+  // Serialize non-RT writers (CoreMotion queue, IPC thread, control thread recenter/stop)
+  // to uphold RtPeripherals.lean::SeqLock's single-writer precondition.
+  // IOProc reader getQuaternion() remains 100% lock-free.
+  std::lock_guard<std::mutex> lock(writeMu_);
   const uint32_t s = seq_.load(std::memory_order_relaxed);
   seq_.store(s + 1u, std::memory_order_relaxed);
   std::atomic_thread_fence(std::memory_order_release);
@@ -130,8 +133,11 @@ void HeadTracker::setSyntheticQuaternionForTest(float w, float x, float y, float
 }
 
 void HeadTracker::recenter() {
-  if (impl_) {
-    impl_->hasRef = false;
+  {
+    std::lock_guard<std::mutex> lock(writeMu_);
+    if (impl_) {
+      impl_->hasRef = false;
+    }
   }
   publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
 }
@@ -245,26 +251,35 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
           return;
         }
         const CMQuaternion q = motion.attitude.quaternion;
-        if (!selfPtr->impl_->hasRef) {
-          selfPtr->impl_->refW = q.w;
-          selfPtr->impl_->refX = q.x;
-          selfPtr->impl_->refY = q.y;
-          selfPtr->impl_->refZ = q.z;
-          normalizeQuat(selfPtr->impl_->refW, selfPtr->impl_->refX,
-                        selfPtr->impl_->refY, selfPtr->impl_->refZ);
-          selfPtr->impl_->hasRef = true;
+        double relW = 1.0, relX = 0.0, relY = 0.0, relZ = 0.0;
+        bool initializedRef = false;
+        {
+          std::lock_guard<std::mutex> lock(selfPtr->writeMu_);
+          if (!selfPtr->impl_->hasRef) {
+            selfPtr->impl_->refW = q.w;
+            selfPtr->impl_->refX = q.x;
+            selfPtr->impl_->refY = q.y;
+            selfPtr->impl_->refZ = q.z;
+            normalizeQuat(selfPtr->impl_->refW, selfPtr->impl_->refX,
+                          selfPtr->impl_->refY, selfPtr->impl_->refZ);
+            selfPtr->impl_->hasRef = true;
+            initializedRef = true;
+          } else {
+            // Relative rotation: q_rel = conj(q_ref) * q_cur
+            const double rw = selfPtr->impl_->refW;
+            const double rx = -selfPtr->impl_->refX;
+            const double ry = -selfPtr->impl_->refY;
+            const double rz = -selfPtr->impl_->refZ;
+            relW = rw * q.w - rx * q.x - ry * q.y - rz * q.z;
+            relX = rw * q.x + rx * q.w + ry * q.z - rz * q.y;
+            relY = rw * q.y - rx * q.z + ry * q.w + rz * q.x;
+            relZ = rw * q.z + rx * q.y - ry * q.x + rz * q.w;
+          }
+        }
+        if (initializedRef) {
           selfPtr->publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
           return;
         }
-        // Relative rotation: q_rel = conj(q_ref) * q_cur
-        const double rw = selfPtr->impl_->refW;
-        const double rx = -selfPtr->impl_->refX;
-        const double ry = -selfPtr->impl_->refY;
-        const double rz = -selfPtr->impl_->refZ;
-        const double relW = rw * q.w - rx * q.x - ry * q.y - rz * q.z;
-        const double relX = rw * q.x + rx * q.w + ry * q.z - rz * q.y;
-        const double relY = rw * q.y - rx * q.z + ry * q.w + rz * q.x;
-        const double relZ = rw * q.z + rx * q.y - ry * q.x + rz * q.w;
         // CoreMotion Z is gravity up, Y is forward; map yaw around OpenAL Y-up axis cleanly.
         selfPtr->publishQuaternion(static_cast<float>(relW), static_cast<float>(relX),
                                    static_cast<float>(relZ), static_cast<float>(-relY));
@@ -321,6 +336,9 @@ void HeadTracker::stop() {
     if (impl_ && impl_->manager) {
       @autoreleasepool {
         [impl_->manager stopDeviceMotionUpdates];
+        if (impl_->queue) {
+          [impl_->queue waitUntilAllOperationsAreFinished];
+        }
       }
     }
   }

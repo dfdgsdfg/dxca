@@ -25,7 +25,7 @@ inline constexpr std::array<uint8_t, 256u> kMidiShortMsgLenTable = {
     2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u,
     2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u, 2u,
     3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u, 3u,
-    0u, 2u, 3u, 2u, 3u, 3u, 1u, 0u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
+    0u, 2u, 3u, 2u, 0u, 0u, 1u, 0u, 1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u,
 };
 
 }  // namespace dxca::generated

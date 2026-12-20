@@ -1830,15 +1830,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1,
   }
 
   EnterCriticalSection(&slab_->cs);
-  if (dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
-    if (!slab_->uploadedOnce) {
+  if (dwAudioBytes1 > 0u || dwAudioBytes2 > 0u) {
+    if (!slab_->uploadedOnce && dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
       uploadFullSlabLocked();
     } else {
-      patchSlabSliceLocked(matched.off1, dwAudioBytes1);
-      patchSlabSliceLocked(matched.off2, dwAudioBytes2);
+      if (dwAudioBytes1 > 0u) {
+        patchSlabSliceLocked(matched.off1, dwAudioBytes1);
+      }
+      if (dwAudioBytes2 > 0u) {
+        patchSlabSliceLocked(matched.off2, dwAudioBytes2);
+      }
     }
-  } else if (dwAudioBytes1 > 0u) {
-    patchSlabSliceLocked(matched.off1, dwAudioBytes1);
   }
   LeaveCriticalSection(&slab_->cs);
   return DS_OK;
@@ -4022,13 +4024,14 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
                       LPDWORD pb1,
                       LPVOID* pp2,
                       LPDWORD pb2,
-                      DWORD) override {
+                      DWORD dwFlags) override {
     if (!pp1 || !pb1) return DSERR_INVALIDPARAM;
     uint32_t o1 = 0u;
     uint32_t l1 = 0u;
     uint32_t o2 = 0u;
     uint32_t l2 = 0u;
-    if (!dxca::dsound::computeCircularLockSlices(bufBytes_, dwReadCursor, dwReadBytes, false, &o1,
+    const bool entire = (dwFlags & 0x00000001u) != 0u;  // DSCBLOCK_ENTIREBUFFER
+    if (!dxca::dsound::computeCircularLockSlices(bufBytes_, dwReadCursor, dwReadBytes, entire, &o1,
                                                  &l1, &o2, &l2)) {
       return DSERR_INVALIDPARAM;
     }

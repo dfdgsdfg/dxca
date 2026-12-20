@@ -5,6 +5,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -73,6 +74,7 @@ class AuhalOutput {
 
   RenderCallbackFn callback_ = nullptr;
   void* userData_ = nullptr;
+  std::mutex deviceChangeMu_{};
   DeviceChangeFn deviceChangeFn_ = nullptr;
   void* deviceChangeUserData_ = nullptr;
 

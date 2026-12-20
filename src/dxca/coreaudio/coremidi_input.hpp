@@ -37,6 +37,7 @@ class CoreMidiInput {
 
   bool pollEvent(DxcaMidiInEvent* outEvent);
   bool injectTestEvent(uint32_t shortMsg, const uint8_t* sysExData, uint32_t sysExBytes);
+  uint64_t droppedEvents() const;
 
   void ingestPacketList(const MIDIPacketList* pktList);
 
@@ -64,6 +65,7 @@ class CoreMidiInput {
   std::deque<DxcaMidiInEvent> queue_{};
   std::vector<uint8_t> sysExAccum_{};
   bool inSysEx_ = false;
+  uint64_t droppedEvents_ = 0u;
 };
 
 }  // namespace dxca::coreaudio

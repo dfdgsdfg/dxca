@@ -1,7 +1,10 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-OAL-1.1 | lean: DxcaCore.OpenAlAndDspBounds, DxcaCore.IdSpace
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 #include "al_types.h"
+#include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
@@ -28,7 +31,7 @@ struct ALCdevice_struct {
   uint32_t loopbackFreq = 44100u;
   ALCenum loopbackChannels = ALC_STEREO_SOFT;
   ALCenum loopbackType = ALC_SHORT_SOFT;
-  std::array<bool, 256u> pausedOnSuspend{};
+  std::array<bool, DXCA_ID_MAX_VOICES> pausedOnSuspend{};
   char name[128] = "dxca CoreAudio";
 };
 
@@ -157,6 +160,7 @@ struct SourceMeta {
   ALint expectedState = AL_INITIAL;
   bool optimisticStop = false;
   uint32_t optimisticStopSeq = 0u;
+  bool unixQueueCleared = false;
   double loopbackFramePos = 0.0;
   Eax20BufferProps eaxCommitted{};
   Eax20BufferProps eaxDeferred{};
@@ -511,39 +515,40 @@ bool mapAlFormat(ALenum alFmt,
   struct Entry {
     ALenum al;
     uint32_t dxca;
-    uint32_t ch;
-    uint32_t bits;
-    uint32_t bpf;
   };
   static const Entry kTable[] = {
-      {AL_FORMAT_MONO8, DXCA_FMT_MONO8, 1u, 8u, 1u},
-      {AL_FORMAT_MONO16, DXCA_FMT_MONO16, 1u, 16u, 2u},
-      {AL_FORMAT_STEREO8, DXCA_FMT_STEREO8, 2u, 8u, 2u},
-      {AL_FORMAT_STEREO16, DXCA_FMT_STEREO16, 2u, 16u, 4u},
-      {AL_FORMAT_MONO_FLOAT32, DXCA_FMT_MONO_F32, 1u, 32u, 4u},
-      {AL_FORMAT_STEREO_FLOAT32, DXCA_FMT_STEREO_F32, 2u, 32u, 8u},
-      {AL_FORMAT_QUAD8, DXCA_FMT_QUAD8, 4u, 8u, 4u},
-      {AL_FORMAT_QUAD16, DXCA_FMT_QUAD16, 4u, 16u, 8u},
-      {AL_FORMAT_QUAD32, DXCA_FMT_QUAD_F32, 4u, 32u, 16u},
-      {AL_FORMAT_REAR8, DXCA_FMT_REAR8, 2u, 8u, 2u},
-      {AL_FORMAT_REAR16, DXCA_FMT_REAR16, 2u, 16u, 4u},
-      {AL_FORMAT_REAR32, DXCA_FMT_REAR_F32, 2u, 32u, 8u},
-      {AL_FORMAT_51CHN8, DXCA_FMT_51CHN8, 6u, 8u, 6u},
-      {AL_FORMAT_51CHN16, DXCA_FMT_51CHN16, 6u, 16u, 12u},
-      {AL_FORMAT_51CHN32, DXCA_FMT_51CHN_F32, 6u, 32u, 24u},
-      {AL_FORMAT_61CHN8, DXCA_FMT_61CHN8, 7u, 8u, 7u},
-      {AL_FORMAT_61CHN16, DXCA_FMT_61CHN16, 7u, 16u, 14u},
-      {AL_FORMAT_61CHN32, DXCA_FMT_61CHN_F32, 7u, 32u, 28u},
-      {AL_FORMAT_71CHN8, DXCA_FMT_71CHN8, 8u, 8u, 8u},
-      {AL_FORMAT_71CHN16, DXCA_FMT_71CHN16, 8u, 16u, 16u},
-      {AL_FORMAT_71CHN32, DXCA_FMT_71CHN_F32, 8u, 32u, 32u},
+      {AL_FORMAT_MONO8, DXCA_FMT_MONO8},
+      {AL_FORMAT_MONO16, DXCA_FMT_MONO16},
+      {AL_FORMAT_STEREO8, DXCA_FMT_STEREO8},
+      {AL_FORMAT_STEREO16, DXCA_FMT_STEREO16},
+      {AL_FORMAT_MONO_FLOAT32, DXCA_FMT_MONO_F32},
+      {AL_FORMAT_STEREO_FLOAT32, DXCA_FMT_STEREO_F32},
+      {AL_FORMAT_QUAD8, DXCA_FMT_QUAD8},
+      {AL_FORMAT_QUAD16, DXCA_FMT_QUAD16},
+      {AL_FORMAT_QUAD32, DXCA_FMT_QUAD_F32},
+      {AL_FORMAT_REAR8, DXCA_FMT_REAR8},
+      {AL_FORMAT_REAR16, DXCA_FMT_REAR16},
+      {AL_FORMAT_REAR32, DXCA_FMT_REAR_F32},
+      {AL_FORMAT_51CHN8, DXCA_FMT_51CHN8},
+      {AL_FORMAT_51CHN16, DXCA_FMT_51CHN16},
+      {AL_FORMAT_51CHN32, DXCA_FMT_51CHN_F32},
+      {AL_FORMAT_61CHN8, DXCA_FMT_61CHN8},
+      {AL_FORMAT_61CHN16, DXCA_FMT_61CHN16},
+      {AL_FORMAT_61CHN32, DXCA_FMT_61CHN_F32},
+      {AL_FORMAT_71CHN8, DXCA_FMT_71CHN8},
+      {AL_FORMAT_71CHN16, DXCA_FMT_71CHN16},
+      {AL_FORMAT_71CHN32, DXCA_FMT_71CHN_F32},
   };
   for (const auto& e : kTable) {
     if (e.al == alFmt) {
+      const auto spec = dxca::generated::lookupPcmFormat(e.dxca);
+      if (!spec.valid) {
+        return false;
+      }
       if (outDxcaFmt) *outDxcaFmt = e.dxca;
-      if (outChannels) *outChannels = e.ch;
-      if (outBits) *outBits = e.bits;
-      if (outBytesPerFrame) *outBytesPerFrame = e.bpf;
+      if (outChannels) *outChannels = spec.inChannels;
+      if (outBits) *outBits = spec.sampleBits;
+      if (outBytesPerFrame) *outBytesPerFrame = spec.inChannels * (spec.sampleBits / 8u);
       return true;
     }
   }
@@ -1181,6 +1186,7 @@ void detachSourceAllBuffersLocked(SourceMeta& src) {
   src.fifoCount = 0u;
   src.unqueuedTotal = src.nextQueueSeq;
   src.optimisticStop = false;
+  src.unixQueueCleared = false;
 }
 
 uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src) {
@@ -1263,10 +1269,7 @@ void uploadBufferDataLocked(ALuint buffer,
         for (uint32_t c = 0u; c < dstCh; ++c) {
           const uint32_t sc = std::min(c, std::max<uint32_t>(1u, ch) - 1u);
           float v = 0.0f;
-          if (bits == 32u &&
-              (dxcaFmt == DXCA_FMT_MONO_F32 || dxcaFmt == DXCA_FMT_STEREO_F32 ||
-               dxcaFmt == DXCA_FMT_QUAD_F32 || dxcaFmt == DXCA_FMT_51CHN_F32 ||
-               dxcaFmt == DXCA_FMT_61CHN_F32 || dxcaFmt == DXCA_FMT_71CHN_F32)) {
+          if (dxca::generated::lookupPcmFormat(dxcaFmt).isFloat) {
             v = reinterpret_cast<const float*>(framePtr)[sc];
           } else if (bits == 8u) {
             v = (static_cast<float>(framePtr[sc]) - 128.0f) / 128.0f;
@@ -3812,15 +3815,26 @@ void __cdecl alSourcePlay(ALuint source) {
   EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
   s.optimisticStop = false;
+  const bool hasAudio = s.queueMode ? (s.fifoCount > 0u) : (s.staticBufferId != 0u);
   if (s.expectedState == AL_INITIAL || s.expectedState == AL_STOPPED) {
     s.loopbackFramePos = 0.0;
   }
   if (!isCurrentContextLoopback()) {
+    if (s.queueMode && s.unixQueueCleared && s.fifoCount > 0u) {
+      s.unqueuedTotal = s.nextQueueSeq;
+      for (uint32_t i = 0u; i < s.fifoCount; ++i) {
+        const uint32_t idx = (s.fifoHead + i) % kMaxSourceFifo;
+        ++s.nextQueueSeq;
+        DxcaCmdVoiceBufferPayload q{s.fifo[idx], s.nextQueueSeq};
+        winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, source, &q, sizeof(q), 1, nullptr);
+      }
+      s.unixQueueCleared = false;
+    }
     uint32_t seq = 0u;
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  s.expectedState = AL_PLAYING;
+  s.expectedState = hasAudio ? AL_PLAYING : AL_STOPPED;
   LeaveCriticalSection(&gOalCs);
 }
 
@@ -3842,6 +3856,7 @@ void __cdecl alSourceStop(ALuint source) {
   if (s.queueMode) {
     s.optimisticStop = true;
     s.optimisticStopSeq = s.nextQueueSeq;
+    s.unixQueueCleared = true;
   }
   LeaveCriticalSection(&gOalCs);
 }
@@ -3859,7 +3874,9 @@ void __cdecl alSourcePause(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  s.expectedState = AL_PAUSED;
+  if (s.expectedState == AL_PLAYING) {
+    s.expectedState = AL_PAUSED;
+  }
   LeaveCriticalSection(&gOalCs);
 }
 
@@ -3933,6 +3950,9 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
   s.queueMode = true;
   s.staticBufferId = 0u;
   s.optimisticStop = false;
+  if (s.fifoCount == 0u) {
+    s.unixQueueCleared = false;
+  }
   for (ALsizei i = 0; i < nb; ++i) {
     const uint32_t tail = (s.fifoHead + s.fifoCount) % kMaxSourceFifo;
     s.fifo[tail] = buffers[i];
@@ -3976,6 +3996,9 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
     --s.fifoCount;
   }
   s.unqueuedTotal += static_cast<uint32_t>(nb);
+  if (s.fifoCount == 0u) {
+    s.unixQueueCleared = false;
+  }
   LeaveCriticalSection(&gOalCs);
 }
 

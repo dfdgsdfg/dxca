@@ -456,6 +456,7 @@ class SapiQueueState {
   }
 
   uint32_t generation() const noexcept { return generation_; }
+  bool isSpeaking() const noexcept { return speaking_; }
   bool isIdle() const noexcept { return !speaking_ && queue_.empty(); }
   uint32_t runningState() const noexcept {
     return (speaking_ || !queue_.empty()) ? kSprsIsSpeaking : kSprsDone;

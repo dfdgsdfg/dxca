@@ -522,28 +522,8 @@ struct MidiSysExStep {
 };
 
 inline MidiSysExStep stepMidiInSysEx(uint32_t accumLen, uint8_t byte) noexcept {
-  MidiSysExStep out{};
-  if (byte >= 0xF8u) {
-    out.nextInSysEx = true;
-    out.appendByte = false;
-    out.emitEvent = false;
-    out.nextAccumLen = accumLen;
-    return out;
-  }
-  const bool canAppend = accumLen < kMidiInMaxSysExBytes;
-  const uint32_t afterAppend = canAppend ? (accumLen + 1u) : accumLen;
-  if (byte == 0xF7u || byte >= 0x80u) {
-    out.nextInSysEx = false;
-    out.appendByte = canAppend;
-    out.emitEvent = true;
-    out.nextAccumLen = 0u;
-    return out;
-  }
-  out.nextInSysEx = true;
-  out.appendByte = canAppend;
-  out.emitEvent = false;
-  out.nextAccumLen = afterAppend;
-  return out;
+  const auto g = dxca::generated::wire::stepMidiInSysEx(accumLen, byte);
+  return MidiSysExStep{g.nextInSysEx, g.appendByte, g.emitEvent, g.nextAccumLen};
 }
 
 // Area 11: XAudio2 voice send-graph DAG edge guard & DXHR v2 binary/LUT bounds (DxcaCore.GraphAndHrir).

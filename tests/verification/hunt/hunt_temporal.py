@@ -50,13 +50,20 @@ class LeanOracleClient:
             self._proc.wait(timeout=5)
 
 
-def open_lean_oracle(target: str, lean_oracle: Path | None) -> LeanOracleClient | None:
+def open_lean_oracle(
+    target: str, lean_oracle: Path | None, strict: bool = False
+) -> LeanOracleClient | None:
     if target not in ("ring-doorbell", "epoch-reclaim"):
         return None
     path = lean_oracle if lean_oracle is not None else (
         DEFAULT_LEAN_ORACLE if DEFAULT_LEAN_ORACLE.is_file() else None
     )
     if path is None or not path.is_file():
+        if strict:
+            raise FileNotFoundError(
+                f"Lean oracle binary required under --strict for target '{target}': "
+                f"{lean_oracle or DEFAULT_LEAN_ORACLE}"
+            )
         return None
     return LeanOracleClient(path)
 
@@ -312,6 +319,7 @@ def run_search(
     profile_path: Path | None,
     runtime_bin: Path | None = None,
     lean_oracle_path: Path | None = None,
+    strict: bool = False,
 ) -> dict:
     if cases <= 0:
         raise ValueError("cases must be > 0")
@@ -330,7 +338,7 @@ def run_search(
     best_metrics: dict[str, int | float | bool] = {}
 
     proc = open_runtime_proc(target, runtime_bin)
-    lean_oracle = open_lean_oracle(target, lean_oracle_path)
+    lean_oracle = open_lean_oracle(target, lean_oracle_path, strict=strict)
     try:
         for idx in range(cases):
             if patterns and idx < len(patterns):
@@ -390,6 +398,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--workload-profile", type=Path)
     parser.add_argument("--runtime-bin", type=Path)
     parser.add_argument("--lean-oracle", type=Path)
+    parser.add_argument("--strict", action="store_true", help="Fail if Lean oracle binary is missing")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--replay", type=Path)
     args = parser.parse_args(argv)
@@ -399,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
         if report.get("schema") != SCHEMA:
             raise SystemExit(f"unexpected report schema: {report.get('schema')}")
         proc = open_runtime_proc(report["target"], args.runtime_bin)
-        lean_oracle = open_lean_oracle(report["target"], args.lean_oracle)
+        lean_oracle = open_lean_oracle(report["target"], args.lean_oracle, strict=args.strict)
         try:
             replayed = eval_schedule(
                 report["target"], report["reducedSchedule"], proc=proc, lean_oracle=lean_oracle
@@ -426,6 +435,7 @@ def main(argv: list[str] | None = None) -> int:
         args.workload_profile,
         args.runtime_bin,
         args.lean_oracle,
+        strict=args.strict,
     )
     if args.out is not None:
         args.out.mkdir(parents=True, exist_ok=True)

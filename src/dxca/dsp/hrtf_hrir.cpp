@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "dxca/dsp/hrtf_hrir.hpp"
+#include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -115,30 +116,36 @@ void sampleHrirPair(const HrirTable& table,
                     float azDeg,
                     float elDeg,
                     HrirEntry& outInterp) noexcept {
-  const uint32_t azBins = std::max<uint32_t>(1u, table.azBins);
-  const uint32_t elBins = std::max<uint32_t>(1u, table.elBins);
+  const uint32_t azBins = std::clamp<uint32_t>(table.azBins, 1u, kHrirAzBins);
+  const uint32_t elBins = std::clamp<uint32_t>(table.elBins, 1u, kHrirElBins);
   const uint32_t taps = std::min<uint32_t>(kHrirTaps, table.taps);
 
+  const float safeAz = std::isfinite(azDeg) ? azDeg : 0.0f;
+  const float safeEl = std::isfinite(elDeg) ? elDeg : 0.0f;
+
   // Map azDeg [-180..180] into continuous bin [0..azBins)
-  float wrapped = std::fmod(azDeg + 180.0f, 360.0f);
+  float wrapped = std::fmod(safeAz + 180.0f, 360.0f);
   if (wrapped < 0.0f) {
     wrapped += 360.0f;
   }
   const float azPos = (wrapped / 360.0f) * static_cast<float>(azBins);
   const uint32_t a0 = static_cast<uint32_t>(azPos) % azBins;
-  const uint32_t a1 = (a0 + 1u) % azBins;
   const float af = azPos - std::floor(azPos);
 
-  const float elClamped = std::clamp(elDeg, -40.0f, 40.0f);
+  const float elClamped = std::clamp(safeEl, -40.0f, 40.0f);
   const float elPos = ((elClamped + 40.0f) / 80.0f) * static_cast<float>(elBins - 1u);
   const uint32_t e0 = std::min<uint32_t>(static_cast<uint32_t>(elPos), elBins - 1u);
-  const uint32_t e1 = std::min<uint32_t>(e0 + 1u, elBins - 1u);
   const float ef = elPos - static_cast<float>(e0);
 
-  const HrirEntry& q00 = table.entries[e0 * azBins + a0];
-  const HrirEntry& q10 = table.entries[e0 * azBins + a1];
-  const HrirEntry& q01 = table.entries[e1 * azBins + a0];
-  const HrirEntry& q11 = table.entries[e1 * azBins + a1];
+  const auto lut = dxca::protocol::planHrirBilinearLookup(azBins, elBins, a0, e0);
+  if (!lut.valid) {
+    outInterp = HrirEntry{};
+    return;
+  }
+  const HrirEntry& q00 = table.entries[lut.i00];
+  const HrirEntry& q10 = table.entries[lut.i10];
+  const HrirEntry& q01 = table.entries[lut.i01];
+  const HrirEntry& q11 = table.entries[lut.i11];
 
   const float w00 = (1.0f - af) * (1.0f - ef);
   const float w10 = af * (1.0f - ef);

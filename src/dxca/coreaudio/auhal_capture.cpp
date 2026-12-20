@@ -1,4 +1,5 @@
 #include "dxca/coreaudio/auhal_capture.hpp"
+#include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
@@ -16,35 +17,19 @@ namespace dxca::coreaudio {
 namespace {
 
 uint32_t bytesPerFrameForFormat(uint32_t fmt, uint32_t chFallback) noexcept {
-  switch (fmt) {
-    case DXCA_FMT_MONO8:
-      return 1u;
-    case DXCA_FMT_MONO16:
-    case DXCA_FMT_STEREO8:
-      return 2u;
-    case DXCA_FMT_STEREO16:
-    case DXCA_FMT_MONO_F32:
-      return 4u;
-    case DXCA_FMT_STEREO_F32:
-      return 8u;
-    default:
-      return chFallback * 2u;
+  const auto spec = dxca::generated::lookupPcmFormat(fmt);
+  if (spec.valid) {
+    return spec.inChannels * (spec.sampleBits / 8u);
   }
+  return chFallback * 2u;
 }
 
 uint32_t channelsForFormat(uint32_t fmt, uint32_t fallbackCh) noexcept {
-  switch (fmt) {
-    case DXCA_FMT_MONO8:
-    case DXCA_FMT_MONO16:
-    case DXCA_FMT_MONO_F32:
-      return 1u;
-    case DXCA_FMT_STEREO8:
-    case DXCA_FMT_STEREO16:
-    case DXCA_FMT_STEREO_F32:
-      return 2u;
-    default:
-      return fallbackCh >= 2u ? 2u : 1u;
+  const auto spec = dxca::generated::lookupPcmFormat(fmt);
+  if (spec.valid) {
+    return spec.inChannels;
   }
+  return fallbackCh >= 2u ? 2u : 1u;
 }
 
 AudioDeviceID queryDefaultInputDeviceId() noexcept {
