@@ -7,7 +7,7 @@ All notable changes to **dxca** are documented in this file.
 ## [0.1.1] - 2026-12-20
 
 ### Added
-- Wild audio benchmark harness (`experiments/launchers/`, 10 wild targets in `experiments/CATALOGUE.toml` covering OpenAL/EFX, DirectSound 8, XAudio2/X3DAudio, WASAPI/WinMM, DirectMusic, and XACT), `wild_conditions.py`, `sfiv_config.py`, and `cleanup_dxca_temp_prefixes.py`.
+- Wild audio benchmark harness (`experiments/launchers/`, 15 wild targets in `experiments/CATALOGUE.toml` covering OpenAL/EFX, DirectSound 7/8, XAudio2/X3DAudio, WASAPI/WinMM, DirectMusic, and XACT), `wild_conditions.py`, `sfiv_config.py`, and `cleanup_dxca_temp_prefixes.py`.
 - Manifest-backed PE `.def` export ABI audit (`dxca-pe-exports-audit`, 38 `.def`/`.def.in` files, 300 exports).
 - Prebaked DXHR v2 (`DXH2`) custom HRIR loader (`src/dxca/runtime/hrir_loader.hpp`).
 - Dedicated hard-RT capture IOProc unit (`auhal_capture_ioproc_rt.{hpp,cpp}`) audited by `dxca-rt-symbols-audit`.
@@ -20,6 +20,7 @@ All notable changes to **dxca** are documented in this file.
 ### Fixed
 - Resolved P0/P1/P2 concurrency, UAF, integer-overflow, NaN-guard, and resource-lifecycle defects across the Unix runtime, CoreAudio/MIDI backends, and all 9 Windows PE frontends.
 - Accepted `CLSID_XAudio2_6` (and debug) plus XAudio2 2.7 debug XAPO CLSIDs (`AudioReverbDebug`, `AudioVolumeMeterDebug`) in `xaudio2_7.dll`.
+- Allowed `DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN` together on DirectSound 7 instances (`DirectSoundCreate` / `CLSID_DirectSound`, e.g., 3DMark2001SE `sndmfc.dll`) while keeping DirectSound 8 strict rejection and `E_NOINTERFACE` for `IID_IDirectSound8` on DS7 objects.
 
 ## [0.1.0] - 2026-12-19
 
