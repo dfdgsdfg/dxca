@@ -7,10 +7,12 @@ All notable changes to **dxca** are documented in this file.
 ## [0.1.2] - 2026-12-20
 
 ### Fixed
-- Enforced exact `dwSize` validation across `dsound.dll` (`DSCAPS`, `DSBCAPS`, `DS3DLISTENER`, `DS3DBUFFER`, `DSEFFECTDESC`, `DSCCAPS`, `DSCBCAPS`, `DSBUFFERDESC`/`DSCBUFFERDESC`) and fixed `IDirectSound::GetCaps` zeroing past `sizeof(DSCAPS)` on uninitialized caller `dwSize` (fixes `0xC0000409` stack cookie overrun in *Oblivion*'s `BSAudioManager`).
+- Enforced exact `dwSize` validation across `dsound.dll` (`DSCAPS`, `DSBCAPS`, `DS3DLISTENER`, `DS3DBUFFER`, `DSEFFECTDESC`, `DSCCAPS`, `DSCBCAPS`, `DSBUFFERDESC`/`DSCBUFFERDESC`) and `dmusic.dll` (`DMUS_OBJECTDESC`), and fixed `IDirectSound::GetCaps` zeroing past `sizeof(DSCAPS)` on uninitialized caller `dwSize` (fixes `0xC0000409` stack cookie overrun in *Oblivion*'s `BSAudioManager`).
+- Fixed unbounded caller-length `memset` in `mmdevapi.cpp` (`MIDM_GETDEVCAPS`/`MODM_GETDEVCAPS`) and `dxca_xapo.hpp` (`VolumeMeter` `GetParameters`), and unified `WAVEFORMATEX` header validation across `dsound.dll` and `mmdevapi.dll`.
 
 ### Added
-- Proved DirectSound struct-size bounded-write and DS7/DS8 secondary-flag invariants in Lean 4 (`DxcaCore.CircularCursor`, 220 total core-axiom theorems), reflected 4 `@lean-extracted` helpers into `frontend_math.generated.hpp` (54 total), bound `dsound.cpp` directly to them, and added a static `audit_pe_boundary.py` guard forbidding untrusted caller `dwSize` in `memset`/`memcpy`.
+- Proved DirectSound `dwSize`/DS7-DS8 flag, WinMM `GETDEVCAPS` write-bound, XAPO out-copy clamping, and shared `WAVEFORMATEX` invariants in Lean 4 (`DxcaCore.CircularCursor`, `DxcaCore.FrontendProtocols`, **228 total core-axiom theorems**), reflected 7 new `@lean-extracted` helpers into `frontend_math.generated.hpp` (**57 total**), bound `dsound.cpp`, `mmdevapi.cpp`, `dxca_xapo.hpp`, and `dmusic_com.cpp` directly to them, and added a static `audit_pe_boundary.py` guard forbidding untrusted caller lengths in `memset`/`memcpy`.
+- Added `THIRD_PARTY_NOTICES.md` (Perfetto, GenMC, Ephyra, Lean 4, TLA+/TLC, LLVM/`llvm-mingw`, Wine, and clean-room / trademark disclaimers) and bundled it alongside `LICENSE` inside every packaged release tarball.
 
 ## [0.1.1] - 2026-12-20
 
