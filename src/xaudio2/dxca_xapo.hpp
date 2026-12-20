@@ -212,7 +212,15 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   void STDMETHODCALLTYPE Reset() override {}
 
   HRESULT STDMETHODCALLTYPE LockForProcess(
-      UINT32, const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*, UINT32, const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*) override {
+      UINT32 inCount,
+      const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS* inParams,
+      UINT32,
+      const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*) override {
+    uint32_t ch = 1u;
+    if (inCount > 0u && inParams && inParams[0].pFormat && inParams[0].pFormat->nChannels > 0u) {
+      ch = inParams[0].pFormat->nChannels;
+    }
+    lockedChannels_.store(ch, std::memory_order_release);
     return S_OK;
   }
 
@@ -224,22 +232,24 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
       UINT32,
       XAPO_PROCESS_BUFFER_PARAMETERS* outParams,
       WINBOOL enabled) override {
+    const uint32_t ch = std::max<uint32_t>(1u, lockedChannels_.load(std::memory_order_acquire));
     if (kind_ == Kind::VolumeMeter && inParams && inParams->pBuffer && inParams->ValidFrameCount > 0u && enabled) {
       const float* f = static_cast<const float*>(inParams->pBuffer);
       float peak = 0.0f;
       double sumSq = 0.0;
-      const uint32_t count = inParams->ValidFrameCount;
-      for (uint32_t i = 0u; i < count; ++i) {
+      const size_t sampleCount = static_cast<size_t>(inParams->ValidFrameCount) * ch;
+      for (size_t i = 0u; i < sampleCount; ++i) {
         const float v = std::fabs(f[i]);
         peak = std::max(peak, v);
         sumSq += static_cast<double>(v) * static_cast<double>(v);
       }
       std::lock_guard<std::recursive_mutex> lock(mu_);
       lastPeak_ = peak;
-      lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(count)));
+      lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(sampleCount)));
     } else if (inParams && outParams && inParams->pBuffer && outParams->pBuffer &&
                inParams->pBuffer != outParams->pBuffer && inParams->ValidFrameCount > 0u) {
-      std::memcpy(outParams->pBuffer, inParams->pBuffer, inParams->ValidFrameCount * sizeof(float));
+      const size_t copyBytes = static_cast<size_t>(inParams->ValidFrameCount) * ch * sizeof(float);
+      std::memcpy(outParams->pBuffer, inParams->pBuffer, copyBytes);
       outParams->ValidFrameCount = inParams->ValidFrameCount;
       outParams->BufferFlags = inParams->BufferFlags;
     }
@@ -318,6 +328,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   Kind kind_;
   GUID clsid_;
   std::atomic<LONG> refCount_{1};
+  std::atomic<uint32_t> lockedChannels_{1u};
   mutable std::recursive_mutex mu_;
   DxcaXAudio2FxReverbParams reverbParams_{};
   DxcaFxReverbSimpleParams fxReverbParams_{};

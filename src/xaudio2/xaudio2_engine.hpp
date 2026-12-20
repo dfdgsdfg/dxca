@@ -251,25 +251,7 @@ class VoiceCore {
     return dxca::protocol::kXaVoiceKindMastering;
   }
 
-  HRESULT setSends(const std::vector<XaVoiceSendTarget>& sends) {
-    for (const auto& s : sends) {
-      auto* target = static_cast<const VoiceCore*>(s.targetCore);
-      if (!target) {
-        continue;
-      }
-      if (target == this ||
-          !dxca::protocol::xaudio2SendEdgeAllowed(kindCode(kind_), processingStage_,
-                                                  kindCode(target->kind_),
-                                                  target->processingStage_)) {
-        return kXaErrInvalidCall;
-      }
-    }
-    std::lock_guard<std::mutex> lock(mu_);
-    sends_ = sends;
-    pushParamsLocked();
-    pushFilterLocked();
-    return S_OK;
-  }
+  HRESULT setSends(const std::vector<XaVoiceSendTarget>& sends);
 
   bool routesToReverb(uint32_t depth = 0u) const;
   bool routesToFx(uint32_t depth = 0u) const;
@@ -420,7 +402,8 @@ class EngineCore final : public DxcaXapoHost {
   void shutdown();
 
   uint32_t allocVoiceId(uint32_t& outFilterId);
-  void freeVoiceId(uint32_t voiceId);
+  void freeVoiceId(uint32_t voiceId, uint32_t filterId = 0u);
+  bool isRegisteredVoice(const VoiceCore* v) const;
   uint32_t allocBufferId();
   void freeBufferId(uint32_t bufferId);
 
@@ -468,6 +451,7 @@ class EngineCore final : public DxcaXapoHost {
   bool initialized_ = false;
   std::atomic<bool> running_{true};
   std::array<bool, kXaVoiceIdCount> usedVoices_{};
+  std::array<bool, kXaFilterIdCount> usedFilters_{};
   std::array<bool, kXaBufferIdCount> usedBuffers_{};
   uint32_t nextBufSearch_ = 0u;
   std::vector<SourceVoiceCore*> sourceVoices_;
@@ -490,6 +474,27 @@ inline VoiceCore::~VoiceCore() {
     oldEffects.swap(effects_);
   }
   releaseEffectSlots(oldEffects);
+}
+
+inline HRESULT VoiceCore::setSends(const std::vector<XaVoiceSendTarget>& sends) {
+  std::lock_guard<std::recursive_mutex> gLock(engine_.lifecycleMutex());
+  for (const auto& s : sends) {
+    auto* target = static_cast<const VoiceCore*>(s.targetCore);
+    if (!target || !engine_.isRegisteredVoice(target)) {
+      return kXaErrInvalidCall;
+    }
+    if (target == this ||
+        !dxca::protocol::xaudio2SendEdgeAllowed(kindCode(kind_), processingStage_,
+                                                kindCode(target->kind_),
+                                                target->processingStage_)) {
+      return kXaErrInvalidCall;
+    }
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  sends_ = sends;
+  pushParamsLocked();
+  pushFilterLocked();
+  return S_OK;
 }
 
 inline bool VoiceCore::routesToReverb(uint32_t depth) const {
@@ -817,8 +822,9 @@ inline SourceVoiceCore::~SourceVoiceCore() {
       releaseBufferLocked(bufId);
     }
     winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, voiceId_, nullptr, 0u, 1, nullptr);
-    engine_.freeVoiceId(voiceId_);
+    engine_.freeVoiceId(voiceId_, filterId_);
     voiceId_ = 0u;
+    filterId_ = 0u;
   }
 }
 
@@ -1400,22 +1406,36 @@ inline void EngineCore::shutdown() {
 
 inline uint32_t EngineCore::allocVoiceId(uint32_t& outFilterId) {
   std::lock_guard<std::mutex> lock(mu_);
+  outFilterId = 0u;
   for (uint32_t i = 0u; i < kXaVoiceIdCount; ++i) {
     if (!usedVoices_[i]) {
       usedVoices_[i] = true;
-      outFilterId = kXaFilterIdBase + (i % kXaFilterIdCount);
+      for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
+        if (!usedFilters_[f]) {
+          usedFilters_[f] = true;
+          outFilterId = kXaFilterIdBase + f;
+          break;
+        }
+      }
       return kXaVoiceIdBase + i;
     }
   }
-  outFilterId = 0u;
   return 0u;
 }
 
-inline void EngineCore::freeVoiceId(uint32_t voiceId) {
+inline void EngineCore::freeVoiceId(uint32_t voiceId, uint32_t filterId) {
   std::lock_guard<std::mutex> lock(mu_);
   if (voiceId >= kXaVoiceIdBase && voiceId < kXaVoiceIdBase + kXaVoiceIdCount) {
     usedVoices_[voiceId - kXaVoiceIdBase] = false;
   }
+  if (filterId >= kXaFilterIdBase && filterId < kXaFilterIdBase + kXaFilterIdCount) {
+    usedFilters_[filterId - kXaFilterIdBase] = false;
+  }
+}
+
+inline bool EngineCore::isRegisteredVoice(const VoiceCore* v) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return std::find(allVoices_.begin(), allVoices_.end(), v) != allVoices_.end();
 }
 
 inline uint32_t EngineCore::allocBufferId() {

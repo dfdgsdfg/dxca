@@ -21,6 +21,7 @@
 #include <array>
 #include <cwchar>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <string>
@@ -336,32 +337,35 @@ struct DataKeyNode {
   std::map<std::wstring, std::wstring> strings;
   std::map<std::wstring, DWORD> dwords;
   std::map<std::wstring, std::vector<BYTE>> blobs;
-  std::map<std::wstring, DataKeyNode> subkeys;
+  std::map<std::wstring, std::shared_ptr<DataKeyNode>> subkeys;
 
-  DataKeyNode* findSubkey(const wchar_t* name, bool create) {
+  std::shared_ptr<DataKeyNode> findSubkey(const wchar_t* name, bool create) {
     if (!name || !*name) {
-      return this;
+      return {};
     }
     const std::wstring norm = toLowerW(name);
     for (auto& [k, v] : subkeys) {
       if (toLowerW(k) == norm) {
-        return &v;
+        return v;
       }
     }
     if (!create) {
-      return nullptr;
+      return {};
     }
-    return &subkeys[std::wstring(name)];
+    auto child = std::make_shared<DataKeyNode>();
+    subkeys[std::wstring(name)] = child;
+    return child;
   }
 };
 
 class SpDataKey final : public ISpDataKeyCom {
  public:
-  SpDataKey() {
+  SpDataKey() : node_(std::make_shared<DataKeyNode>()) {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  explicit SpDataKey(const DataKeyNode& copyFrom) : node_(copyFrom) {
+  explicit SpDataKey(std::shared_ptr<DataKeyNode> sharedNode)
+      : node_(sharedNode ? std::move(sharedNode) : std::make_shared<DataKeyNode>()) {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
@@ -370,7 +374,7 @@ class SpDataKey final : public ISpDataKeyCom {
     gActiveObjects.fetch_sub(1, std::memory_order_relaxed);
   }
 
-  DataKeyNode& node() { return node_; }
+  DataKeyNode& node() { return *node_; }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -398,7 +402,7 @@ class SpDataKey final : public ISpDataKeyCom {
     if (cbData > 0u && !pData) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    node_.blobs[key] =
+    node_->blobs[key] =
         (cbData > 0u) ? std::vector<BYTE>(pData, pData + cbData) : std::vector<BYTE>{};
     LeaveCriticalSection(&cs_);
     return S_OK;
@@ -408,8 +412,8 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!pcbData) return E_POINTER;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    auto it = node_.blobs.find(key);
-    if (it == node_.blobs.end()) {
+    auto it = node_->blobs.find(key);
+    if (it == node_->blobs.end()) {
       LeaveCriticalSection(&cs_);
       return SPERR_NOT_FOUND_FALLBACK;
     }
@@ -432,7 +436,7 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!pszValue) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    node_.strings[key] = pszValue;
+    node_->strings[key] = pszValue;
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -442,8 +446,8 @@ class SpDataKey final : public ISpDataKeyCom {
     *ppszValue = nullptr;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    auto it = node_.strings.find(key);
-    if (it == node_.strings.end()) {
+    auto it = node_->strings.find(key);
+    if (it == node_->strings.end()) {
       LeaveCriticalSection(&cs_);
       return SPERR_NOT_FOUND_FALLBACK;
     }
@@ -454,7 +458,7 @@ class SpDataKey final : public ISpDataKeyCom {
   HRESULT STDMETHODCALLTYPE SetDWORD(const wchar_t* pszValueName, DWORD dwValue) override {
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    node_.dwords[key] = dwValue;
+    node_->dwords[key] = dwValue;
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -462,8 +466,8 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!pdwValue) return E_POINTER;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    auto it = node_.dwords.find(key);
-    if (it == node_.dwords.end()) {
+    auto it = node_->dwords.find(key);
+    if (it == node_->dwords.end()) {
       LeaveCriticalSection(&cs_);
       return SPERR_NOT_FOUND_FALLBACK;
     }
@@ -475,12 +479,12 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!pszSubKeyName || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
     EnterCriticalSection(&cs_);
-    DataKeyNode* sub = node_.findSubkey(pszSubKeyName, false);
+    auto sub = (pszSubKeyName[0] == L'\0') ? node_ : node_->findSubkey(pszSubKeyName, false);
     if (!sub) {
       LeaveCriticalSection(&cs_);
       return SPERR_NOT_FOUND_FALLBACK;
     }
-    auto* child = new (std::nothrow) SpDataKey(*sub);
+    auto* child = new (std::nothrow) SpDataKey(std::move(sub));
     LeaveCriticalSection(&cs_);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
@@ -490,8 +494,8 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!pszSubKey || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
     EnterCriticalSection(&cs_);
-    DataKeyNode* sub = node_.findSubkey(pszSubKey, true);
-    auto* child = sub ? new (std::nothrow) SpDataKey(*sub) : nullptr;
+    auto sub = (pszSubKey[0] == L'\0') ? node_ : node_->findSubkey(pszSubKey, true);
+    auto* child = sub ? new (std::nothrow) SpDataKey(std::move(sub)) : nullptr;
     LeaveCriticalSection(&cs_);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
@@ -502,9 +506,9 @@ class SpDataKey final : public ISpDataKeyCom {
     EnterCriticalSection(&cs_);
     const std::wstring norm = toLowerW(pszSubKey);
     bool erased = false;
-    for (auto it = node_.subkeys.begin(); it != node_.subkeys.end(); ++it) {
+    for (auto it = node_->subkeys.begin(); it != node_->subkeys.end(); ++it) {
       if (toLowerW(it->first) == norm) {
-        node_.subkeys.erase(it);
+        node_->subkeys.erase(it);
         erased = true;
         break;
       }
@@ -516,7 +520,7 @@ class SpDataKey final : public ISpDataKeyCom {
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     const size_t n =
-        node_.strings.erase(key) + node_.dwords.erase(key) + node_.blobs.erase(key);
+        node_->strings.erase(key) + node_->dwords.erase(key) + node_->blobs.erase(key);
     LeaveCriticalSection(&cs_);
     return (n > 0u) ? S_OK : SPERR_NOT_FOUND_FALLBACK;
   }
@@ -524,11 +528,11 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!ppszSubKeyName) return E_POINTER;
     *ppszSubKeyName = nullptr;
     EnterCriticalSection(&cs_);
-    if (Index >= node_.subkeys.size()) {
+    if (Index >= node_->subkeys.size()) {
       LeaveCriticalSection(&cs_);
       return SPERR_NO_MORE_ITEMS_FALLBACK;
     }
-    auto it = node_.subkeys.begin();
+    auto it = node_->subkeys.begin();
     std::advance(it, Index);
     *ppszSubKeyName = dupCoTaskW(it->first);
     LeaveCriticalSection(&cs_);
@@ -538,11 +542,11 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!ppszValueName) return E_POINTER;
     *ppszValueName = nullptr;
     EnterCriticalSection(&cs_);
-    if (Index >= node_.strings.size()) {
+    if (Index >= node_->strings.size()) {
       LeaveCriticalSection(&cs_);
       return SPERR_NO_MORE_ITEMS_FALLBACK;
     }
-    auto it = node_.strings.begin();
+    auto it = node_->strings.begin();
     std::advance(it, Index);
     *ppszValueName = dupCoTaskW(it->first);
     LeaveCriticalSection(&cs_);
@@ -555,7 +559,7 @@ class SpDataKey final : public ISpDataKeyCom {
 
   std::atomic<LONG> ref_{1};
   CRITICAL_SECTION cs_;
-  DataKeyNode node_{};
+  std::shared_ptr<DataKeyNode> node_;
 };
 
 // ============================================================================
@@ -588,12 +592,12 @@ class SpObjectToken final : public ISpObjectTokenCom {
     dataKey_.strings[L"name"] = wName;
     dataKey_.strings[L"id"] = wId;
     dataKey_.strings[L"clsid"] = L"{96749377-3391-11D2-9EE3-00C04F797396}";
-    DataKeyNode& attrs = dataKey_.subkeys[L"Attributes"];
-    attrs.strings[L"name"] = wName;
-    attrs.strings[L"language"] = wLangHex;
-    attrs.strings[L"languagecode"] = wLangCode;
-    attrs.strings[L"gender"] = wGender;
-    attrs.strings[L"vendor"] = L"DXCA";
+    auto attrs = dataKey_.findSubkey(L"Attributes", true);
+    attrs->strings[L"name"] = wName;
+    attrs->strings[L"language"] = wLangHex;
+    attrs->strings[L"languagecode"] = wLangCode;
+    attrs->strings[L"gender"] = wGender;
+    attrs->strings[L"vendor"] = L"DXCA";
   }
   ~SpObjectToken() {
     DeleteCriticalSection(&cs_);
@@ -706,12 +710,12 @@ class SpObjectToken final : public ISpObjectTokenCom {
     if (!pszSubKeyName || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
     EnterCriticalSection(&cs_);
-    DataKeyNode* sub = dataKey_.findSubkey(pszSubKeyName, false);
+    auto sub = dataKey_.findSubkey(pszSubKeyName, false);
     if (!sub) {
       LeaveCriticalSection(&cs_);
       return static_cast<HRESULT>(0x8004503Au);
     }
-    auto* child = new (std::nothrow) SpDataKey(*sub);
+    auto* child = new (std::nothrow) SpDataKey(std::move(sub));
     LeaveCriticalSection(&cs_);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
@@ -721,8 +725,8 @@ class SpObjectToken final : public ISpObjectTokenCom {
     if (!pszSubKey || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
     EnterCriticalSection(&cs_);
-    DataKeyNode* sub = dataKey_.findSubkey(pszSubKey, true);
-    auto* child = sub ? new (std::nothrow) SpDataKey(*sub) : nullptr;
+    auto sub = dataKey_.findSubkey(pszSubKey, true);
+    auto* child = sub ? new (std::nothrow) SpDataKey(std::move(sub)) : nullptr;
     LeaveCriticalSection(&cs_);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
@@ -809,7 +813,7 @@ class SpObjectToken final : public ISpObjectTokenCom {
       return S_OK;
     }
     EnterCriticalSection(&cs_);
-    const DataKeyNode* attrs = dataKey_.findSubkey(L"Attributes", false);
+    auto attrs = dataKey_.findSubkey(L"Attributes", false);
     if (!attrs) {
       LeaveCriticalSection(&cs_);
       *pfMatches = FALSE;
@@ -1372,14 +1376,21 @@ class SpVoice final : public ISpVoiceCom {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Resume() override {
+    bool resumed = false;
     EnterCriticalSection(&cs_);
     if (pauseCount_ > 0u) {
       --pauseCount_;
-      if (pauseCount_ == 0u && sessionOpen_) {
-        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+      if (pauseCount_ == 0u) {
+        resumed = true;
+        if (sessionOpen_) {
+          winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+        }
       }
     }
     LeaveCriticalSection(&cs_);
+    if (resumed && workEvent_) {
+      SetEvent(workEvent_);
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetVoice(void* pToken) override {
@@ -1817,28 +1828,37 @@ class SpVoice final : public ISpVoiceCom {
         LeaveCriticalSection(&cs_);
 
         if (playStarted) {
-          const DWORD startTick = GetTickCount();
+          DWORD lastTick = GetTickCount();
+          DWORD activeElapsedMs = 0u;
           const DWORD deadlineMs = durationMs + 500u;
           bool sawPlaying = false;
           while (true) {
             EnterCriticalSection(&cs_);
             const bool stopWait = shutdown_ || (queue_.generation() != utt.generation);
+            const bool isPaused = (pauseCount_ > 0u);
             LeaveCriticalSection(&cs_);
             if (stopWait) {
               break;
             }
-            const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
-            if (slot) {
-              (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
-              const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-              if (st == DXCA_VOICE_PLAYING) {
-                sawPlaying = true;
-              } else if (st == DXCA_VOICE_STOPPED && sawPlaying) {
+            const DWORD nowTick = GetTickCount();
+            if (!isPaused) {
+              activeElapsedMs += (nowTick - lastTick);
+            }
+            lastTick = nowTick;
+            if (!isPaused) {
+              const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
+              if (slot) {
+                (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+                const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
+                if (st == DXCA_VOICE_PLAYING) {
+                  sawPlaying = true;
+                } else if (st == DXCA_VOICE_STOPPED && sawPlaying) {
+                  break;
+                }
+              }
+              if (activeElapsedMs >= deadlineMs) {
                 break;
               }
-            }
-            if ((GetTickCount() - startTick) >= deadlineMs) {
-              break;
             }
             Sleep(15u);
           }

@@ -187,6 +187,8 @@ HANDLE WINAPI AvSetMmMaxThreadCharacteristicsW(
 
 WINBOOL WINAPI AvRevertMmThreadCharacteristics(HANDLE AvrtHandle) {
   AvrtRegistration* removed = nullptr;
+  bool hasRemainingForThread = false;
+  AvrtTaskProfile remainingProfile{};
   {
     std::lock_guard<std::mutex> lock(avrtMutex());
     auto& regs = avrtRegs();
@@ -198,14 +200,35 @@ WINBOOL WINAPI AvRevertMmThreadCharacteristics(HANDLE AvrtHandle) {
         break;
       }
     }
+    if (removed) {
+      for (AvrtRegistration* other : regs) {
+        if (other && other->threadId == removed->threadId) {
+          AvrtTaskProfile eff{};
+          (void)resolveAvrtPriority(other->baseProfile, static_cast<int32_t>(other->curPriority),
+                                    eff);
+          if (!hasRemainingForThread) {
+            remainingProfile = eff;
+            hasRemainingForThread = true;
+          } else {
+            remainingProfile = combineMaxAvrtTask(remainingProfile, eff);
+          }
+        }
+      }
+    }
   }
   if (!removed) {
     SetLastError(ERROR_INVALID_HANDLE);
     return FALSE;
   }
   if (removed->threadId == GetCurrentThreadId()) {
-    SetThreadPriority(GetCurrentThread(), removed->prevWinPriority);
-    (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_DEFAULT, 0, 0u);
+    if (hasRemainingForThread) {
+      SetThreadPriority(GetCurrentThread(), remainingProfile.winThreadPriority);
+      (void)winedxca_set_thread_qos(remainingProfile.qosClass, remainingProfile.relativePriority,
+                                    remainingProfile.periodUs);
+    } else {
+      SetThreadPriority(GetCurrentThread(), removed->prevWinPriority);
+      (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_DEFAULT, 0, 0u);
+    }
   }
   removed->handleTag = 0u;
   delete removed;

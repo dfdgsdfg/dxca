@@ -207,6 +207,14 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
           rawEvents.push_back({tick, seqOrder++, false, 0u, 0u, std::move(sx)});
         }
         c += sysLen;
+      } else if (status >= 0xF1u) {
+        const uint32_t msgLen = dxca::protocol::encodeMidiShortMsgLen(status);
+        if (msgLen == 0u) {
+          break;
+        }
+        const uint32_t need = msgLen - 1u;
+        if (c + need > track.size()) break;
+        c += need;
       } else {
         const uint8_t hi = status & 0xF0u;
         const uint8_t need = (hi == 0xC0u || hi == 0xD0u) ? 1u : 2u;
@@ -225,9 +233,19 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
               return (a.tick != b.tick) ? (a.tick < b.tick) : (a.order < b.order);
             });
 
+  auto ticksToMusicTime = [division](uint64_t ticks) noexcept -> int64_t {
+    const uint64_t q = ticks / division;
+    const uint64_t r = ticks % division;
+    const uint64_t hi = (q > (static_cast<uint64_t>(INT64_MAX) / static_cast<uint64_t>(kDmusPpq)))
+                            ? static_cast<uint64_t>(INT64_MAX)
+                            : (q * static_cast<uint64_t>(kDmusPpq));
+    const uint64_t lo = (r * static_cast<uint64_t>(kDmusPpq)) / division;
+    return (hi > static_cast<uint64_t>(INT64_MAX) - lo) ? INT64_MAX
+                                                        : static_cast<int64_t>(hi + lo);
+  };
+
   out.kind = SegmentKind::Smf;
-  out.lengthMusicTime =
-      static_cast<int64_t>((maxTick * static_cast<uint64_t>(kDmusPpq)) / division);
+  out.lengthMusicTime = ticksToMusicTime(maxTick);
 
   uint64_t lastTick = 0ull;
   double curUs = 0.0;
@@ -246,8 +264,7 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
     }
     DmusMidiEvent outEv{};
     outEv.timeUs = static_cast<uint64_t>(std::llround(curUs));
-    outEv.musicTime =
-        static_cast<int64_t>((ev.tick * static_cast<uint64_t>(kDmusPpq)) / division);
+    outEv.musicTime = ticksToMusicTime(ev.tick);
     outEv.shortMsg = ev.shortMsg;
     outEv.sysEx = ev.sysEx;
     out.midiEvents.push_back(std::move(outEv));
@@ -265,6 +282,16 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out, 
   }
   size_t pos = 0u;
   while (pos + 8u <= span.size()) {
+    // Embedded Standard MIDI ("MThd") uses big-endian header length (6), not RIFF LE chunkSize.
+    if (std::memcmp(span.data() + pos, "MThd", 4u) == 0) {
+      DmusSegmentData smf{};
+      if (parseSmfEvents(span.subspan(pos), smf)) {
+        out.midiEvents = std::move(smf.midiEvents);
+        if (out.lengthMusicTime == 0) out.lengthMusicTime = smf.lengthMusicTime;
+        out.durationUs = smf.durationUs;
+      }
+      break;
+    }
     const uint32_t chunkSize = readU32Le(span, pos + 4u);
     const auto step = dxca::protocol::stepRiffChunk(span.size(), pos, chunkSize);
     if (!step.valid) {
@@ -309,13 +336,6 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out, 
             out.midiEvents.push_back(std::move(ev));
           }
         }
-      }
-    } else if (std::memcmp(span.data() + pos, "MThd", 4u) == 0) {
-      DmusSegmentData smf{};
-      if (parseSmfEvents(span.subspan(pos, 8u + chunkSize), smf)) {
-        out.midiEvents = std::move(smf.midiEvents);
-        if (out.lengthMusicTime == 0) out.lengthMusicTime = smf.lengthMusicTime;
-        out.durationUs = smf.durationUs;
       }
     }
     pos = static_cast<size_t>(step.nextPos);

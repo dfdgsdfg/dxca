@@ -39,7 +39,7 @@ inline void x3dAudioCalculateImpl(
   }
   X3dHandleState state{};
   std::memcpy(&state, instance, sizeof(state));
-  if (state.speedOfSound <= 0.0f) {
+  if (!std::isfinite(state.speedOfSound) || state.speedOfSound <= 0.0f) {
     state.speedOfSound = X3DAUDIO_SPEED_OF_SOUND;
   }
 

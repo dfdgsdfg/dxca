@@ -179,12 +179,14 @@ inline std::string readNullTerminatedAscii(std::span<const uint8_t> s, size_t of
 }
 
 inline float xactDbToLinear(float db) noexcept {
+  if (!std::isfinite(db)) return 1.0f;
   if (db <= -96.0f) return 0.0f;
   const float clamped = std::clamp(db, -96.0f, 12.0f);
   return std::pow(10.0f, clamped / 20.0f);
 }
 
 inline float xactPitchCentsToRatio(float cents) noexcept {
+  if (!std::isfinite(cents)) return 1.0f;
   const float clamped = std::clamp(cents, -2400.0f, 2400.0f);
   return std::pow(2.0f, clamped / 1200.0f);
 }
@@ -244,7 +246,7 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
 
   const uint32_t bankFlags = readU32Le(data, bankDataOff + 0u);
   const uint32_t entryCount = readU32Le(data, bankDataOff + 4u);
-  if (entryCount > 65536u) {
+  if (entryCount > dxca::protocol::kWbndMaxEntries) {
     return false;
   }
   out.isStreaming = (bankFlags & 0x00000001u) != 0u;
@@ -441,7 +443,12 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
   size_t nameCursor = cueNamesOff;
   for (size_t i = 0u; i < out.cues.size() && nameCursor < data.size(); ++i) {
     out.cues[i].name = readNullTerminatedAscii(data, nameCursor, 64u);
-    nameCursor += out.cues[i].name.size() + 1u;
+    while (nameCursor < data.size() && data[nameCursor] != 0u) {
+      ++nameCursor;
+    }
+    if (nameCursor < data.size()) {
+      ++nameCursor;
+    }
   }
   (void)soundCount;
   return true;
@@ -510,15 +517,23 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
   }
 
   size_t nameCursor = namesOff;
+  auto advancePastNul = [&](size_t& cur) {
+    while (cur < data.size() && data[cur] != 0u) {
+      ++cur;
+    }
+    if (cur < data.size()) {
+      ++cur;
+    }
+  };
   for (auto& c : out.categories) {
     if (nameCursor >= data.size()) break;
     c.name = readNullTerminatedAscii(data, nameCursor, 64u);
-    nameCursor += c.name.size() + 1u;
+    advancePastNul(nameCursor);
   }
   for (auto& v : out.variables) {
     if (nameCursor >= data.size()) break;
     v.name = readNullTerminatedAscii(data, nameCursor, 64u);
-    nameCursor += v.name.size() + 1u;
+    advancePastNul(nameCursor);
   }
   return true;
 }

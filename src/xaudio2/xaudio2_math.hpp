@@ -396,20 +396,21 @@ inline X3dVec3 cross3(X3dVec3 a, X3dVec3 b) {
 }
 
 inline float evalCurve(const X3dDistancePoint* pts, uint32_t count, float normDist, float fallback) {
-  if (!pts || count == 0u) {
+  if (!pts || count == 0u || !std::isfinite(normDist)) {
     return fallback;
   }
   if (normDist <= pts[0].distance) {
-    return pts[0].dspSetting;
+    return std::isfinite(pts[0].dspSetting) ? pts[0].dspSetting : fallback;
   }
   for (uint32_t i = 1; i < count; ++i) {
     if (normDist <= pts[i].distance) {
       const float span = std::max(1e-6f, pts[i].distance - pts[i - 1].distance);
-      const float t = (normDist - pts[i - 1].distance) / span;
-      return pts[i - 1].dspSetting + t * (pts[i].dspSetting - pts[i - 1].dspSetting);
+      const float t = std::clamp((normDist - pts[i - 1].distance) / span, 0.0f, 1.0f);
+      const float v = pts[i - 1].dspSetting + t * (pts[i].dspSetting - pts[i - 1].dspSetting);
+      return std::isfinite(v) ? v : fallback;
     }
   }
-  return pts[count - 1].dspSetting;
+  return std::isfinite(pts[count - 1].dspSetting) ? pts[count - 1].dspSetting : fallback;
 }
 
 inline float evalConeGain(const X3dCone& cone, float cosAngle, bool isLpf, bool isReverb) {
@@ -442,11 +443,15 @@ inline void x3dAudioCalculate(
     uint32_t flags,
     X3dSettingsOut& out) {
   const X3dVec3 delta{
-      emitter.position.x - listener.position.x,
-      emitter.position.y - listener.position.y,
-      emitter.position.z - listener.position.z,
+      (std::isfinite(emitter.position.x) ? emitter.position.x : 0.0f) -
+          (std::isfinite(listener.position.x) ? listener.position.x : 0.0f),
+      (std::isfinite(emitter.position.y) ? emitter.position.y : 0.0f) -
+          (std::isfinite(listener.position.y) ? listener.position.y : 0.0f),
+      (std::isfinite(emitter.position.z) ? emitter.position.z : 0.0f) -
+          (std::isfinite(listener.position.z) ? listener.position.z : 0.0f),
   };
-  const float dist = std::sqrt(dot3(delta, delta));
+  const float rawDistSq = dot3(delta, delta);
+  const float dist = (std::isfinite(rawDistSq) && rawDistSq > 0.0f) ? std::sqrt(rawDistSq) : 0.0f;
   const float scaler = (std::isfinite(emitter.curveDistanceScaler) && emitter.curveDistanceScaler > 0.0f)
       ? emitter.curveDistanceScaler
       : 1.0f;
@@ -456,9 +461,19 @@ inline void x3dAudioCalculate(
   const X3dVec3 right = normalizeOr(cross3(top, forward), {1.0f, 0.0f, 0.0f});
   const X3dVec3 toEmitter = dist > 1e-6f ? X3dVec3{delta.x / dist, delta.y / dist, delta.z / dist} : forward;
 
+  const X3dVec3 safeEmVel{
+      std::isfinite(emitter.velocity.x) ? emitter.velocity.x : 0.0f,
+      std::isfinite(emitter.velocity.y) ? emitter.velocity.y : 0.0f,
+      std::isfinite(emitter.velocity.z) ? emitter.velocity.z : 0.0f,
+  };
+  const X3dVec3 safeLisVel{
+      std::isfinite(listener.velocity.x) ? listener.velocity.x : 0.0f,
+      std::isfinite(listener.velocity.y) ? listener.velocity.y : 0.0f,
+      std::isfinite(listener.velocity.z) ? listener.velocity.z : 0.0f,
+  };
   out.emitterToListenerDistance = dist;
-  out.emitterVelocityComponent = dot3(emitter.velocity, toEmitter);
-  out.listenerVelocityComponent = dot3(listener.velocity, toEmitter);
+  out.emitterVelocityComponent = dot3(safeEmVel, toEmitter);
+  out.listenerVelocityComponent = dot3(safeLisVel, toEmitter);
 
   float emitterAngle = 0.0f;
   if (emitter.cone != nullptr || (flags & kX3dCalculateEmitterAngle) != 0u) {
@@ -508,8 +523,9 @@ inline void x3dAudioCalculate(
   }
 
   if ((flags & kX3dCalculateDoppler) != 0u) {
-    const float dScale = std::max(0.0f, emitter.dopplerScaler);
-    const float c = state.speedOfSound;
+    const float dScale =
+        (std::isfinite(emitter.dopplerScaler) && emitter.dopplerScaler > 0.0f) ? emitter.dopplerScaler : 0.0f;
+    const float c = (std::isfinite(state.speedOfSound) && state.speedOfSound > 0.0f) ? state.speedOfSound : 343.5f;
     const float num = std::max(0.01f * c, c + out.listenerVelocityComponent * dScale);
     const float den = std::max(0.01f * c, c + out.emitterVelocityComponent * dScale);
     out.dopplerFactor = std::clamp(num / den, 0.125f, 8.0f);
@@ -622,20 +638,21 @@ inline float mbToLinearClamped(float db, float minLin, float maxLin) {
 }
 
 inline EfxReverbScalarParams reverbParamsToEfx(const DxcaXAudio2FxReverbParams& in) {
+  auto finOr = [](float v, float fb) noexcept -> float { return std::isfinite(v) ? v : fb; };
   EfxReverbScalarParams out{};
-  out.density = std::clamp(in.density / 100.0f, 0.0f, 1.0f);
+  out.density = std::clamp(finOr(in.density, 100.0f) / 100.0f, 0.0f, 1.0f);
   out.diffusion = std::clamp(static_cast<float>(in.lateDiffusion) / 15.0f, 0.0f, 1.0f);
   out.gain = mbToLinearClamped(in.roomFilterMain, 0.0f, 1.0f);
   out.gainHf = mbToLinearClamped(in.roomFilterHf, 0.0f, 1.0f);
-  out.decayTime = std::clamp(in.decayTime, 0.1f, 20.0f);
+  out.decayTime = std::clamp(finOr(in.decayTime, 1.0f), 0.1f, 20.0f);
   const float eqFactor = std::clamp(0.5f + static_cast<float>(in.highEqGain) / 16.0f, 0.1f, 2.0f);
   out.decayHfRatio = eqFactor;
   out.reflectionsGain = mbToLinearClamped(in.reflectionsGain, 0.0f, 3.16f);
   out.reflectionsDelay = std::clamp(static_cast<float>(in.reflectionsDelay) / 1000.0f, 0.0f, 0.3f);
   out.lateReverbGain = mbToLinearClamped(in.reverbGain, 0.0f, 10.0f);
   out.lateReverbDelay = std::clamp(static_cast<float>(in.reverbDelay) / 1000.0f, 0.0f, 0.1f);
-  out.hfReference = std::clamp(in.roomFilterFreq, 20.0f, 20000.0f);
-  out.wetGain = std::clamp(in.wetDryMix / 100.0f, 0.0f, 1.0f);
+  out.hfReference = std::clamp(finOr(in.roomFilterFreq, 5000.0f), 20.0f, 20000.0f);
+  out.wetGain = std::clamp(finOr(in.wetDryMix, 100.0f) / 100.0f, 0.0f, 1.0f);
   return out;
 }
 
@@ -657,8 +674,8 @@ struct EfxFilterScalarParams {
 
 inline EfxFilterScalarParams filterParamsToEfx(XaFilterType type, float omegaRadians, float oneOverQ) {
   EfxFilterScalarParams out{};
-  const float w = std::clamp(omegaRadians, 0.0f, 1.0f);
-  const float damp = std::clamp(oneOverQ * 0.5f, 0.1f, 1.0f);
+  const float w = std::isfinite(omegaRadians) ? std::clamp(omegaRadians, 0.0f, 1.0f) : 1.0f;
+  const float damp = std::isfinite(oneOverQ) ? std::clamp(oneOverQ * 0.5f, 0.1f, 1.0f) : 0.5f;
   switch (type) {
     case XaFilterType::LowPass:
     case XaFilterType::LowPassOnePole:
@@ -697,10 +714,11 @@ inline void computeMatrixGainPan(
     outPan = 0.0f;
     return;
   }
+  auto safePos = [](float v) noexcept -> float { return (std::isfinite(v) && v > 0.0f) ? v : 0.0f; };
   if (dstChannels == 1u) {
     float sum = 0.0f;
     for (uint32_t s = 0; s < srcChannels; ++s) {
-      sum += std::max(0.0f, matrix[s]);
+      sum += safePos(matrix[s]);
     }
     outLinearGain = clampedVol * (sum / static_cast<float>(srcChannels));
     outPan = 0.0f;
@@ -710,11 +728,11 @@ inline void computeMatrixGainPan(
   float rightSum = 0.0f;
   for (uint32_t s = 0; s < srcChannels; ++s) {
     const float* row = matrix + static_cast<size_t>(s) * dstChannels;
-    leftSum += std::max(0.0f, row[0]);
-    rightSum += std::max(0.0f, row[1]);
+    leftSum += safePos(row[0]);
+    rightSum += safePos(row[1]);
     if (dstChannels >= 6u) {
-      leftSum += std::max(0.0f, row[4]) * 0.7f;
-      rightSum += std::max(0.0f, row[5]) * 0.7f;
+      leftSum += safePos(row[4]) * 0.7f;
+      rightSum += safePos(row[5]) * 0.7f;
     }
   }
   const float peakLR = std::max(leftSum, rightSum);

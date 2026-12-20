@@ -437,9 +437,12 @@ inline bool decodeXwmaToS16(std::span<const uint8_t> payload,
   }
 
 #ifdef _WIN32
-  if (detail::tryDecodeXwmaViaMf(payload, cfg, meta, outPcm) &&
-      outPcm.size() >= expectedSamples) {
-    outPcm.resize(expectedSamples);
+  if (detail::tryDecodeXwmaViaMf(payload, cfg, meta, outPcm) && !outPcm.empty()) {
+    if (outPcm.size() < expectedSamples) {
+      outPcm.resize(expectedSamples, int16_t{0});
+    } else if (outPcm.size() > expectedSamples) {
+      outPcm.resize(expectedSamples);
+    }
     return true;
   }
 #endif

@@ -1629,7 +1629,7 @@ class DxcaAudioClient final : public IAudioClient3 {
   }
 
   HRESULT setMasterVolume(float level) {
-    if (level < 0.0f || level > 1.0f) {
+    if (!std::isfinite(level) || level < 0.0f || level > 1.0f) {
       return E_INVALIDARG;
     }
     EnterCriticalSection(&cs_);
@@ -1678,7 +1678,7 @@ class DxcaAudioClient final : public IAudioClient3 {
   }
 
   HRESULT setStreamChannelVolume(UINT32 index, float level) {
-    if (level < 0.0f || level > 1.0f) {
+    if (!std::isfinite(level) || level < 0.0f || level > 1.0f) {
       return E_INVALIDARG;
     }
     EnterCriticalSection(&cs_);
@@ -1716,7 +1716,7 @@ class DxcaAudioClient final : public IAudioClient3 {
       return E_INVALIDARG;
     }
     for (UINT32 i = 0u; i < count; ++i) {
-      if (vols[i] < 0.0f || vols[i] > 1.0f) {
+      if (!std::isfinite(vols[i]) || vols[i] < 0.0f || vols[i] > 1.0f) {
         LeaveCriticalSection(&cs_);
         return E_INVALIDARG;
       }
@@ -1850,6 +1850,9 @@ class DxcaAudioClient final : public IAudioClient3 {
       const uint32_t chunk = std::min<uint32_t>(remaining, 256u * 1024u);
       uint32_t poolOff = 0u;
       if (!stagePoolSlice(renderRing_.data() + curOff, chunk, &poolOff)) {
+        // Fallback to synchronous full-ring upload when the shared PCM staging pool is full.
+        (void)winedxca_upload_buffer_sync(bufferId_, dxcaFmt_, fmt_.Format.nSamplesPerSec,
+                                          renderRing_.data(), bufferBytes_);
         break;
       }
       DxcaCmdBufferPatchPayload patch{};
@@ -2362,7 +2365,7 @@ class DxcaStandaloneSessionVolume final : public ISimpleAudioVolume {
     return static_cast<ULONG>(next);
   }
   HRESULT STDMETHODCALLTYPE SetMasterVolume(float fLevel, LPCGUID) override {
-    if (fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
+    if (!std::isfinite(fLevel) || fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
     vol_ = fLevel;
     return S_OK;
   }
@@ -2573,7 +2576,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
 
   HRESULT STDMETHODCALLTYPE SetMasterVolumeLevel(FLOAT fLevelDB,
                                                  LPCGUID pguidEventContext) override {
-    if (fLevelDB < dxca::wasapi::kEndpointMinDb || fLevelDB > dxca::wasapi::kEndpointMaxDb) {
+    if (!std::isfinite(fLevelDB) || fLevelDB < dxca::wasapi::kEndpointMinDb ||
+        fLevelDB > dxca::wasapi::kEndpointMaxDb) {
       return E_INVALIDARG;
     }
     return SetMasterVolumeLevelScalar(dxca::wasapi::dbToScalar(fLevelDB), pguidEventContext);
@@ -2581,7 +2585,7 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
 
   HRESULT STDMETHODCALLTYPE SetMasterVolumeLevelScalar(FLOAT fLevel,
                                                        LPCGUID pguidEventContext) override {
-    if (fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
+    if (!std::isfinite(fLevel) || fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
     applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
       s.masterScalar = fLevel;
       s.channelScalar[0] = fLevel;
@@ -2610,7 +2614,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
   HRESULT STDMETHODCALLTYPE SetChannelVolumeLevel(UINT nChannel,
                                                   FLOAT fLevelDB,
                                                   LPCGUID pguidEventContext) override {
-    if (fLevelDB < dxca::wasapi::kEndpointMinDb || fLevelDB > dxca::wasapi::kEndpointMaxDb) {
+    if (!std::isfinite(fLevelDB) || fLevelDB < dxca::wasapi::kEndpointMinDb ||
+        fLevelDB > dxca::wasapi::kEndpointMaxDb) {
       return E_INVALIDARG;
     }
     return SetChannelVolumeLevelScalar(nChannel, dxca::wasapi::dbToScalar(fLevelDB),
@@ -2620,7 +2625,9 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
   HRESULT STDMETHODCALLTYPE SetChannelVolumeLevelScalar(UINT nChannel,
                                                         FLOAT fLevel,
                                                         LPCGUID pguidEventContext) override {
-    if (nChannel >= 2u || fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
+    if (nChannel >= 2u || !std::isfinite(fLevel) || fLevel < 0.0f || fLevel > 1.0f) {
+      return E_INVALIDARG;
+    }
     applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
       s.channelScalar[nChannel] = fLevel;
       s.masterScalar = std::max(s.channelScalar[0], s.channelScalar[1]);
@@ -2756,11 +2763,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     LeaveCriticalSection(&gState.cs);
 
     if (flow_ == eRender && openSess) {
-      DxcaCmdListenerPayload lp{};
-      lp.at[2] = -1.0f;
-      lp.up[1] = 1.0f;
-      lp.gain = effGain;
-      winedxca_submit_packet(DXCA_CMD_SET_LISTENER, 0u, &lp, sizeof(lp), 0, nullptr);
+      // Only update the shared listener when no active 3D spatial frontend owns the pose.
+      (void)effGain;
     }
 
     for (auto* cb : cbs) {
@@ -2945,6 +2949,7 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetPosition(float x, float y, float z) override {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return E_INVALIDARG;
     posX_ = x;
     posY_ = y;
     posZ_ = -z;
@@ -2952,10 +2957,12 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetVolume(float vol) override {
+    if (!std::isfinite(vol)) return E_INVALIDARG;
     gain_ = std::clamp(vol, 0.0f, 1.0f);
     pushParamsLocked();
     return S_OK;
   }
+  bool hasValidResources() const noexcept { return voiceId_ != 0u && bufferId_ != 0u; }
 
   void submitFrameIfActive(bool running) {
     if (!active_ || voiceId_ == 0u || bufferId_ == 0u) return;
@@ -3094,6 +3101,10 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
     }
     auto* obj = new (std::nothrow) DxcaSpatialAudioObject(type, sampleRate_, periodFrames_);
     if (!obj) return E_OUTOFMEMORY;
+    if (!obj->hasValidResources()) {
+      obj->Release();
+      return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
+    }
     obj->AddRef();
     objects_.push_back(obj);
     *object = obj;
@@ -3552,7 +3563,7 @@ class DxcaSpatialAudioClient final : public ISpatialAudioClient {
   }
   HRESULT STDMETHODCALLTYPE GetMaxDynamicObjectCount(UINT32* value) override {
     if (!value) return E_POINTER;
-    *value = 32u;
+    *value = DXCA_WASAPI_VOICE_COUNT;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetSupportedAudioObjectFormatEnumerator(

@@ -354,11 +354,18 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
       : cbBridge_(cb),
         core_(engine, wfx, flags, maxFreqRatio, cb ? &cbBridge_ : nullptr) {
     voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
-    if (sendList) core_.setSends(translateSends27(sendList));
-    if (effectChain) applyChain27(core_, effectChain);
+    if (sendList) initHr_ = core_.setSends(translateSends27(sendList));
+    if (SUCCEEDED(initHr_) && effectChain) {
+      if (effectChain->EffectCount > 0u && !effectChain->pEffectDescriptors) {
+        initHr_ = E_INVALIDARG;
+      } else {
+        applyChain27(core_, effectChain);
+      }
+    }
   }
 
-  bool isValid() const { return core_.isValid(); }
+  bool isValid() const { return core_.isValid() && SUCCEEDED(initHr_); }
+  HRESULT initHr() const { return initHr_; }
 
   void STDMETHODCALLTYPE GetVoiceDetails(XAUDIO27_VOICE_DETAILS* d) override {
     if (!d) return;
@@ -370,6 +377,7 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     return core_.setSends(translateSends27(s));
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
+    if (c && c->EffectCount > 0u && !c->pEffectDescriptors) return E_INVALIDARG;
     applyChain27(core_, c);
     return S_OK;
   }
@@ -473,6 +481,7 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
  private:
   VoiceCallbackBridge27 cbBridge_;
   SourceVoiceCore core_;
+  HRESULT initHr_ = S_OK;
 };
 
 class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
@@ -488,9 +497,16 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
       : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
     engine.registerVoice(&core_);
     voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
-    if (sends) core_.setSends(translateSends27(sends));
-    if (chain) applyChain27(core_, chain);
+    if (sends) initHr_ = core_.setSends(translateSends27(sends));
+    if (SUCCEEDED(initHr_) && chain) {
+      if (chain->EffectCount > 0u && !chain->pEffectDescriptors) {
+        initHr_ = E_INVALIDARG;
+      } else {
+        applyChain27(core_, chain);
+      }
+    }
   }
+  HRESULT initHr() const { return initHr_; }
 
   void STDMETHODCALLTYPE GetVoiceDetails(XAUDIO27_VOICE_DETAILS* d) override {
     if (!d) return;
@@ -502,6 +518,7 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     return core_.setSends(translateSends27(s));
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
+    if (c && c->EffectCount > 0u && !c->pEffectDescriptors) return E_INVALIDARG;
     applyChain27(core_, c);
     return S_OK;
   }
@@ -565,6 +582,7 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
 
  private:
   VoiceCore core_;
+  HRESULT initHr_ = S_OK;
 };
 
 class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
@@ -586,6 +604,7 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS*) override { return kXaErrInvalidCall; }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
+    if (c && c->EffectCount > 0u && !c->pEffectDescriptors) return E_INVALIDARG;
     applyChain27(core_, c);
     return S_OK;
   }
@@ -666,11 +685,14 @@ class Xa7Engine final : public IXAudio2_27 {
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
-      for (auto* b : engCallbacks_) {
-        engine_.unregisterEngineCallback(b);
-        delete b;
+      {
+        std::lock_guard<std::mutex> lock(engCbMu_);
+        for (auto* b : engCallbacks_) {
+          engine_.unregisterEngineCallback(b);
+          delete b;
+        }
+        engCallbacks_.clear();
       }
-      engCallbacks_.clear();
       engine_.shutdown();
       gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
       delete this;
@@ -708,18 +730,28 @@ class Xa7Engine final : public IXAudio2_27 {
   HRESULT STDMETHODCALLTYPE RegisterForCallbacks(IXAudio2EngineCallback_27* pCallback) override {
     if (!pCallback) return E_INVALIDARG;
     auto* b = new EngineCallbackBridge27(pCallback);
-    engCallbacks_.push_back(b);
+    {
+      std::lock_guard<std::mutex> lock(engCbMu_);
+      engCallbacks_.push_back(b);
+    }
     engine_.registerEngineCallback(b);
     return S_OK;
   }
   void STDMETHODCALLTYPE UnregisterForCallbacks(IXAudio2EngineCallback_27* pCallback) override {
-    for (auto it = engCallbacks_.begin(); it != engCallbacks_.end(); ++it) {
-      if ((*it)->raw() == pCallback) {
-        engine_.unregisterEngineCallback(*it);
-        delete *it;
-        engCallbacks_.erase(it);
-        break;
+    EngineCallbackBridge27* victim = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(engCbMu_);
+      for (auto it = engCallbacks_.begin(); it != engCallbacks_.end(); ++it) {
+        if ((*it)->raw() == pCallback) {
+          victim = *it;
+          engCallbacks_.erase(it);
+          break;
+        }
       }
+    }
+    if (victim) {
+      engine_.unregisterEngineCallback(victim);
+      delete victim;
     }
   }
   HRESULT STDMETHODCALLTYPE CreateSourceVoice(
@@ -735,8 +767,9 @@ class Xa7Engine final : public IXAudio2_27 {
     auto* v = new Xa7SourceVoice(
         engine_, *pSourceFormat, Flags, MaxFrequencyRatio, pCallback, pSendList, pEffectChain);
     if (!v->isValid()) {
+      const HRESULT hr = FAILED(v->initHr()) ? v->initHr() : kXaErrInvalidCall;
       v->DestroyVoice();
-      return kXaErrInvalidCall;
+      return hr;
     }
     *ppSourceVoice = v;
     return S_OK;
@@ -751,8 +784,14 @@ class Xa7Engine final : public IXAudio2_27 {
       const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
     if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
     if (!engine_.init()) return kXaErrInvalidCall;
-    *ppSubmixVoice = new Xa7SubmixVoice(
+    auto* v = new Xa7SubmixVoice(
         engine_, InputChannels, InputSampleRate, Flags, ProcessingStage, pSendList, pEffectChain);
+    if (FAILED(v->initHr())) {
+      const HRESULT hr = v->initHr();
+      v->DestroyVoice();
+      return hr;
+    }
+    *ppSubmixVoice = v;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE CreateMasteringVoice(
@@ -787,6 +826,7 @@ class Xa7Engine final : public IXAudio2_27 {
 
   EngineCore engine_;
   std::atomic<LONG> refCount_{1};
+  std::mutex engCbMu_;
   std::vector<EngineCallbackBridge27*> engCallbacks_;
 };
 

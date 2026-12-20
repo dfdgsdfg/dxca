@@ -32,11 +32,31 @@ constexpr wchar_t kAsioRegSubkey[] = L"SOFTWARE\\ASIO\\dxca ASIO";
 constexpr wchar_t kAsioSettingsRegSubkey[] = L"SOFTWARE\\dxca\\ASIO";
 constexpr wchar_t kClsidRegSubkey[] = L"CLSID\\{D9CA4510-7A21-4E8B-9C31-445843410101}";
 
-constexpr uint32_t kAsioVoiceId = DXCA_ASIO_VOICE_BASE;
+constexpr uint32_t kAsioVoiceBaseId = DXCA_ASIO_VOICE_BASE;
+constexpr uint32_t kAsioVoiceCount = DXCA_ASIO_VOICE_COUNT;
 constexpr uint32_t kAsioBufferBaseId = DXCA_ASIO_BUFFER_BASE;
-constexpr uint32_t kAsioBufferPoolCount = 32u;
-static_assert(kAsioBufferPoolCount <= DXCA_ASIO_BUFFER_COUNT,
-              "ASIO buffer pool must fit within DXCA_ASIO_BUFFER_COUNT");
+constexpr uint32_t kAsioBufferPerVoice = DXCA_ASIO_BUFFER_COUNT / kAsioVoiceCount;
+static_assert(kAsioVoiceCount >= 1u && kAsioBufferPerVoice >= 4u,
+              "ASIO voice/buffer partition must provide >= 4 buffers per voice");
+
+std::atomic<uint32_t> gAsioVoiceAllocMask{0u};
+
+bool allocAsioVoiceSlot(uint32_t& outSlot) noexcept {
+  for (uint32_t s = 0u; s < kAsioVoiceCount && s < 32u; ++s) {
+    const uint32_t bit = 1u << s;
+    if ((gAsioVoiceAllocMask.fetch_or(bit, std::memory_order_acq_rel) & bit) == 0u) {
+      outSlot = s;
+      return true;
+    }
+  }
+  return false;
+}
+
+void freeAsioVoiceSlot(uint32_t slot) noexcept {
+  if (slot < kAsioVoiceCount && slot < 32u) {
+    gAsioVoiceAllocMask.fetch_and(~(1u << slot), std::memory_order_acq_rel);
+  }
+}
 
 constexpr int kCtrlBufComboId = 101;
 constexpr int kCtrlRateComboId = 102;
@@ -366,14 +386,25 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioHwm;
     }
 
+    if (!allocAsioVoiceSlot(voiceSlot_)) {
+      copyAsciiTrunc(lastErr_, sizeof(lastErr_), "no free ASIO voice slots");
+      LeaveCriticalSection(&cs_);
+      return kAsioHwm;
+    }
+    voiceSlotOwned_ = true;
+    voiceId_ = kAsioVoiceBaseId + voiceSlot_;
+    bufferBaseId_ = kAsioBufferBaseId + voiceSlot_ * kAsioBufferPerVoice;
+
     if (!winedxca_session_open()) {
+      freeAsioVoiceSlot(voiceSlot_);
+      voiceSlotOwned_ = false;
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "winedxca_session_open failed");
       LeaveCriticalSection(&cs_);
       return kAsioHwm;
     }
     sessionOpen_ = true;
 
-    winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, kAsioVoiceId, nullptr, 0u, 1, nullptr);
+    winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
     DxcaCmdVoiceParamsPayload vp{};
     vp.gain = 1.0f;
     vp.pitch = 1.0f;
@@ -383,7 +414,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     vp.sourceRelative = 1u;
     vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
                    DXCA_VPARAM_SOURCE_REL;
-    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, kAsioVoiceId, &vp, sizeof(vp), 0, nullptr);
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
 
     if (activeInputCount_ > 0u) {
       DxcaCmdCaptureControlPayload cap{};
@@ -479,6 +510,10 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioNotPresent;
     }
     EnterCriticalSection(&cs_);
+    if (running_.load(std::memory_order_acquire)) {
+      LeaveCriticalSection(&cs_);
+      return kAsioInvalidMode;
+    }
     const bool changed = std::fabs(sampleRate_ - sampleRate) >= 0.5;
     sampleRate_ = sampleRate;
     const auto cb = callbacks_.sampleRateDidChange;
@@ -710,10 +745,14 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       captureStarted_ = false;
     }
     if (sessionOpen_) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_STOP, kAsioVoiceId, nullptr, 0u, 1, nullptr);
-      winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, kAsioVoiceId, nullptr, 0u, 1, nullptr);
+      winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+      winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, voiceId_, nullptr, 0u, 1, nullptr);
       winedxca_session_close();
       sessionOpen_ = false;
+    }
+    if (voiceSlotOwned_) {
+      freeAsioVoiceSlot(voiceSlot_);
+      voiceSlotOwned_ = false;
     }
   }
 
@@ -744,14 +783,14 @@ class DxcaAsioDriver final : public IAsioDriverCom {
                                   byteSize);
     }
     DxcaCmdVoiceBufferPayload vb{bufId, 0u};
-    winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, kAsioVoiceId, &vb, sizeof(vb), 0, nullptr);
+    winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
 
     if (ensurePlay) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, kAsioVoiceId, nullptr, 0u, 1, nullptr);
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
     } else {
-      const DxcaSharedCursorSlot* cur = winedxca_get_cursor_slot(kAsioVoiceId);
+      const DxcaSharedCursorSlot* cur = winedxca_get_cursor_slot(voiceId_);
       if (cur && __atomic_load_n(&cur->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
-        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, kAsioVoiceId, nullptr, 0u, 1, nullptr);
+        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
       }
     }
   }
@@ -823,7 +862,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
 
     std::vector<float> interleaved(static_cast<size_t>(frames) * 2u, 0.0f);
     // Pre-prime one silent block before starting voice to prevent initial underrun.
-    submitOutputBlock(kAsioBufferBaseId, interleaved.data(), frames, rate, true);
+    submitOutputBlock(bufferBaseId_, interleaved.data(), frames, rate, true);
 
     LARGE_INTEGER freqLi{};
     QueryPerformanceFrequency(&freqLi);
@@ -863,7 +902,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
         std::fill(interleaved.begin(), interleaved.end(), 0.0f);
       }
 
-      const uint32_t bufId = kAsioBufferBaseId + static_cast<uint32_t>(blockSeq % kAsioBufferPoolCount);
+      const uint32_t bufId = bufferBaseId_ + static_cast<uint32_t>(blockSeq % kAsioBufferPerVoice);
       submitOutputBlock(bufId, interleaved.data(), frames, rate, false);
 
       samplePos_.fetch_add(frames, std::memory_order_release);
@@ -900,6 +939,10 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   bool buffersCreated_ = false;
   bool sessionOpen_ = false;
   bool captureStarted_ = false;
+  bool voiceSlotOwned_ = false;
+  uint32_t voiceSlot_ = 0u;
+  uint32_t voiceId_ = kAsioVoiceBaseId;
+  uint32_t bufferBaseId_ = kAsioBufferBaseId;
   bool supportsTimeInfo_ = true;
   double sampleRate_ = 48000.0;
   long preferredBufferSize_ = kPreferredBufferFrames;

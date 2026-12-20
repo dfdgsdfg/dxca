@@ -106,6 +106,9 @@ inline std::u16string utf8ToUtf16(std::string_view utf8) {
     } else {
       ++i;
     }
+    if (cp > 0x10FFFFu) {
+      cp = 0xFFFDu;
+    }
     if (cp <= 0xFFFFu) {
       out.push_back(static_cast<char16_t>(cp));
     } else {
@@ -204,9 +207,9 @@ inline bool findXmlAttrInt(std::string_view attrs, std::string_view attrName, in
     }
     const std::string numStr(attrs.substr(p, end - p));
     char* parseEnd = nullptr;
-    const long v = std::strtol(numStr.c_str(), &parseEnd, 10);
+    const long long v = std::strtoll(numStr.c_str(), &parseEnd, 10);
     if (parseEnd != numStr.c_str()) {
-      outVal = static_cast<int32_t>(v);
+      outVal = static_cast<int32_t>(std::clamp<long long>(v, INT32_MIN, INT32_MAX));
       return true;
     }
     return false;
