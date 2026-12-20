@@ -890,6 +890,11 @@ constexpr GUID selectVersionedAudioVolumeMeterClsid() noexcept {
   }
 }
 
+constexpr GUID kClsidXAudio2_26 = {
+    0x3eda9b49u, 0x2085u, 0x498bu, {0x9bu, 0xb2u, 0x39u, 0xa6u, 0x77u, 0x84u, 0x93u, 0xdeu}};
+constexpr GUID kClsidXAudio2Debug_26 = {
+    0x47199894u, 0x7cc2u, 0x444du, {0x98u, 0x73u, 0xceu, 0xd2u, 0x56u, 0x2cu, 0xc6u, 0x0eu}};
+
 constexpr GUID kClsidXAudio2_Active = selectVersionedXAudio2Clsid();
 constexpr GUID kClsidXAudio2Debug_Active = selectVersionedXAudio2DebugClsid();
 constexpr GUID kClsidAudioReverb_Active = selectVersionedAudioReverbClsid();
@@ -995,6 +1000,10 @@ constexpr Xa7ComEntry kComEntries[] = {
     {&kClsidXAudio2Debug_Active, L"XAudio2Debug"},
     {&kClsidAudioReverb_Active, L"AudioReverb"},
     {&kClsidAudioVolumeMeter_Active, L"AudioVolumeMeter"},
+#if DXCA_XAUDIO2_MINOR_VER == 7
+    {&kClsidAudioReverbDebug_27, L"AudioReverbDebug"},
+    {&kClsidAudioVolumeMeterDebug_27, L"AudioVolumeMeterDebug"},
+#endif
 };
 
 HRESULT registerCoclass(const Xa7ComEntry& entry, const wchar_t* modulePath) {
@@ -1037,13 +1046,16 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
   *ppv = nullptr;
   CoclassKind kind = CoclassKind::XAudio2;
   if (IsEqualGUID(rclsid, kClsidXAudio2_Active) || IsEqualGUID(rclsid, kClsidXAudio2_27) ||
-      IsEqualGUID(rclsid, kClsidXAudio2Debug_Active) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27)) {
+      IsEqualGUID(rclsid, kClsidXAudio2Debug_Active) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27) ||
+      IsEqualGUID(rclsid, kClsidXAudio2_26) || IsEqualGUID(rclsid, kClsidXAudio2Debug_26)) {
     kind = CoclassKind::XAudio2;
   } else if (IsEqualGUID(rclsid, kClsidAudioReverb_Active) ||
-             IsEqualGUID(rclsid, kClsidAudioReverb_27)) {
+             IsEqualGUID(rclsid, kClsidAudioReverb_27) ||
+             IsEqualGUID(rclsid, kClsidAudioReverbDebug_27)) {
     kind = CoclassKind::AudioReverb;
   } else if (IsEqualGUID(rclsid, kClsidAudioVolumeMeter_Active) ||
-             IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27)) {
+             IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27) ||
+             IsEqualGUID(rclsid, kClsidAudioVolumeMeterDebug_27)) {
     kind = CoclassKind::AudioVolumeMeter;
   } else {
     return CLASS_E_CLASSNOTAVAILABLE;
