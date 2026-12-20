@@ -37,6 +37,14 @@ generated_headers = [
   "src/dxca/generated/id_space.generated.hpp",
   "src/dxca/generated/pcm_format.generated.hpp",
   "src/dxca/generated/midi_tables.generated.hpp",
+  "src/dxca/generated/wire_validate.generated.hpp",
+  "src/dxca/generated/frontend_math.generated.hpp",
+]
+support_files = [
+  "Codegen/CppExtract.lean",
+  "CodegenMain.lean",
+  "OracleMain.lean",
+  "AxiomAudit.lean",
 ]
 
 [tla]
@@ -57,6 +65,8 @@ progress_configs = [
   "WasapiEventRing.progress",
 ]
 counterexample_count = 11
+transition_table_spec = "formal/specs/control_ring_table.toml"
+transition_table_generator = "formal/generator/gen_control_ring_table.py"
 transition_table_inc = "src/dxca/protocol/control_ring_table.inc"
 transition_table_tla = "formal/tla/ControlRingTransitionTable.tla"
 

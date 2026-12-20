@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Verify the pure Lean 4 DxcaCore proof package (R-VERIF-3.1..3.3):
 #  1. Exits 77 (Meson SKIP) when `lake` is not installed on the host.
-#  2. Rejects any literal `sorry`, `admit`, or custom `axiom` in proof modules.
-#  3. Builds all five DxcaCore proof modules with `-DwarningAsError=true`.
+#  2. Rejects any literal `sorry`, `admit`, or custom `axiom` across all Lean files (comment-safe).
+#  3. Builds all 15 DxcaCore proof modules with `-DwarningAsError=true`.
 #  4. Builds the executable differential oracle `dxca-core-lean-oracle`.
-#  5. Audits `#print axioms` output for zero `sorryAx` and core-only axioms
-#     (`propext`, `Classical.choice`, `Quot.sound`).
+#  5. Audits `#print axioms` output for zero `sorryAx`, core-only axioms
+#     (`propext`, `Classical.choice`, `Quot.sound`), and 100% public theorem coverage.
 #  6. Smoke-tests the executable oracle protocol.
 
 set -euo pipefail
@@ -59,6 +59,7 @@ required_files=(
   "DxcaCore/AxiomAudit.lean"
   "DxcaCore/OracleMain.lean"
   "DxcaCore/CodegenMain.lean"
+  "DxcaCore/Codegen/CppExtract.lean"
 )
 for rel in "${required_files[@]}"; do
   if [[ ! -f "$lean_dir/$rel" ]]; then
@@ -67,17 +68,69 @@ for rel in "${required_files[@]}"; do
   fi
 done
 
-for mod in ControlRing CircularCursor EpochLifetime WireValidate VoiceAndSwitch FrontendProtocols AssetCodecs PoolAndQueue RtRings BridgeRoundTrip UpperStateMachines IdSpace RtPeripherals GraphAndHrir OpenAlAndDspBounds; do
-  mod_path="$lean_dir/DxcaCore/${mod}.lean"
-  if grep -En '(^|[^[:alnum:]_])(sorry|admit)([^[:alnum:]_]|$)' "$mod_path" >/dev/null 2>&1; then
-    echo "verify_lean_core: forbidden sorry/admit token in $mod_path" >&2
-    exit 1
-  fi
-  if grep -En '^[[:space:]]*axiom[[:space:]]+' "$mod_path" >/dev/null 2>&1; then
-    echo "verify_lean_core: forbidden custom axiom declaration in $mod_path" >&2
-    exit 1
-  fi
-done
+"$repo_root/scripts/run_python.sh" - "$lean_dir" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+lean_dir = Path(sys.argv[1])
+
+def strip_lean_comments_and_strings(src: str) -> str:
+    out = []
+    i = 0
+    n = len(src)
+    block_depth = 0
+    in_str = False
+    while i < n:
+        ch = src[i]
+        nxt = src[i + 1] if i + 1 < n else ""
+        if block_depth > 0:
+            if ch == "/" and nxt == "-":
+                block_depth += 1
+                i += 2
+            elif ch == "-" and nxt == "/":
+                block_depth -= 1
+                i += 2
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+        elif in_str:
+            if ch == "\\" and i + 1 < n:
+                i += 2
+            elif ch == '"':
+                in_str = False
+                i += 1
+            else:
+                if ch == "\n":
+                    out.append("\n")
+                i += 1
+        else:
+            if ch == "-" and nxt == "-":
+                while i < n and src[i] != "\n":
+                    i += 1
+            elif ch == "/" and nxt == "-":
+                block_depth = 1
+                i += 2
+            elif ch == '"':
+                in_str = True
+                i += 1
+            else:
+                out.append(ch)
+                i += 1
+    return "".join(out)
+
+for p in sorted(lean_dir.rglob("*.lean")):
+    if ".lake" in p.parts:
+        continue
+    cleaned = strip_lean_comments_and_strings(p.read_text(encoding="utf-8"))
+    if re.search(r"(?<![A-Za-z0-9_])(sorry|admit)(?![A-Za-z0-9_])", cleaned):
+        print(f"verify_lean_core: forbidden sorry/admit token in {p}", file=sys.stderr)
+        sys.exit(1)
+    if re.search(r"^\s*axiom\s+", cleaned, re.MULTILINE):
+        print(f"verify_lean_core: forbidden custom axiom declaration in {p}", file=sys.stderr)
+        sys.exit(1)
+PY
 
 pushd "$lean_dir" >/dev/null
 lake build
@@ -85,19 +138,24 @@ lake build dxca-core-lean-oracle
 audit_output="$(lake env lean DxcaCore/AxiomAudit.lean 2>&1)"
 popd >/dev/null
 
-"$repo_root/scripts/run_python.sh" - "$audit_output" <<'PY'
+"$repo_root/scripts/run_python.sh" - "$audit_output" "$lean_dir" <<'PY'
 import re
 import sys
+from pathlib import Path
 
 text = sys.argv[1]
+lean_dir = Path(sys.argv[2])
 allowed = {"propext", "Classical.choice", "Quot.sound"}
 
 collapsed = re.sub(r",\n\s+", ", ", text)
 lines = [ln.strip() for ln in collapsed.splitlines() if ln.strip()]
 
+audited_theorems: set[str] = set()
 theorem_count = 0
 for ln in lines:
-    if "does not depend on any axioms" in ln:
+    m_noax = re.match(r"^'([^']+)' does not depend on any axioms$", ln)
+    if m_noax:
+        audited_theorems.add(m_noax.group(1))
         theorem_count += 1
         continue
     m = re.match(r"^'([^']+)' depends on axioms: \[([^\]]*)\]$", ln)
@@ -110,13 +168,36 @@ for ln in lines:
     if bad:
         print(f"verify_lean_core: theorem {thm} depends on forbidden axioms: {bad}", file=sys.stderr)
         sys.exit(1)
+    audited_theorems.add(thm)
     theorem_count += 1
 
 if theorem_count < 190:
     print(f"verify_lean_core: expected >= 190 audited theorems, found {theorem_count}", file=sys.stderr)
     sys.exit(1)
 
-print(f"verify_lean_core: {theorem_count} theorems audited (core-only axioms, zero sorryAx)")
+# Dynamic 100% public theorem coverage check across all proof modules.
+proof_mods = [
+    "ControlRing", "CircularCursor", "EpochLifetime", "WireValidate", "VoiceAndSwitch",
+    "FrontendProtocols", "AssetCodecs", "PoolAndQueue", "RtRings", "BridgeRoundTrip",
+    "UpperStateMachines", "IdSpace", "RtPeripherals", "GraphAndHrir", "OpenAlAndDspBounds",
+]
+thm_re = re.compile(r"^\s*(?!private\s+)(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)\b", re.MULTILINE)
+ns_re = re.compile(r"^namespace\s+([A-Za-z0-9_.]+)\s*$", re.MULTILINE)
+missing = []
+for mod in proof_mods:
+    src = (lean_dir / "DxcaCore" / f"{mod}.lean").read_text(encoding="utf-8")
+    m_ns = ns_re.search(src)
+    ns = m_ns.group(1) if m_ns else f"DxcaCore.{mod}"
+    for thm_name in thm_re.findall(src):
+        fqn = f"{ns}.{thm_name}"
+        if fqn not in audited_theorems:
+            missing.append(fqn)
+
+if missing:
+    print(f"verify_lean_core: unaudited public theorems in AxiomAudit.lean: {missing}", file=sys.stderr)
+    sys.exit(1)
+
+print(f"verify_lean_core: {theorem_count} theorems audited (100% public coverage, core-only axioms, zero sorryAx)")
 PY
 
 oracle_bin="$lean_dir/.lake/build/bin/dxca-core-lean-oracle"

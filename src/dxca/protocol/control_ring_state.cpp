@@ -4,15 +4,41 @@ namespace dxca::protocol {
 
 namespace {
 
+constexpr bool strEqRt(const char* a, const char* b) noexcept {
+  while (*a != '\0' && *b != '\0') {
+    if (*a != *b) {
+      return false;
+    }
+    ++a;
+    ++b;
+  }
+  return *a == *b;
+}
+
+constexpr ConsPc parseConsPcRt(const char* name) noexcept {
+  if (strEqRt(name, "Running")) {
+    return ConsPc::Running;
+  }
+  if (strEqRt(name, "SetSleep")) {
+    return ConsPc::SetSleep;
+  }
+  if (strEqRt(name, "Recheck")) {
+    return ConsPc::Recheck;
+  }
+  if (strEqRt(name, "Asleep")) {
+    return ConsPc::Asleep;
+  }
+  return ConsPc::Recheck;
+}
+
 ConsPc nextConsAfterSetSleep(bool allowUnsafe) noexcept {
 #define DXCA_DOORBELL_TRANSITION(FROM_PC, EVENT, SAFE_NEXT, UNSAFE_NEXT) \
-  (void)(FROM_PC);                                                       \
-  (void)(EVENT);                                                         \
-  (void)(SAFE_NEXT);                                                     \
-  (void)(UNSAFE_NEXT);
+  if (strEqRt(FROM_PC, "SetSleep") && strEqRt(EVENT, "CommitSleep")) {   \
+    return parseConsPcRt(allowUnsafe ? (UNSAFE_NEXT) : (SAFE_NEXT));     \
+  }
 #include "dxca/protocol/control_ring_table.inc"
 #undef DXCA_DOORBELL_TRANSITION
-  return allowUnsafe ? ConsPc::Asleep : ConsPc::Recheck;
+  return ConsPc::Recheck;
 }
 
 }  // namespace

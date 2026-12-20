@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
-"""Audit @formal-binding annotations across include/ and src/ (R-VERIF-5.2).
+"""Audit @formal-binding annotations, orphan files, 0-caller SSOT, and @lean-extracted (R-VERIF-5.2).
 
 Verifies:
-1. All required model-bound headers carry valid `@formal-binding:` annotations.
+1. All required model-bound headers (and manifest-registered generated headers) carry valid `@formal-binding:` annotations.
 2. Every referenced `F-<DOMAIN>-<N>.<M>` ID exists in `specs/*/requirements.md`.
 3. Every referenced `DxcaCore.<Module>` exists in `formal/lean/DxcaCore/`.
 4. Every referenced `<Model>.tla` exists in `formal/tla/`.
 5. Every `F-<DOMAIN>-<N>.<M>` declared in `specs/*/requirements.md` is bound by at least one header.
+6. Zero orphan `*.generated.hpp` files under `src/` and zero orphan `*.lean` files under `formal/lean/DxcaCore/`.
+7. (#5a) Every manifest-registered generated header is `#include`d by at least one non-generated file in `include/` or `src/`.
+8. (#5b) Every exported `inline constexpr` function in every manifest-registered generated header has >= 1 caller in non-generated `src/` (or intra-header helper delegation).
+9. (#5c) Every `// @lean-extracted: <LeanConst>` stamp resolves to a real `def <shortName>` in `formal/lean/DxcaCore/`, and count > 0.
 """
 
 from __future__ import annotations
 
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SPECS_DIR = REPO_ROOT / "specs"
+MANIFEST_PATH = REPO_ROOT / "formal" / "MANIFEST.toml"
 LEAN_DIR = REPO_ROOT / "formal" / "lean" / "DxcaCore"
 TLA_DIR = REPO_ROOT / "formal" / "tla"
 
@@ -26,6 +32,8 @@ REQUIRED_BOUND_FILES = [
     "src/dxca/generated/id_space.generated.hpp",
     "src/dxca/generated/pcm_format.generated.hpp",
     "src/dxca/generated/midi_tables.generated.hpp",
+    "src/dxca/generated/wire_validate.generated.hpp",
+    "src/dxca/generated/frontend_math.generated.hpp",
     "src/dxca/protocol/wire_validate.hpp",
     "src/dxca/protocol/control_ring_state.hpp",
     "src/dxca/protocol/frontend_protocol_state.hpp",
@@ -43,6 +51,14 @@ REQUIRED_BOUND_FILES = [
 F_DECL_RE = re.compile(r"^\*\*(F-[A-Z0-9]+-\d+\.\d+)\*\*")
 F_ID_RE = re.compile(r"^F-[A-Z0-9]+-\d+\.\d+$")
 BINDING_RE = re.compile(r"//\s*@formal-binding:\s*(.+)$")
+INCLUDE_RE = re.compile(r'#include\s+"([^"]+)"')
+FN_DECL_RE = re.compile(r"inline\s+constexpr\s+[^\(\n]+?\b([A-Za-z_][A-Za-z0-9_]*)\s*\(")
+LEAN_EXTRACT_RE = re.compile(r"^//\s*@lean-extracted:\s*([A-Za-z0-9_.]+)\s*$", re.MULTILINE)
+SOURCE_EXTS = {".h", ".hpp", ".c", ".cpp", ".mm", ".m"}
+
+
+def load_manifest() -> dict:
+    return tomllib.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
 
 
 def collect_declared_f_ids() -> dict[str, Path]:
@@ -101,6 +117,7 @@ def parse_binding_line(rel: str, lineno: int, body: str) -> tuple[list[str], lis
 
 
 def main() -> int:
+    manifest = load_manifest()
     declared_f = collect_declared_f_ids()
     if not declared_f:
         print("check_formal_bindings: no F-<DOMAIN>-* obligations found in specs/*/requirements.md", file=sys.stderr)
@@ -112,12 +129,21 @@ def main() -> int:
     binding_count = 0
 
     scan_roots = [REPO_ROOT / "include", REPO_ROOT / "src"]
+    non_gen_src_chunks: list[str] = []
+    included_basenames: set[str] = set()
+
     for root in scan_roots:
         for path in sorted(root.rglob("*")):
-            if not path.is_file() or path.suffix not in {".h", ".hpp", ".c", ".cpp", ".mm"}:
+            if not path.is_file() or path.suffix not in SOURCE_EXTS:
                 continue
             rel = path.relative_to(REPO_ROOT).as_posix()
             text = path.read_text(encoding="utf-8", errors="ignore")
+            is_generated = "generated" in path.parts
+            if not is_generated:
+                for match in INCLUDE_RE.finditer(text):
+                    included_basenames.add(Path(match.group(1)).name)
+                if root.name == "src":
+                    non_gen_src_chunks.append(text)
             for lineno, line in enumerate(text.splitlines(), 1):
                 m = BINDING_RE.search(line)
                 if not m:
@@ -139,17 +165,83 @@ def main() -> int:
                     if not (TLA_DIR / mdl).is_file():
                         errors.append(f"{rel}:{lineno}: missing TLA+ model {TLA_DIR / mdl}")
 
-    for req in REQUIRED_BOUND_FILES:
+    # 1. Manifest generated headers + orphan *.generated.hpp check
+    registered_gen_headers = set(manifest.get("lean", {}).get("generated_headers", []))
+    for rel in sorted(registered_gen_headers):
+        if not (REPO_ROOT / rel).is_file():
+            errors.append(f"missing manifest generated header: {rel}")
+
+    src_root = REPO_ROOT / "src"
+    for gen_path in sorted(src_root.rglob("*.generated.hpp")):
+        rel = gen_path.relative_to(REPO_ROOT).as_posix()
+        if rel not in registered_gen_headers:
+            errors.append(f"unregistered generated header on disk: {rel}")
+
+    # 2. Orphan *.lean check under formal/lean/DxcaCore/
+    registered_lean: set[str] = {f"{m}.lean" for m in manifest.get("lean", {}).get("modules", [])}
+    registered_lean.update(manifest.get("lean", {}).get("support_files", []))
+    if LEAN_DIR.is_dir():
+        for lean_path in sorted(LEAN_DIR.rglob("*.lean")):
+            if ".lake" in lean_path.parts:
+                continue
+            rel = lean_path.relative_to(LEAN_DIR).as_posix()
+            if rel not in registered_lean:
+                errors.append(f"unregistered Lean file on disk: formal/lean/DxcaCore/{rel}")
+
+    # 3. Required @formal-binding files & 100% F-* coverage
+    required_files = sorted(set(REQUIRED_BOUND_FILES) | registered_gen_headers)
+    for req in required_files:
         if req not in bound_files:
             errors.append(f"{req}: missing required @formal-binding annotation")
 
-    # Check that every declared F-* ID in specs/ is referenced by at least one @formal-binding.
-    # (F-TRACE-1.1 lives in include/dxca/tracing.hpp.)
-    unbound = sorted(set(declared_f.keys()) - referenced_f)
-    for fid in unbound:
+    for fid in sorted(set(declared_f.keys()) - referenced_f):
         errors.append(
             f"unreferenced formal obligation {fid} (declared in {declared_f[fid].relative_to(REPO_ROOT)})"
         )
+
+    # 4. (#5a) Every generated header must be #include'd by a non-generated file in include/ or src/.
+    for rel in sorted(registered_gen_headers):
+        hdr_name = Path(rel).name
+        if hdr_name not in included_basenames:
+            errors.append(
+                f"generated header {rel} is not #include'd by any non-generated file in include/ or src/"
+            )
+
+    # 5. (#5b) Every exported inline constexpr function in generated headers must have >= 1 caller.
+    non_gen_src_corpus = "\n".join(non_gen_src_chunks)
+    for rel in sorted(registered_gen_headers):
+        hdr_path = REPO_ROOT / rel
+        if not hdr_path.is_file():
+            continue
+        hdr_text = hdr_path.read_text(encoding="utf-8", errors="ignore")
+        for fn_name in FN_DECL_RE.findall(hdr_text):
+            call_pat = re.compile(rf"\b{re.escape(fn_name)}\s*(?:<[^>\n]+>)?\s*\(")
+            in_src = bool(call_pat.search(non_gen_src_corpus))
+            in_hdr_helper = len(call_pat.findall(hdr_text)) > 1
+            if not in_src and not in_hdr_helper:
+                errors.append(f"generated function {rel}::{fn_name} has 0 callers in src/")
+
+    # 6. (#5c) Audit `// @lean-extracted: <LeanConst>` kernel-compiled functions.
+    lean_def_corpus = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(LEAN_DIR.glob("*.lean"))
+    )
+    extracted_total = 0
+    for rel in sorted(registered_gen_headers):
+        hdr_path = REPO_ROOT / rel
+        if not hdr_path.is_file():
+            continue
+        hdr_text = hdr_path.read_text(encoding="utf-8", errors="ignore")
+        for full_name in LEAN_EXTRACT_RE.findall(hdr_text):
+            extracted_total += 1
+            short_name = full_name.rsplit(".", 1)[-1]
+            if not re.search(rf"^\s*(?:private\s+)?def\s+{re.escape(short_name)}\b", lean_def_corpus, re.MULTILINE):
+                errors.append(
+                    f"generated header {rel} cites @lean-extracted '{full_name}' "
+                    f"whose def '{short_name}' was not found in formal/lean/DxcaCore/"
+                )
+    if extracted_total == 0:
+        errors.append("no @lean-extracted kernel-compiled functions found across generated headers")
 
     if errors:
         for e in errors:
@@ -158,7 +250,8 @@ def main() -> int:
 
     print(
         f"check_formal_bindings: ok ({binding_count} @formal-binding directives across "
-        f"{len(bound_files)} files, {len(declared_f)}/{len(declared_f)} F-* obligations bound)"
+        f"{len(bound_files)} files, {len(declared_f)}/{len(declared_f)} F-* obligations bound, "
+        f"{len(registered_gen_headers)} generated headers, {extracted_total} @lean-extracted functions)"
     )
     return 0
 

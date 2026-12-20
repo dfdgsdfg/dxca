@@ -1814,8 +1814,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
       const uint32_t delL = std::min<uint32_t>(hrirPair.delayL, kHrirTaps - 1u);
       const uint32_t delR = std::min<uint32_t>(hrirPair.delayR, kHrirTaps - 1u);
       for (uint32_t k = 0u; k < kHrirTaps; ++k) {
-        const float sL = voice.hrirHist_[(wIdx + kHistSize - (delL + k)) & kHistMask];
-        const float sR = voice.hrirHist_[(wIdx + kHistSize - (delR + k)) & kHistMask];
+        const float sL = voice.hrirHist_[dxca::protocol::hrirHistoryReadIdx(wIdx, delL, k, kHrirTaps)];
+        const float sR = voice.hrirHist_[dxca::protocol::hrirHistoryReadIdx(wIdx, delR, k, kHrirTaps)];
         outL += sL * hrirPair.left[k];
         outR += sR * hrirPair.right[k];
       }

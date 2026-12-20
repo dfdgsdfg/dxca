@@ -47,7 +47,7 @@ if [[ ! -x "$codegen_bin" ]]; then
   exit 1
 fi
 
-tables=(id_space pcm_format midi_tables)
+tables=(id_space pcm_format midi_tables wire_validate frontend_math)
 mkdir -p "$out_dir"
 
 tmp_dir="$(mktemp -d)"
@@ -63,7 +63,7 @@ for tbl in "${tables[@]}"; do
       exit 1
     fi
     if ! diff -u "$target" "$rendered" >&2; then
-      echo "gen_lean_tables: drift detected in $target (run: bash scripts/codegen/gen_lean_tables.sh)" >&2
+      echo "gen_lean_tables: drift detected in $target (run: bash formal/generator/gen_lean_tables.sh)" >&2
       exit 1
     fi
   else
@@ -72,7 +72,7 @@ for tbl in "${tables[@]}"; do
 done
 
 if (( check_only )); then
-  echo "gen_lean_tables: check ok (3 Lean->C++23 generated headers byte-exact)"
+  echo "gen_lean_tables: check ok (${#tables[@]} Lean->C++23 generated headers byte-exact)"
 else
-  echo "gen_lean_tables: generated 3 Lean->C++23 headers in $out_dir"
+  echo "gen_lean_tables: generated ${#tables[@]} Lean->C++23 headers in $out_dir"
 fi

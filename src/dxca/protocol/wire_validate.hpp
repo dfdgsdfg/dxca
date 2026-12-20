@@ -4,6 +4,7 @@
 
 #include "dxca/generated/id_space.generated.hpp"
 #include "dxca/generated/midi_tables.generated.hpp"
+#include "dxca/generated/wire_validate.generated.hpp"
 #include "dxca/id_space.h"
 
 #include <cstdint>
@@ -153,16 +154,7 @@ inline bool validateDxhrV1Header(uint32_t magic,
                                  uint32_t azBins,
                                  uint32_t elBins,
                                  uint32_t taps) noexcept {
-  if (magic != kDxhrMagic || fileBytes < kDxhrV1HeaderBytes || fileBytes > kDxhrV1MaxFileBytes) {
-    return false;
-  }
-  if (azBins != kDxhrV1AzBins || elBins != kDxhrV1ElBins || taps != kDxhrV1Taps) {
-    return false;
-  }
-  const uint64_t entryCount = static_cast<uint64_t>(azBins) * static_cast<uint64_t>(elBins);
-  const uint64_t needBytes =
-      kDxhrV1HeaderBytes + entryCount * (2u + 2u * static_cast<uint64_t>(taps) * 4u);
-  return fileBytes >= needBytes;
+  return dxca::generated::wire::validateDxhrV1Header(magic, fileBytes, azBins, elBins, taps);
 }
 
 inline constexpr uint64_t kDxhrV2HeaderBytes = 48u;
@@ -203,8 +195,7 @@ inline bool validateDttsResponseHeader(uint32_t magic,
                                        uint16_t version,
                                        uint32_t status,
                                        uint32_t payloadBytes) noexcept {
-  return magic == kDttsMagic && version == kDttsVersion && status == 0u &&
-         payloadBytes <= kDttsMaxPayloadBytes;
+  return dxca::generated::wire::validateDttsResponseHeader(magic, version, status, payloadBytes);
 }
 
 // Area 2c: DHTR v1 Head-Tracking IPC datagram header validation.
@@ -222,16 +213,8 @@ inline DhtrAction validateDhtrDatagramHeader(uint64_t datagramLen,
                                              uint32_t magic,
                                              uint16_t version,
                                              uint16_t flags) noexcept {
-  if (datagramLen < kDhtrMinBytes || magic != kDhtrMagic || version != kDhtrVersion) {
-    return DhtrAction::Reject;
-  }
-  if (flags == 1u) {
-    return DhtrAction::Recenter;
-  }
-  if (flags == 0u) {
-    return DhtrAction::Orientation;
-  }
-  return DhtrAction::Reject;
+  return static_cast<DhtrAction>(
+      dxca::generated::wire::validateDhtrDatagramHeader(datagramLen, magic, version, flags));
 }
 
 // Area 2d: XACT WaveBank (WBND) header, wave slice, and name slice validation.
@@ -251,38 +234,17 @@ inline bool validateWaveBankHeader(uint32_t magic,
                                    uint32_t entryCount,
                                    uint32_t elemMetaSize,
                                    bool compactFormat) noexcept {
-  if (magic != kWbndMagic || fileBytes < kWbndMinBytes || version < 40u || version > 64u) {
-    return false;
-  }
-  const uint64_t segBase = (version >= 42u) ? 12u : 8u;
-  if (segBase + 40u > fileBytes) {
-    return false;
-  }
-  if (bankDataLen < 80u ||
-      static_cast<uint64_t>(bankDataOff) + static_cast<uint64_t>(bankDataLen) > fileBytes ||
-      static_cast<uint64_t>(waveDataOff) + static_cast<uint64_t>(waveDataLen) > fileBytes) {
-    return false;
-  }
-  if (entryCount > kWbndMaxEntries) {
-    return false;
-  }
-  const uint64_t stride = compactFormat ? 4u : ((elemMetaSize >= 24u) ? elemMetaSize : 24u);
-  const uint64_t metaNeeded = static_cast<uint64_t>(entryCount) * stride;
-  if (static_cast<uint64_t>(entryMetaOff) + metaNeeded > fileBytes || metaNeeded > entryMetaLen) {
-    return false;
-  }
-  return true;
+  return dxca::generated::wire::validateWaveBankHeader(
+      magic, version, fileBytes, bankDataOff, bankDataLen, entryMetaOff, entryMetaLen,
+      waveDataOff, waveDataLen, entryCount, elemMetaSize, compactFormat);
 }
 
 inline bool validateWaveEntrySlice(uint64_t fileBytes,
                                    uint32_t waveDataBaseOff,
                                    uint32_t playOffset,
                                    uint32_t playLength) noexcept {
-  if (playLength == 0u) {
-    return false;
-  }
-  const uint64_t absOff = static_cast<uint64_t>(waveDataBaseOff) + static_cast<uint64_t>(playOffset);
-  return absOff + static_cast<uint64_t>(playLength) <= fileBytes;
+  return dxca::generated::wire::validateWaveEntrySlice(fileBytes, waveDataBaseOff, playOffset,
+                                                       playLength);
 }
 
 inline bool validateWaveEntryNameSlice(uint64_t fileBytes,
@@ -290,13 +252,8 @@ inline bool validateWaveEntryNameSlice(uint64_t fileBytes,
                                        uint32_t entryNamesLen,
                                        uint32_t elemNameSize,
                                        uint32_t idx) noexcept {
-  if (elemNameSize == 0u) {
-    return false;
-  }
-  const uint64_t endRel =
-      (static_cast<uint64_t>(idx) + 1u) * static_cast<uint64_t>(elemNameSize);
-  return static_cast<uint64_t>(entryNamesOff) + endRel <= fileBytes &&
-         endRel <= static_cast<uint64_t>(entryNamesLen);
+  return dxca::generated::wire::validateWaveEntryNameSlice(fileBytes, entryNamesOff,
+                                                           entryNamesLen, elemNameSize, idx);
 }
 
 // Area 3: XAudio2 send-graph strict processing-stage monotonicity guard.
@@ -319,11 +276,7 @@ inline bool validateTableEntrySlice(uint64_t fileBytes,
                                     uint32_t tableOff,
                                     uint32_t idx,
                                     uint32_t stride) noexcept {
-  if (stride == 0u) {
-    return false;
-  }
-  const uint64_t endRel = (static_cast<uint64_t>(idx) + 1u) * static_cast<uint64_t>(stride);
-  return static_cast<uint64_t>(tableOff) + endRel <= fileBytes;
+  return dxca::generated::wire::validateTableEntrySlice(fileBytes, tableOff, idx, stride);
 }
 
 inline bool validateSoundBankHeader(uint32_t magic,
@@ -331,8 +284,8 @@ inline bool validateSoundBankHeader(uint32_t magic,
                                     uint64_t fileBytes,
                                     uint32_t simpleCount,
                                     uint32_t complexCount) noexcept {
-  return magic == kSdbkMagic && fileBytes >= 48u && version >= 35u && version <= 64u &&
-         (static_cast<uint64_t>(simpleCount) + static_cast<uint64_t>(complexCount)) <= 65536u;
+  return dxca::generated::wire::validateSoundBankHeader(magic, version, fileBytes, simpleCount,
+                                                        complexCount);
 }
 
 inline bool validateGlobalSettingsHeader(uint32_t magic,
@@ -341,8 +294,8 @@ inline bool validateGlobalSettingsHeader(uint32_t magic,
                                          uint32_t catCount,
                                          uint32_t varCount,
                                          uint32_t rpcCount) noexcept {
-  return magic == kXgsfMagic && fileBytes >= 32u && version >= 35u && version <= 64u &&
-         catCount <= 64u && varCount <= 256u && rpcCount <= 1024u;
+  return dxca::generated::wire::validateGlobalSettingsHeader(magic, version, fileBytes, catCount,
+                                                             varCount, rpcCount);
 }
 
 inline bool validateSmfHeader(uint32_t magic,
@@ -351,9 +304,8 @@ inline bool validateSmfHeader(uint32_t magic,
                               uint16_t format,
                               uint16_t numTracks,
                               uint16_t division) noexcept {
-  return magic == kMthdMagic && fileBytes >= 14u && hdrLen >= 6u &&
-         (8u + static_cast<uint64_t>(hdrLen)) <= fileBytes && format <= 2u && numTracks >= 1u &&
-         numTracks <= kMaxSmfTracks && division >= 1u && (division & 0x8000u) == 0u;
+  return dxca::generated::wire::validateSmfHeader(magic, fileBytes, hdrLen, format, numTracks,
+                                                  division);
 }
 
 struct RiffChunkStep {
@@ -382,36 +334,26 @@ inline RiffChunkStep stepRiffChunk(uint64_t total, uint64_t pos, uint32_t chunkS
 }
 
 inline bool validateMsAdpcmConfig(uint16_t channels, uint16_t blockAlign) noexcept {
-  return channels >= 1u && channels <= 2u && blockAlign >= static_cast<uint32_t>(channels) * 7u;
+  return dxca::generated::wire::validateMsAdpcmConfig(channels, blockAlign);
 }
 
 inline uint32_t msAdpcmDefaultSamplesPerBlock(uint16_t channels, uint16_t blockAlign) noexcept {
-  if (!validateMsAdpcmConfig(channels, blockAlign)) {
-    return 0u;
-  }
-  const uint32_t headerBytes = static_cast<uint32_t>(channels) * 7u;
-  return ((static_cast<uint32_t>(blockAlign) - headerBytes) * 2u) / channels + 2u;
+  return dxca::generated::wire::msAdpcmDefaultSamplesPerBlock(channels, blockAlign);
 }
 
 inline bool validateImaAdpcmConfig(uint16_t channels, uint16_t blockAlign) noexcept {
-  return channels >= 1u && channels <= 2u && blockAlign >= static_cast<uint32_t>(channels) * 4u;
+  return dxca::generated::wire::validateImaAdpcmConfig(channels, blockAlign);
 }
 
 inline uint32_t imaAdpcmDefaultSamplesPerBlock(uint16_t channels, uint16_t blockAlign) noexcept {
-  if (!validateImaAdpcmConfig(channels, blockAlign)) {
-    return 0u;
-  }
-  const uint32_t headerBytes = static_cast<uint32_t>(channels) * 4u;
-  return ((static_cast<uint32_t>(blockAlign) - headerBytes) * 2u) / channels + 1u;
+  return dxca::generated::wire::imaAdpcmDefaultSamplesPerBlock(channels, blockAlign);
 }
 
 inline bool validateXwmaFormat(uint16_t resolvedTag,
                                uint16_t channels,
                                uint32_t sampleRate,
                                uint16_t blockAlign) noexcept {
-  return (resolvedTag == kWaveFormatWmaAudio2 || resolvedTag == kWaveFormatWmaAudio3) &&
-         channels >= 1u && channels <= 8u && sampleRate >= 1000u && sampleRate <= 200000u &&
-         blockAlign >= 1u;
+  return dxca::generated::wire::validateXwmaFormat(resolvedTag, channels, sampleRate, blockAlign);
 }
 
 // Area 6 (Candidate 3): SharedPcmPool upload & patch slice bounds.
@@ -419,10 +361,7 @@ inline bool validatePcmPoolSlice(uint64_t poolBytes,
                                  uint32_t poolOffset,
                                  uint32_t byteLength,
                                  bool allowEmpty) noexcept {
-  if (!allowEmpty && byteLength == 0u) {
-    return false;
-  }
-  return static_cast<uint64_t>(poolOffset) + static_cast<uint64_t>(byteLength) <= poolBytes;
+  return dxca::generated::wire::validatePcmPoolSlice(poolBytes, poolOffset, byteLength, allowEmpty);
 }
 
 inline bool validatePcmBufferPatch(uint64_t poolBytes,
@@ -430,9 +369,8 @@ inline bool validatePcmBufferPatch(uint64_t poolBytes,
                                    uint32_t byteLength,
                                    uint64_t dstBytes,
                                    uint32_t dstOffset) noexcept {
-  return byteLength > 0u &&
-         static_cast<uint64_t>(poolOffset) + static_cast<uint64_t>(byteLength) <= poolBytes &&
-         static_cast<uint64_t>(dstOffset) + static_cast<uint64_t>(byteLength) <= dstBytes;
+  return dxca::generated::wire::validatePcmBufferPatch(poolBytes, poolOffset, byteLength, dstBytes,
+                                                       dstOffset);
 }
 
 // Area 8: PE Control-Ring Writer Plan & SharedPcmPool Allocator (DxcaCore.BridgeRoundTrip).
@@ -507,7 +445,7 @@ inline PcmAllocPlan planPcmPoolAlloc(uint32_t poolBytes,
   if (byteSize == 0u || poolBytes < 2u || byteSize > (poolBytes / 2u)) {
     return out;
   }
-  const uint64_t effAlign = (alignment < 16u) ? 16ULL : static_cast<uint64_t>(alignment);
+  const uint64_t effAlign = static_cast<uint64_t>(dxca::generated::wire::effPcmAlign(alignment));
   const uint64_t alignedOff =
       ((static_cast<uint64_t>(cursor) + (effAlign - 1ULL)) / effAlign) * effAlign;
   out.ok = true;
@@ -617,21 +555,7 @@ inline bool xaudio2SendEdgeAllowed(uint32_t srcKind,
                                    uint32_t srcStage,
                                    uint32_t dstKind,
                                    uint32_t dstStage) noexcept {
-  if (dstKind == kXaVoiceKindSource || srcKind == kXaVoiceKindMastering) {
-    return false;
-  }
-  if (srcKind == kXaVoiceKindSource) {
-    return dstKind == kXaVoiceKindSubmix || dstKind == kXaVoiceKindMastering;
-  }
-  if (srcKind == kXaVoiceKindSubmix) {
-    if (dstKind == kXaVoiceKindMastering) {
-      return true;
-    }
-    if (dstKind == kXaVoiceKindSubmix) {
-      return srcStage < dstStage;
-    }
-  }
-  return false;
+  return dxca::generated::wire::xaudio2SendEdgeAllowed(srcKind, srcStage, dstKind, dstStage);
 }
 
 inline constexpr uint32_t kDxhrV2Magic = 0x32485844u;  // "DXH2" little-endian (disjoint from "DXHR")
@@ -699,34 +623,14 @@ inline HrirBilinearIdx planHrirBilinearLookup(uint32_t azBins,
 
 // Area 12: Resampler & HRIR history index bounds (DxcaCore.OpenAlAndDspBounds).
 inline uint32_t wrapResampleIndex(int64_t idx, uint32_t frameCount, bool wrapLoop) noexcept {
-  if (frameCount == 0u) {
-    return 0u;
-  }
-  const int64_t fc = static_cast<int64_t>(frameCount);
-  if (idx < 0) {
-    if (!wrapLoop) {
-      return 0u;
-    }
-    const int64_t rem = idx % fc;
-    return static_cast<uint32_t>(rem < 0 ? (rem + fc) : rem);
-  }
-  if (idx >= fc) {
-    return wrapLoop ? static_cast<uint32_t>(idx % fc) : (frameCount - 1u);
-  }
-  return static_cast<uint32_t>(idx);
+  return dxca::generated::wire::wrapResampleIndex(idx, frameCount, wrapLoop);
 }
 
 inline uint32_t hrirHistoryReadIdx(uint32_t writeIdx,
                                    uint32_t delay,
                                    uint32_t tap,
                                    uint32_t taps) noexcept {
-  if (taps == 0u) {
-    return 0u;
-  }
-  const uint32_t histSize = taps * 2u;
-  const uint32_t effDelay = (delay < taps) ? delay : (taps - 1u);
-  const uint32_t effTap = (tap < taps) ? tap : (taps - 1u);
-  return ((writeIdx % histSize) + histSize - (effDelay + effTap)) % histSize;
+  return dxca::generated::wire::hrirHistoryReadIdx(writeIdx, delay, tap, taps);
 }
 
 }  // namespace dxca::protocol

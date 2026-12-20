@@ -2,6 +2,8 @@
 // @formal-binding: F-ASIO-1.1 | lean: DxcaCore.FrontendProtocols | tla: AsioDoubleBufferPump.tla
 #pragma once
 
+#include "dxca/generated/frontend_math.generated.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -154,10 +156,8 @@ inline long clampBufferFrames(long requested) noexcept {
   if (requested <= 0) {
     return kPreferredBufferFrames;
   }
-  const long clamped = std::clamp(requested, kMinBufferFrames, kMaxBufferFrames);
-  const long aligned =
-      ((clamped + kBufferGranularity - 1) / kBufferGranularity) * kBufferGranularity;
-  return std::clamp(aligned, kMinBufferFrames, kMaxBufferFrames);
+  return static_cast<long>(
+      dxca::generated::frontend_math::clampBufferFrames(static_cast<uint32_t>(requested)));
 }
 
 inline size_t nearestBufferOptionIndex(long frames) noexcept {

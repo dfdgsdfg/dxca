@@ -433,6 +433,8 @@ evidence = [
   "formal/tla/AsioDoubleBufferPump.tla",
   "formal/tla/MidiInFifo.tla",
   "formal/tla/XAudio2VoiceGraph.tla",
+  "formal/specs/control_ring_table.toml",
+  "formal/generator/gen_control_ring_table.py",
   "scripts/check/verify_tla_prop_binding.py",
 ]
 next = ["Maintain TLA+ model parity as new transport features are introduced."]
@@ -473,6 +475,9 @@ evidence = [
   "formal/lean/DxcaCore/AxiomAudit.lean",
   "formal/lean/DxcaCore/OracleMain.lean",
   "formal/lean/DxcaCore/CodegenMain.lean",
+  "formal/lean/DxcaCore/Codegen/CppExtract.lean",
+  "src/dxca/generated/wire_validate.generated.hpp",
+  "src/dxca/generated/frontend_math.generated.hpp",
   "scripts/check/verify_lean_core.sh",
   "scripts/check/check_formal_bindings.py",
 ]

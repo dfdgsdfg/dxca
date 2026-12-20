@@ -1,6 +1,7 @@
 // @formal-binding: F-WASAPI-1.1 | lean: DxcaCore.FrontendProtocols | tla: WasapiEventRing.tla
 #pragma once
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -56,12 +57,9 @@ inline int64_t framesToHns(uint64_t frames, uint32_t sampleRate) noexcept {
 inline uint32_t computeWasapiPaddingFrames(uint64_t writtenFramesTotal,
                                            uint64_t playedFramesTotal,
                                            uint32_t bufferFrames) noexcept {
-  if (bufferFrames == 0u || writtenFramesTotal <= playedFramesTotal) {
-    return 0u;
-  }
-  const uint64_t diff = writtenFramesTotal - playedFramesTotal;
-  return static_cast<uint32_t>(
-      std::min<uint64_t>(diff, static_cast<uint64_t>(bufferFrames)));
+  return dxca::generated::frontend_math::computeWasapiPaddingFrames(writtenFramesTotal,
+                                                                    playedFramesTotal,
+                                                                    bufferFrames);
 }
 
 inline uint64_t computeWasapiClockPosition(uint64_t playedFramesTotal,

@@ -1,6 +1,7 @@
 // @formal-binding: F-DS-1.1 | lean: DxcaCore.CircularCursor | tla: AudioCircularCursor.tla
 #pragma once
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -80,18 +81,8 @@ inline bool circularOffsetCrossed(uint32_t prevPos,
                                   uint32_t curPos,
                                   uint32_t targetPos,
                                   uint32_t bufBytes) noexcept {
-  if (bufBytes == 0u || targetPos >= bufBytes) {
-    return false;
-  }
-  const uint32_t p = prevPos % bufBytes;
-  const uint32_t c = curPos % bufBytes;
-  if (p == c) {
-    return false;
-  }
-  if (p < c) {
-    return targetPos > p && targetPos <= c;
-  }
-  return targetPos > p || targetPos <= c;
+  return dxca::generated::frontend_math::circularOffsetCrossed(prevPos, curPos, targetPos,
+                                                               bufBytes);
 }
 
 inline uint32_t waveFormatToDxcaFormat(uint16_t formatTag,
