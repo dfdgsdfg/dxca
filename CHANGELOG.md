@@ -4,6 +4,14 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-20
+
+### Fixed
+- Enforced exact `dwSize` validation across `dsound.dll` (`DSCAPS`, `DSBCAPS`, `DS3DLISTENER`, `DS3DBUFFER`, `DSEFFECTDESC`, `DSCCAPS`, `DSCBCAPS`, `DSBUFFERDESC`/`DSCBUFFERDESC`) and fixed `IDirectSound::GetCaps` zeroing past `sizeof(DSCAPS)` on uninitialized caller `dwSize` (fixes `0xC0000409` stack cookie overrun in *Oblivion*'s `BSAudioManager`).
+
+### Added
+- Proved DirectSound struct-size bounded-write and DS7/DS8 secondary-flag invariants in Lean 4 (`DxcaCore.CircularCursor`, 220 total core-axiom theorems), reflected 4 `@lean-extracted` helpers into `frontend_math.generated.hpp` (54 total), bound `dsound.cpp` directly to them, and added a static `audit_pe_boundary.py` guard forbidding untrusted caller `dwSize` in `memset`/`memcpy`.
+
 ## [0.1.1] - 2026-12-20
 
 ### Added
@@ -36,6 +44,7 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/dfdgsdfg/dxca/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/dfdgsdfg/dxca/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dfdgsdfg/dxca/releases/tag/v0.1.0
