@@ -82,6 +82,8 @@ class TestPackaging(unittest.TestCase):
             manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["arches"]["unix"], ["aarch64-unix"])
             self.assertEqual(manifest["arches"]["pe"], ["i386-windows"])
+            self.assertIn("LICENSE", manifest["files"])
+            self.assertIn("THIRD_PARTY_NOTICES.md", manifest["files"])
             for rel, meta in manifest["files"].items():
                 digest = hashlib.sha256((bundle_dir / rel).read_bytes()).hexdigest()
                 self.assertEqual(digest, meta["sha256"])

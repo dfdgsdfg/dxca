@@ -188,4 +188,6 @@ build layout and domain specifications.
 
 ## License
 
-[LGPL-2.1-or-later](LICENSE)
+[LGPL-2.1-or-later](LICENSE). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+for optional build/verification tool notices (Perfetto, GenMC, Lean 4, TLA+,
+LLVM, Wine) and clean-room / trademark disclaimers.
