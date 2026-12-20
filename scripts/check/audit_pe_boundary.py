@@ -12,17 +12,29 @@ PE_SCAN_DIRS = (
     REPO_ROOT / "include" / "dxca",
     REPO_ROOT / "src" / "asio",
     REPO_ROOT / "src" / "avrt",
-    REPO_ROOT / "src" / "openal",
+    REPO_ROOT / "src" / "dmusic",
     REPO_ROOT / "src" / "dsound",
-    REPO_ROOT / "src" / "wasapi",
-    REPO_ROOT / "src" / "xaudio2",
+    REPO_ROOT / "src" / "dxca" / "config",
+    REPO_ROOT / "src" / "dxca" / "generated",
+    REPO_ROOT / "src" / "dxca" / "protocol",
+    REPO_ROOT / "src" / "openal",
     REPO_ROOT / "src" / "sapi",
+    REPO_ROOT / "src" / "wasapi",
     REPO_ROOT / "src" / "winedxca" / "pe",
+    REPO_ROOT / "src" / "xact",
+    REPO_ROOT / "src" / "xaudio2",
 )
-SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cpp", ".mm"}
+SOURCE_SUFFIXES = {".h", ".hpp", ".c", ".cpp", ".m", ".mm"}
 
 FORBIDDEN_PATTERNS = (
-    (re.compile(r"#\s*(include|import)\s*<\s*(CoreAudio|AudioToolbox|AudioUnit|CoreFoundation|AVFoundation|Foundation|AppKit|Cocoa|Metal)/"), "macOS framework include"),
+    (
+        re.compile(
+            r"#\s*(include|import)\s*<\s*(CoreAudio|CoreMIDI|CoreMotion|AudioToolbox|AudioUnit|"
+            r"CoreFoundation|AVFoundation|AVFAudio|Foundation|AppKit|Cocoa|Metal|Speech|"
+            r"ApplicationServices|mach|dispatch|os|objc)/"
+        ),
+        "macOS framework/runtime include",
+    ),
     (re.compile(r"@(interface|implementation|protocol)\b"), "Objective-C directive"),
     (re.compile(r"\bobjc_msgSend\b"), "Objective-C runtime dispatch"),
 )

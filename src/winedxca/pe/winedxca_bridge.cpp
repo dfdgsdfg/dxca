@@ -1,3 +1,4 @@
+// @formal-binding: F-BRG-1.1, F-BRG-1.2, F-BRG-1.3, F-BRG-1.4 | lean: DxcaCore.ControlRing, DxcaCore.BridgeRoundTrip, DxcaCore.PoolAndQueue, DxcaCore.IdSpace | tla: SharedControlRing.tla
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winternl.h>

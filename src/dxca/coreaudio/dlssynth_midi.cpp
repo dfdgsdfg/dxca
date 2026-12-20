@@ -1,3 +1,4 @@
+// @formal-binding: F-WINMM-1.1 | lean: DxcaCore.RtPeripherals
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 

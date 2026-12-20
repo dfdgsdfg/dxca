@@ -1,3 +1,4 @@
+// @formal-binding: F-BACK-1.4, F-BACK-1.5 | lean: DxcaCore.RtRings, DxcaCore.OpenAlAndDspBounds, DxcaCore.GraphAndHrir
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"

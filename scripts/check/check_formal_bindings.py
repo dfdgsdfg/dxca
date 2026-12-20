@@ -37,6 +37,17 @@ REQUIRED_BOUND_FILES = [
     "src/dxca/protocol/wire_validate.hpp",
     "src/dxca/protocol/control_ring_state.hpp",
     "src/dxca/protocol/frontend_protocol_state.hpp",
+    "src/dxca/runtime/audio_session.cpp",
+    "src/dxca/dsp/mixer_rt.cpp",
+    "src/dxca/coreaudio/auhal_output.cpp",
+    "src/dxca/coreaudio/auhal_capture.cpp",
+    "src/dxca/coreaudio/coremidi_input.cpp",
+    "src/dxca/coreaudio/coremidi_output.cpp",
+    "src/dxca/coreaudio/dlssynth_midi.cpp",
+    "src/dxca/coreaudio/head_tracker_coremotion.mm",
+    "src/dxca/coreaudio/macos_tts.cpp",
+    "src/winedxca/pe/winedxca_bridge.cpp",
+    "src/openal/openal32.cpp",
     "src/dsound/dsound_math.hpp",
     "src/wasapi/wasapi_math.hpp",
     "src/xaudio2/xaudio2_math.hpp",
@@ -47,6 +58,21 @@ REQUIRED_BOUND_FILES = [
     "src/xact/xact_core.hpp",
     "src/sapi/sapi_core.hpp",
 ]
+
+# Thin facade headers whose own inline wrapper definitions must not count as
+# terminal runtime callers for #5b unless a real runtime file calls the wrapper.
+WRAPPER_FACADE_FILES = {
+    "src/dxca/protocol/wire_validate.hpp",
+    "src/dsound/dsound_math.hpp",
+    "src/wasapi/wasapi_math.hpp",
+    "src/asio/asio_core.hpp",
+}
+
+C_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
+
+
+def strip_c_comments(text: str) -> str:
+    return C_COMMENT_RE.sub("", text)
 
 F_DECL_RE = re.compile(r"^\*\*(F-[A-Z0-9]+-\d+\.\d+)\*\*")
 F_ID_RE = re.compile(r"^F-[A-Z0-9]+-\d+\.\d+$")
@@ -129,7 +155,8 @@ def main() -> int:
     binding_count = 0
 
     scan_roots = [REPO_ROOT / "include", REPO_ROOT / "src"]
-    non_gen_src_chunks: list[str] = []
+    runtime_src_chunks: list[str] = []
+    wrapper_src_chunks: list[str] = []
     included_basenames: set[str] = set()
 
     for root in scan_roots:
@@ -143,7 +170,11 @@ def main() -> int:
                 for match in INCLUDE_RE.finditer(text):
                     included_basenames.add(Path(match.group(1)).name)
                 if root.name == "src":
-                    non_gen_src_chunks.append(text)
+                    cleaned = strip_c_comments(text)
+                    if rel in WRAPPER_FACADE_FILES:
+                        wrapper_src_chunks.append(cleaned)
+                    else:
+                        runtime_src_chunks.append(cleaned)
             for lineno, line in enumerate(text.splitlines(), 1):
                 m = BINDING_RE.search(line)
                 if not m:
@@ -207,25 +238,97 @@ def main() -> int:
                 f"generated header {rel} is not #include'd by any non-generated file in include/ or src/"
             )
 
-    # 5. (#5b) Every exported inline constexpr function in generated headers must have >= 1 caller.
-    non_gen_src_corpus = "\n".join(non_gen_src_chunks)
+    # 5. (#5b) Every exported inline constexpr function in generated headers must be
+    # reachable from real non-wrapper runtime code in src/ (directly, via a transitive
+    # call chain through WRAPPER_FACADE_FILES, or as an intra-header helper of a live caller).
+    runtime_src_corpus = "\n".join(runtime_src_chunks)
+
+    def extract_braced_fn_bodies(text: str) -> dict[str, str]:
+        bodies: dict[str, str] = {}
+        sig_re = re.compile(
+            r"\b([A-Za-z_][A-Za-z0-9_]*)\s*\([^\{;]*\)(?:\s*(?:const|noexcept|override|final))*\s*\{"
+        )
+        keywords = {"if", "for", "while", "switch", "catch", "else"}
+        for m in sig_re.finditer(text):
+            name = m.group(1)
+            if name in keywords:
+                continue
+            depth = 1
+            pos = m.end()
+            while pos < len(text) and depth > 0:
+                ch = text[pos]
+                if ch == "{":
+                    depth += 1
+                elif ch == "}":
+                    depth -= 1
+                pos += 1
+            bodies[name] = bodies.get(name, "") + "\n" + text[m.end() : pos]
+        return bodies
+
+    wrapper_bodies: dict[str, str] = {}
+    for wchunk in wrapper_src_chunks:
+        for nm, bd in extract_braced_fn_bodies(wchunk).items():
+            wrapper_bodies[nm] = wrapper_bodies.get(nm, "") + "\n" + bd
+
+    live_wrappers: set[str] = {
+        nm
+        for nm in wrapper_bodies
+        if re.search(rf"\b{re.escape(nm)}\s*(?:<[^>\n]+>)?\s*\(", runtime_src_corpus)
+    }
+    w_changed = True
+    while w_changed:
+        w_changed = False
+        for nm in wrapper_bodies:
+            if nm in live_wrappers:
+                continue
+            pat = re.compile(rf"\b{re.escape(nm)}\s*(?:<[^>\n]+>)?\s*\(")
+            if any(pat.search(wrapper_bodies[caller]) for caller in live_wrappers):
+                live_wrappers.add(nm)
+                w_changed = True
+    live_wrapper_body_corpus = "\n".join(wrapper_bodies[nm] for nm in live_wrappers)
+
     for rel in sorted(registered_gen_headers):
         hdr_path = REPO_ROOT / rel
         if not hdr_path.is_file():
             continue
-        hdr_text = hdr_path.read_text(encoding="utf-8", errors="ignore")
-        for fn_name in FN_DECL_RE.findall(hdr_text):
+        hdr_text = strip_c_comments(hdr_path.read_text(encoding="utf-8", errors="ignore"))
+        exported_fns = FN_DECL_RE.findall(hdr_text)
+        live_fns: set[str] = set()
+        for fn_name in exported_fns:
             call_pat = re.compile(rf"\b{re.escape(fn_name)}\s*(?:<[^>\n]+>)?\s*\(")
-            in_src = bool(call_pat.search(non_gen_src_corpus))
-            in_hdr_helper = len(call_pat.findall(hdr_text)) > 1
-            if not in_src and not in_hdr_helper:
-                errors.append(f"generated function {rel}::{fn_name} has 0 callers in src/")
+            if call_pat.search(runtime_src_corpus) or call_pat.search(live_wrapper_body_corpus):
+                live_fns.add(fn_name)
+        fn_bodies: dict[str, str] = {}
+        matches = list(FN_DECL_RE.finditer(hdr_text))
+        for idx, m in enumerate(matches):
+            start = m.start()
+            end = matches[idx + 1].start() if idx + 1 < len(matches) else len(hdr_text)
+            fn_bodies[m.group(1)] = hdr_text[start:end]
+        changed = True
+        while changed:
+            changed = False
+            for fn_name in exported_fns:
+                if fn_name in live_fns:
+                    continue
+                call_pat = re.compile(rf"\b{re.escape(fn_name)}\s*(?:<[^>\n]+>)?\s*\(")
+                if any(
+                    caller != fn_name and call_pat.search(fn_bodies.get(caller, ""))
+                    for caller in live_fns
+                ):
+                    live_fns.add(fn_name)
+                    changed = True
+        for fn_name in exported_fns:
+            if fn_name not in live_fns:
+                errors.append(
+                    f"generated function {rel}::{fn_name} has 0 reachable callers in runtime src/"
+                )
 
-    # 6. (#5c) Audit `// @lean-extracted: <LeanConst>` kernel-compiled functions.
-    lean_def_corpus = "\n".join(
-        p.read_text(encoding="utf-8", errors="ignore")
+    # 6. (#5c) Audit `// @lean-extracted: <LeanConst>` kernel-compiled functions against
+    # their exact target Lean module in formal/lean/DxcaCore/.
+    lean_mod_texts: dict[str, str] = {
+        p.stem: p.read_text(encoding="utf-8", errors="ignore")
         for p in sorted(LEAN_DIR.glob("*.lean"))
-    )
+    }
     extracted_total = 0
     for rel in sorted(registered_gen_headers):
         hdr_path = REPO_ROOT / rel
@@ -234,11 +337,23 @@ def main() -> int:
         hdr_text = hdr_path.read_text(encoding="utf-8", errors="ignore")
         for full_name in LEAN_EXTRACT_RE.findall(hdr_text):
             extracted_total += 1
-            short_name = full_name.rsplit(".", 1)[-1]
-            if not re.search(rf"^\s*(?:private\s+)?def\s+{re.escape(short_name)}\b", lean_def_corpus, re.MULTILINE):
+            parts = full_name.split(".")
+            short_name = parts[-1]
+            if len(parts) < 3 or parts[0] != "DxcaCore" or parts[1] not in lean_mod_texts:
                 errors.append(
                     f"generated header {rel} cites @lean-extracted '{full_name}' "
-                    f"whose def '{short_name}' was not found in formal/lean/DxcaCore/"
+                    f"with unknown DxcaCore module"
+                )
+                continue
+            mod_text = lean_mod_texts[parts[1]]
+            if not re.search(
+                rf"^\s*(?:private\s+|protected\s+)?def\s+{re.escape(short_name)}\b",
+                mod_text,
+                re.MULTILINE,
+            ):
+                errors.append(
+                    f"generated header {rel} cites @lean-extracted '{full_name}' "
+                    f"whose def '{short_name}' was not found in formal/lean/DxcaCore/{parts[1]}.lean"
                 )
     if extracted_total == 0:
         errors.append("no @lean-extracted kernel-compiled functions found across generated headers")

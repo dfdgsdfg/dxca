@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-BACK-1.5 | lean: DxcaCore.WireValidate, DxcaCore.RtPeripherals
 #import <CoreMotion/CoreMotion.h>
 #import <Foundation/Foundation.h>
 

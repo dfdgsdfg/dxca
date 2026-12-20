@@ -1,3 +1,4 @@
+// @formal-binding: F-BACK-1.1, F-BACK-1.3, F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.ControlRing, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.RtPeripherals | tla: AudioEpochLifetime.tla, SharedControlRing.tla, SharedCaptureRing.tla
 #include "dxca/runtime/audio_session.hpp"
 
 #include "dxca/coreaudio/auhal_ioproc_rt.hpp"

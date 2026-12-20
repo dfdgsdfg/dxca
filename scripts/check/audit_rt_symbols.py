@@ -14,6 +14,8 @@ FORBIDDEN_SYMBOLS = {
     "_calloc",
     "_realloc",
     "_free",
+    "_posix_memalign",
+    "_aligned_alloc",
     "__Znwm",
     "__Znam",
     "__ZdlPv",
@@ -22,8 +24,18 @@ FORBIDDEN_SYMBOLS = {
     "__ZdaPvm",
     "_pthread_mutex_lock",
     "_pthread_mutex_unlock",
+    "_pthread_rwlock_rdlock",
+    "_pthread_rwlock_wrlock",
+    "_pthread_rwlock_unlock",
     "_os_unfair_lock_lock",
+    "_dispatch_semaphore_wait",
+    "_usleep",
+    "_nanosleep",
     "_objc_msgSend",
+    "_objc_alloc",
+    "_objc_alloc_init",
+    "_objc_autoreleasePoolPush",
+    "_objc_autoreleasePoolPop",
     "_printf",
     "_fprintf",
     "_fwrite",
@@ -31,6 +43,18 @@ FORBIDDEN_SYMBOLS = {
     "_read",
     "_write",
 }
+
+FORBIDDEN_PREFIXES = (
+    "_objc_msgSend$",
+    "__Znw",
+    "__Zna",
+    "__Zdl",
+    "__Zda",
+    "__ZNSt3__15mutex",
+    "__ZNSt3__115recursive_mutex",
+    "__ZNSt3__112shared_mutex",
+    "__ZNSt3__118condition_variable",
+)
 
 SYMBOL_TOKEN_RE = re.compile(r"([_A-Za-z0-9.$]+)\s*$")
 
@@ -56,7 +80,7 @@ def inspect_target(path: Path) -> list[str]:
         if not match:
             continue
         sym = match.group(1)
-        if sym in FORBIDDEN_SYMBOLS or sym.startswith("_objc_msgSend$"):
+        if sym in FORBIDDEN_SYMBOLS or sym.startswith(FORBIDDEN_PREFIXES):
             violations.append(f"{path.name}: forbidden RT symbol reference '{sym}'")
     return violations
 

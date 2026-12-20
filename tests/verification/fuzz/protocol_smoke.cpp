@@ -29,6 +29,25 @@ int main(void) {
     return 1;
   }
 
+  // EpochLifetimeModel
+  const std::array<uint8_t, 5> epochActions = {
+      DXCA_EP_EPOCH_START_RENDER,
+      DXCA_EP_EPOCH_RETIRE_SLAB,
+      DXCA_EP_EPOCH_RECLAIM_SLAB,
+      DXCA_EP_EPOCH_FINISH_RENDER,
+      DXCA_EP_EPOCH_RECLAIM_SLAB,
+  };
+  DxcaEphyraRunResult epochSafe{};
+  DxcaEphyraRunResult epochMut{};
+  if (dxca_ephyra_epoch_run_trace(8u, 0u, 0u, epochActions.data(), 5u, &epochSafe) != 0 ||
+      epochSafe.ok != 1u || epochSafe.violationCode != DXCA_EP_OK) {
+    return 1;
+  }
+  if (dxca_ephyra_epoch_run_trace(8u, 1u, 0u, epochActions.data(), 5u, &epochMut) != 0 ||
+      epochMut.ok != 0u || epochMut.violationCode != DXCA_EP_VIOL_USE_AFTER_FREE) {
+    return 1;
+  }
+
   const std::array<uint8_t, 8> cursorActions = {
       DXCA_EP_CURSOR_BEGIN_SAFE_LOCK, DXCA_EP_CURSOR_ADVANCE_PLAY,
       DXCA_EP_CURSOR_END_LOCK,        DXCA_EP_CURSOR_BEGIN_OVERLAP_LOCK,

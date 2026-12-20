@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-WINMM-1.1 | lean: DxcaCore.RtPeripherals
 #include "dxca/coreaudio/coremidi_output.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 

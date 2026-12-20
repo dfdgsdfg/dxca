@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import subprocess
 import sys
@@ -33,7 +34,10 @@ class HuntEphyraTest(unittest.TestCase):
 
     def test_live_ephyra_campaign_and_replay_if_built(self) -> None:
         lib_path = mod.DEFAULT_LIB
+        strict = os.environ.get("DXCA_VERIFY_STRICT", "").strip() not in ("", "0")
         if not lib_path.is_file():
+            if strict:
+                self.fail(f"DXCA_VERIFY_STRICT=1 but {lib_path} is not built")
             self.skipTest(f"{lib_path} not built in default tree")
 
         with tempfile.TemporaryDirectory() as tmp:

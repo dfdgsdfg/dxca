@@ -1,3 +1,4 @@
+// @formal-binding: F-BACK-1.2 | lean: DxcaCore.VoiceAndSwitch | tla: AudioHotSwitch.tla
 #include "dxca/coreaudio/auhal_output.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>

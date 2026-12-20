@@ -1249,7 +1249,8 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
         iss >> lok >> lp >> lcur >> lgen >> lsp >> lrun;
         const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
         if ((lok != 0u) != popped || lp != sq.pendingCount() || lcur != sq.currentStream() ||
-            lgen != sq.generation() || (lrun != 0u) != running) {
+            lgen != sq.generation() || (lsp != 0u) != sq.isSpeaking() ||
+            (lrun != 0u) != running) {
           std::fprintf(stderr, "SapiQueueState pop mismatch with Lean: '%s'\n", leanOut.c_str());
           return false;
         }
@@ -1262,7 +1263,7 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
         iss >> lp >> lcur >> lgen >> lsp >> lrun;
         const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
         if (lp != sq.pendingCount() || lcur != sq.currentStream() || lgen != sq.generation() ||
-            (lrun != 0u) != running) {
+            (lsp != 0u) != sq.isSpeaking() || (lrun != 0u) != running) {
           std::fprintf(stderr, "SapiQueueState finish mismatch with Lean: '%s'\n", leanOut.c_str());
           return false;
         }
@@ -1274,7 +1275,7 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
         iss >> lp >> lcur >> lgen >> lsp >> lrun;
         const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
         if (lp != sq.pendingCount() || lcur != sq.currentStream() || lgen != sq.generation() ||
-            (lrun != 0u) != running) {
+            (lsp != 0u) != sq.isSpeaking() || (lrun != 0u) != running) {
           std::fprintf(stderr, "SapiQueueState purge mismatch with Lean: '%s'\n", leanOut.c_str());
           return false;
         }
@@ -1529,21 +1530,33 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  bool strict = false;
+  if (const char* envStrict = std::getenv("DXCA_VERIFY_STRICT");
+      envStrict && envStrict[0] != '\0' && std::strcmp(envStrict, "0") != 0) {
+    strict = true;
+  }
   std::string oraclePath;
-  if (argc >= 2 && argv[1][0] != '\0') {
-    oraclePath = argv[1];
-  } else if (const char* env = std::getenv("DXCA_CORE_LEAN_ORACLE"); env && env[0] != '\0') {
-    oraclePath = env;
-  } else {
-    oraclePath = "formal/lean/.lake/build/bin/dxca-core-lean-oracle";
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--strict") == 0) {
+      strict = true;
+    } else if (oraclePath.empty() && argv[i][0] != '\0') {
+      oraclePath = argv[i];
+    }
+  }
+  if (oraclePath.empty()) {
+    if (const char* env = std::getenv("DXCA_CORE_LEAN_ORACLE"); env && env[0] != '\0') {
+      oraclePath = env;
+    } else {
+      oraclePath = "formal/lean/.lake/build/bin/dxca-core-lean-oracle";
+    }
   }
 
   LeanOracleClient oracle;
   if (!oracle.start(oraclePath)) {
     std::fprintf(stderr,
-                 "dxca-core-lean-differential-spec: oracle '%s' unavailable; skipping (exit 77)\n",
-                 oraclePath.c_str());
-    return 77;
+                 "dxca-core-lean-differential-spec: oracle '%s' unavailable (%s)\n",
+                 oraclePath.c_str(), strict ? "FAIL under --strict" : "skipping, exit 77");
+    return strict ? 1 : 77;
   }
 
   SplitMix64 rng{};

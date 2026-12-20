@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs
 #include "dxca/coreaudio/macos_tts.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 

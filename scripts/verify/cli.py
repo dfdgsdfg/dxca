@@ -11,6 +11,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 import tomllib
@@ -77,42 +78,65 @@ def cmd_impact(manifest: dict, files: list[str]) -> int:
     return 0
 
 
-def run_cmd(label: str, cmd: list[str]) -> int:
+def run_cmd(label: str, cmd: list[str], extra_env: dict[str, str] | None = None) -> int:
     print(f"[verify] {label}: {' '.join(cmd)}", flush=True)
-    return subprocess.run(cmd, cwd=REPO_ROOT, check=False).returncode
+    env = None
+    if extra_env:
+        env = os.environ.copy()
+        env.update(extra_env)
+    return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 
 
 def cmd_all(manifest: dict, strict: bool, skip_meson: bool) -> int:
     py = str(REPO_ROOT / "scripts" / "run_python.sh")
-    steps: list[tuple[str, list[str]]] = [
-        ("formal/prove (lean+codegen)", [py, "formal/prove.py", "--lean"] + (["--strict"] if strict else [])),
-        ("tla-inventory+table", ["bash", "scripts/check/verify_tla.sh", "--inventory-only"]),
-        ("formal-binding-audit", [py, manifest["verification"]["binding_audit_script"]]),
+    steps: list[tuple[str, list[str], dict[str, str] | None]] = [
+        (
+            "formal/prove (lean+codegen)",
+            [py, "formal/prove.py", "--lean"] + (["--strict"] if strict else []),
+            None,
+        ),
+        ("tla-inventory+table", ["bash", "scripts/check/verify_tla.sh", "--inventory-only"], None),
+        ("formal-binding-audit", [py, manifest["verification"]["binding_audit_script"]], None),
         (
             "tri-oracle-replay",
             [py, manifest["verification"]["tri_oracle_script"], "--offline-traces"]
             + (["--strict"] if strict else ["--allow-missing-lib", "--allow-missing-lean"]),
+            None,
         ),
-        ("specs-hygiene", [py, "scripts/check/audit_specs_hygiene.py", "--strict-gaps"]),
+        ("specs-hygiene", [py, "scripts/check/audit_specs_hygiene.py", "--strict-gaps"], None),
     ]
-    if not skip_meson and (REPO_ROOT / "build" / "build.ninja").is_file():
-        steps.append(
-            (
-                "meson-verification-suite",
-                [
-                    "meson",
-                    "test",
-                    "-C",
-                    "build",
-                    "dxca-core-lean-differential-spec",
-                    "dxca-test-hunt-temporal",
-                    "dxca-test-hunt-ephyra",
-                    "--print-errorlogs",
-                ],
+    if not skip_meson:
+        if not (REPO_ROOT / "build" / "build.ninja").is_file():
+            if strict:
+                print(
+                    "[verify] ERROR: build/build.ninja missing under --strict (pass --skip-meson to opt out)",
+                    file=sys.stderr,
+                )
+                return 1
+        else:
+            steps.append(
+                (
+                    "meson-verification-suite",
+                    [
+                        "meson",
+                        "test",
+                        "-C",
+                        "build",
+                        "dxca-pe-boundary-audit",
+                        "dxca-rt-symbols-audit",
+                        "dxca-core-lean-differential-spec",
+                        "dxca-dsp-differential-spec",
+                        "dxca-parser-adversarial-spec",
+                        "dxca-frontends-prop-spec",
+                        "dxca-test-hunt-temporal",
+                        "dxca-test-hunt-ephyra",
+                        "--print-errorlogs",
+                    ],
+                    {"DXCA_VERIFY_STRICT": "1"} if strict else None,
+                )
             )
-        )
-    for label, cmd in steps:
-        rc = run_cmd(label, cmd)
+    for label, cmd, extra_env in steps:
+        rc = run_cmd(label, cmd, extra_env=extra_env)
         if rc != 0:
             return rc
     print("[verify] ALL PASS")

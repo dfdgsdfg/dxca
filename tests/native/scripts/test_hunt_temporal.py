@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -23,7 +24,12 @@ def main() -> int:
     if runtime_bin:
         targets.extend(["runtime-ring-wrap", "runtime-epoch-efx", "runtime-asio-pump", "runtime-wasapi-xaudio2"])
 
-    expect_lean = DEFAULT_LEAN_ORACLE.is_file()
+    strict = os.environ.get("DXCA_VERIFY_STRICT", "").strip() not in ("", "0")
+    expect_lean = strict or DEFAULT_LEAN_ORACLE.is_file()
+    if strict and not DEFAULT_LEAN_ORACLE.is_file():
+        raise SystemExit(
+            f"DXCA_VERIFY_STRICT=1 but Lean oracle is missing at {DEFAULT_LEAN_ORACLE}"
+        )
     with tempfile.TemporaryDirectory(prefix="dxca-hunt-test-") as tmp:
         tmp_dir = pathlib.Path(tmp)
         for target in targets:
@@ -42,6 +48,8 @@ def main() -> int:
                 "--out",
                 str(out_dir),
             ]
+            if strict and target in ("ring-doorbell", "epoch-reclaim"):
+                cmd.append("--strict")
             replay_cmd = [
                 sys.executable,
                 str(HUNT_SCRIPT),

@@ -238,38 +238,14 @@ std::string evalEpochEfx(const std::vector<std::string>& sched, const std::vecto
     return "{\"valid\":false,\"excess\":0}\n";
   }
 
-  // Inline local producer setup using 2048-byte ring helper.
+  HuntProducer prod{hdr, ringData, session.get(), 2048u};
+  bool submitOk = true;
   auto push2k = [&](uint16_t op, uint32_t vid, const void* payload, uint32_t bytes) -> bool {
-    const uint32_t mask = 2047u;
-    const uint32_t total = static_cast<uint32_t>(sizeof(DxcaControlPacketHeader)) + bytes;
-    uint64_t w = __atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED);
-    uint64_t r = __atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE);
-    if ((2048u - static_cast<uint32_t>(w - r)) < total + 64u) {
-      session->stepControlOnce();
-      w = __atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED);
-      r = __atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE);
+    const bool ok = prod.submit(op, vid, payload, bytes);
+    if (!ok) {
+      submitOk = false;
     }
-    const uint32_t contig = 2048u - static_cast<uint32_t>(w & mask);
-    if (contig < total) {
-      if (contig >= sizeof(DxcaControlPacketHeader)) {
-        DxcaControlPacketHeader nop{};
-        nop.opcode = DXCA_CMD_NOP;
-        nop.payloadBytes = contig - static_cast<uint32_t>(sizeof(DxcaControlPacketHeader));
-        std::memcpy(&ringData[w & mask], &nop, sizeof(nop));
-      }
-      w += contig;
-    }
-    DxcaControlPacketHeader pkt{};
-    pkt.opcode = op;
-    pkt.payloadBytes = bytes;
-    pkt.voiceId = vid;
-    pkt.sequenceId = static_cast<uint32_t>(w + 1u);
-    std::memcpy(&ringData[w & mask], &pkt, sizeof(pkt));
-    if (payload && bytes > 0u) {
-      std::memcpy(&ringData[(w + sizeof(pkt)) & mask], payload, bytes);
-    }
-    __atomic_store_n(&hdr->writeOffset, w + total, __ATOMIC_RELEASE);
-    return true;
+    return ok;
   };
 
   push2k(DXCA_CMD_VOICE_CREATE, 1u, nullptr, 0u);
@@ -347,6 +323,7 @@ std::string evalEpochEfx(const std::vector<std::string>& sched, const std::vecto
   }
 
   session->stepControlOnce();
+  gRtViolations.store(0u, std::memory_order_relaxed);
   {
     dxca::rt::ScopedRtScope rtScope;
     session->stepRenderBlock(stereo.data(), kRenderFrames, kSampleRate);
@@ -357,7 +334,11 @@ std::string evalEpochEfx(const std::vector<std::string>& sched, const std::vecto
 
   const uint64_t dropped = session->droppedPacketCount();
   const size_t leaked = session->pendingRetiredSlabCount();
-  const bool valid = allFinite && (rtViol == 0u) && (dropped == 0u) && (leaked == 0u);
+  const uint64_t finalR = __atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE);
+  const uint64_t finalW = __atomic_load_n(&hdr->writeOffset, __ATOMIC_ACQUIRE);
+  const bool valid =
+      submitOk && allFinite && (rtViol == 0u) && (dropped == 0u) && (leaked == 0u) &&
+      (finalR == finalW);
 
   std::ostringstream oss;
   oss << "{\"valid\":" << (valid ? "true" : "false") << ",\"excess\":" << peakRetired

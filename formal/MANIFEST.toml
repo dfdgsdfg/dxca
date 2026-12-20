@@ -131,7 +131,11 @@ tla_models = ["XAudio2VoiceGraph"]
 name = "winmm"
 spec = "specs/winmm/requirements.md"
 prefix = "F-WINMM"
-paths = ["src/dxca/coreaudio/coremidi_input.cpp", "src/dxca/coreaudio/coremidi_output.cpp"]
+paths = [
+  "src/dxca/coreaudio/coremidi_input.cpp",
+  "src/dxca/coreaudio/coremidi_output.cpp",
+  "src/dxca/coreaudio/dlssynth_midi.cpp",
+]
 lean_modules = ["FrontendProtocols", "RtPeripherals"]
 tla_models = ["MidiInFifo"]
 
@@ -163,7 +167,7 @@ tla_models = []
 name = "sapi"
 spec = "specs/sapi/requirements.md"
 prefix = "F-SAPI"
-paths = ["src/sapi/", "src/dxca/coreaudio/macos_tts.cpp"]
+paths = ["src/sapi/", "src/dxca/coreaudio/macos_tts.cpp", "src/dxca/coreaudio/macos_tts_avspeech.mm"]
 lean_modules = ["WireValidate", "UpperStateMachines", "IdSpace"]
 tla_models = []
 

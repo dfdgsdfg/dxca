@@ -181,11 +181,17 @@ proof_mods = [
     "FrontendProtocols", "AssetCodecs", "PoolAndQueue", "RtRings", "BridgeRoundTrip",
     "UpperStateMachines", "IdSpace", "RtPeripherals", "GraphAndHrir", "OpenAlAndDspBounds",
 ]
-thm_re = re.compile(r"^\s*(?!private\s+)(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)\b", re.MULTILINE)
+thm_re = re.compile(
+    r"^\s*(?!private\s+)(?:protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)\b",
+    re.MULTILINE,
+)
 ns_re = re.compile(r"^namespace\s+([A-Za-z0-9_.]+)\s*$", re.MULTILINE)
+block_comment_re = re.compile(r"/-.*?-/", re.DOTALL)
+line_comment_re = re.compile(r"--[^\n]*")
 missing = []
 for mod in proof_mods:
-    src = (lean_dir / "DxcaCore" / f"{mod}.lean").read_text(encoding="utf-8")
+    raw = (lean_dir / "DxcaCore" / f"{mod}.lean").read_text(encoding="utf-8")
+    src = line_comment_re.sub("", block_comment_re.sub("", raw))
     m_ns = ns_re.search(src)
     ns = m_ns.group(1) if m_ns else f"DxcaCore.{mod}"
     for thm_name in thm_re.findall(src):
