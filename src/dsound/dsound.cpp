@@ -580,6 +580,7 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   // IUnknown + IDirectSoundBuffer8
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
   ULONG WINAPI AddRef() override;
+  bool tryAddRef() noexcept;
   ULONG WINAPI Release() override;
   HRESULT WINAPI GetCaps(LPDSBCAPS lpDSBufferCaps) override;
   HRESULT WINAPI GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
@@ -736,9 +737,12 @@ DWORD WINAPI notifyWatcherProc(LPVOID param) {
   auto* ds = static_cast<DxcaDirectSound*>(param);
   while (WaitForSingleObject(ds->notifyStopEvent_, 2u) == WAIT_TIMEOUT) {
     EnterCriticalSection(&ds->cs_);
-    std::vector<DxcaDirectSoundBuffer*> snapshot = ds->buffers_;
-    for (auto* b : snapshot) {
-      b->AddRef();
+    std::vector<DxcaDirectSoundBuffer*> snapshot;
+    snapshot.reserve(ds->buffers_.size());
+    for (auto* b : ds->buffers_) {
+      if (b && b->tryAddRef()) {
+        snapshot.push_back(b);
+      }
     }
     LeaveCriticalSection(&ds->cs_);
 
@@ -776,7 +780,7 @@ DxcaDirectSound::~DxcaDirectSound() {
     SetEvent(ev);
   }
   if (th) {
-    WaitForSingleObject(th, 2000u);
+    WaitForSingleObject(th, INFINITE);
     CloseHandle(th);
   }
   if (ev) {
@@ -1095,9 +1099,12 @@ void DxcaDirectSound::commitAllDeferred3D() {
   pushListenerToUnix();
 
   EnterCriticalSection(&cs_);
-  std::vector<DxcaDirectSoundBuffer*> snapshot = buffers_;
-  for (auto* b : snapshot) {
-    b->AddRef();
+  std::vector<DxcaDirectSoundBuffer*> snapshot;
+  snapshot.reserve(buffers_.size());
+  for (auto* b : buffers_) {
+    if (b && b->tryAddRef()) {
+      snapshot.push_back(b);
+    }
   }
   LeaveCriticalSection(&cs_);
 
@@ -1338,9 +1345,24 @@ ULONG WINAPI DxcaDirectSoundBuffer::AddRef() {
   return static_cast<ULONG>(InterlockedIncrement(&refCount_));
 }
 
+bool DxcaDirectSoundBuffer::tryAddRef() noexcept {
+  for (;;) {
+    const LONG cur = InterlockedCompareExchange(&refCount_, 0, 0);
+    if (cur <= 0) {
+      return false;
+    }
+    if (InterlockedCompareExchange(&refCount_, cur + 1, cur) == cur) {
+      return true;
+    }
+  }
+}
+
 ULONG WINAPI DxcaDirectSoundBuffer::Release() {
   const LONG next = InterlockedDecrement(&refCount_);
   if (next == 0) {
+    if (device_) {
+      device_->unregisterBuffer(this);
+    }
     delete this;
   }
   return static_cast<ULONG>(next);
@@ -3938,14 +3960,17 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     const uint8_t* ringData = winedxca_get_capture_ring_data();
     if (!hdr || !ringData || hdr->capacityBytes == 0u) return;
 
+    const uint32_t bpf = fmt_.Format.nBlockAlign;
+    if (bpf == 0u) return;
     const uint64_t w = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
     uint64_t r = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
     if (w <= r) return;
     if (w - r > hdr->capacityBytes) {
-      r = w - hdr->capacityBytes;
+      const uint64_t drop = (w - r) - hdr->capacityBytes;
+      const uint64_t alignedDrop = ((drop + bpf - 1u) / bpf) * bpf;
+      r = (r + alignedDrop <= w) ? (r + alignedDrop) : w;
     }
     const uint64_t avail = w - r;
-    const uint32_t bpf = fmt_.Format.nBlockAlign;
     const uint32_t toRead = static_cast<uint32_t>((avail / bpf) * bpf);
     if (toRead == 0u) return;
 

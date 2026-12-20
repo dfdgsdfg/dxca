@@ -17,8 +17,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <array>
 #include <cwchar>
 #include <map>
+#include <mutex>
 #include <new>
 #include <string>
 #include <utility>
@@ -29,10 +31,31 @@ namespace {
 using namespace dxca::sapi;
 
 constexpr uint32_t kSapiVoiceBase = DXCA_SAPI_VOICE_BASE;
+constexpr uint32_t kSapiVoiceCount = DXCA_SAPI_VOICE_COUNT;
 constexpr uint32_t kSapiBufferBase = DXCA_SAPI_BUFFER_BASE;
-constexpr uint32_t kSapiBufferCount = 32u;
-static_assert(kSapiBufferCount <= DXCA_SAPI_BUFFER_COUNT,
-              "SAPI buffer ring must fit within DXCA_SAPI_BUFFER_COUNT");
+constexpr uint32_t kSapiBuffersPerVoice = DXCA_SAPI_BUFFER_COUNT / DXCA_SAPI_VOICE_COUNT;
+static_assert(kSapiBuffersPerVoice >= 1u &&
+                  kSapiVoiceCount * kSapiBuffersPerVoice <= DXCA_SAPI_BUFFER_COUNT,
+              "SAPI per-voice buffer slices must fit within DXCA_SAPI_BUFFER_COUNT");
+
+struct SapiVoicePool {
+  std::mutex mu;
+  std::array<bool, kSapiVoiceCount> inUse{};
+};
+
+SapiVoicePool& globalSapiVoicePool() {
+  static SapiVoicePool pool;
+  return pool;
+}
+
+void releaseSapiVoiceSlot(uint32_t slotIdx, bool owned) noexcept {
+  if (!owned || slotIdx >= kSapiVoiceCount) {
+    return;
+  }
+  auto& pool = globalSapiVoicePool();
+  std::lock_guard<std::mutex> lock(pool.mu);
+  pool.inUse[slotIdx] = false;
+}
 
 // Exact CLSIDs from Windows / Wine SAPI 5.4 ABI.
 constexpr GUID kClsidSpVoice = {
@@ -1151,6 +1174,20 @@ class SpVoice final : public ISpVoiceCom {
   SpVoice() {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
+    {
+      auto& pool = globalSapiVoicePool();
+      std::lock_guard<std::mutex> lock(pool.mu);
+      for (uint32_t i = 0u; i < kSapiVoiceCount; ++i) {
+        if (!pool.inUse[i]) {
+          pool.inUse[i] = true;
+          voiceSlotIdx_ = i;
+          ownsVoiceSlot_ = true;
+          break;
+        }
+      }
+      voiceId_ = kSapiVoiceBase + voiceSlotIdx_;
+      bufferSliceBase_ = kSapiBufferBase + voiceSlotIdx_ * kSapiBuffersPerVoice;
+    }
     completeEvent_ = CreateEventW(nullptr, TRUE, TRUE, nullptr);
     notifyEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     workEvent_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -1166,22 +1203,26 @@ class SpVoice final : public ISpVoiceCom {
     EnterCriticalSection(&cs_);
     shutdown_ = true;
     queue_.purgeAll();
-    const bool hadSession = sessionOpen_;
     LeaveCriticalSection(&cs_);
 
     if (workEvent_) {
       SetEvent(workEvent_);
     }
     if (workerThread_) {
-      WaitForSingleObject(workerThread_, 3000u);
+      WaitForSingleObject(workerThread_, INFINITE);
       CloseHandle(workerThread_);
       workerThread_ = nullptr;
     }
 
     EnterCriticalSection(&cs_);
-    if (hadSession) {
+    if (sessionOpen_) {
       winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
       winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, voiceId_, nullptr, 0u, 1, nullptr);
+      const uint32_t usedBufs = std::min<uint32_t>(bufferCursor_, kSapiBuffersPerVoice);
+      for (uint32_t i = 0u; i < usedBufs; ++i) {
+        DxcaCmdBufferDeletePayload delBuf{bufferSliceBase_ + i, 0u};
+        winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &delBuf, sizeof(delBuf), 1, nullptr);
+      }
       winedxca_flush_sync();
       winedxca_session_close();
       sessionOpen_ = false;
@@ -1200,6 +1241,7 @@ class SpVoice final : public ISpVoiceCom {
     }
     LeaveCriticalSection(&cs_);
 
+    releaseSapiVoiceSlot(voiceSlotIdx_, ownsVoiceSlot_);
     if (completeEvent_) CloseHandle(completeEvent_);
     if (notifyEvent_) CloseHandle(notifyEvent_);
     if (workEvent_) CloseHandle(workEvent_);
@@ -1611,7 +1653,7 @@ class SpVoice final : public ISpVoiceCom {
   }
 
   uint32_t allocBufferIdLocked() {
-    const uint32_t id = kSapiBufferBase + (bufferCursor_ % kSapiBufferCount);
+    const uint32_t id = bufferSliceBase_ + (bufferCursor_ % kSapiBuffersPerVoice);
     ++bufferCursor_;
     return id;
   }
@@ -1832,7 +1874,10 @@ class SpVoice final : public ISpVoiceCom {
   IUnknown* outputToken_ = nullptr;
 
   bool sessionOpen_ = false;
+  uint32_t voiceSlotIdx_ = 0u;
+  bool ownsVoiceSlot_ = false;
   uint32_t voiceId_ = kSapiVoiceBase;
+  uint32_t bufferSliceBase_ = kSapiBufferBase;
   uint32_t bufferCursor_ = 0u;
   uint32_t pauseCount_ = 0u;
   bool shutdown_ = false;

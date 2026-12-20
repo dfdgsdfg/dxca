@@ -784,7 +784,10 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     if (!state) return E_OUTOFMEMORY;
 
     if (data.kind == SegmentKind::RiffWave && !data.wavePcmBytes.empty() && sessionOpen_) {
-      const uint32_t fmt = (data.waveChannels >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
+      uint32_t fmt = (data.waveChannels >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
+      if (data.waveBitsPerSample == 8u) {
+        fmt = (data.waveChannels >= 2u) ? DXCA_FMT_STEREO8 : DXCA_FMT_MONO8;
+      }
       const uint32_t vid = kDmusVoiceBase;
       const uint32_t bid = kDmusBufferBase;
       winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
@@ -853,6 +856,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     if (waveVoiceActive_) {
       winedxca_submit_packet(DXCA_CMD_VOICE_STOP, kDmusVoiceBase, nullptr, 0u, 1, nullptr);
       winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, kDmusVoiceBase, nullptr, 0u, 1, nullptr);
+      DxcaCmdBufferDeletePayload delBuf{kDmusBufferBase, 0u};
+      winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &delBuf, sizeof(delBuf), 1, nullptr);
       waveVoiceActive_ = false;
     }
     if (activeState_) {
@@ -881,12 +886,14 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
 
   HRESULT STDMETHODCALLTYPE MusicToReferenceTime(int32_t mtTime, int64_t* prtTime) override {
     if (!prtTime) return E_POINTER;
-    *prtTime = static_cast<int64_t>(musicTimeToMicros(mtTime, 120.0 * masterTempoScale_) * 10ull);
+    const float scale = masterTempoScale_.load(std::memory_order_acquire);
+    *prtTime = static_cast<int64_t>(musicTimeToMicros(mtTime, 120.0 * scale) * 10ull);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ReferenceToMusicTime(int64_t rtTime, int32_t* pmtTime) override {
     if (!pmtTime) return E_POINTER;
-    *pmtTime = static_cast<int32_t>(microsToMusicTime(rtTime / 10, 120.0 * masterTempoScale_));
+    const float scale = masterTempoScale_.load(std::memory_order_acquire);
+    *pmtTime = static_cast<int32_t>(microsToMusicTime(rtTime / 10, 120.0 * scale));
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetTime(int64_t* prtNow, int32_t* pmtNow) override {
@@ -904,7 +911,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     if (IsEqualGUID(rguidType, kGuidPerfMasterTempo) && pParam && dwSize == sizeof(float)) {
       float scale = 1.0f;
       std::memcpy(&scale, pParam, sizeof(scale));
-      masterTempoScale_ = std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f);
+      masterTempoScale_.store(std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f),
+                              std::memory_order_release);
     } else if (pParam && dwSize == sizeof(int32_t)) {
       int32_t mb = 0;
       std::memcpy(&mb, pParam, sizeof(mb));
@@ -915,13 +923,15 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     } else if (pParam && dwSize == sizeof(float)) {
       float scale = 1.0f;
       std::memcpy(&scale, pParam, sizeof(scale));
-      masterTempoScale_ = std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f);
+      masterTempoScale_.store(std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f),
+                              std::memory_order_release);
     }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID rguidType, void* pParam, DWORD dwSize) override {
     if (IsEqualGUID(rguidType, kGuidPerfMasterTempo) && pParam && dwSize == sizeof(float)) {
-      std::memcpy(pParam, &masterTempoScale_, sizeof(float));
+      const float scale = masterTempoScale_.load(std::memory_order_acquire);
+      std::memcpy(pParam, &scale, sizeof(float));
     } else if (IsEqualGUID(rguidType, kGuidPerfMasterVolume) && pParam &&
                dwSize == sizeof(int32_t)) {
       std::memcpy(pParam, &masterVolMb_, sizeof(int32_t));
@@ -1065,7 +1075,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     }
     LeaveCriticalSection(&cs_);
     if (th) {
-      WaitForSingleObject(th, 2000u);
+      WaitForSingleObject(th, INFINITE);
       CloseHandle(th);
     }
   }
@@ -1075,19 +1085,23 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     DmusTimelinePlayer player;
     player.load(&activeSegData_, activeSegData_.repeats);
 
-    LARGE_INTEGER freq{}, start{};
+    LARGE_INTEGER freq{}, prev{};
     QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&start);
+    QueryPerformanceCounter(&prev);
+    double accumUs = 0.0;
 
     while (!stopSeq_.load(std::memory_order_acquire) && !player.isFinished()) {
       LARGE_INTEGER now{};
       QueryPerformanceCounter(&now);
-      const uint64_t elapsedUs =
-          (freq.QuadPart > 0)
-              ? static_cast<uint64_t>(((now.QuadPart - start.QuadPart) * 1000000.0 *
-                                       static_cast<double>(masterTempoScale_)) /
-                                      static_cast<double>(freq.QuadPart))
-              : 0ull;
+      if (freq.QuadPart > 0 && now.QuadPart > prev.QuadPart) {
+        const double deltaWallUs =
+            (static_cast<double>(now.QuadPart - prev.QuadPart) * 1000000.0) /
+            static_cast<double>(freq.QuadPart);
+        const float scale = masterTempoScale_.load(std::memory_order_acquire);
+        accumUs += deltaWallUs * static_cast<double>(scale);
+      }
+      prev = now;
+      const uint64_t elapsedUs = static_cast<uint64_t>(accumUs);
       player.advanceTo(elapsedUs, [](const DmusMidiEvent& ev) {
         if (!ev.sysEx.empty()) {
           (void)winedxca_midi_command(DXCA_MIDI_ACT_SYSEX, 0u, ev.sysEx.data(),
@@ -1115,7 +1129,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   bool waveVoiceActive_ = false;
   int32_t masterVolMb_ = 0;
   float masterVolLinear_ = 1.0f;
-  float masterTempoScale_ = 1.0f;
+  std::atomic<float> masterTempoScale_{1.0f};
   DxcaAudioPath* defaultPath_ = nullptr;
   DxcaSegmentState* activeState_ = nullptr;
   DmusSegmentData activeSegData_{};

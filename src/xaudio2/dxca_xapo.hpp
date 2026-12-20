@@ -102,11 +102,11 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
            kind_ == Kind::FxEcho || kind_ == Kind::FxMasteringLimiter;
   }
   DxcaXAudio2FxReverbParams reverbParams() const {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     return reverbParams_;
   }
   FxEffectEfxMapping fxToEfxMapping() const {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     switch (kind_) {
       case Kind::FxReverb:
         return fxReverbSimpleToEfx(fxReverbParams_);
@@ -121,7 +121,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     }
   }
   void setOwnerEngine(DxcaXapoHost* host, uint32_t busId) {
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     ownerHost_ = host;
     ownerBusId_ = busId;
   }
@@ -234,7 +234,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
         peak = std::max(peak, v);
         sumSq += static_cast<double>(v) * static_cast<double>(v);
       }
-      std::lock_guard<std::mutex> lock(mu_);
+      std::lock_guard<std::recursive_mutex> lock(mu_);
       lastPeak_ = peak;
       lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(count)));
     } else if (inParams && outParams && inParams->pBuffer && outParams->pBuffer &&
@@ -252,30 +252,30 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     if (!params || paramsLen == 0u) {
       return;
     }
+    // Hold recursive mu_ across onXapoParametersChanged so setOwnerEngine(nullptr) in
+    // VoiceCore teardown cannot free ownerHost_ while the notification is in flight.
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     DxcaXapoHost* host = nullptr;
-    {
-      std::lock_guard<std::mutex> lock(mu_);
-      if (kind_ == Kind::Reverb) {
-        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
-        std::memcpy(&reverbParams_, params, copyBytes);
-        host = ownerHost_;
-      } else if (kind_ == Kind::FxReverb) {
-        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxReverbSimpleParams));
-        std::memcpy(&fxReverbParams_, params, copyBytes);
-        host = ownerHost_;
-      } else if (kind_ == Kind::FxEq) {
-        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEqParams));
-        std::memcpy(&fxEqParams_, params, copyBytes);
-        host = ownerHost_;
-      } else if (kind_ == Kind::FxEcho) {
-        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEchoParams));
-        std::memcpy(&fxEchoParams_, params, copyBytes);
-        host = ownerHost_;
-      } else if (kind_ == Kind::FxMasteringLimiter) {
-        const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxLimiterParams));
-        std::memcpy(&fxLimiterParams_, params, copyBytes);
-        host = ownerHost_;
-      }
+    if (kind_ == Kind::Reverb) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
+      std::memcpy(&reverbParams_, params, copyBytes);
+      host = ownerHost_;
+    } else if (kind_ == Kind::FxReverb) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxReverbSimpleParams));
+      std::memcpy(&fxReverbParams_, params, copyBytes);
+      host = ownerHost_;
+    } else if (kind_ == Kind::FxEq) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEqParams));
+      std::memcpy(&fxEqParams_, params, copyBytes);
+      host = ownerHost_;
+    } else if (kind_ == Kind::FxEcho) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxEchoParams));
+      std::memcpy(&fxEchoParams_, params, copyBytes);
+      host = ownerHost_;
+    } else if (kind_ == Kind::FxMasteringLimiter) {
+      const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaFxLimiterParams));
+      std::memcpy(&fxLimiterParams_, params, copyBytes);
+      host = ownerHost_;
     }
     if (host) {
       host->onXapoParametersChanged();
@@ -286,7 +286,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     if (!params || paramsLen == 0u) {
       return;
     }
-    std::lock_guard<std::mutex> lock(mu_);
+    std::lock_guard<std::recursive_mutex> lock(mu_);
     if (kind_ == Kind::Reverb) {
       const size_t copyBytes = std::min<size_t>(paramsLen, sizeof(DxcaXAudio2FxReverbParams));
       std::memcpy(params, &reverbParams_, copyBytes);
@@ -318,7 +318,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   Kind kind_;
   GUID clsid_;
   std::atomic<LONG> refCount_{1};
-  mutable std::mutex mu_;
+  mutable std::recursive_mutex mu_;
   DxcaXAudio2FxReverbParams reverbParams_{};
   DxcaFxReverbSimpleParams fxReverbParams_{};
   DxcaFxEqParams fxEqParams_{};

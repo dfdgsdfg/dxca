@@ -1383,19 +1383,34 @@ class DxcaAudioClient final : public IAudioClient3 {
 
     if (numFramesWritten > 0u) {
       const uint32_t blockAlign = fmt_.Format.nBlockAlign;
-      const uint32_t startFrame = renderLockStartFrame_;
-      const uint32_t tailFrames = std::min<uint32_t>(numFramesWritten, bufferFrames_ - startFrame);
+      const uint8_t silenceByte = (fmt_.Format.wBitsPerSample == 8u) ? 0x80u : 0x00u;
+      // If a lock-time underrun advanced the playhead past writtenFramesTotal,
+      // re-anchor the committed write to tracker_.lastPlayFrame to preserve ring phase.
+      const bool underranDuringLock = (tracker_.playedFramesTotal > tracker_.writtenFramesTotal);
+      const uint32_t dstStartFrame = underranDuringLock ? tracker_.lastPlayFrame : renderLockStartFrame_;
+      const uint32_t tailFrames = std::min<uint32_t>(numFramesWritten, bufferFrames_ - dstStartFrame);
       const uint32_t headFrames = numFramesWritten - tailFrames;
-      const uint32_t off1 = startFrame * blockAlign;
+      const uint32_t off1 = dstStartFrame * blockAlign;
       const uint32_t len1 = tailFrames * blockAlign;
       const uint32_t len2 = headFrames * blockAlign;
 
       if ((dwFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0u) {
-        std::memset(renderRing_.data() + off1, 0, len1);
+        std::memset(renderRing_.data() + off1, silenceByte, len1);
         if (len2 > 0u) {
-          std::memset(renderRing_.data(), 0, len2);
+          std::memset(renderRing_.data(), silenceByte, len2);
         }
       } else if (!renderDirectRing_) {
+        std::memcpy(renderRing_.data() + off1, renderStaging_.data(), len1);
+        if (len2 > 0u) {
+          std::memcpy(renderRing_.data(), renderStaging_.data() + len1, len2);
+        }
+      } else if (underranDuringLock && dstStartFrame != renderLockStartFrame_) {
+        const uint32_t srcOff = renderLockStartFrame_ * blockAlign;
+        const uint32_t totalBytes = numFramesWritten * blockAlign;
+        if (renderStaging_.size() < totalBytes) {
+          renderStaging_.resize(totalBytes);
+        }
+        std::memcpy(renderStaging_.data(), renderRing_.data() + srcOff, totalBytes);
         std::memcpy(renderRing_.data() + off1, renderStaging_.data(), len1);
         if (len2 > 0u) {
           std::memcpy(renderRing_.data(), renderStaging_.data() + len1, len2);
@@ -1432,6 +1447,8 @@ class DxcaAudioClient final : public IAudioClient3 {
         gState.peakMeter[(flow_ == eCapture) ? 1u : 0u].store(0.0f, std::memory_order_relaxed);
       }
       tracker_.onReleaseWrite(numFramesWritten);
+    } else if (tracker_.playedFramesTotal > tracker_.writtenFramesTotal) {
+      tracker_.onReleaseWrite(0u);
     }
 
     renderLocked_ = false;
@@ -1499,11 +1516,18 @@ class DxcaAudioClient final : public IAudioClient3 {
       LeaveCriticalSection(&cs_);
       return AUDCLNT_S_BUFFER_EMPTY;
     }
+    bool discontinuity = false;
     if (w - r > hdr->capacityBytes) {
-      r = w - hdr->capacityBytes;
+      const uint64_t drop = (w - r) - hdr->capacityBytes;
+      const uint64_t alignedDrop = ((drop + blockAlign - 1u) / blockAlign) * blockAlign;
+      r = (r + alignedDrop <= w) ? (r + alignedDrop) : w;
+      discontinuity = true;
     }
     uint32_t availFrames = static_cast<uint32_t>((w - r) / blockAlign);
     if (availFrames == 0u) {
+      if (discontinuity) {
+        __atomic_store_n(&hdr->readByteOffset, r, __ATOMIC_RELEASE);
+      }
       LeaveCriticalSection(&cs_);
       return AUDCLNT_S_BUFFER_EMPTY;
     }
@@ -1538,7 +1562,11 @@ class DxcaAudioClient final : public IAudioClient3 {
     captureLockedFrames_ = availFrames;
     *ppData = captureStaging_.data();
     *pNumFramesToRead = availFrames;
-    *pdwFlags = allZero ? AUDCLNT_BUFFERFLAGS_SILENT : 0u;
+    DWORD flags = allZero ? AUDCLNT_BUFFERFLAGS_SILENT : 0u;
+    if (discontinuity) {
+      flags |= AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY;
+    }
+    *pdwFlags = flags;
     if (pu64DevicePosition) {
       *pu64DevicePosition = captureDeviceFrames_;
     }
@@ -1774,11 +1802,9 @@ class DxcaAudioClient final : public IAudioClient3 {
         Sleep(4u);
       }
 
-      HANDLE ev = nullptr;
-      bool shouldSignal = false;
       EnterCriticalSection(&cs_);
-      ev = eventHandle_;
-      if (started_ && eventCallback_ && ev) {
+      if (started_ && eventCallback_ && eventHandle_) {
+        bool shouldSignal = false;
         if (!isCapturePathLocked()) {
           refreshCursorLocked();
           const uint32_t avail = tracker_.availableWriteFrames();
@@ -1793,12 +1819,12 @@ class DxcaAudioClient final : public IAudioClient3 {
             shouldSignal = true;
           }
         }
+        if (shouldSignal) {
+          // Signal while holding cs_ so SetEventHandle() cannot CloseHandle(eventHandle_) concurrently.
+          SetEvent(eventHandle_);
+        }
       }
       LeaveCriticalSection(&cs_);
-
-      if (shouldSignal && ev) {
-        SetEvent(ev);
-      }
     }
     return 0u;
   }
@@ -1827,7 +1853,7 @@ class DxcaAudioClient final : public IAudioClient3 {
     pumpThread_ = nullptr;
     LeaveCriticalSection(&cs_);
     if (t) {
-      WaitForSingleObject(t, 2000u);
+      WaitForSingleObject(t, INFINITE);
       CloseHandle(t);
     }
   }
@@ -1836,7 +1862,8 @@ class DxcaAudioClient final : public IAudioClient3 {
     if (bufferBytes_ == 0u || bufferId_ == 0u) {
       return false;
     }
-    std::vector<uint8_t> zeros(std::min<uint32_t>(bufferBytes_, 512u * 1024u), 0u);
+    const uint8_t silenceByte = (fmt_.Format.wBitsPerSample == 8u) ? 0x80u : 0x00u;
+    std::vector<uint8_t> zeros(std::min<uint32_t>(bufferBytes_, 512u * 1024u), silenceByte);
     if (bufferBytes_ <= zeros.size()) {
       uint32_t poolOff = 0u;
       if (!stagePoolSlice(zeros.data(), bufferBytes_, &poolOff)) {
@@ -4416,7 +4443,7 @@ DWORD WINAPI midMessage(UINT uDeviceID,
         state->started.store(false, std::memory_order_release);
         state->stopThread.store(true, std::memory_order_release);
         if (state->pollThread) {
-          WaitForSingleObject(state->pollThread, 2000u);
+          WaitForSingleObject(state->pollThread, INFINITE);
           CloseHandle(state->pollThread);
           state->pollThread = nullptr;
         }

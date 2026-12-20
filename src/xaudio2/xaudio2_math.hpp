@@ -90,12 +90,21 @@ inline bool decodeMsAdpcmToS16(
     return true;
   }
 
+  constexpr size_t kMaxAdpcmDecodedSamples = 32u * 1024u * 1024u;
   const size_t headerBytes = static_cast<size_t>(cfg.channels) * 7u;
   const size_t totalBlocks = (src.size() + cfg.blockAlign - 1u) / cfg.blockAlign;
+  const uint32_t physicalMaxSpb =
+      dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign);
   const uint32_t maxSamplesPerBlock =
-      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock
-                              : dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign);
-  outSamples.reserve(totalBlocks * maxSamplesPerBlock * cfg.channels);
+      (cfg.samplesPerBlock > 0u) ? std::min<uint32_t>(cfg.samplesPerBlock, physicalMaxSpb)
+                                 : physicalMaxSpb;
+  const uint64_t estimatedSamples = static_cast<uint64_t>(totalBlocks) *
+                                    static_cast<uint64_t>(maxSamplesPerBlock) *
+                                    static_cast<uint64_t>(cfg.channels);
+  if (maxSamplesPerBlock == 0u || estimatedSamples > kMaxAdpcmDecodedSamples) {
+    return false;
+  }
+  outSamples.reserve(static_cast<size_t>(estimatedSamples));
 
   size_t offset = 0;
   while (offset < src.size()) {
@@ -197,12 +206,21 @@ inline bool decodeImaAdpcmToS16(
     return true;
   }
 
+  constexpr size_t kMaxAdpcmDecodedSamples = 32u * 1024u * 1024u;
   const size_t headerBytes = static_cast<size_t>(cfg.channels) * 4u;
   const size_t totalBlocks = (src.size() + cfg.blockAlign - 1u) / cfg.blockAlign;
+  const uint32_t physicalMaxSpb =
+      dxca::protocol::imaAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign);
   const uint32_t maxSamplesPerBlock =
-      cfg.samplesPerBlock > 0 ? cfg.samplesPerBlock
-                              : dxca::protocol::imaAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign);
-  outSamples.reserve(totalBlocks * maxSamplesPerBlock * cfg.channels);
+      (cfg.samplesPerBlock > 0u) ? std::min<uint32_t>(cfg.samplesPerBlock, physicalMaxSpb)
+                                 : physicalMaxSpb;
+  const uint64_t estimatedSamples = static_cast<uint64_t>(totalBlocks) *
+                                    static_cast<uint64_t>(maxSamplesPerBlock) *
+                                    static_cast<uint64_t>(cfg.channels);
+  if (maxSamplesPerBlock == 0u || estimatedSamples > kMaxAdpcmDecodedSamples) {
+    return false;
+  }
+  outSamples.reserve(static_cast<size_t>(estimatedSamples));
 
   size_t offset = 0;
   while (offset < src.size()) {

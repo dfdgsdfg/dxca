@@ -10,6 +10,7 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <vector>
@@ -31,10 +32,17 @@ struct AvrtRegistration {
 };
 
 struct AvrtOrderGroup {
-  uint32_t handleTag = 0u;
+  uint64_t handleId = 0u;
   GUID groupGuid{};
   uint32_t memberCount = 1u;
   HANDLE wakeEvent = nullptr;
+
+  ~AvrtOrderGroup() {
+    if (wakeEvent) {
+      CloseHandle(wakeEvent);
+      wakeEvent = nullptr;
+    }
+  }
 };
 
 std::mutex& avrtMutex() {
@@ -47,10 +55,12 @@ std::vector<AvrtRegistration*>& avrtRegs() {
   return regs;
 }
 
-std::vector<AvrtOrderGroup*>& avrtGroups() {
-  static std::vector<AvrtOrderGroup*> groups;
+std::vector<std::shared_ptr<AvrtOrderGroup>>& avrtGroups() {
+  static std::vector<std::shared_ptr<AvrtOrderGroup>> groups;
   return groups;
 }
+
+std::atomic<uint64_t> gNextGroupHandleId{0x1000u};
 
 std::atomic<uint32_t> gNextTaskIndex{1u};
 
@@ -101,17 +111,17 @@ AvrtRegistration* findRegistrationLocked(HANDLE h) {
   return nullptr;
 }
 
-AvrtOrderGroup* findGroupLocked(HANDLE h) {
+std::shared_ptr<AvrtOrderGroup> findGroupLocked(HANDLE h) {
   if (!h) {
-    return nullptr;
+    return {};
   }
-  auto* target = reinterpret_cast<AvrtOrderGroup*>(h);
-  for (AvrtOrderGroup* g : avrtGroups()) {
-    if (g == target && g->handleTag == 0x4F524452u) {
+  const uint64_t targetId = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(h));
+  for (const auto& g : avrtGroups()) {
+    if (g && g->handleId == targetId) {
       return g;
     }
   }
-  return nullptr;
+  return {};
 }
 
 }  // namespace
@@ -265,12 +275,8 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(
     SetLastError(ERROR_INVALID_PARAMETER);
     return FALSE;
   }
-  auto* g = new (std::nothrow) AvrtOrderGroup{};
-  if (!g) {
-    SetLastError(ERROR_OUTOFMEMORY);
-    return FALSE;
-  }
-  g->handleTag = 0x4F524452u;
+  auto g = std::make_shared<AvrtOrderGroup>();
+  g->handleId = gNextGroupHandleId.fetch_add(1u, std::memory_order_relaxed);
   g->wakeEvent = CreateEventW(nullptr, FALSE, TRUE, nullptr);
   if (ThreadOrderingGuid) {
     static std::atomic<uint32_t> gSeq{1u};
@@ -282,23 +288,24 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(
     }
     g->groupGuid = *ThreadOrderingGuid;
   }
+  const HANDLE opaque = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(g->handleId));
   {
     std::lock_guard<std::mutex> lock(avrtMutex());
-    avrtGroups().push_back(g);
+    avrtGroups().push_back(std::move(g));
   }
-  *Context = reinterpret_cast<HANDLE>(g);
+  *Context = opaque;
   return TRUE;
 }
 
 WINBOOL WINAPI AvRtDeleteThreadOrderingGroup(HANDLE Context) {
-  AvrtOrderGroup* removed = nullptr;
+  std::shared_ptr<AvrtOrderGroup> removed;
   {
     std::lock_guard<std::mutex> lock(avrtMutex());
+    const uint64_t targetId = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(Context));
     auto& groups = avrtGroups();
     for (auto it = groups.begin(); it != groups.end(); ++it) {
-      if (*it == reinterpret_cast<AvrtOrderGroup*>(Context) &&
-          (*it)->handleTag == 0x4F524452u) {
-        removed = *it;
+      if (*it && (*it)->handleId == targetId) {
+        removed = std::move(*it);
         groups.erase(it);
         break;
       }
@@ -308,11 +315,8 @@ WINBOOL WINAPI AvRtDeleteThreadOrderingGroup(HANDLE Context) {
     SetLastError(ERROR_INVALID_HANDLE);
     return FALSE;
   }
-  if (removed->wakeEvent) {
-    CloseHandle(removed->wakeEvent);
-  }
-  removed->handleTag = 0u;
-  delete removed;
+  // `removed` drops outside the lock; wakeEvent is closed when the last in-flight
+  // AvRtWaitOnThreadOrderingGroup reference releases.
   return TRUE;
 }
 
@@ -322,11 +326,10 @@ WINBOOL WINAPI AvRtJoinThreadOrderingGroup(PHANDLE Context, GUID* ThreadOrdering
     return FALSE;
   }
   std::lock_guard<std::mutex> lock(avrtMutex());
-  for (AvrtOrderGroup* g : avrtGroups()) {
-    if (g->handleTag == 0x4F524452u &&
-        std::memcmp(&g->groupGuid, ThreadOrderingGuid, sizeof(GUID)) == 0) {
+  for (const auto& g : avrtGroups()) {
+    if (g && std::memcmp(&g->groupGuid, ThreadOrderingGuid, sizeof(GUID)) == 0) {
       ++g->memberCount;
-      *Context = reinterpret_cast<HANDLE>(g);
+      *Context = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(g->handleId));
       return TRUE;
     }
   }
@@ -336,7 +339,7 @@ WINBOOL WINAPI AvRtJoinThreadOrderingGroup(PHANDLE Context, GUID* ThreadOrdering
 
 WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
   std::lock_guard<std::mutex> lock(avrtMutex());
-  AvrtOrderGroup* g = findGroupLocked(Context);
+  auto g = findGroupLocked(Context);
   if (!g) {
     SetLastError(ERROR_INVALID_HANDLE);
     return FALSE;
@@ -348,19 +351,18 @@ WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
 }
 
 WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
-  HANDLE ev = nullptr;
+  std::shared_ptr<AvrtOrderGroup> g;
   {
     std::lock_guard<std::mutex> lock(avrtMutex());
-    AvrtOrderGroup* g = findGroupLocked(Context);
-    if (!g) {
-      SetLastError(ERROR_INVALID_HANDLE);
-      return FALSE;
-    }
-    ev = g->wakeEvent;
+    g = findGroupLocked(Context);
   }
-  if (ev) {
-    SetEvent(ev);
-    WaitForSingleObject(ev, 0u);
+  if (!g) {
+    SetLastError(ERROR_INVALID_HANDLE);
+    return FALSE;
+  }
+  if (g->wakeEvent) {
+    SetEvent(g->wakeEvent);
+    WaitForSingleObject(g->wakeEvent, 0u);
   }
   return TRUE;
 }

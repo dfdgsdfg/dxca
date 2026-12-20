@@ -110,7 +110,8 @@ int main() {
       return 1;
     }
     tr.onReleaseWrite(128u);
-    if (!check(tr.writeFramePos == 128u && tr.currentPaddingFrames() == 128u,
+    if (!check(tr.writeFramePos == 384u && tr.writeFramePos == (tr.writtenFramesTotal % 1024u) &&
+                   tr.currentPaddingFrames() == 128u,
                "write-locked release after underrun desynced ring")) {
       return 1;
     }

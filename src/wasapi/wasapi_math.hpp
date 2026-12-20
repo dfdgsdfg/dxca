@@ -144,13 +144,18 @@ struct WasapiRingTracker {
   }
 
   void onReleaseWrite(uint32_t framesWritten) noexcept {
-    if (bufferFrames == 0u || framesWritten == 0u) {
+    if (bufferFrames == 0u) {
       return;
     }
     if (playedFramesTotal > writtenFramesTotal) {
+      // Re-anchor writeFramePos to lastPlayFrame so writeFramePos == writtenFramesTotal % bufferFrames
+      // is preserved after a lock-time underrun.
       const uint32_t eff = std::min<uint32_t>(framesWritten, bufferFrames);
       writtenFramesTotal = playedFramesTotal + eff;
-      writeFramePos = (writeFramePos + eff) % bufferFrames;
+      writeFramePos = (lastPlayFrame + eff) % bufferFrames;
+      return;
+    }
+    if (framesWritten == 0u) {
       return;
     }
     const uint32_t eff = std::min<uint32_t>(framesWritten, availableWriteFrames());

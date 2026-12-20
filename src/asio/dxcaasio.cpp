@@ -282,6 +282,19 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   }
   ~DxcaAsioDriver() {
     stop();
+    HANDLE strayThread = nullptr;
+    EnterCriticalSection(&cs_);
+    strayThread = pumpThread_;
+    pumpThread_ = nullptr;
+    LeaveCriticalSection(&cs_);
+    if (strayThread) {
+      stopReq_.store(true, std::memory_order_release);
+      WaitForSingleObject(strayThread, INFINITE);
+      CloseHandle(strayThread);
+      EnterCriticalSection(&cs_);
+      teardownSessionLocked();
+      LeaveCriticalSection(&cs_);
+    }
     disposeBuffers();
     DeleteCriticalSection(&cs_);
     gActiveObjects.fetch_sub(1, std::memory_order_relaxed);
@@ -346,6 +359,11 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       LeaveCriticalSection(&cs_);
       return kAsioOk;
     }
+    if (pumpThread_ != nullptr) {
+      copyAsciiTrunc(lastErr_, sizeof(lastErr_), "previous ASIO pump thread still stopping");
+      LeaveCriticalSection(&cs_);
+      return kAsioHwm;
+    }
 
     if (!winedxca_session_open()) {
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "winedxca_session_open failed");
@@ -368,10 +386,12 @@ class DxcaAsioDriver final : public IAsioDriverCom {
 
     if (activeInputCount_ > 0u) {
       DxcaCmdCaptureControlPayload cap{};
-      cap.action = DXCA_CAPTURE_ACT_START;
+      cap.action = DXCA_CAPTURE_ACT_CONFIGURE;
       cap.sampleRate = static_cast<uint32_t>(std::lround(sampleRate_));
       cap.channels = 2u;
       cap.sampleFormat = DXCA_FMT_STEREO16;
+      winedxca_submit_packet(DXCA_CMD_CAPTURE_CONTROL, 0u, &cap, sizeof(cap), 1, nullptr);
+      cap.action = DXCA_CAPTURE_ACT_START;
       winedxca_submit_packet(DXCA_CMD_CAPTURE_CONTROL, 0u, &cap, sizeof(cap), 1, nullptr);
       captureStarted_ = true;
     }
@@ -533,22 +553,28 @@ class DxcaAsioDriver final : public IAsioDriverCom {
         (!callbacks->bufferSwitch && !callbacks->bufferSwitchTimeInfo)) {
       return kAsioInvalidParameter;
     }
+    if (bufferSize < kMinBufferFrames || bufferSize > kMaxBufferFrames ||
+        (bufferSize % kBufferGranularity) != 0) {
+      copyAsciiTrunc(lastErr_, sizeof(lastErr_), "unsupported ASIO bufferSize");
+      return kAsioInvalidParameter;
+    }
 
     EnterCriticalSection(&cs_);
-    if (running_.load(std::memory_order_acquire)) {
+    if (running_.load(std::memory_order_acquire) || pumpThread_ != nullptr) {
       LeaveCriticalSection(&cs_);
       return kAsioInvalidMode;
     }
     freeBuffersLocked();
 
-    const long effFrames = clampBufferFrames(bufferSize);
+    const long effFrames = bufferSize;
     bufferSize_ = effFrames;
     callbacks_ = *callbacks;
 
     for (long i = 0; i < numChannels; ++i) {
       AsioBufferInfo& bi = bufferInfos[i];
       if (bi.isInput) {
-        if (bi.channelNum < 0 || bi.channelNum >= static_cast<long>(kMaxInputChannels)) {
+        if (bi.channelNum < 0 || bi.channelNum >= static_cast<long>(kMaxInputChannels) ||
+            inActive_[static_cast<size_t>(bi.channelNum)]) {
           freeBuffersLocked();
           LeaveCriticalSection(&cs_);
           return kAsioInvalidParameter;
@@ -561,7 +587,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
         inActive_[ch] = true;
         ++activeInputCount_;
       } else {
-        if (bi.channelNum < 0 || bi.channelNum >= static_cast<long>(kMaxOutputChannels)) {
+        if (bi.channelNum < 0 || bi.channelNum >= static_cast<long>(kMaxOutputChannels) ||
+            outActive_[static_cast<size_t>(bi.channelNum)]) {
           freeBuffersLocked();
           LeaveCriticalSection(&cs_);
           return kAsioInvalidParameter;
@@ -742,28 +769,37 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     if (!hdr || !data || hdr->capacityBytes == 0u) {
       return;
     }
+    const uint32_t cap = hdr->capacityBytes;
+    const uint32_t srcBpf = std::max<uint32_t>(4u, hdr->channels * 2u);
     const uint64_t writeOff = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
     uint64_t readOff = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
-    if (writeOff > readOff && (writeOff - readOff) > hdr->capacityBytes) {
-      readOff = writeOff - hdr->capacityBytes;
+    if (writeOff > readOff && (writeOff - readOff) > cap) {
+      const uint64_t drop = (writeOff - readOff) - cap;
+      const uint64_t alignedDrop = ((drop + srcBpf - 1u) / srcBpf) * srcBpf;
+      readOff = (readOff + alignedDrop <= writeOff) ? (readOff + alignedDrop) : writeOff;
     }
-    const uint32_t srcBpf = std::max<uint32_t>(4u, hdr->channels * 2u);
     const uint64_t availBytes = (writeOff > readOff) ? (writeOff - readOff) : 0ull;
     const uint32_t wantBytes = frames * srcBpf;
     const uint32_t takeBytes = static_cast<uint32_t>(std::min<uint64_t>(availBytes, wantBytes));
     const uint32_t gotFrames = takeBytes / srcBpf;
+    const uint32_t consumedBytes = gotFrames * srcBpf;
+    auto readRingI16 = [data, cap](uint64_t off) noexcept -> int16_t {
+      const uint32_t p0 = static_cast<uint32_t>(off % cap);
+      const uint32_t p1 = static_cast<uint32_t>((off + 1u) % cap);
+      const uint16_t u =
+          static_cast<uint16_t>(data[p0]) | (static_cast<uint16_t>(data[p1]) << 8u);
+      return static_cast<int16_t>(u);
+    };
     if (gotFrames > 0u) {
       std::vector<float> f32(static_cast<size_t>(frames) * 2u, 0.0f);
       for (uint32_t f = 0u; f < gotFrames; ++f) {
-        const uint64_t byteOff = (readOff + static_cast<uint64_t>(f) * srcBpf) % hdr->capacityBytes;
-        int16_t sL = 0;
-        int16_t sR = 0;
-        std::memcpy(&sL, data + byteOff, sizeof(int16_t));
-        std::memcpy(&sR, data + ((byteOff + 2u) % hdr->capacityBytes), sizeof(int16_t));
+        const uint64_t baseOff = readOff + static_cast<uint64_t>(f) * srcBpf;
+        const int16_t sL = readRingI16(baseOff);
+        const int16_t sR = readRingI16(baseOff + 2u);
         f32[f * 2u] = static_cast<float>(sL) / 32768.0f;
         f32[f * 2u + 1u] = static_cast<float>(sR) / 32768.0f;
       }
-      __atomic_store_n(&hdr->readByteOffset, readOff + takeBytes, __ATOMIC_RELEASE);
+      __atomic_store_n(&hdr->readByteOffset, readOff + consumedBytes, __ATOMIC_RELEASE);
       deinterleaveFloat32ToPlanarInt32(f32.data(),
                                        inActive_[0] ? inBufs_[0][halfIdx].data() : nullptr,
                                        inActive_[1] ? inBufs_[1][halfIdx].data() : nullptr, frames);

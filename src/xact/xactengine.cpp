@@ -402,6 +402,9 @@ class DxcaXactWave final : public IXact3WaveCom {
   HRESULT STDMETHODCALLTYPE GetProperties(void*) override { return S_OK; }
 
   void pollState();
+  void setAutoReclaim(bool v) noexcept { autoReclaim_ = v; }
+  bool isAutoReclaim() const noexcept { return autoReclaim_; }
+  bool isStopped() const noexcept { return state_ == kXactStateStopped; }
 
  private:
   DxcaXactEngine* engine_ = nullptr;
@@ -413,6 +416,7 @@ class DxcaXactWave final : public IXact3WaveCom {
   float volume_ = 1.0f;
   float pitchCents_ = 0.0f;
   DWORD state_ = kXactStatePrepared;
+  bool autoReclaim_ = false;
 };
 
 class DxcaXactWaveBank final : public IXact3WaveBankCom {
@@ -522,6 +526,10 @@ class DxcaXactCue final : public IXact3CueCom {
 #endif
 
   void pollState();
+  void setAutoReclaim(bool v) noexcept { autoReclaim_ = v; }
+  bool isAutoReclaim() const noexcept { return autoReclaim_; }
+  bool isStopped() const noexcept { return state_ == kXactStateStopped; }
+  void detachSoundBank() noexcept { soundBank_ = nullptr; }
 
  private:
   DxcaXactEngine* engine_ = nullptr;
@@ -531,6 +539,7 @@ class DxcaXactCue final : public IXact3CueCom {
   uint32_t voiceId_ = 0u;
   float localVars_[8]{};
   DWORD state_ = kXactStatePrepared;
+  bool autoReclaim_ = false;
 };
 
 class DxcaXactSoundBank final : public IXact3SoundBankCom {
@@ -706,14 +715,65 @@ class DxcaXactEngine final : public IXact3EngineCom {
   }
 
   HRESULT STDMETHODCALLTYPE DoWork() override {
+    std::vector<DxcaXactCue*> cueSnap;
+    std::vector<DxcaXactWave*> waveSnap;
+    EnterCriticalSection(&cs_);
+    cueSnap = cues_;
+    waveSnap = waves_;
+    LeaveCriticalSection(&cs_);
+
+    for (auto* c : cueSnap) {
+      bool alive = false;
+      EnterCriticalSection(&cs_);
+      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
+      LeaveCriticalSection(&cs_);
+      if (alive) {
+        c->pollState();
+      }
+    }
+    for (auto* w : waveSnap) {
+      bool alive = false;
+      EnterCriticalSection(&cs_);
+      alive = (std::find(waves_.begin(), waves_.end(), w) != waves_.end());
+      LeaveCriticalSection(&cs_);
+      if (alive) {
+        w->pollState();
+      }
+    }
+
+    // Reclaim fire-and-forget cues/waves (Play(..., nullptr)) once stopped.
+    std::vector<DxcaXactCue*> reclaimCues;
+    std::vector<DxcaXactWave*> reclaimWaves;
     EnterCriticalSection(&cs_);
     for (auto* c : cues_) {
-      c->pollState();
+      if (c && c->isAutoReclaim() && c->isStopped()) {
+        reclaimCues.push_back(c);
+      }
     }
     for (auto* w : waves_) {
-      w->pollState();
+      if (w && w->isAutoReclaim() && w->isStopped()) {
+        reclaimWaves.push_back(w);
+      }
     }
     LeaveCriticalSection(&cs_);
+    for (auto* c : reclaimCues) {
+      bool alive = false;
+      EnterCriticalSection(&cs_);
+      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
+      LeaveCriticalSection(&cs_);
+      if (alive) {
+        c->Destroy();
+      }
+    }
+    for (auto* w : reclaimWaves) {
+      bool alive = false;
+      EnterCriticalSection(&cs_);
+      alive = (std::find(waves_.begin(), waves_.end(), w) != waves_.end());
+      LeaveCriticalSection(&cs_);
+      if (alive) {
+        w->Destroy();
+      }
+    }
     return S_OK;
   }
 
@@ -1018,20 +1078,36 @@ class DxcaXactEngine final : public IXact3EngineCom {
     delete c;
   }
   void untrackAndDeleteSoundBank(DxcaXactSoundBank* sb) {
+    stopCuesForSoundBank(sb, 0xFFFFu, 0u);
     EnterCriticalSection(&cs_);
+    for (auto* c : cues_) {
+      if (c && c->soundBank() == sb) {
+        c->detachSoundBank();
+      }
+    }
     soundBanks_.erase(std::remove(soundBanks_.begin(), soundBanks_.end(), sb), soundBanks_.end());
     LeaveCriticalSection(&cs_);
     emitNotification(kNotifySoundBankDestroyed, 0u, sb, nullptr, nullptr, nullptr);
     delete sb;
   }
   void stopCuesForSoundBank(DxcaXactSoundBank* sb, uint16_t cueIndex, DWORD flags) {
+    std::vector<DxcaXactCue*> matching;
     EnterCriticalSection(&cs_);
     for (auto* c : cues_) {
-      if (c->soundBank() == sb && (cueIndex == 0xFFFFu || c->cueIndex() == cueIndex)) {
-        c->Stop(flags);
+      if (c && c->soundBank() == sb && (cueIndex == 0xFFFFu || c->cueIndex() == cueIndex)) {
+        matching.push_back(c);
       }
     }
     LeaveCriticalSection(&cs_);
+    for (auto* c : matching) {
+      bool alive = false;
+      EnterCriticalSection(&cs_);
+      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
+      LeaveCriticalSection(&cs_);
+      if (alive) {
+        c->Stop(flags);
+      }
+    }
   }
 
   void emitNotification(uint8_t type,
@@ -1154,6 +1230,8 @@ void DxcaXactWave::pollState() {
   if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
     (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
     if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+      engine_->releaseVoice(voiceId_);
+      voiceId_ = 0u;
       state_ = kXactStateStopped;
     }
   }
@@ -1184,6 +1262,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Play(
   IXact3WaveCom* w = nullptr;
   const HRESULT hr = Prepare(nWaveIndex, flags, playOff, loopCount, &w);
   if (FAILED(hr)) return hr;
+  if (!ppWave) {
+    static_cast<DxcaXactWave*>(w)->setAutoReclaim(true);
+  }
   (void)w->Play();
   if (ppWave) *ppWave = w;
   return S_OK;
@@ -1267,6 +1348,8 @@ void DxcaXactCue::pollState() {
   if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
     (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
     if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+      engine_->releaseVoice(voiceId_);
+      voiceId_ = 0u;
       state_ = kXactStateStopped;
       engine_->emitNotification(kNotifyCueStop, cueIndex_, soundBank_, nullptr, this, nullptr);
     }
@@ -1289,6 +1372,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Play(
   IXact3CueCom* cue = nullptr;
   const HRESULT hr = Prepare(nCueIndex, flags, timeOff, &cue);
   if (FAILED(hr)) return hr;
+  if (!ppCue) {
+    static_cast<DxcaXactCue*>(cue)->setAutoReclaim(true);
+  }
   (void)cue->Play();
   if (ppCue) *ppCue = cue;
   return S_OK;

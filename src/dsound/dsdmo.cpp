@@ -285,7 +285,13 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
         FAILED(outBufs[0].pBuffer->GetBufferAndLength(&dst, nullptr)) || !dst) {
       return E_POINTER;
     }
-    const DWORD copyBytes = std::min<DWORD>(static_cast<DWORD>(stagedBytes_.size()), maxLen);
+    const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
+    const uint32_t bpf = isFloat_ ? (ch * 4u) : (ch * 2u);
+    const DWORD rawCopy = std::min<DWORD>(static_cast<DWORD>(stagedBytes_.size()), maxLen);
+    const DWORD copyBytes = (bpf > 0u) ? ((rawCopy / bpf) * bpf) : rawCopy;
+    if (copyBytes == 0u) {
+      return S_FALSE;
+    }
     std::memcpy(dst, stagedBytes_.data(), copyBytes);
     Process(copyBytes, dst, lastTs_, DMO_INPLACE_NORMAL);
     outBufs[0].pBuffer->SetLength(copyBytes);
@@ -448,10 +454,16 @@ class DmoGargle final : public DxcaDmoBase, public IDirectSoundFXGargle {
 class DmoDelayModBase : public DxcaDmoBase {
  protected:
   void ensureRing(uint32_t ch) {
-    if (ring_.empty()) {
-      ring_.assign(static_cast<size_t>(kRingFrames) * ch, 0.0f);
+    const size_t need = static_cast<size_t>(kRingFrames) * std::max<uint32_t>(ch, 1u);
+    if (ring_.size() != need) {
+      ring_.assign(need, 0.0f);
       writeIdx_ = 0u;
     }
+  }
+  void resetEffectState() override {
+    std::fill(ring_.begin(), ring_.end(), 0.0f);
+    writeIdx_ = 0u;
+    lfoPhase_ = 0.0f;
   }
   static constexpr uint32_t kRingFrames = 65536u;
   std::vector<float> ring_{};

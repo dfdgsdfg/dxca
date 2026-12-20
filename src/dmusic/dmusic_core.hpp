@@ -446,6 +446,12 @@ class DmusTimelinePlayer {
         finished_ = true;
         return;
       }
+      if (repeatsMax_ == kDmusRepeatInfinite && cursorUs_ >= loopDur * 8ull) {
+        // Bound infinite-repeat catch-up on extreme delta jumps while emitting the final pass.
+        const uint64_t skipLoops = (cursorUs_ / loopDur) - 1ull;
+        completedRepeats_ += static_cast<uint32_t>(std::min<uint64_t>(skipLoops, UINT32_MAX));
+        cursorUs_ -= skipLoops * loopDur;
+      }
       ++completedRepeats_;
       cursorUs_ -= loopDur;
       nextEventIdx_ = 0u;
