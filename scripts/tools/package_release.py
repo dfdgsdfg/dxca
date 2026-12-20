@@ -172,6 +172,12 @@ def main(argv: list[str] | None = None) -> int:
                 os.chmod(dst, 0o755)
             staged_files.append(dst)
 
+    license_src = REPO_ROOT / "LICENSE"
+    if license_src.is_file():
+        license_dst = out_dir / "LICENSE"
+        shutil.copy2(license_src, license_dst)
+        staged_files.append(license_dst)
+
     checksums = []
     manifest_files = {}
     for fpath in sorted(staged_files):
