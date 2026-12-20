@@ -12,9 +12,14 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_DIR = REPO_ROOT / "scripts" / "run_apps"
+TOOLS_DIR = REPO_ROOT / "scripts" / "tools"
 sys.path.insert(0, str(SCRIPT_DIR))
+sys.path.insert(0, str(TOOLS_DIR))
 
+import cleanup_dxca_temp_prefixes as cleanup_mod  # noqa: E402
 import run_experiment as mod  # noqa: E402
+import sfiv_config as sfiv_mod  # noqa: E402
+import wild_conditions as wild_mod  # noqa: E402
 
 
 class RunExperimentTest(unittest.TestCase):
@@ -344,6 +349,143 @@ class RunExperimentTest(unittest.TestCase):
                 self.assertEqual((pe_dst / dll).read_bytes(), f"ORIG-{dll}".encode("ascii"))
                 self.assertFalse((pe_dst / f"{dll}.dxca_orig").exists())
                 self.assertFalse((pe_dst / f"{dll}.dxca_staged").exists())
+
+    def test_wild_catalogue_entries_dry_run_and_launchers(self) -> None:
+        data = mod.load_catalogue()
+        wild_apps = [a for a in data["app"] if a.get("source_kind") == "external-application"]
+        self.assertGreaterEqual(len(wild_apps), 10)
+
+        # Validate rejection of invalid new wild fields.
+        bad = json.loads(json.dumps(data))
+        bad["app"][0]["launcher"] = "experiments/launchers/nonexistent.sh"
+        bad["app"][0]["launcher_env"] = {"A": 123}
+        bad["app"][0]["allow_timeout"] = "yes"
+        bad["app"][0]["install_drive_letter"] = "dd"
+        bad_errs = mod.validate_catalogue(bad)
+        self.assertTrue(any("missing launcher script" in e for e in bad_errs))
+        self.assertTrue(any("launcher_env" in e for e in bad_errs))
+        self.assertTrue(any("allow_timeout" in e for e in bad_errs))
+        self.assertTrue(any("install_drive_letter" in e for e in bad_errs))
+
+        # Verify --list --wild-only shows wild entries only.
+        lst = subprocess.run(
+            [sys.executable, str(SCRIPT_DIR / "run_experiment.py"), "--list", "--wild-only"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(lst.returncode, 0, msg=lst.stderr)
+        self.assertIn("app-xaudio2-heaven-bench", lst.stdout)
+        self.assertIn("app-dsound-ffxi-bench3", lst.stdout)
+        self.assertNotIn("probe-openal-x86", lst.stdout)
+
+        # Dry-run every wild app and assert zero prefixes or output directories are created.
+        with tempfile.TemporaryDirectory() as tmp:
+            out_root = Path(tmp) / "dry_outputs"
+            for app in wild_apps:
+                out_dir = out_root / app["name"]
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(SCRIPT_DIR / "run_experiment.py"),
+                        "--app",
+                        app["name"],
+                        "--mode",
+                        "ab",
+                        "--tap-wav",
+                        "--dry-run",
+                        "--out",
+                        str(out_dir),
+                    ],
+                    text=True,
+                    capture_output=True,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, msg=f"{app['name']}: {proc.stderr}")
+                plan = json.loads(proc.stdout)
+                self.assertEqual(plan["app"], app["name"])
+                self.assertEqual(plan["legs"], ["baseline", "dxca"])
+                self.assertTrue(plan["launcher"] and Path(plan["launcher"]).is_file())
+                self.assertTrue(plan["auto_temp_prefix"])
+                self.assertFalse(out_dir.exists())
+                self.assertFalse(Path(plan["prefix"]).exists())
+
+        # Verify syntax of every committed launcher shell script.
+        launchers = sorted((REPO_ROOT / "experiments" / "launchers").glob("*.sh"))
+        self.assertGreaterEqual(len(launchers), 10)
+        for sh in launchers:
+            chk = subprocess.run(["bash", "-n", str(sh)], text=True, capture_output=True, check=False)
+            self.assertEqual(chk.returncode, 0, msg=f"{sh.name}: {chk.stderr}")
+
+    def test_wild_conditions_sfiv_config_and_prefix_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            leg_dir = Path(tmp) / "dxca"
+            leg_dir.mkdir()
+            (leg_dir / "xray_engine.log").write_text(
+                "SOUND: Selected device is dxca CoreAudio\n* sound: EAX 2.0 extension: present\n",
+                encoding="utf-8",
+            )
+            c_cop = wild_mod.evaluate_wild_conditions(
+                "app-openal-stkcop-bench",
+                "dxca",
+                "[stkcop] config: lane=day preset=high renderer=renderer_r2.5 vid_mode=1280x720 snd_efx=on snd_targets=32\n",
+                "",
+                leg_dir,
+                {"ring_packets_sent": 1000, "rt_underruns": 0, "control_ring_stalls": 0},
+            )
+            assert c_cop is not None
+            self.assertTrue(c_cop["selected_dxca_device"])
+            self.assertTrue(c_cop["eax2_present"])
+            self.assertEqual(c_cop["errors"], [])
+
+            (leg_dir / "heaven_log.html").write_text(
+                "XAudio2 initialized\nPhoronix running\n", encoding="utf-8"
+            )
+            c_hv = wild_mod.evaluate_wild_conditions(
+                "app-xaudio2-heaven-bench",
+                "dxca",
+                "[heaven] launch=auto sound_app=xaudio2 quality=high resolution=1280x720\n[heaven] phoronix=running\n",
+                "",
+                leg_dir,
+                {"ring_packets_sent": 500, "rt_underruns": 0, "control_ring_stalls": 0},
+            )
+            assert c_hv is not None
+            self.assertEqual(c_hv["sound_app"], "xaudio2")
+            self.assertTrue(c_hv["sound_init_xaudio2"])
+            self.assertTrue(c_hv["phoronix_running"])
+
+            c_3d = wild_mod.evaluate_wild_conditions(
+                "app-dsound-3dmark03",
+                "dxca",
+                "[3dmark-lane] product=03 lane=sound source=preset\n[3dmark03] fmod-dialog=dismissed\n",
+                "",
+                leg_dir,
+                {},
+            )
+            assert c_3d is not None
+            self.assertTrue(c_3d["fmod_dialog_dismissed"])
+            self.assertTrue(c_3d["errors"])
+
+            # Pure in-memory SFIV INI update check
+            ini = sfiv_mod.update_display_config(b"[SOUND]\r\nVolume=10\r\n", "1280x800", True)
+            self.assertIn(b"[DISPLAY]", ini)
+            self.assertIn(b"Resolution=1280x800", ini)
+            self.assertIn(b"VSync=OFF", ini)
+
+            # Isolated temp prefix cleanup check
+            fake_root = Path(tmp) / "fake_prefixes"
+            (fake_root / "dxca-exp-20261220-test-1").mkdir(parents=True)
+            (fake_root / "dxca-exp-20261220-test-1" / "dummy.bin").write_bytes(b"0123456789")
+            (fake_root / "unrelated-dir").mkdir()
+            found = cleanup_mod.find_prefixes(fake_root, older_than_minutes=0.0)
+            self.assertEqual(len(found), 1)
+            d_dry, f_dry = cleanup_mod.cleanup_prefixes(found, dry_run=True)
+            self.assertEqual((d_dry, f_dry), (1, 10))
+            self.assertTrue((fake_root / "dxca-exp-20261220-test-1").exists())
+            d_real, f_real = cleanup_mod.cleanup_prefixes(found, dry_run=False)
+            self.assertEqual((d_real, f_real), (1, 10))
+            self.assertFalse((fake_root / "dxca-exp-20261220-test-1").exists())
+            self.assertTrue((fake_root / "unrelated-dir").exists())
 
 
 if __name__ == "__main__":

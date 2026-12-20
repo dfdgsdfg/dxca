@@ -411,9 +411,22 @@ meson_targets = [
 ]
 evidence = [
   "experiments/CATALOGUE.toml",
+  "experiments/launchers/common.sh",
+  "experiments/launchers/3dmark_lane_presets.sh",
+  "experiments/launchers/app-openal-stkcop-bench.sh",
+  "experiments/launchers/app-dsound-sfiv-bench.sh",
+  "experiments/launchers/app-unigine-heaven-bench.sh",
+  "experiments/launchers/app-unigine-valley-bench.sh",
+  "experiments/launchers/app-dsound-ffxi-bench3.sh",
+  "experiments/launchers/app-xaudio2-ffxiv-arr-bench.sh",
+  "experiments/launchers/app-dsound-tlr-bench.sh",
+  "experiments/launchers/app-dsound-3dmark03.sh",
   "scripts/run_apps/run_experiment.py",
+  "scripts/run_apps/wild_conditions.py",
+  "scripts/run_apps/sfiv_config.py",
+  "scripts/tools/cleanup_dxca_temp_prefixes.py",
 ]
-next = ["Register Phase 2 DirectSound titles in experiments/CATALOGUE.toml."]
+next = ["Execute wild A/B qualification runs across registered OpenAL, DirectSound, XAudio2, WASAPI, and XACT benchmarks."]
 
 [[harness]]
 id = "formal-tla"

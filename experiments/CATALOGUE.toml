@@ -147,7 +147,11 @@ license_scope = "external-not-vendored"
 external_env = "DXCA_COP_APP_DIR"
 default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-stkcop-bench"
 binary_rel = "app/bin_test/xrEngine.exe"
-args = ["-ltx", "test.ltx", "-silent_error_mode", "-openautomate", "dayBenchmark.test", "-max-threads", "2", "-nojit"]
+launcher = "experiments/launchers/app-openal-stkcop-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_STKCOP_SND_EFX = "on", DXCA_STKCOP_SND_TARGETS = "32" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = false
 requires_wine = true
 supports_ab = true
 status = "exploratory"
@@ -182,12 +186,206 @@ license_scope = "external-not-vendored"
 external_env = "DXCA_SFIV_APP_DIR"
 default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-sfiv-benchmark"
 binary_rel = "CAPCOM/STREETFIGHTERIV_BENCHMARK/StreetFighterIV_Benchmark.exe"
-args = ["-nojit", "-benchmark"]
+launcher = "experiments/launchers/app-dsound-sfiv-bench.sh"
+launcher_env = { WINEMSYNC = "1", WINEESYNC = "0", DXCA_SFIV_LAUNCH = "direct" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
 requires_wine = true
 supports_ab = true
 status = "exploratory"
-timeout_sec = 45
+timeout_sec = 50
 features = ["commercial-benchmark", "dsound", "cri-adx", "mt-framework"]
+baseline_dll_overrides = "dsound=b"
+extra_dll_overrides = "d3dx9_41,d3dcompiler_43=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-openal-heaven-bench"
+source = "https://benchmark.unigine.com/heaven (Unigine Heaven Benchmark 4.0 Basic Edition, OpenAL mode)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_HEAVEN_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-heaven-benchmark"
+binary_rel = "bin/Heaven.exe"
+launcher = "experiments/launchers/app-unigine-heaven-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_HEAVEN_LAUNCH = "auto", DXCA_HEAVEN_SOUND_APP = "openal" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "openal", "unigine", "phoronix-auto"]
+baseline_dll_overrides = "openal32=n,b"
+extra_dll_overrides = "d3dx9_42,d3dcompiler_42,msvcr100,msvcp100=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-xaudio2-heaven-bench"
+source = "https://benchmark.unigine.com/heaven (Unigine Heaven Benchmark 4.0 Basic Edition, XAudio2 mode)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_HEAVEN_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-heaven-benchmark"
+binary_rel = "bin/Heaven.exe"
+launcher = "experiments/launchers/app-unigine-heaven-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_HEAVEN_LAUNCH = "auto", DXCA_HEAVEN_SOUND_APP = "xaudio2" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+stage_xaudio2 = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "xaudio2_7", "x3daudio1_7", "unigine", "phoronix-auto"]
+baseline_dll_overrides = "xaudio2_7,x3daudio1_7=n,b"
+extra_dll_overrides = "d3dx9_42,d3dcompiler_42,msvcr100,msvcp100=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-openal-valley-bench"
+source = "https://benchmark.unigine.com/valley (Unigine Valley Benchmark 1.0 Basic Edition, OpenAL mode)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_VALLEY_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-valley-benchmark"
+binary_rel = "bin/Valley.exe"
+launcher = "experiments/launchers/app-unigine-valley-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_VALLEY_LAUNCH = "auto", DXCA_VALLEY_SOUND_APP = "openal" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "openal", "unigine", "phoronix-auto"]
+baseline_dll_overrides = "openal32=n,b"
+extra_dll_overrides = "d3dx9_42,d3dcompiler_42,msvcr100,msvcp100=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-xaudio2-valley-bench"
+source = "https://benchmark.unigine.com/valley (Unigine Valley Benchmark 1.0 Basic Edition, XAudio2 mode)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_VALLEY_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-valley-benchmark"
+binary_rel = "bin/Valley.exe"
+launcher = "experiments/launchers/app-unigine-valley-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_VALLEY_LAUNCH = "auto", DXCA_VALLEY_SOUND_APP = "xaudio2" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+stage_xaudio2 = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "xaudio2_7", "x3daudio1_7", "unigine", "phoronix-auto"]
+baseline_dll_overrides = "xaudio2_7,x3daudio1_7=n,b"
+extra_dll_overrides = "d3dx9_42,d3dcompiler_42,msvcr100,msvcp100=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-dsound-ffxi-bench3"
+source = "Square Enix FINAL FANTASY XI Official Benchmark 3 (DirectSound 8 + WinMM)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_FFXI_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-ffxi-bench3"
+binary_rel = "FFXiWinBench.exe"
+launcher = "experiments/launchers/app-dsound-ffxi-bench3.sh"
+launcher_env = { WINEESYNC = "0", DXCA_FFXI_BENCH_MODE = "high" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+stage_dmusic = true
+status = "exploratory"
+timeout_sec = 45
+features = ["commercial-benchmark", "dsound", "dmusic", "winmm", "square-enix", "ffxi"]
+baseline_dll_overrides = "dsound,dmusic,dmime,dmloader=b"
+extra_dll_overrides = "d3d8=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-xaudio2-ffxiv-arr-bench"
+source = "Square Enix FINAL FANTASY XIV: A Realm Reborn Official Benchmark (XAudio2 + DirectSound + WinMM + SAPI)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_FFXIV_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-ffxiv-arr-bench"
+binary_rel = "game/ffxiv.exe"
+launcher = "experiments/launchers/app-xaudio2-ffxiv-arr-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_FFXIV_ARR_PRESET = "high" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+stage_xaudio2 = true
+stage_mmdevapi = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "xaudio2", "dsound", "wasapi", "winmm", "square-enix", "ffxiv"]
+baseline_dll_overrides = "xaudio2_7,dsound,mmdevapi=b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-dsound-tlr-bench"
+source = "https://www.square-enix.co.jp/ (The Last Remnant Benchmark, UE3 — OpenAL + Miles/DirectSound + XACT)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_TLR_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-tlr-benchmark"
+binary_rel = "Binaries/TLRBench.exe"
+launcher = "experiments/launchers/app-dsound-tlr-bench.sh"
+launcher_env = { WINEESYNC = "0", DXCA_TLR_LAUNCH = "auto" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+stage_mmdevapi = true
+stage_xact = true
+status = "exploratory"
+timeout_sec = 60
+features = ["commercial-benchmark", "openal", "dsound", "wasapi", "miles-mss32", "xact", "ue3"]
+baseline_dll_overrides = "openal32=n,b;dsound,mmdevapi=b"
+extra_dll_overrides = "d3dx9_35,xinput1_3=n,b"
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "app-dsound-3dmark03"
+source = "https://archive.org/download/pcmark-8-v-2-10-901/3DMark03_v360_1901.exe (3DMark03 v3.6.0, FMOD / DirectSound 8 + WinMM)"
+source_kind = "external-application"
+license = "freeware"
+license_scope = "external-not-vendored"
+external_env = "DXCA_3DMARK03_APP_DIR"
+default_external_dir = "../../dxmt9/experiments/apps_3rd/app-d3d9-3dmark03"
+binary_rel = "3DMark03/3DMark03.exe"
+launcher = "experiments/launchers/app-dsound-3dmark03.sh"
+launcher_env = { WINEESYNC = "0", DXCA_3DMARK03_LANE = "sound" }
+install_drive_letter = "d"
+dxmt9_coexist = true
+allow_timeout = true
+requires_wine = true
+supports_ab = true
+status = "exploratory"
+timeout_sec = 120
+features = ["commercial-benchmark", "dsound", "fmod", "winmm", "sound-tests"]
 baseline_dll_overrides = "dsound=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
 

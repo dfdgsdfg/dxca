@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import ctypes
 from datetime import datetime, timezone
 import json
@@ -11,6 +12,8 @@ import os
 import platform
 import re
 import resource
+import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -22,9 +25,16 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import wild_conditions as wild_cond  # noqa: E402
+
 CATALOGUE_PATH = REPO_ROOT / "experiments" / "CATALOGUE.toml"
 STAGE_SCRIPT = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
 AUDIOTRACE_DIR = REPO_ROOT / "agents" / "skills" / "audiotrace" / "scripts"
+DEFAULT_TEMP_PREFIX_ROOT = REPO_ROOT / "tmp" / "prefixes"
 
 VALID_SOURCE_KINDS = {
     "project-authored",
@@ -105,6 +115,26 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             errors.append(f"{name}: virtual_midi_dest must be boolean")
         if "extra_dll_overrides" in app and not isinstance(app.get("extra_dll_overrides"), str):
             errors.append(f"{name}: extra_dll_overrides must be string")
+        if "launcher" in app:
+            launcher_val = app.get("launcher")
+            if not isinstance(launcher_val, str) or not launcher_val:
+                errors.append(f"{name}: launcher must be a non-empty string")
+            elif not (REPO_ROOT / launcher_val).is_file():
+                errors.append(f"{name}: missing launcher script '{launcher_val}'")
+        if "launcher_env" in app:
+            lenv = app.get("launcher_env")
+            if not isinstance(lenv, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) for k, v in lenv.items()
+            ):
+                errors.append(f"{name}: launcher_env must be a table of string keys/values")
+        if "allow_timeout" in app and not isinstance(app.get("allow_timeout"), bool):
+            errors.append(f"{name}: allow_timeout must be boolean")
+        if "dxmt9_coexist" in app and not isinstance(app.get("dxmt9_coexist"), bool):
+            errors.append(f"{name}: dxmt9_coexist must be boolean")
+        if "install_drive_letter" in app:
+            dl = app.get("install_drive_letter")
+            if not isinstance(dl, str) or not re.fullmatch(r"[a-zA-Z]", dl):
+                errors.append(f"{name}: install_drive_letter must be a single ASCII letter")
         timeout = app.get("timeout_sec")
         if not isinstance(timeout, (int, float)) or timeout <= 0:
             errors.append(f"{name}: timeout_sec must be positive number")
@@ -173,17 +203,60 @@ def check_expected_metrics(
     return failures
 
 
-def resolve_app_binary(app: dict[str, Any]) -> tuple[Path, Path]:
+def resolve_app_binary(app: dict[str, Any]) -> tuple[Path, Path, Path]:
     if "binary" in app:
         bin_path = (REPO_ROOT / app["binary"]).resolve()
-        return bin_path, bin_path.parent
+        return bin_path, bin_path.parent, bin_path.parent
     ext_env = app.get("external_env", "")
     ext_dir = os.environ.get(ext_env, "") if ext_env else ""
     if not ext_dir:
         ext_dir = str((REPO_ROOT / app.get("default_external_dir", "")).resolve())
-    root = Path(ext_dir)
+    root = Path(ext_dir).resolve()
     bin_path = (root / app["binary_rel"]).resolve()
-    return bin_path, (root / "app" if (root / "app").is_dir() else bin_path.parent)
+    cwd = root / "app" if (root / "app").is_dir() else bin_path.parent
+    return bin_path, cwd, root
+
+
+def resolve_dxmt9_root() -> Path | None:
+    env_root = os.environ.get("DXCA_DXMT9_ROOT")
+    if env_root:
+        p = Path(env_root).expanduser().resolve()
+        return p if p.is_dir() else None
+    sibling = (REPO_ROOT.parent.parent / "dxmt9").resolve()
+    return sibling if sibling.is_dir() else None
+
+
+def resolve_winctl_binary(unix_arch: str) -> Path | None:
+    env_bin = os.environ.get("DXCA_WINCTL_BIN")
+    if env_bin:
+        p = Path(env_bin).expanduser().resolve()
+        return p if p.is_file() else None
+    arch_suffix = "x86" if unix_arch == "aarch64" else "x64"
+    dxmt9 = resolve_dxmt9_root()
+    candidates = [
+        REPO_ROOT / "experiments" / "apps" / "tool-winctl" / f"tool-winctl-{arch_suffix}.exe",
+    ]
+    if dxmt9 is not None:
+        candidates.append(
+            dxmt9 / "experiments" / "apps" / "tool-winctl" / f"tool-winctl-{arch_suffix}.exe"
+        )
+    for cand in candidates:
+        if cand.is_file():
+            return cand.resolve()
+    return None
+
+
+def ensure_install_drive_symlink(prefix: Path, letter: str, target_dir: Path) -> None:
+    """Create `<prefix>/dosdevices/<letter>:` symlink pointing at the app root."""
+    dosdevices = prefix / "dosdevices"
+    dosdevices.mkdir(parents=True, exist_ok=True)
+    link = dosdevices / f"{letter.lower()}:"
+    if link.is_symlink() or link.exists():
+        if link.is_symlink():
+            link.unlink()
+        else:
+            return
+    link.symlink_to(target_dir)
 
 
 def resolve_wine_root(runtime: dict[str, Any], cli_wine_root: Path | None) -> Path | None:
@@ -214,6 +287,9 @@ def build_wine_env(
     metrics: bool,
 ) -> dict[str, str]:
     env = os.environ.copy()
+    # Apply catalogue launcher_env defaults only when caller has not explicitly set them.
+    for k, v in (app.get("launcher_env") or {}).items():
+        env.setdefault(k, str(v))
     if prefix is not None:
         env["WINEPREFIX"] = str(prefix)
     env.setdefault("WINEDEBUG", "-all")
@@ -526,6 +602,7 @@ def run_leg(
     run_dir: Path,
     app_bin: Path,
     app_cwd: Path,
+    app_root: Path,
     wine_root: Path | None,
     prefix: Path | None,
     unix_arch: str,
@@ -547,11 +624,16 @@ def run_leg(
     requires_wine = bool(app.get("requires_wine"))
     tap_path = (leg_dir / "dxca_tap.wav") if (leg == "dxca" and tap_wav) else None
     trace_path = (leg_dir / "dxca_trace.json") if (leg == "dxca" and trace_json) else None
+    launcher_rel = app.get("launcher")
+    launcher_path = (REPO_ROOT / launcher_rel).resolve() if launcher_rel else None
 
     if requires_wine:
         assert wine_root is not None
         if prefix is not None:
             prefix.mkdir(parents=True, exist_ok=True)
+            drive_letter = app.get("install_drive_letter")
+            if drive_letter and app_root.is_dir():
+                ensure_install_drive_symlink(prefix, str(drive_letter), app_root)
         # Guarantee clean Wine baseline/starting state before running either leg.
         subprocess.run(
             _stage_cmd(True, wine_root, prefix, unix_arch, unix_build_dir, pe_build_dir),
@@ -560,8 +642,30 @@ def run_leg(
             text=True,
         )
         wine_bin = wine_root / "bin" / "wine"
-        base_cmd = [str(wine_bin), str(app_bin), *app.get("args", []), *extra_args]
         env = build_wine_env(app, leg, prefix, tap_path, trace_path, metrics)
+        if launcher_path is not None:
+            env["DXCA_EXPERIMENT_APP"] = str(app["name"])
+            env["DXCA_EXPERIMENT_LEG"] = leg
+            env["DXCA_EXPERIMENT_WINE_BIN"] = str(wine_bin)
+            env["DXCA_EXPERIMENT_WINE_ROOT"] = str(wine_root)
+            env["DXCA_EXPERIMENT_UNIX_ARCH"] = unix_arch
+            if prefix is not None:
+                env["DXCA_EXPERIMENT_PREFIX"] = str(prefix)
+            env["DXCA_EXPERIMENT_BINARY"] = str(app_bin)
+            env["DXCA_EXPERIMENT_APP_ROOT"] = str(app_root)
+            env["DXCA_EXPERIMENT_WORKDIR"] = str(app_cwd)
+            env["DXCA_EXPERIMENT_OUTPUT_DIR"] = str(leg_dir)
+            env["DXCA_EXPERIMENT_LOG"] = str(stdout_path)
+            env["DXCA_EXPERIMENT_DLL_OVERRIDES"] = env.get("WINEDLLOVERRIDES", "")
+            winctl_bin = resolve_winctl_binary(unix_arch)
+            if winctl_bin is not None:
+                env["DXCA_EXPERIMENT_WINCTL_BIN"] = str(winctl_bin)
+            dxmt9_root = resolve_dxmt9_root()
+            if dxmt9_root is not None:
+                env["DXCA_EXPERIMENT_DXMT9_ROOT"] = str(dxmt9_root)
+            base_cmd = ["bash", str(launcher_path), *extra_args]
+        else:
+            base_cmd = [str(wine_bin), str(app_bin), *app.get("args", []), *extra_args]
     else:
         base_cmd = [str(app_bin), *app.get("args", []), *extra_args]
         env = os.environ.copy()
@@ -679,6 +783,16 @@ def run_leg(
         if (leg == "dxca" and metrics and requires_wine)
         else []
     )
+    conditions = wild_cond.evaluate_wild_conditions(
+        app_name=str(app["name"]),
+        leg=leg,
+        stdout_text=stdout_text,
+        stderr_text=stderr_text,
+        leg_dir=leg_dir,
+        metrics=parsed_metrics,
+    )
+    if conditions and conditions.get("errors"):
+        threshold_failures.extend(conditions["errors"])
 
     artifacts: dict[str, Any] = {}
     if midi_summary is not None:
@@ -729,30 +843,54 @@ def run_leg(
         "stderr_log": str(stderr_path),
         "metrics": parsed_metrics,
         "efx_bench": efx_bench,
+        "wild_conditions": conditions,
         "threshold_failures": threshold_failures,
         "artifacts": artifacts,
     }
 
 
-def _print_list(apps: list[dict[str, Any]]) -> None:
-    print("name | status | requires_wine | supports_ab | timeout_s | binary")
+def _print_list(apps: list[dict[str, Any]], wild_only: bool = False) -> None:
+    print("name | status | kind | requires_wine | supports_ab | timeout_s | launcher | binary")
     for app in apps:
+        if wild_only and app.get("source_kind") != "external-application":
+            continue
         bin_spec = app.get("binary") or app.get("binary_rel")
+        launcher = app.get("launcher") or "-"
         print(
-            f"{app['name']} | {app['status']} | {app['requires_wine']} | "
-            f"{app['supports_ab']} | {app['timeout_sec']} | {bin_spec}"
+            f"{app['name']} | {app['status']} | {app['source_kind']} | {app['requires_wine']} | "
+            f"{app['supports_ab']} | {app['timeout_sec']} | {launcher} | {bin_spec}"
         )
+
+
+def _register_temp_prefix_cleanup(prefix: Path) -> None:
+    def _cleanup() -> None:
+        if prefix.exists():
+            shutil.rmtree(prefix, ignore_errors=True)
+
+    atexit.register(_cleanup)
+
+    def _on_signal(signum: int, _frame: Any) -> None:
+        _cleanup()
+        raise SystemExit(128 + signum)
+
+    for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        try:
+            signal.signal(sig, _on_signal)
+        except (ValueError, OSError):
+            pass
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalogue", type=Path, default=CATALOGUE_PATH)
     parser.add_argument("--list", action="store_true")
+    parser.add_argument("--wild-only", action="store_true", help="Filter --list to external wild apps")
     parser.add_argument("--check-catalogue", action="store_true")
     parser.add_argument("--app", help="[[app]].name from experiments/CATALOGUE.toml")
     parser.add_argument("--mode", choices=("dxca", "baseline", "ab"), default="dxca")
     parser.add_argument("--wine-root", type=Path)
     parser.add_argument("--prefix", type=Path)
+    parser.add_argument("--keep-prefix", action="store_true", help="Keep auto-created temp prefix under tmp/prefixes")
     parser.add_argument("--unix-build-dir", type=Path)
     parser.add_argument("--wow64-pe-build-dir", type=Path)
     parser.add_argument("--unix-arch", choices=("aarch64", "x86_64"))
@@ -785,7 +923,7 @@ def main(argv: list[str] | None = None) -> int:
 
     apps = data.get("app", [])
     if args.list:
-        _print_list(apps)
+        _print_list(apps, wild_only=args.wild_only)
         return 0
 
     if not args.app:
@@ -805,17 +943,25 @@ def main(argv: list[str] | None = None) -> int:
     pe_build_dir = (args.wow64_pe_build_dir or (REPO_ROOT / str(runtime.get("wow64_pe_build_dir", "build-win32-x86-builtin")))).resolve()
     timeout_sec = args.timeout if args.timeout and args.timeout > 0 else int(app["timeout_sec"])
 
-    app_bin, app_cwd = resolve_app_binary(app)
+    app_bin, app_cwd, app_root = resolve_app_binary(app)
     wine_root = resolve_wine_root(runtime, args.wine_root) if app["requires_wine"] else None
 
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run_dir = (args.out or (REPO_ROOT / "experiments" / "output" / f"{stamp}_{args.app}_{args.mode}")).resolve()
     env_prefix = os.environ.get("DXCA_WINE_PREFIX")
-    prefix = (
-        (args.prefix or Path(env_prefix)).resolve()
-        if (args.prefix or env_prefix)
-        else (run_dir / "wineprefix" if app["requires_wine"] else None)
-    )
+    auto_temp_prefix = False
+    if args.prefix or env_prefix:
+        prefix = (args.prefix or Path(env_prefix)).resolve()
+    elif app["requires_wine"]:
+        prefix = (DEFAULT_TEMP_PREFIX_ROOT / f"dxca-exp-{stamp}-{args.app}-{os.getpid()}").resolve()
+        auto_temp_prefix = True
+    else:
+        prefix = None
+
+    launcher_rel = app.get("launcher")
+    launcher_path = (REPO_ROOT / launcher_rel).resolve() if launcher_rel else None
+    winctl_bin = resolve_winctl_binary(unix_arch) if app["requires_wine"] else None
+    dxmt9_root = resolve_dxmt9_root() if app.get("dxmt9_coexist") else None
 
     legs = ["baseline", "dxca"] if args.mode == "ab" else [args.mode]
     if args.dry_run:
@@ -824,9 +970,18 @@ def main(argv: list[str] | None = None) -> int:
             "mode": args.mode,
             "legs": legs,
             "binary": str(app_bin),
+            "binary_exists": app_bin.is_file(),
+            "app_root": str(app_root),
             "cwd": str(app_cwd),
+            "launcher": str(launcher_path) if launcher_path else None,
+            "launcher_env": app.get("launcher_env") or {},
+            "allow_timeout": bool(app.get("allow_timeout", False)),
+            "install_drive_letter": app.get("install_drive_letter"),
+            "dxmt9_root": str(dxmt9_root) if dxmt9_root else None,
+            "winctl_binary": str(winctl_bin) if winctl_bin else None,
             "wine_root": str(wine_root) if wine_root else None,
             "prefix": str(prefix) if prefix else None,
+            "auto_temp_prefix": auto_temp_prefix,
             "unix_arch": unix_arch,
             "unix_build_dir": str(unix_build_dir),
             "wow64_pe_build_dir": str(pe_build_dir),
@@ -835,6 +990,12 @@ def main(argv: list[str] | None = None) -> int:
             "tap_wav": args.tap_wav,
             "trace_json": args.trace_json,
             "xctrace": args.xctrace,
+            "dxca_dll_overrides": build_wine_env(app, "dxca", None, None, None, metrics=False).get("WINEDLLOVERRIDES")
+            if app["requires_wine"]
+            else None,
+            "baseline_dll_overrides": build_wine_env(app, "baseline", None, None, None, metrics=False).get("WINEDLLOVERRIDES")
+            if app["requires_wine"] and app.get("supports_ab")
+            else None,
         }
         print(json.dumps(plan, indent=2))
         return 0
@@ -846,6 +1007,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"run_experiment: missing Wine root/binary under {wine_root}", file=sys.stderr)
         return 2
 
+    if auto_temp_prefix and prefix is not None and not args.keep_prefix:
+        _register_temp_prefix_cleanup(prefix)
+
     run_dir.mkdir(parents=True, exist_ok=True)
     leg_results: dict[str, dict[str, Any]] = {}
     for leg in legs:
@@ -855,6 +1019,7 @@ def main(argv: list[str] | None = None) -> int:
             run_dir=run_dir,
             app_bin=app_bin,
             app_cwd=app_cwd,
+            app_root=app_root,
             wine_root=wine_root,
             prefix=prefix,
             unix_arch=unix_arch,
@@ -895,7 +1060,12 @@ def main(argv: list[str] | None = None) -> int:
     if "ab" in summary:
         print(f"  A/B delta: {summary['ab']}")
 
-    ok = all(r["exit_code"] == 0 and not r["threshold_failures"] for r in leg_results.values())
+    allow_timeout = bool(app.get("allow_timeout", False))
+    ok = all(
+        (r["exit_code"] == 0 or (allow_timeout and r["timed_out"]))
+        and not r["threshold_failures"]
+        for r in leg_results.values()
+    )
     return 0 if ok else 1
 
 
