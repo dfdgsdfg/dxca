@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to **dxca** are documented in this file.
+
+## [Unreleased]
+
+### Added
+- Wild audio benchmark harness (`experiments/launchers/`, 10 wild targets in `experiments/CATALOGUE.toml` covering OpenAL/EFX, DirectSound 8, XAudio2/X3DAudio, WASAPI/WinMM, DirectMusic, and XACT), `wild_conditions.py`, `sfiv_config.py`, and `cleanup_dxca_temp_prefixes.py`.
+- Manifest-backed PE `.def` export ABI audit (`dxca-pe-exports-audit`, 38 `.def`/`.def.in` files, 300 exports).
+- Prebaked DXHR v2 (`DXH2`) custom HRIR loader (`src/dxca/runtime/hrir_loader.hpp`).
+- Dedicated hard-RT capture IOProc unit (`auhal_capture_ioproc_rt.{hpp,cpp}`) audited by `dxca-rt-symbols-audit`.
+
+### Changed
+- Expanded Lean 4 `DxcaCore` to 213 core-axiom theorems, Lean kernel-Expr C++23 reflection to 50 `@lean-extracted` functions across 5 headers, 5/5 `control_ring_table.toml` SSOT sync, and `formal/MANIFEST.toml` `bound_sources` SSOT (41 bound files, 22/22 `F-*` obligations).
+- Expanded `dxca-core-lean-differential-spec` to 16 suites / 17,253 Lean oracle queries, including live `MixerRt` voice-queue replay, live byte-buffer `SharedControlRing` round-trips, and production binary-parser mutation checks (WBND, SDBK, XGSF, SMF, DXHR v1/v2).
+- Bundled the full `LGPL-2.1-or-later` `LICENSE` inside every packaged release tarball (`scripts/tools/package_release.py`).
+
+### Fixed
+- Resolved P0/P1/P2 concurrency, UAF, integer-overflow, NaN-guard, and resource-lifecycle defects across the Unix runtime, CoreAudio/MIDI backends, and all 9 Windows PE frontends.
+- Accepted `CLSID_XAudio2_6` (and debug) plus XAudio2 2.7 debug XAPO CLSIDs (`AudioReverbDebug`, `AudioVolumeMeterDebug`) in `xaudio2_7.dll`.
+
+## [0.1.0] - 2026-12-19
+
+### Added
+- **CoreAudio `AUHAL` Offload:** Lock-free shared-memory transport (`SharedControlRing`, `SharedPcmPool`, `SharedCursorTable`, `SharedCaptureRing`), hard-RT zero-allocation IOProc, and epoch-waterline resource reclamation.
+- **Multi-Arch Packaging (60 PE DLLs + 2 Unix Providers):** `i386`, `x86_64`, `arm64ec`, and hybrid `ARM64X` (`aarch64`) PE DLLs paired with `arm64` and `x86_64` `winedxca.so`:
+  - Core: `winedxca`, `avrt`, `openal32` (OpenAL 1.1 + EFX + EAX 2.0 + capture/loopback), `dsound` + `dsdmo` (DirectSound 8 + DS3D + Notify + EAX 1–5 + capture), `dxcaasio`.
+  - Opt-in: `mmdevapi` (WASAPI + WinMM `waveOut` + `DLSSynth` / `CoreMIDI` In/Out), `xaudio2_0..9` / `x3daudio1_0..7` / `xapofx1_0..5` (ADPCM, xWMA, custom `IXAPO`), DirectMusic 8 (`dmusic`/`dmime`/`dmloader`/`dmsynth` + companions), XACT2/XACT3 (`xactengine2_0..3_7`), and SAPI 5.4 TTS (`sapi.dll`).
+  - Out-of-process status monitor (`dxca-mon`).
+- **Spatial & QoL:** Auto headphone HRTF / KEMAR HRIR (`DXCA_HRTF=auto`), Bluetooth pop guard (`DXCA_BT_POP_GUARD=1`), focus-loss ducking (`mute_on_focus_lost=1`), and optional AirPods/CoreMotion head-tracking bridge.
+- **Verification Suite:** Lean 4 `DxcaCore` proofs & C++23 reflection, TLA+ safety/liveness + 9/9 tri-oracle replay, GenMC C11/RC11 memory-model harnesses, libFuzzer + ASan/UBSan codec fuzzing, offline PCM oracles, and hard-RT symbol audits.
+
+### License
+- Licensed under **LGPL-2.1-or-later** (`LICENSE`).
+
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/dfdgsdfg/dxca/releases/tag/v0.1.0
