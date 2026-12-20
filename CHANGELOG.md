@@ -4,6 +4,8 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Added
 - Wild audio benchmark harness (`experiments/launchers/`, 10 wild targets in `experiments/CATALOGUE.toml` covering OpenAL/EFX, DirectSound 8, XAudio2/X3DAudio, WASAPI/WinMM, DirectMusic, and XACT), `wild_conditions.py`, `sfiv_config.py`, and `cleanup_dxca_temp_prefixes.py`.
 - Manifest-backed PE `.def` export ABI audit (`dxca-pe-exports-audit`, 38 `.def`/`.def.in` files, 300 exports).
@@ -33,5 +35,6 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/dfdgsdfg/dxca/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dfdgsdfg/dxca/releases/tag/v0.1.0
