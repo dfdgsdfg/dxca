@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-BACK-1.3 | lean: DxcaCore.WireValidate, DxcaCore.GraphAndHrir
 #pragma once
 
 #include "dxca/dsp/hrtf_hrir.hpp"
@@ -13,7 +14,7 @@
 
 namespace dxca::runtime {
 
-// Cold non-RT HRIR dataset loader supporting prebaked DXHR binary HRIR tables.
+// Cold non-RT HRIR dataset loader supporting prebaked DXHR v1 ("DXHR") and v2 ("DXH2") tables.
 inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
                                                              uint32_t targetSampleRate) {
   if (!path || path[0] == '\0') {
@@ -34,16 +35,84 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
   std::vector<uint8_t> raw(static_cast<size_t>(sz));
   const size_t got = std::fread(raw.data(), 1u, raw.size(), fp);
   std::fclose(fp);
-  if (got < protocol::kDxhrV1HeaderBytes || std::memcmp(raw.data(), "DXHR", 4u) != 0) {
+  if (got < protocol::kDxhrV1HeaderBytes) {
     return nullptr;
   }
 
+  auto readU16 = [&](size_t off) -> uint16_t {
+    return static_cast<uint16_t>(raw[off]) | (static_cast<uint16_t>(raw[off + 1u]) << 8u);
+  };
   auto readU32 = [&](size_t off) -> uint32_t {
     return static_cast<uint32_t>(raw[off]) | (static_cast<uint32_t>(raw[off + 1u]) << 8u) |
            (static_cast<uint32_t>(raw[off + 2u]) << 16u) |
            (static_cast<uint32_t>(raw[off + 3u]) << 24u);
   };
+  auto readF32 = [&](size_t off) -> float {
+    float v = 0.0f;
+    std::memcpy(&v, raw.data() + off, sizeof(float));
+    return v;
+  };
   const uint32_t magic = readU32(0u);
+
+  // DXHR v2 ("DXH2") path: validated via Lean-extracted GraphAndHrir.validateDxhrV2Spec.
+  if (magic == protocol::kDxhrV2Magic) {
+    if (got < 24u) {
+      return nullptr;
+    }
+    const uint16_t version = readU16(4u);
+    const uint16_t flags = readU16(6u);
+    const uint32_t sr = readU32(8u);
+    const uint32_t azBins = readU32(12u);
+    const uint32_t elBins = readU32(16u);
+    const uint32_t taps = readU32(20u);
+    if (!protocol::validateDxhrV2Header(magic, version, flags, got, sr, azBins, elBins, taps)) {
+      return nullptr;
+    }
+    if (azBins > dsp::kHrirAzBins || elBins > dsp::kHrirElBins) {
+      return nullptr;
+    }
+    auto table = std::make_unique<dsp::HrirTable>();
+    table->sampleRate = (sr >= 8000u && sr <= 192000u) ? sr : targetSampleRate;
+    table->azBins = azBins;
+    table->elBins = elBins;
+    table->taps = std::min<uint32_t>(taps, dsp::kHrirTaps);
+    size_t off = 24u + static_cast<size_t>(elBins) * sizeof(float);
+    const size_t entryCount = static_cast<size_t>(azBins) * elBins;
+    const uint8_t maxDelay = static_cast<uint8_t>(table->taps > 0u ? (table->taps - 1u) : 0u);
+    for (size_t i = 0u; i < entryCount; ++i) {
+      const float dL = readF32(off);
+      const float dR = readF32(off + 4u);
+      off += 8u;
+      if (!std::isfinite(dL) || !std::isfinite(dR)) {
+        return nullptr;
+      }
+      auto& e = table->entries[i];
+      e.delayL = static_cast<uint8_t>(
+          std::clamp<int>(static_cast<int>(std::lround(dL)), 0, static_cast<int>(maxDelay)));
+      e.delayR = static_cast<uint8_t>(
+          std::clamp<int>(static_cast<int>(std::lround(dR)), 0, static_cast<int>(maxDelay)));
+      const size_t leftOff = off;
+      const size_t rightOff = off + static_cast<size_t>(taps) * sizeof(float);
+      off = rightOff + static_cast<size_t>(taps) * sizeof(float);
+      for (uint32_t k = 0u; k < taps; ++k) {
+        const float lv = readF32(leftOff + static_cast<size_t>(k) * sizeof(float));
+        const float rv = readF32(rightOff + static_cast<size_t>(k) * sizeof(float));
+        if (!std::isfinite(lv) || !std::isfinite(rv)) {
+          return nullptr;
+        }
+        if (k < dsp::kHrirTaps) {
+          e.left[k] = lv;
+          e.right[k] = rv;
+        }
+      }
+    }
+    return table;
+  }
+
+  // DXHR v1 ("DXHR") legacy path: validated via Lean-extracted WireValidate.validateDxhrV1Header.
+  if (magic != protocol::kDxhrMagic) {
+    return nullptr;
+  }
   const uint32_t sr = readU32(4u);
   const uint32_t azBins = readU32(8u);
   const uint32_t elBins = readU32(12u);

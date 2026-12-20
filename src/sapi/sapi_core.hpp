@@ -2,6 +2,8 @@
 // @formal-binding: F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.UpperStateMachines
 #pragma once
 
+#include "dxca/generated/frontend_math.generated.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
@@ -419,9 +421,12 @@ class SapiQueueState {
                    bool purgeBeforeSpeak) {
     if (purgeBeforeSpeak) {
       queue_.clear();
-      ++generation_;
     }
-    const uint32_t streamNo = nextStreamNumber_++;
+    const auto g = dxca::generated::frontend_math::sapiEnqueue(
+        nextStreamNumber_, generation_, purgeBeforeSpeak);
+    nextStreamNumber_ = static_cast<uint32_t>(g.nextStreamNumber);
+    generation_ = static_cast<uint32_t>(g.nextGeneration);
+    const uint32_t streamNo = static_cast<uint32_t>(g.streamNo);
     QueuedUtterance item{};
     item.streamNumber = streamNo;
     item.generation = generation_;
@@ -444,22 +449,25 @@ class SapiQueueState {
   }
 
   void finishCurrent(uint32_t streamNo) {
-    if (currentStream_ == streamNo) {
-      speaking_ = false;
-    }
+    speaking_ = dxca::generated::frontend_math::sapiFinishCurrentSpeaking(
+        currentStream_, streamNo, speaking_);
   }
 
   void purgeAll() {
     queue_.clear();
-    ++generation_;
+    generation_ = dxca::generated::frontend_math::sapiPurgeNextGen(generation_);
     speaking_ = false;
   }
 
   uint32_t generation() const noexcept { return generation_; }
   bool isSpeaking() const noexcept { return speaking_; }
-  bool isIdle() const noexcept { return !speaking_ && queue_.empty(); }
+  bool isIdle() const noexcept {
+    return !dxca::generated::frontend_math::sapiIsRunning(speaking_, queue_.size());
+  }
   uint32_t runningState() const noexcept {
-    return (speaking_ || !queue_.empty()) ? kSprsIsSpeaking : kSprsDone;
+    return dxca::generated::frontend_math::sapiIsRunning(speaking_, queue_.size())
+               ? kSprsIsSpeaking
+               : kSprsDone;
   }
   uint32_t currentStream() const noexcept { return currentStream_; }
   uint32_t lastStreamQueued() const noexcept { return lastStreamQueued_; }

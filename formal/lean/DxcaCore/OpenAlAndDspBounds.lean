@@ -208,6 +208,55 @@ theorem pcmLayout_bounds_and_no_overflow (fmt byteLen : Nat) (lay : DecodedLayou
       Nat.mul_le_mul_left _ houtLe
     exact ⟨hbpfPos, hdiv, Nat.le_trans hmul hdiv⟩
 
+/-- Flat POD projection of `computeDecodedLayout` reusing `lookupPcmFormat` SSOT. -/
+structure DecodedLayoutFlat where
+  valid : Bool
+  outChannels : Nat
+  frames : Nat
+  inBytesPerFrame : Nat
+  deriving DecidableEq, Repr
+
+def computeDecodedLayoutFromSpec (valid : Bool) (inChannels outChannels sampleBits byteLen : Nat) :
+    DecodedLayoutFlat :=
+  if !valid then
+    { valid := false, outChannels := 0, frames := 0, inBytesPerFrame := 0 }
+  else
+    let inBpf := inChannels * (sampleBits / 8)
+    if inBpf = 0 then
+      { valid := false, outChannels := 0, frames := 0, inBytesPerFrame := 0 }
+    else
+      { valid := true
+        outChannels := outChannels
+        frames := byteLen / inBpf
+        inBytesPerFrame := inBpf }
+
+theorem computeDecodedLayoutFromSpec_matches (fmt byteLen : Nat) :
+    match inspectFormat fmt with
+    | none =>
+      (computeDecodedLayoutFromSpec false 0 0 0 byteLen).valid = false ∧
+      computeDecodedLayout fmt byteLen = none
+    | some spec =>
+      let flat := computeDecodedLayoutFromSpec true spec.inChannels spec.outChannels spec.sampleBits byteLen
+      ∃ lay, computeDecodedLayout fmt byteLen = some lay ∧
+        flat.valid = true ∧
+        flat.outChannels = lay.outChannels ∧
+        flat.frames = lay.frames ∧
+        flat.inBytesPerFrame = lay.inBytesPerFrame := by
+  cases hspec : inspectFormat fmt with
+  | none =>
+    simp [computeDecodedLayoutFromSpec, computeDecodedLayout, hspec]
+  | some spec =>
+    have ⟨hbpfPos, _, _⟩ := inspectFormat_spec_bounds fmt spec hspec
+    have hbpfNe : spec.inChannels * (spec.sampleBits / 8) ≠ 0 := by omega
+    refine ⟨{ outChannels := spec.outChannels
+              frames := byteLen / (spec.inChannels * (spec.sampleBits / 8))
+              inBytesPerFrame := spec.inChannels * (spec.sampleBits / 8) }, ?_, ?_, ?_, ?_, ?_⟩
+    · simp [computeDecodedLayout, hspec]
+    · simp [computeDecodedLayoutFromSpec, hbpfNe]
+    · simp [computeDecodedLayoutFromSpec, hbpfNe]
+    · simp [computeDecodedLayoutFromSpec, hbpfNe]
+    · simp [computeDecodedLayoutFromSpec, hbpfNe]
+
 /-! ## 3. Resampler & HRIR History Circular Indexing (`MixerRt`) -/
 
 def wrapResampleIndex (idx : Int) (frameCount : Nat) (wrapLoop : Bool) : Nat :=

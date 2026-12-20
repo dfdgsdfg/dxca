@@ -735,6 +735,7 @@ struct XaQueuedBufferDesc {
   uint64_t effectiveFrames = 0u;
   bool endOfStream = false;
   uint32_t loopCount = 0u;
+  uint32_t bufferId = 0u;
 };
 
 struct XaCallbackEvent {
@@ -829,6 +830,77 @@ class XAudio2QueueShadow {
     processedBeforeQueueReset_ += flushed;
     entries_.clear();
     return flushed;
+  }
+
+  // Watermark-based FIFO advance used by live SourceVoiceCore (where SharedCursorSlot::playByteOffset
+  // is per-buffer rather than cumulative across queued buffers).
+  uint32_t advanceByProcessed(uint32_t rawBuffersProcessed,
+                              bool voicePlaying,
+                              std::vector<XaCallbackEvent>& outEvents,
+                              std::vector<uint32_t>& outCompletedBufferIds) {
+    if (entries_.empty()) {
+      return 0u;
+    }
+    size_t completedCount = 0u;
+    for (size_t i = 0u; i < entries_.size(); ++i) {
+      auto& e = entries_[i];
+      const bool completed = (processedBeforeQueueReset_ + i) < rawBuffersProcessed;
+      if (!e.started && (completed || (i == 0u && voicePlaying))) {
+        e.started = true;
+        outEvents.push_back({XaCallbackEvent::Kind::BufferStart, e.desc.context});
+      }
+      if (completed && !e.ended) {
+        e.ended = true;
+        if (e.desc.loopCount > 0u) {
+          outEvents.push_back({XaCallbackEvent::Kind::LoopEnd, e.desc.context});
+        }
+        outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, e.desc.context});
+        if (e.desc.endOfStream) {
+          outEvents.push_back({XaCallbackEvent::Kind::StreamEnd, e.desc.context});
+        }
+        baseCompletedSamples_ += e.effectiveFrames;
+        if (e.desc.bufferId != 0u) {
+          outCompletedBufferIds.push_back(e.desc.bufferId);
+        }
+        ++completedCount;
+      } else if (!completed) {
+        break;
+      }
+    }
+    if (completedCount > 0u) {
+      processedBeforeQueueReset_ += static_cast<uint32_t>(completedCount);
+      entries_.erase(entries_.begin(), entries_.begin() + static_cast<ptrdiff_t>(completedCount));
+    }
+    return static_cast<uint32_t>(entries_.size());
+  }
+
+  uint32_t flushWithBufferIds(std::vector<XaCallbackEvent>& outEvents,
+                              std::vector<uint32_t>& outFlushedBufferIds) {
+    outEvents.clear();
+    uint32_t flushed = 0u;
+    for (const auto& e : entries_) {
+      if (!e.ended) {
+        outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, e.desc.context});
+        ++flushed;
+      }
+      if (e.desc.bufferId != 0u) {
+        outFlushedBufferIds.push_back(e.desc.bufferId);
+      }
+    }
+    processedBeforeQueueReset_ += flushed;
+    entries_.clear();
+    return flushed;
+  }
+
+  void clearHeadLoopCount() noexcept {
+    if (!entries_.empty()) {
+      entries_.front().desc.loopCount = 0u;
+    }
+  }
+
+  uint64_t baseCompletedSamples() const noexcept { return baseCompletedSamples_; }
+  uint64_t headEffectiveFrames() const noexcept {
+    return entries_.empty() ? 0u : entries_.front().effectiveFrames;
   }
 
   void syncProcessedWatermark(uint32_t rawBuffersProcessed) {

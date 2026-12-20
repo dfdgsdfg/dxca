@@ -126,35 +126,6 @@ inline bool validateDxhrV1Header(uint32_t magic,
   return dxca::generated::wire::validateDxhrV1Header(magic, fileBytes, azBins, elBins, taps);
 }
 
-inline constexpr uint64_t kDxhrV2HeaderBytes = 48u;
-inline constexpr uint64_t kDxhrV2MaxFileBytes = 16u * 1024u * 1024u;
-
-inline bool validateDxhrV2Header(uint32_t magic,
-                                 uint32_t version,
-                                 uint64_t fileBytes,
-                                 uint32_t sampleRate,
-                                 uint32_t azBins,
-                                 uint32_t elBins,
-                                 uint32_t taps) noexcept {
-  if (magic != kDxhrMagic || version != 2u || fileBytes < kDxhrV2HeaderBytes ||
-      fileBytes > kDxhrV2MaxFileBytes) {
-    return false;
-  }
-  if (sampleRate < 8000u || sampleRate > 192000u) {
-    return false;
-  }
-  if (azBins < 1u || azBins > 360u || elBins < 1u || elBins > 181u) {
-    return false;
-  }
-  if (taps != 32u && taps != 64u && taps != 128u) {
-    return false;
-  }
-  const uint64_t entryCount = static_cast<uint64_t>(azBins) * static_cast<uint64_t>(elBins);
-  const uint64_t needBytes =
-      kDxhrV2HeaderBytes + entryCount * (4u + 2u * static_cast<uint64_t>(taps) * 4u);
-  return fileBytes >= needBytes;
-}
-
 // Area 2b: DTTS v1 TTS IPC response header validation.
 inline constexpr uint32_t kDttsMagic = 0x53545444u;  // "DTTS" little-endian
 inline constexpr uint16_t kDttsVersion = 1u;
@@ -223,14 +194,6 @@ inline bool validateWaveEntryNameSlice(uint64_t fileBytes,
                                        uint32_t idx) noexcept {
   return dxca::generated::wire::validateWaveEntryNameSlice(fileBytes, entryNamesOff,
                                                            entryNamesLen, elemNameSize, idx);
-}
-
-// Area 3: XAudio2 send-graph strict processing-stage monotonicity guard.
-inline bool sendEdgeAllowed(uint32_t srcStage,
-                            uint32_t dstStage,
-                            bool srcActive,
-                            bool dstActive) noexcept {
-  return srcActive && dstActive && srcStage < dstStage;
 }
 
 // Area 5 (Candidate 2): Generic 64-bit table entry slices, XACT SDBK/XGSF, DMusic SMF/RIFF, ADPCM/xWMA.
@@ -463,27 +426,8 @@ inline bool validateDxhrV2Header(uint32_t magic,
                                  uint32_t azBins,
                                  uint32_t elBins,
                                  uint32_t taps) noexcept {
-  if (magic != kDxhrV2Magic || version != kDxhrV2Version ||
-      (flags & ~kDxhrV2ValidFlagsMask) != 0u) {
-    return false;
-  }
-  if (sampleRate < 8000u || sampleRate > 192000u) {
-    return false;
-  }
-  if (azBins == 0u || azBins > kDxhrV2MaxAzBins || elBins == 0u || elBins > kDxhrV2MaxElBins) {
-    return false;
-  }
-  if (taps != 32u && taps != 64u) {
-    return false;
-  }
-  if (fileBytes > kDxhrV1MaxFileBytes) {
-    return false;
-  }
-  const uint64_t headerBytes = 24ULL + 4ULL * static_cast<uint64_t>(elBins);
-  const uint64_t entryStride = 8ULL + 8ULL * static_cast<uint64_t>(taps);
-  const uint64_t entryCount = static_cast<uint64_t>(azBins) * static_cast<uint64_t>(elBins);
-  const uint64_t needed = headerBytes + entryCount * entryStride;
-  return fileBytes >= needed;
+  return dxca::generated::wire::validateDxhrV2Spec(
+      magic, version, flags, fileBytes, sampleRate, azBins, elBins, taps);
 }
 
 struct HrirBilinearIdx {

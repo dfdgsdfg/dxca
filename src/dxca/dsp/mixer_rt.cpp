@@ -256,22 +256,19 @@ bool computeDecodedLayout(uint32_t format,
                           uint32_t* outFrames,
                           uint32_t* outBytesPerFrame) noexcept {
   const FormatSpec spec = inspectFormat(format);
-  if (!spec.valid) {
-    return false;
-  }
-  const uint32_t bytesPerSample = spec.sampleBits / 8u;
-  const uint32_t inBpf = spec.inChannels * bytesPerSample;
-  if (inBpf == 0u) {
+  const auto layout = dxca::generated::wire::computeDecodedLayout(
+      spec.valid, spec.inChannels, spec.outChannels, spec.sampleBits, byteLength);
+  if (!layout.valid) {
     return false;
   }
   if (outChannels) {
-    *outChannels = spec.outChannels;
+    *outChannels = static_cast<uint32_t>(layout.outChannels);
   }
   if (outFrames) {
-    *outFrames = byteLength / inBpf;
+    *outFrames = static_cast<uint32_t>(layout.frames);
   }
   if (outBytesPerFrame) {
-    *outBytesPerFrame = inBpf;
+    *outBytesPerFrame = static_cast<uint32_t>(layout.inBytesPerFrame);
   }
   return true;
 }

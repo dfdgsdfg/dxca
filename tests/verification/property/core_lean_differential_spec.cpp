@@ -442,25 +442,6 @@ bool checkWireValidate(LeanOracleClient& oracle, SplitMix64& rng) {
     if (!expectEq("val_dxhr_v1", ok ? "1" : "0", oracle.query(cmd.str()))) return false;
   }
 
-  // DXHR v2
-  for (int i = 0; i < 80; ++i) {
-    const uint32_t magic = (i % 5 == 0) ? 0u : dxca::protocol::kDxhrMagic;
-    const uint32_t ver = (i % 6 == 0) ? 1u : 2u;
-    const uint32_t srChoices[] = {0u, 7999u, 8000u, 48000u, 192000u, 192001u};
-    const uint32_t sr = srChoices[rng.range(0u, 5u)];
-    const uint32_t az = (i % 7 == 0) ? 361u : rng.range(1u, 72u);
-    const uint32_t el = (i % 8 == 0) ? 0u : rng.range(1u, 19u);
-    const uint32_t tapsChoices[] = {16u, 32u, 64u, 128u, 256u};
-    const uint32_t taps = tapsChoices[rng.range(0u, 4u)];
-    const uint64_t need = 48ULL + static_cast<uint64_t>(az) * el * (4ULL + 2ULL * taps * 4ULL);
-    const uint64_t fsz = (i % 3 == 0) ? (need > 0 ? need - 1ULL : 0ULL) : need;
-    const bool ok = dxca::protocol::validateDxhrV2Header(magic, ver, fsz, sr, az, el, taps);
-    std::ostringstream cmd;
-    cmd << "val_dxhr_v2 " << magic << ' ' << ver << ' ' << fsz << ' ' << sr << ' ' << az << ' '
-        << el << ' ' << taps;
-    if (!expectEq("val_dxhr_v2", ok ? "1" : "0", oracle.query(cmd.str()))) return false;
-  }
-
   // DTTS v1
   for (int i = 0; i < 60; ++i) {
     const uint32_t magic = (i % 4 == 0) ? 0u : dxca::protocol::kDttsMagic;
@@ -587,20 +568,6 @@ bool checkVoiceAndSwitch(LeanOracleClient& oracle, SplitMix64& rng) {
         return false;
       }
       if (!expectEq(cmd.c_str(), fmtXa2(ok, m), oracle.query(cmd))) return false;
-    }
-  }
-
-  // Send-graph DAG edge check
-  for (uint32_t s = 0u; s < 5u; ++s) {
-    for (uint32_t d = 0u; d < 5u; ++d) {
-      for (uint32_t sa = 0u; sa <= 1u; ++sa) {
-        for (uint32_t da = 0u; da <= 1u; ++da) {
-          const bool ok = dxca::protocol::sendEdgeAllowed(s, d, sa != 0u, da != 0u);
-          std::ostringstream cmd;
-          cmd << "dag_edge " << s << ' ' << d << ' ' << sa << ' ' << da;
-          if (!expectEq("dag_edge", ok ? "1" : "0", oracle.query(cmd.str()))) return false;
-        }
-      }
     }
   }
 

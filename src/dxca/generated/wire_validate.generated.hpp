@@ -78,6 +78,13 @@ struct HrirBilinearIdxFlat {
   std::uint64_t i11 = 0u;
 };
 
+struct DecodedLayoutFlat {
+  bool valid = false;
+  std::uint64_t outChannels = 0u;
+  std::uint64_t frames = 0u;
+  std::uint64_t inBytesPerFrame = 0u;
+};
+
 // @lean-extracted: DxcaCore.WireValidate.dxhrV1RequiredBytes
 [[nodiscard]] inline constexpr std::uint64_t dxhrV1RequiredBytes(std::uint64_t azBins, std::uint64_t elBins, std::uint64_t taps) noexcept {
   return static_cast<std::uint64_t>(((20ull) + (((((azBins) * (elBins))) * (((2ull) + (((((2ull) * (taps))) * (4ull)))))))));
@@ -430,6 +437,30 @@ struct HrirBilinearIdxFlat {
     const auto azNext_0 = ((static_cast<std::uint64_t>(azBins)) == 0ull ? (((static_cast<std::uint64_t>(azIdx)) + (1ull))) : ((((static_cast<std::uint64_t>(azIdx)) + (1ull))) % (static_cast<std::uint64_t>(azBins))));
     const auto elNext_1 = ((((((static_cast<std::uint64_t>(elIdx)) + (1ull))) < (static_cast<std::uint64_t>(elBins)))) ? (((static_cast<std::uint64_t>(elIdx)) + (1ull))) : (static_cast<std::uint64_t>(elIdx)));
     return HrirBilinearIdxFlat{true, ((((static_cast<std::uint64_t>(elIdx)) * (static_cast<std::uint64_t>(azBins)))) + (static_cast<std::uint64_t>(azIdx))), ((((static_cast<std::uint64_t>(elIdx)) * (static_cast<std::uint64_t>(azBins)))) + (azNext_0)), ((((elNext_1) * (static_cast<std::uint64_t>(azBins)))) + (static_cast<std::uint64_t>(azIdx))), ((((elNext_1) * (static_cast<std::uint64_t>(azBins)))) + (azNext_0))};
+  }
+}
+
+// @lean-extracted: DxcaCore.GraphAndHrir.dxhrV2SpecRequiredBytes
+[[nodiscard]] inline constexpr std::uint64_t dxhrV2SpecRequiredBytes(std::uint64_t azBins, std::uint64_t elBins, std::uint64_t taps) noexcept {
+  return static_cast<std::uint64_t>(((((24ull) + (((4ull) * (elBins))))) + (((((azBins) * (elBins))) * (((8ull) + (((8ull) * (taps)))))))));
+}
+
+// @lean-extracted: DxcaCore.GraphAndHrir.validateDxhrV2Spec
+[[nodiscard]] inline constexpr bool validateDxhrV2Spec(std::uint32_t magic, std::uint16_t version, std::uint16_t flags, std::uint64_t fileBytes, std::uint32_t sampleRate, std::uint32_t azBins, std::uint32_t elBins, std::uint32_t taps) noexcept {
+  return ((((static_cast<std::uint64_t>(magic)) == (843601988ull))) && (((((static_cast<std::uint64_t>(version)) == (2ull))) && (((((static_cast<std::uint64_t>(flags)) <= (3ull))) && (((((8000ull) <= (static_cast<std::uint64_t>(sampleRate)))) && (((((static_cast<std::uint64_t>(sampleRate)) <= (192000ull))) && (((((1ull) <= (static_cast<std::uint64_t>(azBins)))) && (((((static_cast<std::uint64_t>(azBins)) <= (72ull))) && (((((1ull) <= (static_cast<std::uint64_t>(elBins)))) && (((((static_cast<std::uint64_t>(elBins)) <= (13ull))) && (((((((static_cast<std::uint64_t>(taps)) == (32ull))) || (((static_cast<std::uint64_t>(taps)) == (64ull))))) && (((((fileBytes) <= (((((4ull) * (1024ull))) * (1024ull))))) && (((dxhrV2SpecRequiredBytes(static_cast<std::uint64_t>(azBins), static_cast<std::uint64_t>(elBins), static_cast<std::uint64_t>(taps))) <= (fileBytes))))))))))))))))))))))));
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.computeDecodedLayoutFromSpec
+[[nodiscard]] inline constexpr DecodedLayoutFlat computeDecodedLayout(bool valid, std::uint32_t inChannels, std::uint32_t outChannels, std::uint32_t sampleBits, std::uint32_t byteLen) noexcept {
+  if (!(valid)) {
+    return DecodedLayoutFlat{false, 0ull, 0ull, 0ull};
+  } else {
+    const auto inBpf_0 = ((static_cast<std::uint64_t>(inChannels)) * (((8ull) == 0ull ? 0ull : ((static_cast<std::uint64_t>(sampleBits)) / (8ull)))));
+    if ((inBpf_0) == (0ull)) {
+      return DecodedLayoutFlat{false, 0ull, 0ull, 0ull};
+    } else {
+      return DecodedLayoutFlat{true, static_cast<std::uint64_t>(outChannels), ((inBpf_0) == 0ull ? 0ull : ((static_cast<std::uint64_t>(byteLen)) / (inBpf_0))), inBpf_0};
+    }
   }
 }
 

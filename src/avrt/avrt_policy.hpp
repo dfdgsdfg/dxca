@@ -3,6 +3,7 @@
 #pragma once
 
 #include "dxca/audio_c.h"
+#include "dxca/generated/frontend_math.generated.hpp"
 
 #include <algorithm>
 #include <array>
@@ -98,43 +99,35 @@ inline AvrtTaskProfile combineMaxAvrtTask(const AvrtTaskProfile& a, const AvrtTa
 
 inline bool resolveAvrtPriority(
     const AvrtTaskProfile& base, int32_t avrtPriority, AvrtTaskProfile& outAdjusted) {
-  if (avrtPriority < -2 || avrtPriority > 2) {
+  const auto g = dxca::generated::frontend_math::resolveAvrtPriority(
+      base.qosClass, base.winThreadPriority, base.isAudioRealtime, avrtPriority);
+  if (!g.valid) {
     return false;
   }
   outAdjusted = base;
+  outAdjusted.qosClass = static_cast<uint32_t>(g.qosClass);
+  outAdjusted.winThreadPriority = static_cast<int32_t>(g.winPriority);
   if (avrtPriority == 2) {  // AVRT_PRIORITY_CRITICAL
     outAdjusted.relativePriority = 0;
-    outAdjusted.winThreadPriority = 15;  // THREAD_PRIORITY_TIME_CRITICAL
     if (base.isAudioRealtime) {
-      outAdjusted.qosClass = DXCA_THREAD_QOS_REALTIME_AUDIO;
       outAdjusted.periodUs = (base.periodUs > 0u) ? base.periodUs : 10000u;
-    } else {
-      outAdjusted.qosClass = DXCA_THREAD_QOS_USER_INTERACTIVE;
     }
   } else if (avrtPriority == 1) {  // AVRT_PRIORITY_HIGH
     outAdjusted.relativePriority = std::clamp(base.relativePriority, -15, 0);
-    outAdjusted.winThreadPriority = std::max<int32_t>(base.winThreadPriority, 2);
     if (base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO) {
-      outAdjusted.qosClass = DXCA_THREAD_QOS_REALTIME_AUDIO;
       outAdjusted.periodUs = (base.periodUs > 0u) ? base.periodUs : 10000u;
     }
   } else if (avrtPriority == 0) {  // AVRT_PRIORITY_NORMAL
     outAdjusted.relativePriority = std::clamp(base.relativePriority - 1, -15, 0);
-    outAdjusted.winThreadPriority = std::clamp<int32_t>(base.winThreadPriority, 0, 2);
     if (base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO && !base.isAudioRealtime) {
-      outAdjusted.qosClass = DXCA_THREAD_QOS_USER_INTERACTIVE;
       outAdjusted.periodUs = 0u;
     }
   } else if (avrtPriority == -1) {  // AVRT_PRIORITY_LOW
-    outAdjusted.qosClass = DXCA_THREAD_QOS_USER_INITIATED;
     outAdjusted.periodUs = 0u;
     outAdjusted.relativePriority = -4;
-    outAdjusted.winThreadPriority = -1;  // THREAD_PRIORITY_BELOW_NORMAL
   } else {  // AVRT_PRIORITY_VERYLOW
-    outAdjusted.qosClass = DXCA_THREAD_QOS_UTILITY;
     outAdjusted.periodUs = 0u;
     outAdjusted.relativePriority = -8;
-    outAdjusted.winThreadPriority = -2;  // THREAD_PRIORITY_LOWEST
   }
   return true;
 }

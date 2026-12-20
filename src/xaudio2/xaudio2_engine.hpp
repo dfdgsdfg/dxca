@@ -381,16 +381,6 @@ class SourceVoiceCore : public VoiceCore {
   void pushFilterLocked() override;
 
  private:
-  struct UploadedSlice {
-    uint32_t bufferId = 0u;
-    uint32_t queueSeq = 0u;
-    uint64_t effectiveFrames = 0u;
-    uintptr_t context = 0u;
-    bool endOfStream = false;
-    uint32_t loopCount = 0u;
-    bool started = false;
-  };
-
   void advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents);
   uint64_t readCursorSamplesLocked() const;
   void releaseBufferLocked(uint32_t bufferId);
@@ -413,9 +403,7 @@ class SourceVoiceCore : public VoiceCore {
   bool playing_ = false;
   bool discontinuity_ = false;
   uint32_t nextQueueSeq_ = 0u;
-  uint32_t flushedWatermark_ = 0u;
-  uint64_t completedSamples_ = 0u;
-  std::vector<UploadedSlice> queue_;
+  XAudio2QueueShadow queueShadow_{};
   std::vector<uint32_t> pendingDeletes_;
 };
 
@@ -801,6 +789,9 @@ inline SourceVoiceCore::SourceVoiceCore(
     }
   }
 
+  queueShadow_.reset();
+  queueShadow_.setBytesPerFrame(decodedBytesPerFrame_);
+
   voiceId_ = engine_.allocVoiceId(filterId_);
   if (voiceId_ != 0u) {
     winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
@@ -819,10 +810,12 @@ inline SourceVoiceCore::~SourceVoiceCore() {
     std::lock_guard<std::mutex> lock(mu_);
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
     drainPendingDeletesLocked();
-    for (const auto& s : queue_) {
-      releaseBufferLocked(s.bufferId);
+    std::vector<XaCallbackEvent> dropEvents;
+    std::vector<uint32_t> dropBufIds;
+    queueShadow_.flushWithBufferIds(dropEvents, dropBufIds);
+    for (const uint32_t bufId : dropBufIds) {
+      releaseBufferLocked(bufId);
     }
-    queue_.clear();
     winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, voiceId_, nullptr, 0u, 1, nullptr);
     engine_.freeVoiceId(voiceId_);
     voiceId_ = 0u;
@@ -928,9 +921,7 @@ inline HRESULT SourceVoiceCore::discontinuity() {
 
 inline HRESULT SourceVoiceCore::exitLoop() {
   std::lock_guard<std::mutex> lock(mu_);
-  if (!queue_.empty()) {
-    queue_.front().loopCount = 0u;
-  }
+  queueShadow_.clearHeadLoopCount();
   return S_OK;
 }
 
@@ -1197,7 +1188,7 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     advanceQueueLocked(completedEvents);
     drainPendingDeletesLocked();
     sink = callback_;
-    queueFull = (queue_.size() >= kMaxQueuedBuffers);
+    queueFull = (queueShadow_.buffersQueued() >= kMaxQueuedBuffers);
   }
   if (sink && !completedEvents.empty()) {
     for (const auto& ev : completedEvents) {
@@ -1222,7 +1213,7 @@ inline HRESULT SourceVoiceCore::submitBuffer(
   }
 
   std::lock_guard<std::mutex> lock(mu_);
-  if (queue_.size() >= kMaxQueuedBuffers) {
+  if (queueShadow_.buffersQueued() >= kMaxQueuedBuffers) {
     return kXaErrInvalidCall;
   }
   const uint32_t bufferId = engine_.allocBufferId();
@@ -1251,14 +1242,14 @@ inline HRESULT SourceVoiceCore::submitBuffer(
   }
 
   const uint32_t qSeq = ++nextQueueSeq_;
-  queue_.push_back({
-      .bufferId = bufferId,
-      .queueSeq = qSeq,
-      .effectiveFrames = totalQueuedFrames,
+  queueShadow_.enqueue({
       .context = reinterpret_cast<uintptr_t>(context),
+      .decodedFrames = totalQueuedFrames,
+      .decodedBytes = uploadBytes,
+      .effectiveFrames = totalQueuedFrames,
       .endOfStream = (xaFlags & 0x0040u) != 0u,  // XAUDIO2_END_OF_STREAM
       .loopCount = loopCount,
-      .started = false,
+      .bufferId = bufferId,
   });
 
   DxcaCmdVoiceBufferPayload q{bufferId, qSeq};
@@ -1279,13 +1270,13 @@ inline HRESULT SourceVoiceCore::flushBuffers() {
     }
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
     playing_ = false;
-    flushedWatermark_ = nextQueueSeq_;
     drainPendingDeletesLocked();
-    for (const auto& s : queue_) {
-      events.push_back({XaCallbackEvent::Kind::BufferEnd, s.context});
-      releaseBufferLocked(s.bufferId);
+    std::vector<uint32_t> flushedIds;
+    queueShadow_.flushWithBufferIds(events, flushedIds);
+    queueShadow_.syncProcessedWatermark(nextQueueSeq_);
+    for (const uint32_t bufId : flushedIds) {
+      releaseBufferLocked(bufId);
     }
-    queue_.clear();
     sink = callback_;
   }
   if (sink) {
@@ -1299,58 +1290,28 @@ inline HRESULT SourceVoiceCore::flushBuffers() {
 }
 
 inline void SourceVoiceCore::advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents) {
-  if (!cursorSlot_ || queue_.empty()) {
+  if (!cursorSlot_ || queueShadow_.buffersQueued() == 0u) {
     return;
   }
   (void)__atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
   const uint32_t rawProc = __atomic_load_n(&cursorSlot_->buffersProcessed, __ATOMIC_RELAXED);
   const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
-
-  size_t removeCount = 0u;
-  for (size_t i = 0u; i < queue_.size(); ++i) {
-    auto& entry = queue_[i];
-    if (entry.queueSeq <= flushedWatermark_) {
-      pendingDeletes_.push_back(entry.bufferId);
-      ++removeCount;
-      continue;
-    }
-    const bool completed = entry.queueSeq <= rawProc;
-    if (!entry.started && (completed || (i == 0u && state == DXCA_VOICE_PLAYING))) {
-      entry.started = true;
-      outEvents.push_back({XaCallbackEvent::Kind::BufferStart, entry.context});
-    }
-    if (completed) {
-      if (entry.loopCount > 0u) {
-        outEvents.push_back({XaCallbackEvent::Kind::LoopEnd, entry.context});
-      }
-      outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, entry.context});
-      if (entry.endOfStream) {
-        outEvents.push_back({XaCallbackEvent::Kind::StreamEnd, entry.context});
-      }
-      completedSamples_ += entry.effectiveFrames;
-      pendingDeletes_.push_back(entry.bufferId);
-      ++removeCount;
-    } else {
-      break;
-    }
-  }
-  if (removeCount > 0u) {
-    queue_.erase(queue_.begin(), queue_.begin() + static_cast<ptrdiff_t>(removeCount));
-  }
+  queueShadow_.advanceByProcessed(rawProc, state == DXCA_VOICE_PLAYING, outEvents, pendingDeletes_);
 }
 
 inline uint64_t SourceVoiceCore::readCursorSamplesLocked() const {
-  if (!cursorSlot_ || queue_.empty()) {
-    return completedSamples_;
+  if (!cursorSlot_ || queueShadow_.buffersQueued() == 0u) {
+    return queueShadow_.baseCompletedSamples();
   }
   (void)__atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
   const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
   if (state != DXCA_VOICE_PLAYING) {
-    return completedSamples_;
+    return queueShadow_.baseCompletedSamples();
   }
   const uint64_t playBytes = __atomic_load_n(&cursorSlot_->playByteOffset, __ATOMIC_RELAXED);
   const uint64_t inFlightFrames = decodedBytesPerFrame_ > 0u ? (playBytes / decodedBytesPerFrame_) : 0u;
-  return completedSamples_ + std::min(inFlightFrames, queue_.front().effectiveFrames);
+  return queueShadow_.baseCompletedSamples() +
+         std::min(inFlightFrames, queueShadow_.headEffectiveFrames());
 }
 
 inline void SourceVoiceCore::getStateZeroSyscall(
@@ -1361,10 +1322,10 @@ inline void SourceVoiceCore::getStateZeroSyscall(
     std::lock_guard<std::mutex> lock(mu_);
     advanceQueueLocked(events);
     if (outContext) {
-      *outContext = queue_.empty() ? nullptr : reinterpret_cast<void*>(queue_.front().context);
+      *outContext = reinterpret_cast<void*>(queueShadow_.currentBufferContext());
     }
     if (outQueued) {
-      *outQueued = static_cast<uint32_t>(queue_.size());
+      *outQueued = queueShadow_.buffersQueued();
     }
     if (outSamples) {
       const bool omitSamples = (flags & 0x0100u) != 0u;  // XAUDIO2_VOICE_NOSAMPLESPLAYED

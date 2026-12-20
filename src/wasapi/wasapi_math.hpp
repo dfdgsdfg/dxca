@@ -17,41 +17,11 @@ inline uint32_t hnsToFrames(int64_t hns, uint32_t sampleRate) noexcept {
   if (hns <= 0 || sampleRate == 0u) {
     return 0u;
   }
-  const uint64_t uHns = static_cast<uint64_t>(hns);
-  const uint64_t wholeSec = uHns / kHnsPerSecond;
-  const uint64_t remHns = uHns % kHnsPerSecond;
-  if (wholeSec > (std::numeric_limits<uint64_t>::max() / sampleRate)) {
-    return std::numeric_limits<uint32_t>::max();
-  }
-  const uint64_t wholeFrames = wholeSec * sampleRate;
-  const uint64_t remFrames =
-      (remHns * sampleRate + (kHnsPerSecond - 1ULL)) / kHnsPerSecond;
-  if (wholeFrames > std::numeric_limits<uint64_t>::max() - remFrames) {
-    return std::numeric_limits<uint32_t>::max();
-  }
-  const uint64_t total = wholeFrames + remFrames;
-  if (total > std::numeric_limits<uint32_t>::max()) {
-    return std::numeric_limits<uint32_t>::max();
-  }
-  return static_cast<uint32_t>(total);
+  return dxca::generated::frontend_math::hnsToFrames(static_cast<uint64_t>(hns), sampleRate);
 }
 
 inline int64_t framesToHns(uint64_t frames, uint32_t sampleRate) noexcept {
-  if (frames == 0u || sampleRate == 0u) {
-    return 0;
-  }
-  const uint64_t wholeSec = frames / sampleRate;
-  const uint64_t remFrames = frames % sampleRate;
-  const uint64_t i64Max = static_cast<uint64_t>(std::numeric_limits<int64_t>::max());
-  if (wholeSec > i64Max / kHnsPerSecond) {
-    return std::numeric_limits<int64_t>::max();
-  }
-  const uint64_t wholeHns = wholeSec * kHnsPerSecond;
-  const uint64_t remHns = (remFrames * kHnsPerSecond) / sampleRate;
-  if (wholeHns > i64Max - remHns) {
-    return std::numeric_limits<int64_t>::max();
-  }
-  return static_cast<int64_t>(wholeHns + remHns);
+  return dxca::generated::frontend_math::framesToHns(frames, sampleRate);
 }
 
 inline uint32_t computeWasapiPaddingFrames(uint64_t writtenFramesTotal,

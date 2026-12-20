@@ -70,6 +70,50 @@ theorem dmusStepLoop_finite_repeat_bounded (s : DmusLoopState)
         · exact hle
         · dsimp; omega
 
+/-- Flat POD projection of `dmusStepLoop` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure DmusLoopStepFlat where
+  completedRepeats : Nat
+  cursorUs : Nat
+  finished : Bool
+  advanced : Bool
+  deriving DecidableEq, Repr
+
+def dmusStepLoopFlat (loopDur repeatsMax completedRepeats cursorUs : Nat) (finished : Bool) :
+    DmusLoopStepFlat :=
+  if finished then
+    { completedRepeats := completedRepeats, cursorUs := cursorUs, finished := true, advanced := false }
+  else if loopDur = 0 then
+    { completedRepeats := completedRepeats, cursorUs := cursorUs, finished := true, advanced := false }
+  else if cursorUs < loopDur then
+    { completedRepeats := completedRepeats, cursorUs := cursorUs, finished := false, advanced := false }
+  else if repeatsMax ≠ kDmusRepeatInfinite ∧ completedRepeats ≥ repeatsMax then
+    { completedRepeats := completedRepeats, cursorUs := cursorUs, finished := true, advanced := false }
+  else
+    { completedRepeats := completedRepeats + 1
+      cursorUs := cursorUs - loopDur
+      finished := false
+      advanced := true }
+
+theorem dmusStepLoopFlat_matches (s : DmusLoopState) :
+    let f := dmusStepLoopFlat s.loopDur s.repeatsMax s.completedRepeats s.cursorUs s.finished
+    let r := dmusStepLoop s
+    f.completedRepeats = r.completedRepeats ∧
+    f.cursorUs = r.cursorUs ∧
+    f.finished = r.finished := by
+  unfold dmusStepLoopFlat dmusStepLoop
+  by_cases h1 : s.finished = true
+  · simp [h1]
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+    by_cases h2 : s.loopDur = 0
+    · simp [h2]
+    · simp only [h2, ↓reduceIte]
+      by_cases h3 : s.cursorUs < s.loopDur
+      · simp [h3, h1]
+      · simp only [h3, ↓reduceIte]
+        by_cases h4 : s.repeatsMax ≠ kDmusRepeatInfinite ∧ s.completedRepeats ≥ s.repeatsMax
+        · simp [h4]
+        · simp [h4]
+
 /-! ## 2. XACT Category Voice Stealing (`acquireCategorySlot`) -/
 
 /-- Each active slot stores `(cueId, key)` where `key` is `startSeq` (oldest) or scaled gain (quietest). -/
@@ -196,6 +240,47 @@ theorem sapiPurgeAll_idles_and_bumps_gen (s : SapiState) :
   dsimp [sapiPurgeAll, sapiIsRunning]
   exact ⟨rfl, rfl, rfl, rfl⟩
 
+/-- Flat POD projections of `SapiQueueState` transitions for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure SapiEnqueueFlat where
+  nextStreamNumber : Nat
+  streamNo : Nat
+  nextGeneration : Nat
+  deriving DecidableEq, Repr
+
+def sapiEnqueueFlat (nextStreamNumber generation : Nat) (purgeBeforeSpeak : Bool) : SapiEnqueueFlat :=
+  let nextGen := if purgeBeforeSpeak then generation + 1 else generation
+  { nextStreamNumber := nextStreamNumber + 1
+    streamNo := nextStreamNumber
+    nextGeneration := nextGen }
+
+theorem sapiEnqueueFlat_matches (s : SapiState) (purge : Bool) :
+    let f := sapiEnqueueFlat s.nextStreamNumber s.generation purge
+    let (s', num) := sapiEnqueue s purge
+    f.nextStreamNumber = s'.nextStreamNumber ∧
+    f.streamNo = num ∧
+    f.nextGeneration = s'.generation := by
+  dsimp [sapiEnqueueFlat, sapiEnqueue]
+  exact ⟨rfl, rfl, rfl⟩
+
+def sapiFinishCurrentSpeaking (currentStream streamNo : Nat) (speaking : Bool) : Bool :=
+  if currentStream = streamNo then false else speaking
+
+theorem sapiFinishCurrentSpeaking_matches (s : SapiState) (streamNo : Nat) :
+    sapiFinishCurrentSpeaking s.currentStream streamNo s.speaking =
+      (sapiFinishCurrent s streamNo).speaking := by
+  unfold sapiFinishCurrentSpeaking sapiFinishCurrent
+  split <;> rfl
+
+def sapiPurgeNextGen (generation : Nat) : Nat :=
+  generation + 1
+
+def sapiIsRunningFlat (speaking : Bool) (pending : Nat) : Bool :=
+  speaking || decide (pending > 0)
+
+theorem sapiIsRunningFlat_matches (s : SapiState) :
+    sapiIsRunningFlat s.speaking s.pending = sapiIsRunning s := by
+  rfl
+
 /-! ## 4. AVRT Priority Policy & 4-Tier Config Precedence -/
 
 -- QoS tiers matching include/dxca/audio_c.h:
@@ -254,6 +339,56 @@ theorem avrt_nonAudio_never_realtime (base : AvrtProfile) (prio : Int) (out : Av
         · split at hok
           · injection hok with hok; subst hok; simp [kQosUserInitiated, kQosRealtimeAudio]
           · injection hok with hok; subst hok; simp [kQosUtility, kQosRealtimeAudio]
+
+/-- Flat POD projection of `resolveAvrtPriority` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure AvrtPriorityFlat where
+  valid : Bool
+  qosClass : Nat
+  winPriority : Int
+  deriving DecidableEq, Repr
+
+def resolveAvrtPriorityFlat (baseQos : Nat) (baseWinPrio : Int) (isAudioRealtime : Bool) (prio : Int) :
+    AvrtPriorityFlat :=
+  if prio < -2 ∨ prio > 2 then
+    { valid := false, qosClass := 0, winPriority := 0 }
+  else if prio = 2 then
+    { valid := true
+      qosClass := if isAudioRealtime then kQosRealtimeAudio else kQosUserInteractive
+      winPriority := 15 }
+  else if prio = 1 then
+    { valid := true
+      qosClass := if baseQos = kQosRealtimeAudio then kQosRealtimeAudio else baseQos
+      winPriority := if baseWinPrio ≥ 2 then baseWinPrio else 2 }
+  else if prio = 0 then
+    let clampedWin := if baseWinPrio < 0 then 0 else if baseWinPrio > 2 then 2 else baseWinPrio
+    let qos := if baseQos = kQosRealtimeAudio ∧ !isAudioRealtime then kQosUserInteractive else baseQos
+    { valid := true, qosClass := qos, winPriority := clampedWin }
+  else if prio = -1 then
+    { valid := true, qosClass := kQosUserInitiated, winPriority := -1 }
+  else
+    { valid := true, qosClass := kQosUtility, winPriority := -2 }
+
+theorem resolveAvrtPriorityFlat_matches (base : AvrtProfile) (prio : Int) :
+    let f := resolveAvrtPriorityFlat base.qosClass base.winPriority base.isAudioRealtime prio
+    match resolveAvrtPriority base prio with
+    | none => f.valid = false
+    | some out => f.valid = true ∧ f.qosClass = out.qosClass ∧ f.winPriority = out.winPriority := by
+  unfold resolveAvrtPriorityFlat resolveAvrtPriority
+  by_cases h1 : prio < -2 ∨ prio > 2
+  · simp [h1]
+  · simp only [h1, ↓reduceIte]
+    by_cases h2 : prio = 2
+    · simp [h2]
+    · simp only [h2, ↓reduceIte]
+      by_cases h3 : prio = 1
+      · simp [h3]
+      · simp only [h3, ↓reduceIte]
+        by_cases h4 : prio = 0
+        · simp [h4]
+        · simp only [h4, ↓reduceIte]
+          by_cases h5 : prio = -1
+          · simp [h5]
+          · simp [h5]
 
 /-- 4-tier config precedence: ENV > app profile > global conf > compiled default. -/
 def resolveConfigPrecedence (envVal appVal globalVal defaultVal : Option Nat) : Option Nat :=

@@ -155,6 +155,19 @@ theorem reclaimSlab_inv (s s' : State) (h : Inv s) (hstep : reclaimSlab s = some
     exact hcond.2.2
   · cases hstep
 
+/-- Refinement theorem connecting `AudioSession`'s runtime `completedRenderEpoch + 2`
+    retirement waterline (`src/dxca/runtime/audio_session.cpp`) to `noUseAfterFree`:
+    if the RT command unbinding the slab is enqueued while `completedRenderEpoch = c`,
+    the current render in flight has epoch `≤ c + 1`, and the subsequent render drains
+    the unbind before reading buffers (epoch `c + 2`), then reclaiming only once
+    `completedNow ≥ c + 2` strictly exceeds every epoch that could observe the slab. -/
+theorem waterlineMargin2_refines_noUseAfterFree
+    (completedAtRetire ioEpochUsingSlab completedNow : Nat)
+    (hUseBounded : ioEpochUsingSlab ≤ completedAtRetire + 1)
+    (hReclaimReady : completedAtRetire + 2 ≤ completedNow) :
+    ioEpochUsingSlab < completedNow := by
+  omega
+
 /-! ## 2. SharedCaptureRing Drop-Oldest Overrun Protocol -/
 
 structure CaptureState where

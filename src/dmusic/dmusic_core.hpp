@@ -2,6 +2,7 @@
 // @formal-binding: F-DMUS-1.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines
 #pragma once
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -435,25 +436,20 @@ class DmusTimelinePlayer {
                      : (seg_->midiEvents.back().timeUs < UINT64_MAX
                             ? seg_->midiEvents.back().timeUs + 1ull
                             : 0ull));
-      if (loopDur == 0ull) {
-        finished_ = true;
-        return;
-      }
-      if (cursorUs_ < loopDur) {
-        return;
-      }
-      if (repeatsMax_ != kDmusRepeatInfinite && completedRepeats_ >= repeatsMax_) {
-        finished_ = true;
-        return;
-      }
-      if (repeatsMax_ == kDmusRepeatInfinite && cursorUs_ >= loopDur * 8ull) {
+      if (loopDur > 0ull && repeatsMax_ == kDmusRepeatInfinite && cursorUs_ >= loopDur * 8ull) {
         // Bound infinite-repeat catch-up on extreme delta jumps while emitting the final pass.
         const uint64_t skipLoops = (cursorUs_ / loopDur) - 1ull;
         completedRepeats_ += static_cast<uint32_t>(std::min<uint64_t>(skipLoops, UINT32_MAX));
         cursorUs_ -= skipLoops * loopDur;
       }
-      ++completedRepeats_;
-      cursorUs_ -= loopDur;
+      const auto step = dxca::generated::frontend_math::dmusStepLoop(
+          loopDur, repeatsMax_, completedRepeats_, cursorUs_, finished_);
+      completedRepeats_ = static_cast<uint32_t>(step.completedRepeats);
+      cursorUs_ = step.cursorUs;
+      finished_ = step.finished;
+      if (!step.advanced) {
+        return;
+      }
       nextEventIdx_ = 0u;
     }
   }

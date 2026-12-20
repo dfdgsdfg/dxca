@@ -222,7 +222,7 @@ import DxcaCore
 #print axioms DxcaCore.OpenAlAndDspBounds.hrirHistory_no_underflow
 #print axioms DxcaCore.OpenAlAndDspBounds.hrirHistoryReadIdx_in_bounds
 
--- Area 14: Flat POD Extraction Equivalence Theorems
+-- Area 14: Flat POD Extraction Equivalence & Refinement Theorems
 #print axioms DxcaCore.ControlRing.drainStepFlat_matches_drainStep
 #print axioms DxcaCore.AssetCodecs.stepRiffChunkFlat_matches_stepRiffChunk
 #print axioms DxcaCore.BridgeRoundTrip.planPeControlWriteFlat_matches
@@ -232,3 +232,12 @@ import DxcaCore
 #print axioms DxcaCore.GraphAndHrir.planHrirBilinearLookupFlat_matches
 #print axioms DxcaCore.CircularCursor.computeCircularLockSlicesFlat_matches
 #print axioms DxcaCore.FrontendProtocols.encodeSplit64Flat_matches
+#print axioms DxcaCore.OpenAlAndDspBounds.computeDecodedLayoutFromSpec_matches
+#print axioms DxcaCore.FrontendProtocols.hnsToFramesSafe_eq
+#print axioms DxcaCore.FrontendProtocols.framesToHnsSafe_eq
+#print axioms DxcaCore.UpperStateMachines.dmusStepLoopFlat_matches
+#print axioms DxcaCore.UpperStateMachines.sapiEnqueueFlat_matches
+#print axioms DxcaCore.UpperStateMachines.sapiFinishCurrentSpeaking_matches
+#print axioms DxcaCore.UpperStateMachines.sapiIsRunningFlat_matches
+#print axioms DxcaCore.UpperStateMachines.resolveAvrtPriorityFlat_matches
+#print axioms DxcaCore.EpochLifetime.waterlineMargin2_refines_noUseAfterFree

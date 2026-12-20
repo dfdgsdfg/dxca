@@ -14,6 +14,7 @@ namespace DxcaCore.FrontendProtocols
 def kHnsPerSecond : Nat := 10000000
 def kU32Max : Nat := 4294967295
 def kI64Max : Nat := 9223372036854775807
+def kU64Max : Nat := 18446744073709551615
 
 def hnsToFrames (hns sampleRate : Nat) : Nat :=
   if hns = 0 ∨ sampleRate = 0 then
@@ -26,6 +27,24 @@ def hnsToFrames (hns sampleRate : Nat) : Nat :=
     let total := wholeFrames + remFrames
     if total > kU32Max then kU32Max else total
 
+/-- Overflow-guarded 64-bit equivalent of `hnsToFrames` extracted directly to C++23. -/
+def hnsToFramesSafe (hns sampleRate : Nat) : Nat :=
+  if hns = 0 ∨ sampleRate = 0 then
+    0
+  else
+    let wholeSec := hns / kHnsPerSecond
+    let remHns := hns % kHnsPerSecond
+    if wholeSec > kU64Max / sampleRate then
+      kU32Max
+    else
+      let wholeFrames := wholeSec * sampleRate
+      let remFrames := (remHns * sampleRate + (kHnsPerSecond - 1)) / kHnsPerSecond
+      if wholeFrames > kU64Max - remFrames then
+        kU32Max
+      else
+        let total := wholeFrames + remFrames
+        if total > kU32Max then kU32Max else total
+
 def framesToHns (frames sampleRate : Nat) : Nat :=
   if frames = 0 ∨ sampleRate = 0 then
     0
@@ -36,6 +55,23 @@ def framesToHns (frames sampleRate : Nat) : Nat :=
     let remHns := (remFrames * kHnsPerSecond) / sampleRate
     let total := wholeHns + remHns
     if total > kI64Max then kI64Max else total
+
+/-- Overflow-guarded 64-bit equivalent of `framesToHns` extracted directly to C++23. -/
+def framesToHnsSafe (frames sampleRate : Nat) : Nat :=
+  if frames = 0 ∨ sampleRate = 0 then
+    0
+  else
+    let wholeSec := frames / sampleRate
+    let remFrames := frames % sampleRate
+    if wholeSec > kI64Max / kHnsPerSecond then
+      kI64Max
+    else
+      let wholeHns := wholeSec * kHnsPerSecond
+      let remHns := (remFrames * kHnsPerSecond) / sampleRate
+      if wholeHns > kI64Max - remHns then
+        kI64Max
+      else
+        wholeHns + remHns
 
 def computeWasapiPaddingFrames (writtenFrames playedFrames bufferFrames : Nat) : Nat :=
   if bufferFrames = 0 ∨ writtenFrames ≤ playedFrames then
@@ -67,6 +103,79 @@ theorem framesToHns_bounded (frames sr : Nat) : framesToHns frames sr ≤ kI64Ma
   split
   · exact Nat.zero_le _
   · dsimp only; split <;> omega
+
+theorem hnsToFramesSafe_eq (hns sr : Nat) : hnsToFramesSafe hns sr = hnsToFrames hns sr := by
+  unfold hnsToFramesSafe hnsToFrames
+  split
+  · rfl
+  · rename_i hne
+    have hsrPos : 0 < sr := by omega
+    dsimp only
+    by_cases h1 : hns / kHnsPerSecond > kU64Max / sr
+    · simp only [h1, ↓reduceIte]
+      have hmul : kU64Max < (hns / kHnsPerSecond) * sr := by
+        have hle : kU64Max / sr + 1 ≤ hns / kHnsPerSecond := h1
+        have hstep := Nat.mul_le_mul_right sr hle
+        have hdiv : (kU64Max / sr + 1) * sr > kU64Max := by
+          have := Nat.div_add_mod kU64Max sr
+          have hmod := Nat.mod_lt kU64Max hsrPos
+          rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm (kU64Max / sr) sr]
+          omega
+        omega
+      have hgt : kU32Max < (hns / kHnsPerSecond) * sr +
+          (hns % kHnsPerSecond * sr + (kHnsPerSecond - 1)) / kHnsPerSecond := by
+        have h32 : kU32Max < kU64Max := by decide
+        exact Nat.lt_of_lt_of_le (Nat.lt_trans h32 hmul) (Nat.le_add_right _ _)
+      simp [hgt]
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : (hns / kHnsPerSecond) * sr >
+          kU64Max - (hns % kHnsPerSecond * sr + (kHnsPerSecond - 1)) / kHnsPerSecond
+      · simp only [h2, ↓reduceIte]
+        have hgt : kU32Max < (hns / kHnsPerSecond) * sr +
+            (hns % kHnsPerSecond * sr + (kHnsPerSecond - 1)) / kHnsPerSecond := by
+          have hsum : kU64Max < (hns / kHnsPerSecond) * sr +
+              (hns % kHnsPerSecond * sr + (kHnsPerSecond - 1)) / kHnsPerSecond := by omega
+          have h32 : kU32Max < kU64Max := by decide
+          exact Nat.lt_trans h32 hsum
+        simp [hgt]
+      · simp only [h2, ↓reduceIte]
+
+theorem framesToHnsSafe_eq (frames sr : Nat) : framesToHnsSafe frames sr = framesToHns frames sr := by
+  unfold framesToHnsSafe framesToHns
+  split
+  · rfl
+  · rename_i hne
+    have hsrPos : 0 < sr := by omega
+    dsimp only
+    by_cases h1 : frames / sr > kI64Max / kHnsPerSecond
+    · simp only [h1, ↓reduceIte]
+      have hmul : kI64Max < (frames / sr) * kHnsPerSecond := by
+        have hle : kI64Max / kHnsPerSecond + 1 ≤ frames / sr := h1
+        have hstep := Nat.mul_le_mul_right kHnsPerSecond hle
+        have hdiv : (kI64Max / kHnsPerSecond + 1) * kHnsPerSecond > kI64Max := by
+          decide
+        omega
+      have hgt : kI64Max < (frames / sr) * kHnsPerSecond + (frames % sr * kHnsPerSecond) / sr :=
+        Nat.lt_of_lt_of_le hmul (Nat.le_add_right _ _)
+      simp [hgt]
+    · simp only [h1, ↓reduceIte]
+      have hremLt : (frames % sr * kHnsPerSecond) / sr < kHnsPerSecond := by
+        have hmod : frames % sr < sr := Nat.mod_lt frames hsrPos
+        have hmulLt : frames % sr * kHnsPerSecond < sr * kHnsPerSecond :=
+          Nat.mul_lt_mul_of_pos_right hmod (by decide : 0 < kHnsPerSecond)
+        exact Nat.div_lt_of_lt_mul hmulLt
+      have hremLeMax : (frames % sr * kHnsPerSecond) / sr ≤ kI64Max := by
+        have h10m : kHnsPerSecond ≤ kI64Max := by decide
+        omega
+      by_cases h2 : (frames / sr) * kHnsPerSecond > kI64Max - (frames % sr * kHnsPerSecond) / sr
+      · simp only [h2, ↓reduceIte]
+        have hgt : kI64Max < (frames / sr) * kHnsPerSecond + (frames % sr * kHnsPerSecond) / sr := by
+          omega
+        simp [hgt]
+      · simp only [h2, ↓reduceIte]
+        have hle : ¬ (kI64Max < (frames / sr) * kHnsPerSecond + (frames % sr * kHnsPerSecond) / sr) := by
+          omega
+        simp [hle]
 
 structure WasapiState where
   bufferFrames : Nat
