@@ -53,7 +53,10 @@ void testSmfParsingAndTimelinePlayer() {
   assert(msgs.size() == 1u && !player.isFinished());
   player.advanceTo(600000ull, emit);  // completes pass 0 (500ms) -> wraps to 100ms in repeat 1
   assert(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
-  player.advanceTo(600000ull, emit);  // finishes repeat 1
+  // Monotonic 2ms tick regression: must NOT re-emit events or prematurely exhaust repeats.
+  player.advanceTo(602000ull, emit);
+  assert(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
+  player.advanceTo(1100000ull, emit);  // finishes repeat 1 (total 1100ms >= 2 * 500ms)
   assert(msgs.size() == 4u && player.isFinished());
 }
 

@@ -67,6 +67,7 @@ struct PeBridgeState {
   uint8_t* captureRingData = nullptr;
 
   uint32_t pcmPoolCursor = 0u;
+  uint64_t pcmPoolEpoch = 0u;
   uint32_t nextPacketSeq = 1u;
   uint64_t nextSyncSeq = 1u;
 
@@ -319,26 +320,30 @@ int32_t submitPacketLocked(uint16_t opcode,
   return 0;
 }
 
-void flushSyncLocked() {
+bool flushSyncLocked() {
   if (!gState.sessionOpen || !gState.ringHdr) {
-    return;
+    return false;
   }
   const uint64_t targetSeq = gState.nextSyncSeq++;
   DxcaCmdFlushSyncPayload payload{targetSeq};
   if (!submitPacketLocked(DXCA_CMD_FLUSH_SYNC, 0u, &payload, sizeof(payload), 1, nullptr)) {
-    return;
+    return false;
   }
   ringDoorbellUnixLocked(3u);
 
   for (uint32_t spin = 0u; spin < 50000u; ++spin) {
     const uint64_t done = __atomic_load_n(&gState.ringHdr->completedSyncSeq, __ATOMIC_ACQUIRE);
     if (done >= targetSeq) {
-      return;
+      return true;
     }
     LeaveCriticalSection(&gState.cs);
     Sleep(spin < 100u ? 0u : 1u);
     EnterCriticalSection(&gState.cs);
+    if (!gState.sessionOpen || !gState.ringHdr) {
+      return false;
+    }
   }
+  return false;
 }
 
 void cleanupSessionResourcesLocked() {
@@ -481,6 +486,7 @@ int32_t winedxca_session_open(void) {
       region + ringBytes + cursorBytes + sizeof(DxcaSharedCaptureRingHeader);
   gState.pcmPool = region + ringBytes + cursorBytes + captureBytes;
   gState.pcmPoolCursor = 0u;
+  gState.pcmPoolEpoch = 0u;
   gState.nextPacketSeq = 1u;
   gState.nextSyncSeq = 1u;
 
@@ -572,7 +578,7 @@ int32_t winedxca_submit_packet(uint16_t opcode,
   const int32_t ok =
       submitPacketLocked(opcode, voiceId, payload, payloadBytes, structural, outSequenceId);
   if (ok != 0 && !gState.config.asyncSubmitEnabled && opcode != DXCA_CMD_NOP) {
-    flushSyncLocked();
+    (void)flushSyncLocked();
   }
   LeaveCriticalSection(&gState.cs);
   return ok;
@@ -583,25 +589,37 @@ int32_t winedxca_alloc_pcm_slice(uint32_t byteSize, uint32_t alignment, uint32_t
     return 0;
   }
   EnterCriticalSection(&gState.cs);
-  if (!gState.sessionOpen || !gState.pcmPool) {
-    LeaveCriticalSection(&gState.cs);
-    return 0;
-  }
-
-  const auto plan =
-      dxca::protocol::planPcmPoolAlloc(kPcmPoolBytes, gState.pcmPoolCursor, byteSize, alignment);
-  if (!plan.ok) {
-    LeaveCriticalSection(&gState.cs);
-    return 0;
-  }
-  if (plan.needsFlush) {
+  for (uint32_t attempt = 0u; attempt < 4u; ++attempt) {
+    if (!gState.sessionOpen || !gState.pcmPool) {
+      LeaveCriticalSection(&gState.cs);
+      return 0;
+    }
+    const auto plan =
+        dxca::protocol::planPcmPoolAlloc(kPcmPoolBytes, gState.pcmPoolCursor, byteSize, alignment);
+    if (!plan.ok) {
+      LeaveCriticalSection(&gState.cs);
+      return 0;
+    }
+    if (!plan.needsFlush) {
+      gState.pcmPoolCursor = plan.nextCursor;
+      *outPoolOffset = plan.offset;
+      LeaveCriticalSection(&gState.cs);
+      return 1;
+    }
     // Drain prior control packets before wrapping back to offset 0 of SharedPcmPool.
-    flushSyncLocked();
+    // Re-plan after re-acquiring gState.cs so concurrent wrappers cannot both claim offset 0.
+    const uint64_t epochBefore = gState.pcmPoolEpoch;
+    if (!flushSyncLocked()) {
+      LeaveCriticalSection(&gState.cs);
+      return 0;
+    }
+    if (gState.pcmPoolEpoch == epochBefore) {
+      gState.pcmPoolCursor = 0u;
+      ++gState.pcmPoolEpoch;
+    }
   }
-  gState.pcmPoolCursor = plan.nextCursor;
-  *outPoolOffset = plan.offset;
   LeaveCriticalSection(&gState.cs);
-  return 1;
+  return 0;
 }
 
 int32_t winedxca_upload_buffer_sync(uint32_t bufferId,
@@ -618,7 +636,7 @@ int32_t winedxca_upload_buffer_sync(uint32_t bufferId,
     return 0;
   }
   // Preserve ordering with prior queued control commands before bypassing the ring.
-  flushSyncLocked();
+  (void)flushSyncLocked();
   DxcaArgsBufferUploadSync args{};
   args.desc.sessionHandle = gState.sessionHandle;
   args.desc.peDataAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data));
@@ -636,7 +654,7 @@ void winedxca_flush_sync(void) {
     return;
   }
   EnterCriticalSection(&gState.cs);
-  flushSyncLocked();
+  (void)flushSyncLocked();
   LeaveCriticalSection(&gState.cs);
 }
 

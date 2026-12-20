@@ -46,26 +46,32 @@ def kMaxEfxFilters : Nat := 64
 def kMaxAuxSlots : Nat := 4
 
 -- Voice ranges: exact partition of [1, 255].
-def rOpenAlVoice : IdRange := ⟨1, 95⟩
-def rDsoundVoice : IdRange := ⟨96, 64⟩
-def rXAudio2Voice : IdRange := ⟨160, 64⟩
-def rWasapiVoice : IdRange := ⟨224, 16⟩
-def rSapiVoice : IdRange := ⟨240, 8⟩
-def rAsioVoice : IdRange := ⟨248, 8⟩
+def rOpenAlVoice : IdRange := ⟨1, 64⟩
+def rDsoundVoice : IdRange := ⟨65, 64⟩
+def rXAudio2Voice : IdRange := ⟨129, 64⟩
+def rXactVoice : IdRange := ⟨193, 32⟩
+def rWasapiVoice : IdRange := ⟨225, 16⟩
+def rSapiVoice : IdRange := ⟨241, 7⟩
+def rAsioVoice : IdRange := ⟨248, 6⟩
+def rDmusVoice : IdRange := ⟨254, 2⟩
 
 def voiceRanges : List IdRange :=
-  [rOpenAlVoice, rDsoundVoice, rXAudio2Voice, rWasapiVoice, rSapiVoice, rAsioVoice]
+  [rOpenAlVoice, rDsoundVoice, rXAudio2Voice, rXactVoice,
+   rWasapiVoice, rSapiVoice, rAsioVoice, rDmusVoice]
 
 -- Buffer ranges: exact partition of [1, 4095].
 def rOpenAlBuffer : IdRange := ⟨1, 1535⟩
 def rDsoundBuffer : IdRange := ⟨1536, 512⟩
-def rXAudio2Buffer : IdRange := ⟨2048, 1712⟩
+def rXAudio2Buffer : IdRange := ⟨2048, 1504⟩
+def rXactBuffer : IdRange := ⟨3552, 200⟩
+def rDmusBuffer : IdRange := ⟨3752, 8⟩
 def rAsioBuffer : IdRange := ⟨3760, 40⟩
 def rWasapiBuffer : IdRange := ⟨3800, 232⟩
 def rSapiBuffer : IdRange := ⟨4032, 64⟩
 
 def bufferRanges : List IdRange :=
-  [rOpenAlBuffer, rDsoundBuffer, rXAudio2Buffer, rAsioBuffer, rWasapiBuffer, rSapiBuffer]
+  [rOpenAlBuffer, rDsoundBuffer, rXAudio2Buffer, rXactBuffer,
+   rDmusBuffer, rAsioBuffer, rWasapiBuffer, rSapiBuffer]
 
 -- EFX/EAX Effect ranges within [1, 63].
 def rOpenAlEffect : IdRange := ⟨1, 51⟩

@@ -5,6 +5,7 @@
 
 #include "dmusic/dmusic_core.hpp"
 #include "dxca/audio_c.h"
+#include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
 #include "winedxca_pe.h"
@@ -24,8 +25,8 @@ namespace {
 
 using namespace dxca::dmusic;
 
-constexpr uint32_t kDmusVoiceBase = 232u;
-constexpr uint32_t kDmusBufferBase = 4000u;
+constexpr uint32_t kDmusVoiceBase = DXCA_DMUS_VOICE_BASE;
+constexpr uint32_t kDmusBufferBase = DXCA_DMUS_BUFFER_BASE;
 
 constexpr GUID kClsidDirectMusic = {
     0x636b9f10u, 0x0c7du, 0x11d1u, {0x95u, 0xb2u, 0x00u, 0x20u, 0xafu, 0xdcu, 0x74u, 0x21u}};

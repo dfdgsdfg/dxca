@@ -1889,7 +1889,7 @@ class DxcaAudioClient final : public IAudioClient3 {
     (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
     const uint64_t rawPlayBytes = __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
     const uint32_t notifyEpoch = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_RELAXED);
-    tracker_.observeCursor(rawPlayBytes, notifyEpoch, started_);
+    tracker_.observeCursor(rawPlayBytes, notifyEpoch, started_, renderLocked_);
   }
 
   uint32_t availableCaptureFramesLocked() const noexcept {

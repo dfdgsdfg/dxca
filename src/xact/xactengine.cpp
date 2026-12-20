@@ -5,6 +5,7 @@
 #include <objbase.h>
 
 #include "dxca/audio_c.h"
+#include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
 #include "winedxca_pe.h"
@@ -36,10 +37,10 @@ namespace {
 
 using namespace dxca::xact;
 
-constexpr uint32_t kXactVoiceBase = 200u;
-constexpr uint32_t kXactMaxVoices = 32u;
-constexpr uint32_t kXactBufferBase = 3800u;
-constexpr uint32_t kXactBufferPoolCount = 200u;
+constexpr uint32_t kXactVoiceBase = DXCA_XACT_VOICE_BASE;
+constexpr uint32_t kXactMaxVoices = DXCA_XACT_VOICE_COUNT;
+constexpr uint32_t kXactBufferBase = DXCA_XACT_BUFFER_BASE;
+constexpr uint32_t kXactBufferPoolCount = DXCA_XACT_BUFFER_COUNT;
 
 struct XactVersionIds {
   GUID engineClsid;

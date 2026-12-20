@@ -403,6 +403,7 @@ class DmusTimelinePlayer {
     completedRepeats_ = 0u;
     nextEventIdx_ = 0u;
     cursorUs_ = 0ull;
+    totalElapsedUs_ = 0ull;
     finished_ = (!seg_ || (seg_->midiEvents.empty() && seg_->durationUs == 0ull));
   }
 
@@ -410,11 +411,13 @@ class DmusTimelinePlayer {
   uint32_t completedRepeats() const noexcept { return completedRepeats_; }
 
   template <typename EmitFn>
-  void advanceTo(uint64_t newCursorUs, EmitFn&& emit) {
-    if (!seg_ || finished_) {
+  void advanceTo(uint64_t newTotalUs, EmitFn&& emit) {
+    if (!seg_ || finished_ || newTotalUs < totalElapsedUs_) {
       return;
     }
-    cursorUs_ = newCursorUs;
+    const uint64_t deltaUs = newTotalUs - totalElapsedUs_;
+    totalElapsedUs_ = newTotalUs;
+    cursorUs_ = (UINT64_MAX - cursorUs_ < deltaUs) ? UINT64_MAX : (cursorUs_ + deltaUs);
     while (!finished_) {
       while (nextEventIdx_ < seg_->midiEvents.size()) {
         const auto& ev = seg_->midiEvents[nextEventIdx_];
@@ -455,6 +458,7 @@ class DmusTimelinePlayer {
   uint32_t completedRepeats_ = 0u;
   size_t nextEventIdx_ = 0u;
   uint64_t cursorUs_ = 0ull;
+  uint64_t totalElapsedUs_ = 0ull;
   bool finished_ = true;
 };
 

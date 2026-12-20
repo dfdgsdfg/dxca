@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-BRG-1.4, F-OAL-1.1, F-DS-1.1, F-WASAPI-1.1, F-XA2-1.2, F-ASIO-1.1, F-SAPI-1.1 | lean: DxcaCore.IdSpace, DxcaCore.OpenAlAndDspBounds
+// @formal-binding: F-BRG-1.4, F-OAL-1.1, F-DS-1.1, F-WASAPI-1.1, F-XA2-1.2, F-XACT-1.1, F-ASIO-1.1, F-SAPI-1.1, F-DMUS-1.1 | lean: DxcaCore.IdSpace, DxcaCore.OpenAlAndDspBounds
 #pragma once
 
 #include <stdint.h>
@@ -19,17 +19,21 @@
 
 // Voices: exact pairwise-disjoint partition of [1, 255] (sum = 255).
 #define DXCA_OPENAL_VOICE_BASE 1u
-#define DXCA_OPENAL_VOICE_COUNT 95u     // [1, 95]
-#define DXCA_DSOUND_VOICE_BASE 96u
-#define DXCA_DSOUND_VOICE_COUNT 64u     // [96, 159]
-#define DXCA_XAUDIO2_VOICE_BASE 160u
-#define DXCA_XAUDIO2_VOICE_COUNT 64u    // [160, 223]
-#define DXCA_WASAPI_VOICE_BASE 224u
-#define DXCA_WASAPI_VOICE_COUNT 16u     // [224, 239]
-#define DXCA_SAPI_VOICE_BASE 240u
-#define DXCA_SAPI_VOICE_COUNT 8u        // [240, 247]
+#define DXCA_OPENAL_VOICE_COUNT 64u     // [1, 64]
+#define DXCA_DSOUND_VOICE_BASE 65u
+#define DXCA_DSOUND_VOICE_COUNT 64u     // [65, 128]
+#define DXCA_XAUDIO2_VOICE_BASE 129u
+#define DXCA_XAUDIO2_VOICE_COUNT 64u    // [129, 192]
+#define DXCA_XACT_VOICE_BASE 193u
+#define DXCA_XACT_VOICE_COUNT 32u       // [193, 224]
+#define DXCA_WASAPI_VOICE_BASE 225u
+#define DXCA_WASAPI_VOICE_COUNT 16u     // [225, 240]
+#define DXCA_SAPI_VOICE_BASE 241u
+#define DXCA_SAPI_VOICE_COUNT 7u        // [241, 247]
 #define DXCA_ASIO_VOICE_BASE 248u
-#define DXCA_ASIO_VOICE_COUNT 8u        // [248, 255]
+#define DXCA_ASIO_VOICE_COUNT 6u        // [248, 253]
+#define DXCA_DMUS_VOICE_BASE 254u
+#define DXCA_DMUS_VOICE_COUNT 2u        // [254, 255]
 
 // Buffers: exact pairwise-disjoint partition of [1, 4095] (sum = 4095).
 #define DXCA_OPENAL_BUFFER_BASE 1u
@@ -37,7 +41,11 @@
 #define DXCA_DSOUND_BUFFER_BASE 1536u
 #define DXCA_DSOUND_BUFFER_COUNT 512u    // [1536, 2047]
 #define DXCA_XAUDIO2_BUFFER_BASE 2048u
-#define DXCA_XAUDIO2_BUFFER_COUNT 1712u  // [2048, 3759]
+#define DXCA_XAUDIO2_BUFFER_COUNT 1504u  // [2048, 3551]
+#define DXCA_XACT_BUFFER_BASE 3552u
+#define DXCA_XACT_BUFFER_COUNT 200u      // [3552, 3751]
+#define DXCA_DMUS_BUFFER_BASE 3752u
+#define DXCA_DMUS_BUFFER_COUNT 8u        // [3752, 3759]
 #define DXCA_ASIO_BUFFER_BASE 3760u
 #define DXCA_ASIO_BUFFER_COUNT 40u       // [3760, 3799] (ASIO uses 32-slot pool [3760, 3791])
 #define DXCA_WASAPI_BUFFER_BASE 3800u

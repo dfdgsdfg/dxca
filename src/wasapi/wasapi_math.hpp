@@ -109,7 +109,10 @@ struct WasapiRingTracker {
     hasStartedSample = false;
   }
 
-  void observeCursor(uint64_t rawPlayByteOffset, uint32_t notifyEpoch, bool running) noexcept {
+  void observeCursor(uint64_t rawPlayByteOffset,
+                     uint32_t notifyEpoch,
+                     bool running,
+                     bool writeLocked = false) noexcept {
     if (!running || bufferFrames == 0u || blockAlign == 0u) {
       return;
     }
@@ -127,7 +130,7 @@ struct WasapiRingTracker {
     }
     lastPlayFrame = curPlayFrame;
     playedFramesTotal += delta;
-    if (playedFramesTotal > writtenFramesTotal) {
+    if (!writeLocked && playedFramesTotal > writtenFramesTotal) {
       writtenFramesTotal = playedFramesTotal;
       writeFramePos = curPlayFrame;
     }
@@ -146,8 +149,18 @@ struct WasapiRingTracker {
     if (bufferFrames == 0u || framesWritten == 0u) {
       return;
     }
-    writeFramePos = (writeFramePos + framesWritten) % bufferFrames;
-    writtenFramesTotal += framesWritten;
+    if (playedFramesTotal > writtenFramesTotal) {
+      const uint32_t eff = std::min<uint32_t>(framesWritten, bufferFrames);
+      writtenFramesTotal = playedFramesTotal + eff;
+      writeFramePos = (writeFramePos + eff) % bufferFrames;
+      return;
+    }
+    const uint32_t eff = std::min<uint32_t>(framesWritten, availableWriteFrames());
+    if (eff == 0u) {
+      return;
+    }
+    writeFramePos = (writeFramePos + eff) % bufferFrames;
+    writtenFramesTotal += eff;
   }
 
   uint64_t clockFrequencyBytesPerSec() const noexcept {

@@ -1303,9 +1303,11 @@ bool checkIdSpace(LeanOracleClient& oracle) {
                   {{"openal", DXCA_OPENAL_VOICE_BASE, DXCA_OPENAL_VOICE_COUNT},
                    {"dsound", DXCA_DSOUND_VOICE_BASE, DXCA_DSOUND_VOICE_COUNT},
                    {"xaudio2", DXCA_XAUDIO2_VOICE_BASE, DXCA_XAUDIO2_VOICE_COUNT},
+                   {"xact", DXCA_XACT_VOICE_BASE, DXCA_XACT_VOICE_COUNT},
                    {"wasapi", DXCA_WASAPI_VOICE_BASE, DXCA_WASAPI_VOICE_COUNT},
                    {"sapi", DXCA_SAPI_VOICE_BASE, DXCA_SAPI_VOICE_COUNT},
-                   {"asio", DXCA_ASIO_VOICE_BASE, DXCA_ASIO_VOICE_COUNT}},
+                   {"asio", DXCA_ASIO_VOICE_BASE, DXCA_ASIO_VOICE_COUNT},
+                   {"dmusic", DXCA_DMUS_VOICE_BASE, DXCA_DMUS_VOICE_COUNT}},
                   DXCA_ID_MAX_VOICES)) {
     return false;
   }
@@ -1313,6 +1315,8 @@ bool checkIdSpace(LeanOracleClient& oracle) {
                   {{"openal", DXCA_OPENAL_BUFFER_BASE, DXCA_OPENAL_BUFFER_COUNT},
                    {"dsound", DXCA_DSOUND_BUFFER_BASE, DXCA_DSOUND_BUFFER_COUNT},
                    {"xaudio2", DXCA_XAUDIO2_BUFFER_BASE, DXCA_XAUDIO2_BUFFER_COUNT},
+                   {"xact", DXCA_XACT_BUFFER_BASE, DXCA_XACT_BUFFER_COUNT},
+                   {"dmusic", DXCA_DMUS_BUFFER_BASE, DXCA_DMUS_BUFFER_COUNT},
                    {"asio", DXCA_ASIO_BUFFER_BASE, DXCA_ASIO_BUFFER_COUNT},
                    {"wasapi", DXCA_WASAPI_BUFFER_BASE, DXCA_WASAPI_BUFFER_COUNT},
                    {"sapi", DXCA_SAPI_BUFFER_BASE, DXCA_SAPI_BUFFER_COUNT}},

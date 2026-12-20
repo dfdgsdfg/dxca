@@ -101,6 +101,19 @@ int main() {
                "underrun clamp mismatch")) {
       return 1;
     }
+    // Underrun-while-locked regression: writeFramePos must remain anchored to active GetBuffer lock.
+    tr.onReleaseWrite(256u);  // writtenFramesTotal = 1024, writeFramePos = 0
+    tr.observeCursor(256u * 4u, 12u, true, /*writeLocked=*/true);
+    if (!check(tr.writeFramePos == 0u && tr.currentPaddingFrames() == 0u &&
+                   tr.availableWriteFrames() == 1024u,
+               "write-locked underrun shifted writeFramePos")) {
+      return 1;
+    }
+    tr.onReleaseWrite(128u);
+    if (!check(tr.writeFramePos == 128u && tr.currentPaddingFrames() == 128u,
+               "write-locked release after underrun desynced ring")) {
+      return 1;
+    }
   }
 
   // 4. Seeded PBT over WasapiRingTracker invariants.

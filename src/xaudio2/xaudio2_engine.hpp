@@ -32,6 +32,7 @@ inline constexpr uint32_t kXaVoiceIdBase = DXCA_XAUDIO2_VOICE_BASE;
 inline constexpr uint32_t kXaVoiceIdCount = DXCA_XAUDIO2_VOICE_COUNT;
 inline constexpr uint32_t kXaBufferIdBase = DXCA_XAUDIO2_BUFFER_BASE;
 inline constexpr uint32_t kXaBufferIdCount = DXCA_XAUDIO2_BUFFER_COUNT;
+inline constexpr size_t kMaxQueuedBuffers = 64u;  // XAUDIO2_MAX_QUEUED_BUFFERS (< MixerRt::kMaxVoiceQueue)
 inline constexpr uint32_t kXaFilterIdBase = DXCA_XAUDIO2_FILTER_BASE;
 inline constexpr uint32_t kXaFilterIdCount = DXCA_XAUDIO2_FILTER_COUNT;
 inline constexpr uint32_t kXaReverbEffectId = DXCA_XAUDIO2_REVERB_EFFECT_ID;
@@ -268,6 +269,19 @@ class VoiceCore {
     pushParamsLocked();
     pushFilterLocked();
     return S_OK;
+  }
+
+  void detachSendTarget(const VoiceCore* dying) {
+    std::lock_guard<std::mutex> lock(mu_);
+    const size_t before = sends_.size();
+    sends_.erase(
+        std::remove_if(sends_.begin(), sends_.end(),
+                       [dying](const XaVoiceSendTarget& s) { return s.targetCore == dying; }),
+        sends_.end());
+    if (sends_.size() != before) {
+      pushParamsLocked();
+      pushFilterLocked();
+    }
   }
 
   void notifyMasterChanged();
@@ -1113,8 +1127,42 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     xapo->Release();
   }
 
+  CallbackSink* sink = nullptr;
+  std::vector<XaCallbackEvent> completedEvents;
+  bool queueFull = false;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    advanceQueueLocked(completedEvents);
+    drainPendingDeletesLocked();
+    sink = callback_;
+    queueFull = (queue_.size() >= kMaxQueuedBuffers);
+  }
+  if (sink && !completedEvents.empty()) {
+    for (const auto& ev : completedEvents) {
+      switch (ev.kind) {
+        case XaCallbackEvent::Kind::BufferStart:
+          sink->onBufferStart(reinterpret_cast<void*>(ev.context));
+          break;
+        case XaCallbackEvent::Kind::LoopEnd:
+          sink->onLoopEnd(reinterpret_cast<void*>(ev.context));
+          break;
+        case XaCallbackEvent::Kind::BufferEnd:
+          sink->onBufferEnd(reinterpret_cast<void*>(ev.context));
+          break;
+        case XaCallbackEvent::Kind::StreamEnd:
+          sink->onStreamEnd();
+          break;
+      }
+    }
+  }
+  if (queueFull) {
+    return kXaErrInvalidCall;
+  }
+
   std::lock_guard<std::mutex> lock(mu_);
-  drainPendingDeletesLocked();
+  if (queue_.size() >= kMaxQueuedBuffers) {
+    return kXaErrInvalidCall;
+  }
   const uint32_t bufferId = engine_.allocBufferId();
   if (bufferId == 0u) {
     return E_OUTOFMEMORY;
@@ -1383,10 +1431,19 @@ inline void EngineCore::registerVoice(VoiceCore* v) {
 }
 
 inline void EngineCore::unregisterVoice(VoiceCore* v) {
-  std::lock_guard<std::mutex> lock(mu_);
-  allVoices_.erase(std::remove(allVoices_.begin(), allVoices_.end(), v), allVoices_.end());
-  if (masteringVoice_ == v) {
-    masteringVoice_ = nullptr;
+  std::vector<VoiceCore*> remaining;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    allVoices_.erase(std::remove(allVoices_.begin(), allVoices_.end(), v), allVoices_.end());
+    if (masteringVoice_ == v) {
+      masteringVoice_ = nullptr;
+    }
+    remaining = allVoices_;
+  }
+  for (VoiceCore* other : remaining) {
+    if (other) {
+      other->detachSendTarget(v);
+    }
   }
 }
 

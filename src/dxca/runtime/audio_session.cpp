@@ -663,8 +663,8 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       }
       const auto& existing = activeSlabs_[patch.bufferId];
       if (!existing ||
-          static_cast<uint64_t>(patch.dstByteOffset) + static_cast<uint64_t>(patch.byteLength) >
-              existing->byteSize) {
+          !protocol::validatePcmBufferPatch(pcmPoolBytes_, patch.poolOffset, patch.byteLength,
+                                             existing->byteSize, patch.dstByteOffset)) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
@@ -875,14 +875,17 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
   if (!loaded) {
     return false;
   }
-  if (activeHrirTable_) {
+  auto previous = std::move(activeHrirTable_);
+  activeHrirTable_ = std::move(loaded);
+  // Publish the new table pointer before sampling completedRenderEpoch so any
+  // in-flight IOProc holding `previous` finishes before the +2u waterline.
+  mixer_->setCustomHrirTable(activeHrirTable_.get());
+  if (previous) {
     RetiredHrirTable retired{};
-    retired.table = std::move(activeHrirTable_);
-    retired.retireEpoch = mixer_->completedRenderEpoch() + 1u;
+    retired.table = std::move(previous);
+    retired.retireEpoch = mixer_->completedRenderEpoch() + 2u;
     retiredHrirTables_.push_back(std::move(retired));
   }
-  activeHrirTable_ = std::move(loaded);
-  mixer_->setCustomHrirTable(activeHrirTable_.get());
   return true;
 }
 
@@ -1076,16 +1079,19 @@ void AudioSession::drainWavTap() {
             __atomic_load_n(&capHdr_->writeByteOffset, __ATOMIC_RELAXED);
         const uint64_t readCursor =
             __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
-        if ((writeCursor - readCursor) + outBytes > capDataBytes_) {
-          __atomic_fetch_add(&capHdr_->overrunCount, 1u, __ATOMIC_RELAXED);
+        const auto plan =
+            protocol::planCaptureRingPush(writeCursor, readCursor, capDataBytes_, outBytes);
+        if (plan.valid) {
+          if (plan.overrunDelta > 0u) {
+            __atomic_fetch_add(&capHdr_->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
+          }
+          const uint8_t* src = loopbackBytesScratch_.data() + plan.srcSkip;
+          std::memcpy(capData_ + plan.pos, src, plan.firstLen);
+          if (plan.secondLen > 0u) {
+            std::memcpy(capData_, src + plan.firstLen, plan.secondLen);
+          }
+          __atomic_store_n(&capHdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
         }
-        uint32_t pos = static_cast<uint32_t>(writeCursor % capDataBytes_);
-        const uint32_t first = std::min<uint32_t>(outBytes, capDataBytes_ - pos);
-        std::memcpy(capData_ + pos, loopbackBytesScratch_.data(), first);
-        if (first < outBytes) {
-          std::memcpy(capData_, loopbackBytesScratch_.data() + first, outBytes - first);
-        }
-        __atomic_store_n(&capHdr_->writeByteOffset, writeCursor + outBytes, __ATOMIC_RELEASE);
       }
     }
   }

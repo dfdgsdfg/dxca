@@ -20,18 +20,26 @@ static_assert(DXCA_DSOUND_VOICE_BASE == dxca::generated::id_space::kDsoundVoiceB
               DXCA_DSOUND_VOICE_COUNT == dxca::generated::id_space::kDsoundVoiceCount);
 static_assert(DXCA_XAUDIO2_VOICE_BASE == dxca::generated::id_space::kXAudio2VoiceBase &&
               DXCA_XAUDIO2_VOICE_COUNT == dxca::generated::id_space::kXAudio2VoiceCount);
+static_assert(DXCA_XACT_VOICE_BASE == dxca::generated::id_space::kXactVoiceBase &&
+              DXCA_XACT_VOICE_COUNT == dxca::generated::id_space::kXactVoiceCount);
 static_assert(DXCA_WASAPI_VOICE_BASE == dxca::generated::id_space::kWasapiVoiceBase &&
               DXCA_WASAPI_VOICE_COUNT == dxca::generated::id_space::kWasapiVoiceCount);
 static_assert(DXCA_SAPI_VOICE_BASE == dxca::generated::id_space::kSapiVoiceBase &&
               DXCA_SAPI_VOICE_COUNT == dxca::generated::id_space::kSapiVoiceCount);
 static_assert(DXCA_ASIO_VOICE_BASE == dxca::generated::id_space::kAsioVoiceBase &&
               DXCA_ASIO_VOICE_COUNT == dxca::generated::id_space::kAsioVoiceCount);
+static_assert(DXCA_DMUS_VOICE_BASE == dxca::generated::id_space::kDmusVoiceBase &&
+              DXCA_DMUS_VOICE_COUNT == dxca::generated::id_space::kDmusVoiceCount);
 static_assert(DXCA_OPENAL_BUFFER_BASE == dxca::generated::id_space::kOpenAlBufferBase &&
               DXCA_OPENAL_BUFFER_COUNT == dxca::generated::id_space::kOpenAlBufferCount);
 static_assert(DXCA_DSOUND_BUFFER_BASE == dxca::generated::id_space::kDsoundBufferBase &&
               DXCA_DSOUND_BUFFER_COUNT == dxca::generated::id_space::kDsoundBufferCount);
 static_assert(DXCA_XAUDIO2_BUFFER_BASE == dxca::generated::id_space::kXAudio2BufferBase &&
               DXCA_XAUDIO2_BUFFER_COUNT == dxca::generated::id_space::kXAudio2BufferCount);
+static_assert(DXCA_XACT_BUFFER_BASE == dxca::generated::id_space::kXactBufferBase &&
+              DXCA_XACT_BUFFER_COUNT == dxca::generated::id_space::kXactBufferCount);
+static_assert(DXCA_DMUS_BUFFER_BASE == dxca::generated::id_space::kDmusBufferBase &&
+              DXCA_DMUS_BUFFER_COUNT == dxca::generated::id_space::kDmusBufferCount);
 static_assert(DXCA_ASIO_BUFFER_BASE == dxca::generated::id_space::kAsioBufferBase &&
               DXCA_ASIO_BUFFER_COUNT == dxca::generated::id_space::kAsioBufferCount);
 static_assert(DXCA_WASAPI_BUFFER_BASE == dxca::generated::id_space::kWasapiBufferBase &&

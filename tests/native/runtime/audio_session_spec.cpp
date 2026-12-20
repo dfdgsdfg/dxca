@@ -782,8 +782,15 @@ int main() {
     sess->headTracker().setSyntheticQuaternionForTest(0.70710678f, 0.0f, 0.70710678f, 0.0f);
     sess->stepRenderBlock(renderOut.data(), 256u, 48000u);
     sess->stepControlOnce();
+    if (!check(sess->pendingRetiredHrirCount() == 1u && sess->reclaimedHrirCount() == 0u,
+               "Retired HRIR table must stay pinned through first render block (+2u waterline)")) {
+      std::filesystem::remove_all(hrirDir);
+      return 1;
+    }
+    sess->stepRenderBlock(renderOut.data(), 256u, 48000u);
+    sess->stepControlOnce();
     if (!check(sess->pendingRetiredHrirCount() == 0u && sess->reclaimedHrirCount() == 1u,
-               "Retired HRIR table must be reclaimed after completedRenderEpoch advances")) {
+               "Retired HRIR table must be reclaimed after completedRenderEpoch advances past +2u")) {
       std::filesystem::remove_all(hrirDir);
       return 1;
     }

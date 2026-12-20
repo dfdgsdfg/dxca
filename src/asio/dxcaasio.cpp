@@ -404,7 +404,14 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     LeaveCriticalSection(&cs_);
 
     if (hThread) {
-      WaitForSingleObject(hThread, 2000u);
+      const DWORD waitRes = WaitForSingleObject(hThread, 5000u);
+      if (waitRes != WAIT_OBJECT_0) {
+        EnterCriticalSection(&cs_);
+        pumpThread_ = hThread;
+        LeaveCriticalSection(&cs_);
+        copyAsciiTrunc(lastErr_, sizeof(lastErr_), "ASIO pump thread failed to stop in time");
+        return kAsioHwm;
+      }
       CloseHandle(hThread);
     }
 
@@ -581,8 +588,15 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   }
 
   long DXCA_ASIO_THISCALL disposeBuffers() override {
-    stop();
+    const long stopRc = stop();
+    if (stopRc != kAsioOk) {
+      return stopRc;
+    }
     EnterCriticalSection(&cs_);
+    if (pumpThread_ != nullptr) {
+      LeaveCriticalSection(&cs_);
+      return kAsioHwm;
+    }
     freeBuffersLocked();
     LeaveCriticalSection(&cs_);
     return kAsioOk;
