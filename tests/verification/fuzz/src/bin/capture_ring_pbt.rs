@@ -1,4 +1,4 @@
-use dxca_ephyra::replay::{load_trace, save_trace};
+use dxca_ephyra::replay::{load_trace_with_args, save_trace_with_args};
 use dxca_ephyra::{dxca_ephyra_capture_run_trace, DxcaEphyraRunResult, HitTracker, SplitMix64};
 use std::env;
 use std::path::PathBuf;
@@ -6,8 +6,8 @@ use std::path::PathBuf;
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.len() >= 2 && args[0] == "--replay" {
-        let actions = load_trace(&PathBuf::from(&args[1])).expect("load trace");
-        let chunk_args = vec![2u32; actions.len()];
+        let (actions, chunk_args) =
+            load_trace_with_args(&PathBuf::from(&args[1]), 2u32).expect("load trace");
         let mut res = DxcaEphyraRunResult::default();
         let rc = unsafe {
             dxca_ephyra_capture_run_trace(
@@ -54,7 +54,8 @@ fn main() {
         }
         if let Some((target_c, ref path)) = save_idx {
             if c == target_c {
-                save_trace(path, "capture_ring_pbt", seed, c, &trace).expect("save trace");
+                save_trace_with_args(path, "capture_ring_pbt", seed, c, &trace, &chunk_args)
+                    .expect("save trace");
             }
         }
         let mut res = DxcaEphyraRunResult::default();

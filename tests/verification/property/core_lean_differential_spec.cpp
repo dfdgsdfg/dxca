@@ -3,6 +3,7 @@
 #include "avrt/avrt_policy.hpp"
 #include "dmusic/dmusic_core.hpp"
 #include "dsound/dsound_math.hpp"
+#include "dxca/coreaudio/auhal_capture_ioproc_rt.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/control_ring_state.hpp"
@@ -18,10 +19,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -669,6 +672,39 @@ bool checkFrontendProtocols(LeanOracleClient& oracle, SplitMix64& rng) {
     }
   }
 
+  // Live production WasapiRingTracker differential check against Lean wasapi_padding
+  {
+    dxca::wasapi::WasapiRingTracker tracker{};
+    constexpr uint32_t kBufFrames = 480u;
+    constexpr uint32_t kBlockAlign = 4u;
+    tracker.reset(kBufFrames, kBlockAlign, 48000u);
+    tracker.onStart(1u);
+    uint64_t playFrame = 0u;
+    for (int step = 0; step < 80; ++step) {
+      if (rng.range(0u, 1u) == 0u) {
+        const uint32_t avail = tracker.availableWriteFrames();
+        if (avail > 0u) {
+          const uint32_t req = rng.range(1u, avail);
+          tracker.onReleaseWrite(req);
+        }
+      } else {
+        const uint32_t pad = tracker.currentPaddingFrames();
+        if (pad > 0u) {
+          playFrame = (playFrame + rng.range(1u, pad)) % kBufFrames;
+          tracker.observeCursor(playFrame * kBlockAlign, 1u, true, false);
+        }
+      }
+      const uint32_t livePad = tracker.currentPaddingFrames();
+      std::ostringstream cmd;
+      cmd << "wasapi_pad " << tracker.writtenFramesTotal << ' ' << tracker.playedFramesTotal
+          << ' ' << kBufFrames;
+      if (!expectEq("live_wasapi_tracker_padding", std::to_string(livePad),
+                    oracle.query(cmd.str()))) {
+        return false;
+      }
+    }
+  }
+
   // ASIO split64 & clampBufferFrames
   for (int i = 0; i < 100; ++i) {
     const uint64_t v = (i == 0) ? 0ULL : ((i == 1) ? 0xFFFFFFFFFFFFFFFFULL : rng.next());
@@ -1037,6 +1073,47 @@ bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
       if (!expectEq(cmd.c_str(), cpp.str(), oracle.query(cmd))) return false;
     }
   }
+
+  // Live production MixerRt RT command ring saturation & drain check against Lean RtCmdRing.
+  {
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    const uint32_t cap = dxca::dsp::kRtCmdCapacity;
+    if (!expectEq("live_rtcmd_init", "ok 0 0 0", oracle.query("rtcmd_init " + std::to_string(cap)))) {
+      return false;
+    }
+    dxca::dsp::RtCommand nopCmd{};
+    nopCmd.op = dxca::dsp::RtOp::SetGlobalModel;
+    uint32_t pushed = 0u;
+    for (uint32_t i = 0u; i < cap + 4u; ++i) {
+      const bool ok = mixer->tryPushCommand(nopCmd);
+      const std::string leanOut = oracle.query("rtcmd_push");
+      const bool leanOk = leanOut.rfind("ok ", 0) == 0;
+      if (ok != leanOk) {
+        std::fprintf(stderr, "live MixerRt::tryPushCommand mismatch at i=%u (cpp=%d lean=%s)\n",
+                     i, ok ? 1 : 0, leanOut.c_str());
+        return false;
+      }
+      if (ok) ++pushed;
+    }
+    if (pushed != cap - 1u) {
+      std::fprintf(stderr, "live MixerRt::tryPushCommand cap-1 mismatch: %u != %u\n", pushed, cap - 1u);
+      return false;
+    }
+    std::array<float, 64u * 2u> outStereo{};
+    mixer->renderBlock(outStereo.data(), 64u, 48000u, nullptr, 0u);
+    for (uint32_t i = 0u; i < pushed; ++i) {
+      const std::string leanOut = oracle.query("rtcmd_pop");
+      if (leanOut.rfind("ok ", 0) != 0) {
+        std::fprintf(stderr, "live MixerRt drain mismatch at pop=%u (%s)\n", i, leanOut.c_str());
+        return false;
+      }
+    }
+    if (!mixer->tryPushCommand(nopCmd)) {
+      std::fprintf(stderr, "live MixerRt::tryPushCommand failed after full renderBlock drain\n");
+      return false;
+    }
+  }
   return true;
 }
 
@@ -1364,6 +1441,36 @@ bool checkRtPeripherals(LeanOracleClient& oracle, SplitMix64& rng) {
     std::ostringstream cmd;
     cmd << "cap_push_plan " << w << ' ' << r << ' ' << cap << ' ' << sz;
     if (!expectEq("cap_push_plan", cpp.str(), oracle.query(cmd.str()))) return false;
+  }
+
+  // Live production rtPushCapturedPcm against Lean planCaptureRingPush
+  {
+    constexpr uint32_t kCap = 128u;
+    DxcaSharedCaptureRingHeader hdr{};
+    hdr.magic = DXCA_CAPTURE_RING_MAGIC;
+    hdr.capacityBytes = kCap;
+    std::array<uint8_t, kCap> ringBuf{};
+    std::array<uint8_t, 256u> payload{};
+    for (size_t i = 0u; i < payload.size(); ++i) {
+      payload[i] = static_cast<uint8_t>(i & 0xFFu);
+    }
+    uint64_t expectedOverruns = 0u;
+    for (int step = 0; step < 60; ++step) {
+      const uint32_t sz = rng.range(1u, 192u);
+      const uint64_t wBefore = hdr.writeByteOffset;
+      const uint64_t rBefore = hdr.readByteOffset;
+      const auto plan = dxca::protocol::planCaptureRingPush(wBefore, rBefore, kCap, sz);
+      dxca::coreaudio::rtPushCapturedPcm(&hdr, ringBuf.data(), kCap, payload.data(), sz);
+      expectedOverruns += plan.overrunDelta;
+      if (hdr.writeByteOffset != plan.nextWriteOff || hdr.overrunCount != expectedOverruns) {
+        std::fprintf(stderr, "live rtPushCapturedPcm mismatch at step %d\n", step);
+        return false;
+      }
+      if (rng.range(0u, 1u) == 0u && hdr.writeByteOffset > hdr.readByteOffset) {
+        const uint64_t avail = std::min<uint64_t>(hdr.writeByteOffset - hdr.readByteOffset, kCap);
+        hdr.readByteOffset += rng.range(1u, static_cast<uint32_t>(avail));
+      }
+    }
   }
 
   // Exhaustive MIDI 1.0 short message status length check across all 256 byte values

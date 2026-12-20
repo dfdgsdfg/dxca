@@ -1,3 +1,4 @@
+// @formal-binding: F-WASAPI-1.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.IdSpace | tla: WasapiEventRing.tla
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 

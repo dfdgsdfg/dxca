@@ -1,3 +1,4 @@
+// @formal-binding: F-DS-1.1 | lean: DxcaCore.CircularCursor, DxcaCore.IdSpace | tla: AudioCircularCursor.tla
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 

@@ -53,3 +53,6 @@ for h in "${HARNESSES[@]}"; do
   "$out"
 done
 echo "genmc(compile+smoke): ${#HARNESSES[@]} harnesses compiled and passed natively (genmc binary not installed)"
+if [[ "$COMPILE_ONLY" -eq 0 ]]; then
+  exit 77
+fi

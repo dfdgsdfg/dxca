@@ -287,8 +287,12 @@ meson_targets = [
   "dxca-harness-manifest-check",
   "dxca-code-style-audit",
   "dxca-specs-hygiene-audit",
+  "dxca-python-env-audit",
+  "dxca-smoke",
 ]
 evidence = [
+  "tests/native/smoke_spec.cpp",
+  "scripts/check/audit_python_environment.py",
   "tests/native/scripts/test_probe_pe_audio.py",
   "tests/native/scripts/test_analyze_audiotrace.py",
   "tests/native/scripts/test_run_experiment.py",

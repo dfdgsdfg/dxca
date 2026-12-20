@@ -114,25 +114,25 @@ void copyInputDeviceNameUtf8(AudioDeviceID deviceId, char* outBuf, size_t outCap
   std::snprintf(outBuf, outCap, "CoreAudio Input %u", static_cast<unsigned>(deviceId));
 }
 
-OSStatus auhalInputProc(void* inRefCon,
-                        AudioUnitRenderActionFlags* ioActionFlags,
-                        const AudioTimeStamp* inTimeStamp,
-                        UInt32 inBusNumber,
-                        UInt32 inNumberFrames,
-                        AudioBufferList* ioData) {
-  (void)ioData;
-  auto* self = static_cast<AuhalCapture*>(inRefCon);
-  if (!self) {
-    return noErr;
-  }
-  return self->handleInputCallback(nullptr, ioActionFlags, inTimeStamp, inBusNumber,
-                                   inNumberFrames);
-}
-
 }  // namespace
 
 AuhalCapture::~AuhalCapture() {
   stop();
+}
+
+void AuhalCapture::syncRtBridge() noexcept {
+  rtBridge_.audioUnit = &audioUnit_;
+  rtBridge_.started = &started_;
+  rtBridge_.hdr = hdr_;
+  rtBridge_.ringData = ringData_;
+  rtBridge_.capBytes = capBytes_;
+  rtBridge_.channels = channels_;
+  rtBridge_.sampleFormat = sampleFormat_;
+  rtBridge_.hwChannels = hwChannels_;
+  rtBridge_.ioFloatScratch = ioFloatScratch_.data();
+  rtBridge_.ioFloatScratchFrames = 4096u;
+  rtBridge_.ioEncodedScratch = ioEncodedScratch_.data();
+  rtBridge_.ioEncodedScratchBytes = static_cast<uint32_t>(ioEncodedScratch_.size());
 }
 
 void AuhalCapture::attachRing(DxcaSharedCaptureRingHeader* hdr,
@@ -156,6 +156,7 @@ void AuhalCapture::attachRing(DxcaSharedCaptureRingHeader* hdr,
     __atomic_store_n(&hdr_->channels, static_cast<uint16_t>(channels_), __ATOMIC_RELEASE);
     __atomic_store_n(&hdr_->sampleFormat, static_cast<uint16_t>(sampleFormat_), __ATOMIC_RELEASE);
   }
+  syncRtBridge();
 }
 
 void AuhalCapture::configure(uint32_t sampleRate,
@@ -175,6 +176,7 @@ void AuhalCapture::configure(uint32_t sampleRate,
     __atomic_store_n(&hdr_->writeByteOffset, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&hdr_->readByteOffset, 0u, __ATOMIC_RELEASE);
   }
+  syncRtBridge();
   if (wasStarted) {
     start();
   }
@@ -220,9 +222,10 @@ bool AuhalCapture::tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept {
                                   &asbd, sizeof(asbd));
   }
   if (status == noErr) {
+    syncRtBridge();
     AURenderCallbackStruct cb{};
-    cb.inputProc = &auhalInputProc;
-    cb.inputProcRefCon = this;
+    cb.inputProc = &dxcaAudioHalInputCallback;
+    cb.inputProcRefCon = &rtBridge_;
     status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_SetInputCallback,
                                   kAudioUnitScope_Global, 0, &cb, sizeof(cb));
   }
@@ -278,115 +281,19 @@ int32_t AuhalCapture::handleInputCallback(void* unitVoid,
                                           uint32_t inBusNumber,
                                           uint32_t inNumberFrames) noexcept {
   (void)unitVoid;
-  AudioUnit unit = static_cast<AudioUnit>(audioUnit_.load(std::memory_order_acquire));
-  if (!unit || !started_.load(std::memory_order_acquire)) {
-    return noErr;
-  }
-  const uint32_t frames = std::min<uint32_t>(inNumberFrames, 4096u);
-  if (frames == 0u) {
-    return noErr;
-  }
-  AudioBufferList abl{};
-  abl.mNumberBuffers = 1u;
-  abl.mBuffers[0].mNumberChannels = hwChannels_;
-  abl.mBuffers[0].mDataByteSize = frames * hwChannels_ * sizeof(float);
-  abl.mBuffers[0].mData = ioFloatScratch_.data();
-
-  if (AudioUnitRender(unit, ioActionFlags, static_cast<const AudioTimeStamp*>(inTimeStamp),
-                      inBusNumber, frames, &abl) == noErr) {
-    encodeAndPushFloat(ioFloatScratch_.data(), frames, hwChannels_);
-  }
-  return noErr;
+  return dxcaAudioHalInputCallback(&rtBridge_, ioActionFlags,
+                                   static_cast<const AudioTimeStamp*>(inTimeStamp), inBusNumber,
+                                   inNumberFrames, nullptr);
 }
 
 void AuhalCapture::encodeAndPushFloat(const float* inFloat,
                                       uint32_t frames,
                                       uint32_t srcCh) noexcept {
-  if (!inFloat || frames == 0u || srcCh == 0u) {
-    return;
-  }
-  const auto spec = dxca::generated::lookupPcmFormat(sampleFormat_);
-  const uint32_t dstCh = spec.valid ? spec.inChannels : channels_;
-  const uint32_t sampleBits = spec.valid ? spec.sampleBits : 16u;
-  const bool isFloat = spec.valid ? spec.isFloat : false;
-  const uint32_t sampleBytes = sampleBits / 8u;
-  const uint32_t bpf = dstCh * sampleBytes;
-  if (dstCh == 0u || sampleBytes == 0u || bpf == 0u) {
-    return;
-  }
-
-  const uint32_t maxFramesPerChunk =
-      static_cast<uint32_t>(ioEncodedScratch_.size()) / bpf;
-  if (maxFramesPerChunk == 0u) {
-    return;
-  }
-
-  auto sampleAt = [inFloat, srcCh](uint32_t f, uint32_t c) noexcept -> float {
-    const float raw = (srcCh == 1u) ? inFloat[f] : inFloat[f * srcCh + (c < srcCh ? c : 0u)];
-    if (!std::isfinite(raw)) {
-      return 0.0f;
-    }
-    return std::clamp(raw, -1.0f, 1.0f);
-  };
-
-  uint8_t* dst = ioEncodedScratch_.data();
-  uint32_t frameOff = 0u;
-  while (frameOff < frames) {
-    const uint32_t chunkFrames = std::min<uint32_t>(frames - frameOff, maxFramesPerChunk);
-    size_t bytePos = 0u;
-    for (uint32_t f = 0u; f < chunkFrames; ++f) {
-      const uint32_t srcFrame = frameOff + f;
-      for (uint32_t c = 0u; c < dstCh; ++c) {
-        const float s = sampleAt(srcFrame, c);
-        if (isFloat && sampleBits == 32u) {
-          std::memcpy(dst + bytePos, &s, sizeof(float));
-        } else if (!isFloat && sampleBits == 8u) {
-          const long v = static_cast<long>(s * 127.0f) + 128L;
-          dst[bytePos] = static_cast<uint8_t>(std::clamp(v, 0L, 255L));
-        } else if (!isFloat && sampleBits == 24u) {
-          const double scaled = static_cast<double>(s) * 8388607.0;
-          const int32_t i24 = static_cast<int32_t>(
-              std::clamp(scaled, -8388608.0, 8388607.0));
-          dst[bytePos + 0u] = static_cast<uint8_t>(i24 & 0xFF);
-          dst[bytePos + 1u] = static_cast<uint8_t>((i24 >> 8) & 0xFF);
-          dst[bytePos + 2u] = static_cast<uint8_t>((i24 >> 16) & 0xFF);
-        } else if (!isFloat && sampleBits == 32u) {
-          const double scaled = static_cast<double>(s) * 2147483647.0;
-          const int32_t i32 = static_cast<int32_t>(
-              std::clamp(scaled, -2147483648.0, 2147483647.0));
-          std::memcpy(dst + bytePos, &i32, sizeof(int32_t));
-        } else {
-          const long v = static_cast<long>(s * 32767.0f);
-          const int16_t i16 = static_cast<int16_t>(std::clamp(v, -32768L, 32767L));
-          std::memcpy(dst + bytePos, &i16, sizeof(int16_t));
-        }
-        bytePos += sampleBytes;
-      }
-    }
-    pushCapturedPcm(dst, static_cast<uint32_t>(bytePos));
-    frameOff += chunkFrames;
-  }
+  rtEncodeAndPushFloat(&rtBridge_, inFloat, frames, srcCh);
 }
 
 void AuhalCapture::pushCapturedPcm(const uint8_t* bytes, uint32_t byteSize) noexcept {
-  if (!hdr_ || !ringData_ || capBytes_ == 0u || !bytes || byteSize == 0u) {
-    return;
-  }
-  const uint64_t w = __atomic_load_n(&hdr_->writeByteOffset, __ATOMIC_RELAXED);
-  const uint64_t r = __atomic_load_n(&hdr_->readByteOffset, __ATOMIC_ACQUIRE);
-  const auto plan = dxca::protocol::planCaptureRingPush(w, r, capBytes_, byteSize);
-  if (!plan.valid) {
-    return;
-  }
-  if (plan.overrunDelta > 0u) {
-    __atomic_fetch_add(&hdr_->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
-  }
-  const uint8_t* src = bytes + plan.srcSkip;
-  std::memcpy(ringData_ + plan.pos, src, plan.firstLen);
-  if (plan.secondLen > 0u) {
-    std::memcpy(ringData_, src + plan.firstLen, plan.secondLen);
-  }
-  __atomic_store_n(&hdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
+  rtPushCapturedPcm(hdr_, ringData_, capBytes_, bytes, byteSize);
 }
 
 void AuhalCapture::pushSilenceFrames(uint32_t frames) noexcept {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-XACT-1.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.IdSpace
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <mmreg.h>

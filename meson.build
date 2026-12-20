@@ -122,6 +122,14 @@ if host_machine.system() == 'darwin'
     dependencies: [dxca_apple_audio_dep],
   )
 
+  dxca_auhal_capture_ioproc_rt_lib = static_library(
+    'dxca_auhal_capture_ioproc_rt',
+    files('src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp'),
+    include_directories: [dxca_inc, include_directories('src')],
+    cpp_args: ['-fno-exceptions', '-fno-rtti'],
+    dependencies: [dxca_apple_audio_dep],
+  )
+
   dxca_trace_drain_deps = []
   dxca_trace_drain_cpp_args = []
   if get_option('dxca_perfetto')
@@ -156,7 +164,7 @@ if host_machine.system() == 'darwin'
     ),
     include_directories: [dxca_inc, include_directories('src')],
     objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
-    link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib],
+    link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
     dependencies: [dxca_apple_audio_dep, dxca_apple_tts_dep],
   )
 
@@ -322,16 +330,30 @@ if host_machine.system() == 'darwin'
         dxca_trace_rt_lib.full_path(),
         '--target',
         dxca_auhal_ioproc_rt_lib.full_path(),
+        '--target',
+        dxca_auhal_capture_ioproc_rt_lib.full_path(),
         '--require-symbol',
         '_dxcaAudioHalRenderCallback',
+        '--require-symbol',
+        '_dxcaAudioHalInputCallback',
       ],
       depends: [
         dxca_dsp_rt_lib,
         dxca_protocol_rt_lib,
         dxca_trace_rt_lib,
         dxca_auhal_ioproc_rt_lib,
+        dxca_auhal_capture_ioproc_rt_lib,
       ],
       suite: ['rt', 'audits'],
+    )
+    test(
+      'dxca-python-env-audit',
+      find_program('bash'),
+      args: [
+        join_paths(meson.project_source_root(), 'scripts', 'run_python.sh'),
+        join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_python_environment.py'),
+      ],
+      suite: ['scripts', 'audits'],
     )
     test(
       'dxca-tla-table-check',

@@ -110,7 +110,8 @@ core_lean_diff_exe = executable(
     dxca_inc,
     include_directories('../../src'),
   ],
-  link_with: [dxca_protocol_rt_lib, dxca_trace_rt_lib, dxca_dsp_rt_lib],
+  link_with: [dxca_protocol_rt_lib, dxca_trace_rt_lib, dxca_dsp_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
+  dependencies: [dxca_apple_audio_dep],
 )
 
 test(

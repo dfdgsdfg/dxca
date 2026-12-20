@@ -1,4 +1,4 @@
-use dxca_ephyra::replay::{load_trace, save_trace};
+use dxca_ephyra::replay::{load_trace_with_args, save_trace_with_args};
 use dxca_ephyra::{dxca_ephyra_cursor_run_trace, DxcaEphyraRunResult, HitTracker, SplitMix64};
 use std::env;
 use std::path::PathBuf;
@@ -6,8 +6,8 @@ use std::path::PathBuf;
 fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.len() >= 2 && args[0] == "--replay" {
-        let actions = load_trace(&PathBuf::from(&args[1])).expect("load trace");
-        let len_args = vec![1u32; actions.len()];
+        let (actions, len_args) =
+            load_trace_with_args(&PathBuf::from(&args[1]), 1u32).expect("load trace");
         let mut res = DxcaEphyraRunResult::default();
         let rc = unsafe {
             dxca_ephyra_cursor_run_trace(
@@ -43,8 +43,9 @@ fn main() {
         let mut lock_args = Vec::with_capacity(40);
         for _ in 0..40 {
             let act = rng.range(0, 4) as u8;
+            let lock_len = rng.range(1, 9);
             trace.push(act);
-            lock_args.push(1u32);
+            lock_args.push(lock_len);
             match act {
                 0 => hits.hit("advance_play"),
                 1 => hits.hit("safe_lock"),
@@ -55,7 +56,8 @@ fn main() {
         }
         if let Some((target_c, ref path)) = save_idx {
             if c == target_c {
-                save_trace(path, "circular_cursor_pbt", seed, c, &trace).expect("save trace");
+                save_trace_with_args(path, "circular_cursor_pbt", seed, c, &trace, &lock_args)
+                    .expect("save trace");
             }
         }
         let mut res = DxcaEphyraRunResult::default();

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dxca/audio_c.h"
+#include "dxca/coreaudio/auhal_capture_ioproc_rt.hpp"
 
 #include <array>
 #include <atomic>
@@ -44,6 +45,7 @@ class AuhalCapture {
                               uint32_t inNumberFrames) noexcept;
 
  private:
+  void syncRtBridge() noexcept;
   bool tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept;
   bool openHardwareInput() noexcept;
   void closeHardwareInput() noexcept;
@@ -72,6 +74,7 @@ class AuhalCapture {
   // Preallocated RT scratch buffers so CoreAudio input IOProc never allocates.
   std::array<float, 4096u * 2u> ioFloatScratch_{};
   std::array<uint8_t, 4096u * 8u> ioEncodedScratch_{};
+  AuhalCaptureRtBridge rtBridge_{};
 };
 
 }  // namespace dxca::coreaudio

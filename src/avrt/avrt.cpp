@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <avrt.h>

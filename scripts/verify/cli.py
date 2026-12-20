@@ -87,22 +87,26 @@ def run_cmd(label: str, cmd: list[str], extra_env: dict[str, str] | None = None)
     return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 
 
-def cmd_all(manifest: dict, strict: bool, skip_meson: bool) -> int:
+def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = False) -> int:
     py = str(REPO_ROOT / "scripts" / "run_python.sh")
+    tla_step = (
+        ("tla-live-tlc", ["bash", "scripts/check/verify_tla.sh"], None)
+        if live_tla
+        else ("tla-inventory+table", ["bash", "scripts/check/verify_tla.sh", "--inventory-only"], None)
+    )
+    tri_oracle_args = [py, manifest["verification"]["tri_oracle_script"]]
+    if not live_tla:
+        tri_oracle_args.append("--offline-traces")
+    tri_oracle_args += ["--strict"] if strict else ["--allow-missing-lib", "--allow-missing-lean"]
     steps: list[tuple[str, list[str], dict[str, str] | None]] = [
         (
             "formal/prove (lean+codegen)",
             [py, "formal/prove.py", "--lean"] + (["--strict"] if strict else []),
             None,
         ),
-        ("tla-inventory+table", ["bash", "scripts/check/verify_tla.sh", "--inventory-only"], None),
+        tla_step,
         ("formal-binding-audit", [py, manifest["verification"]["binding_audit_script"]], None),
-        (
-            "tri-oracle-replay",
-            [py, manifest["verification"]["tri_oracle_script"], "--offline-traces"]
-            + (["--strict"] if strict else ["--allow-missing-lib", "--allow-missing-lean"]),
-            None,
-        ),
+        ("tri-oracle-replay", tri_oracle_args, None),
         ("specs-hygiene", [py, "scripts/check/audit_specs_hygiene.py", "--strict-gaps"], None),
     ]
     if not skip_meson:
@@ -163,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     p_all = sub.add_parser("all", help="Run full formal + tri-oracle + binding + hunt verification")
     p_all.add_argument("--strict", action="store_true")
     p_all.add_argument("--skip-meson", action="store_true")
+    p_all.add_argument("--live-tla", action="store_true", help="Run live TLC model checking and counterexample replay")
 
     args = parser.parse_args(argv)
     manifest = load_manifest()
@@ -180,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
                 cmd.append("--" + flag.replace("_", "-"))
         return run_cmd("prove", cmd)
     if args.cmd == "all":
-        return cmd_all(manifest, strict=args.strict, skip_meson=args.skip_meson)
+        return cmd_all(manifest, strict=args.strict, skip_meson=args.skip_meson, live_tla=args.live_tla)
     return 2
 
 
