@@ -466,6 +466,17 @@ private def renderFrontendMathHeader : String :=
     "  std::uint64_t writeBytes = 0u;",
     "};",
     "",
+    "struct DsIfaceReleaseFlat {",
+    "  std::uint64_t nextIfaceRef = 0u;",
+    "  std::uint64_t nextTotalRef = 0u;",
+    "  bool shouldDestroy = false;",
+    "};",
+    "",
+    "struct PrimaryCursorFlat {",
+    "  std::uint64_t playCursor = 0u;",
+    "  std::uint64_t writeCursor = 0u;",
+    "};",
+    "",
     dxca_cpp_fn% DxcaCore.CircularCursor.computeCircularLockSlicesFlat
       as "computeCircularLockSlices"
       (bufBytes : "std::uint32_t", offset : "std::uint32_t", reqBytes : "std::uint32_t", entireBuffer : "bool") -> "LockSlicesFlat"
@@ -537,6 +548,20 @@ private def renderFrontendMathHeader : String :=
        bitsPerSample : "std::uint32_t", blockAlign : "std::uint32_t", avgBytesPerSec : "std::uint32_t",
        cbSize : "std::uint32_t", minRate : "std::uint32_t", maxRate : "std::uint32_t",
        maxChannels : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.stepDsoundIfaceReleaseFlat
+      as "stepDsoundIfaceRelease"
+      (ifaceRef : "std::uint32_t", totalRef : "std::uint32_t") -> "DsIfaceReleaseFlat"
+      structs (DxcaCore.FrontendProtocols.DsIfaceReleaseFlat.mk => "DsIfaceReleaseFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.computePrimaryCursorFlat
+      as "computePrimaryCursor"
+      (elapsedMs : "std::uint64_t", avgBytesPerSec : "std::uint32_t",
+       blockAlign : "std::uint32_t", ringBytes : "std::uint32_t",
+       leadBytes : "std::uint32_t") -> "PrimaryCursorFlat"
+      structs (DxcaCore.FrontendProtocols.PrimaryCursorFlat.mk => "PrimaryCursorFlat")
       wide64,
     "",
     dxca_cpp_fn% DxcaCore.UpperStateMachines.dmusStepLoopFlat

@@ -92,6 +92,23 @@ inline bool validateDsSecondaryFlags(bool isDs8, uint32_t dwFlags) noexcept {
   return dxca::generated::frontend_math::validateDsSecondaryFlags(isDs8, dwFlags);
 }
 
+inline constexpr uint32_t kPrimaryVirtualRingBytes = 32768u;
+
+inline dxca::generated::frontend_math::DsIfaceReleaseFlat stepDsoundIfaceRelease(
+    uint32_t ifaceRef, uint32_t totalRef) noexcept {
+  return dxca::generated::frontend_math::stepDsoundIfaceRelease(ifaceRef, totalRef);
+}
+
+inline dxca::generated::frontend_math::PrimaryCursorFlat computePrimaryCursor(
+    uint64_t elapsedMs,
+    uint32_t avgBytesPerSec,
+    uint32_t blockAlign,
+    uint32_t ringBytes,
+    uint32_t leadBytes) noexcept {
+  return dxca::generated::frontend_math::computePrimaryCursor(elapsedMs, avgBytesPerSec, blockAlign,
+                                                              ringBytes, leadBytes);
+}
+
 inline uint32_t waveFormatToDxcaFormat(uint16_t formatTag,
                                        uint16_t channels,
                                        uint16_t bitsPerSample,

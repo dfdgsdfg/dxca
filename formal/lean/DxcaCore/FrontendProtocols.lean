@@ -683,4 +683,137 @@ theorem validateWaveFormatEx_extensible_cbSize
     · simp only [↓reduceIte, decide_eq_true_eq] at h
       exact h
 
+/-! ## 5. DirectSound Per-Interface COM Refcount & Primary Cursor Progression -/
+
+/-- Flat POD projection for a DirectSound per-interface `Release()` step.
+    Windows `dsound.dll` tracks independent interface refcounts (`IDirectSoundBuffer(8)`,
+    `IDirectSound3DBuffer`, `IDirectSound3DListener`, `IDirectSoundNotify`, `IKsPropertySet`)
+    so patterns like `while (pDSB8->Release() != 0); while (pDS3DB->Release() != 0);`
+    drain each interface without prematurely destroying the object or underflowing to `-1`. -/
+structure DsIfaceReleaseFlat where
+  nextIfaceRef : Nat
+  nextTotalRef : Nat
+  shouldDestroy : Bool
+  deriving DecidableEq, Repr
+
+def stepDsoundIfaceReleaseFlat (ifaceRef totalRef : Nat) : DsIfaceReleaseFlat :=
+  if ifaceRef = 0 then
+    { nextIfaceRef := 0, nextTotalRef := totalRef, shouldDestroy := false }
+  else
+    let nextIface := ifaceRef - 1
+    let nextTotal := if totalRef > 0 then totalRef - 1 else 0
+    { nextIfaceRef := nextIface, nextTotalRef := nextTotal, shouldDestroy := nextTotal = 0 }
+
+theorem dsoundIfaceRelease_no_underflow (totalRef : Nat) :
+    let r := stepDsoundIfaceReleaseFlat 0 totalRef
+    r.nextIfaceRef = 0 ∧ r.nextTotalRef = totalRef ∧ r.shouldDestroy = false := by
+  simp [stepDsoundIfaceReleaseFlat]
+
+theorem dsoundIfaceRelease_no_early_destroy (ifaceRef totalRef : Nat)
+    (hother : ifaceRef < totalRef) :
+    let r := stepDsoundIfaceReleaseFlat ifaceRef totalRef
+    r.shouldDestroy = false ∧ r.nextTotalRef > 0 := by
+  unfold stepDsoundIfaceReleaseFlat
+  split
+  · dsimp; exact ⟨rfl, by omega⟩
+  · rename_i hne0
+    dsimp only
+    have hgt : totalRef > 0 := by omega
+    have hne : totalRef - 1 ≠ 0 := by omega
+    simp only [hgt, ↓reduceIte]
+    exact ⟨by simp [hne], by omega⟩
+
+theorem dsoundIfaceRelease_destroys_iff_last (ifaceRef totalRef : Nat)
+    (hpos : ifaceRef > 0) (hle : ifaceRef ≤ totalRef) :
+    (stepDsoundIfaceReleaseFlat ifaceRef totalRef).shouldDestroy = true ↔ totalRef = 1 := by
+  unfold stepDsoundIfaceReleaseFlat
+  have hne : ifaceRef ≠ 0 := by omega
+  have htpos : totalRef > 0 := by omega
+  simp [hne, htpos]
+  omega
+
+theorem dsoundIfaceRelease_preserves_other_refs (ifaceRef totalRef : Nat)
+    (hpos : ifaceRef > 0) (hle : ifaceRef ≤ totalRef) :
+    let r := stepDsoundIfaceReleaseFlat ifaceRef totalRef
+    r.nextTotalRef - r.nextIfaceRef = totalRef - ifaceRef := by
+  unfold stepDsoundIfaceReleaseFlat
+  have hne : ifaceRef ≠ 0 := by omega
+  have htpos : totalRef > 0 := by omega
+  simp [hne, htpos]
+  omega
+
+theorem dsoundIfaceRelease_strict_progress (ifaceRef totalRef : Nat) (hpos : ifaceRef > 0) :
+    (stepDsoundIfaceReleaseFlat ifaceRef totalRef).nextIfaceRef < ifaceRef := by
+  unfold stepDsoundIfaceReleaseFlat
+  have hne : ifaceRef ≠ 0 := by omega
+  simp [hne]
+  omega
+
+/-- Flat POD projection for DirectSound primary buffer virtual cursor progression. -/
+structure PrimaryCursorFlat where
+  playCursor : Nat
+  writeCursor : Nat
+  deriving DecidableEq, Repr
+
+def computePrimaryCursorFlat (elapsedMs avgBytesPerSec blockAlign ringBytes leadBytes : Nat) :
+    PrimaryCursorFlat :=
+  if blockAlign = 0 ∨ ringBytes < blockAlign then
+    { playCursor := 0, writeCursor := 0 }
+  else
+    let alignedRing := (ringBytes / blockAlign) * blockAlign
+    if alignedRing = 0 then
+      { playCursor := 0, writeCursor := 0 }
+    else
+      let rawBytes := (elapsedMs * avgBytesPerSec) / 1000
+      let alignedPlay := ((rawBytes / blockAlign) * blockAlign) % alignedRing
+      let rawLead := if leadBytes ≥ alignedRing then alignedRing - blockAlign else leadBytes
+      let alignedLead := (rawLead / blockAlign) * blockAlign
+      let writeCur := (alignedPlay + alignedLead) % alignedRing
+      { playCursor := alignedPlay, writeCursor := writeCur }
+
+theorem primaryCursor_in_bounds (elapsedMs avgBytesPerSec blockAlign ringBytes leadBytes : Nat)
+    (hba : blockAlign > 0) (hring : ringBytes ≥ blockAlign) :
+    let c := computePrimaryCursorFlat elapsedMs avgBytesPerSec blockAlign ringBytes leadBytes
+    c.playCursor < ringBytes ∧ c.writeCursor < ringBytes := by
+  unfold computePrimaryCursorFlat
+  have hcond : ¬(blockAlign = 0 ∨ ringBytes < blockAlign) := by omega
+  simp only [hcond, ↓reduceIte]
+  have hq : ringBytes / blockAlign ≥ 1 := Nat.div_pos hring hba
+  have halPos : (ringBytes / blockAlign) * blockAlign > 0 := Nat.mul_pos hq hba
+  have halNe : (ringBytes / blockAlign) * blockAlign ≠ 0 := by omega
+  have halLe : (ringBytes / blockAlign) * blockAlign ≤ ringBytes := Nat.div_mul_le_self ringBytes blockAlign
+  simp only [halNe, ↓reduceIte]
+  constructor
+  · exact Nat.lt_of_lt_of_le (Nat.mod_lt _ halPos) halLe
+  · exact Nat.lt_of_lt_of_le (Nat.mod_lt _ halPos) halLe
+
+theorem primaryCursor_block_aligned (elapsedMs avgBytesPerSec blockAlign ringBytes leadBytes : Nat)
+    (hba : blockAlign > 0) (hring : ringBytes ≥ blockAlign) :
+    let c := computePrimaryCursorFlat elapsedMs avgBytesPerSec blockAlign ringBytes leadBytes
+    c.playCursor % blockAlign = 0 ∧ c.writeCursor % blockAlign = 0 := by
+  unfold computePrimaryCursorFlat
+  have hcond : ¬(blockAlign = 0 ∨ ringBytes < blockAlign) := by omega
+  simp only [hcond, ↓reduceIte]
+  have hq : ringBytes / blockAlign ≥ 1 := Nat.div_pos hring hba
+  have halPos : (ringBytes / blockAlign) * blockAlign > 0 := Nat.mul_pos hq hba
+  have halNe : (ringBytes / blockAlign) * blockAlign ≠ 0 := by omega
+  simp only [halNe, ↓reduceIte]
+  have hdvd : blockAlign ∣ (ringBytes / blockAlign) * blockAlign := Nat.dvd_mul_left blockAlign _
+  have hmodMul : ∀ k m : Nat, (k * blockAlign) % ((ringBytes / blockAlign) * blockAlign) % blockAlign = 0 := by
+    intro k _
+    rw [Nat.mod_mod_of_dvd _ hdvd]
+    exact Nat.mul_mod_left k blockAlign
+  have hplay : (((elapsedMs * avgBytesPerSec) / 1000 / blockAlign) * blockAlign) %
+      ((ringBytes / blockAlign) * blockAlign) % blockAlign = 0 :=
+    hmodMul _ 0
+  refine ⟨hplay, ?_⟩
+  rw [Nat.mod_mod_of_dvd _ hdvd]
+  rw [Nat.add_mod, hplay, Nat.mul_mod_left]
+  simp
+
+theorem primaryCursor_zero_guard (elapsedMs avgBytesPerSec ringBytes leadBytes : Nat) :
+    computePrimaryCursorFlat elapsedMs avgBytesPerSec 0 ringBytes leadBytes =
+      { playCursor := 0, writeCursor := 0 } := by
+  simp [computePrimaryCursorFlat]
+
 end DxcaCore.FrontendProtocols

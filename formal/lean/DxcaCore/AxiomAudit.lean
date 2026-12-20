@@ -259,3 +259,11 @@ import DxcaCore
 #print axioms DxcaCore.FrontendProtocols.wasapiPadding_underrun_never_underflows
 #print axioms DxcaCore.RtPeripherals.capturePush_oversize_truncates_and_counts_overrun
 #print axioms DxcaCore.OpenAlAndDspBounds.pcmLayout_rejects_invalid_format
+#print axioms DxcaCore.FrontendProtocols.dsoundIfaceRelease_no_underflow
+#print axioms DxcaCore.FrontendProtocols.dsoundIfaceRelease_no_early_destroy
+#print axioms DxcaCore.FrontendProtocols.dsoundIfaceRelease_destroys_iff_last
+#print axioms DxcaCore.FrontendProtocols.dsoundIfaceRelease_preserves_other_refs
+#print axioms DxcaCore.FrontendProtocols.dsoundIfaceRelease_strict_progress
+#print axioms DxcaCore.FrontendProtocols.primaryCursor_in_bounds
+#print axioms DxcaCore.FrontendProtocols.primaryCursor_block_aligned
+#print axioms DxcaCore.FrontendProtocols.primaryCursor_zero_guard

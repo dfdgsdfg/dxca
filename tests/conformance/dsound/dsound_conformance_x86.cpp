@@ -347,6 +347,67 @@ bool suiteDs3dLegacy() {
       }
       sec->Release();
     }
+
+    // Oblivion ~BSWin32AudioBuffer regression: per-interface COM refcounts must allow
+    // `while (pDSB8->Release() != 0); while (pDS3DB->Release() != 0);` without premature
+    // deletion or 0 -> -1 underflow spin.
+    LPDIRECTSOUNDBUFFER oblRaw = nullptr;
+    LPDIRECTSOUNDBUFFER8 oblBuf8 = nullptr;
+    LPDIRECTSOUND3DBUFFER obl3d = nullptr;
+    if (SUCCEEDED(ds->CreateSoundBuffer(&b3dDesc, &oblRaw, nullptr)) && oblRaw) {
+      ctx.expect(SUCCEEDED(oblRaw->QueryInterface(IID_IDirectSoundBuffer8,
+                                                  reinterpret_cast<void**>(&oblBuf8))) &&
+                     oblBuf8 != nullptr,
+                 "Oblivion QI IDirectSoundBuffer8");
+      if (oblBuf8) {
+        ctx.expect(SUCCEEDED(oblBuf8->QueryInterface(IID_IDirectSound3DBuffer,
+                                                     reinterpret_cast<void**>(&obl3d))) &&
+                       obl3d != nullptr,
+                   "Oblivion QI IDirectSound3DBuffer");
+      }
+      if (oblBuf8 && obl3d) {
+        uint32_t bufIters = 0u;
+        ULONG rc = 1u;
+        while (rc != 0u && bufIters < 8u) {
+          rc = oblBuf8->Release();
+          ++bufIters;
+        }
+        ctx.expect(rc == 0u && bufIters == 2u,
+                   "Per-interface buffer Release loop terminates cleanly without deleting 3D iface");
+        D3DVALUE stillAliveDist = 0.0f;
+        ctx.expect(SUCCEEDED(obl3d->GetMinDistance(&stillAliveDist)),
+                   "IDirectSound3DBuffer remains valid after IDirectSoundBuffer8 refcount hits 0");
+        uint32_t d3dIters = 0u;
+        rc = 1u;
+        while (rc != 0u && d3dIters < 8u) {
+          rc = obl3d->Release();
+          ++d3dIters;
+        }
+        ctx.expect(rc == 0u && d3dIters == 1u,
+                   "Per-interface 3DBuffer Release loop terminates in 1 step without underflow");
+      } else {
+        if (obl3d) obl3d->Release();
+        if (oblBuf8) oblBuf8->Release();
+        oblRaw->Release();
+      }
+    }
+
+    // Primary buffer GetCaps reports non-zero virtual ring & playing GetCurrentPosition advances.
+    LPDIRECTSOUNDBUFFER primCur = nullptr;
+    if (SUCCEEDED(ds->CreateSoundBuffer(&primDesc, &primCur, nullptr)) && primCur) {
+      DSBCAPS pcaps{};
+      pcaps.dwSize = sizeof(DSBCAPS);
+      ctx.expect(SUCCEEDED(primCur->GetCaps(&pcaps)) && pcaps.dwBufferBytes > 0u,
+                 "Primary GetCaps reports non-zero dwBufferBytes");
+      ctx.expect(SUCCEEDED(primCur->Play(0u, 0u, DSBPLAY_LOOPING)), "Primary Play(LOOPING)");
+      DWORD p0 = 0u, w0 = 0u, p1 = 0u, w1 = 0u;
+      primCur->GetCurrentPosition(&p0, &w0);
+      Sleep(25u);
+      primCur->GetCurrentPosition(&p1, &w1);
+      ctx.expect(p1 != p0 || w1 != w0, "Primary GetCurrentPosition advances while playing");
+      ctx.expect(SUCCEEDED(primCur->Stop()), "Primary Stop");
+      primCur->Release();
+    }
     ds->Release();
   }
 

@@ -573,8 +573,11 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   // IUnknown + IDirectSoundBuffer8
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
   ULONG WINAPI AddRef() override;
-  bool tryAddRef() noexcept;
   ULONG WINAPI Release() override;
+  ULONG addRefInterface(uint32_t& ifaceRef) noexcept;
+  ULONG releaseInterface(uint32_t& ifaceRef);
+  bool tryAddRefInternal() noexcept;
+  void releaseInternal();
   HRESULT WINAPI GetCaps(LPDSBCAPS lpDSBufferCaps) override;
   HRESULT WINAPI GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
                                     LPDWORD lpdwCurrentWriteCursor) override;
@@ -631,7 +634,13 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   DsBufferSlab* slab_;
   uint32_t voiceId_;
 
-  LONG refCount_ = 1;
+  CRITICAL_SECTION refCs_{};
+  uint32_t refTotal_ = 1u;
+  uint32_t refBuf_ = 1u;
+  uint32_t refListener_ = 0u;
+  uint32_t ref3d_ = 0u;
+  uint32_t refNotify_ = 0u;
+  uint32_t refKs_ = 0u;
   CRITICAL_SECTION cs_{};
 
   LONG volumeMb_ = 0;
@@ -639,6 +648,8 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   DWORD frequency_ = 48000u;
   bool playing_ = false;
   bool looping_ = false;
+  uint64_t primaryStartMs_ = 0u;
+  uint64_t primaryAccumMs_ = 0u;
   uint32_t trackedPlayByte_ = 0u;
   uint32_t lastLifecycleSeq_ = 0u;
   uint32_t lastNotifyPos_ = 0u;
@@ -734,7 +745,7 @@ DWORD WINAPI notifyWatcherProc(LPVOID param) {
     std::vector<DxcaDirectSoundBuffer*> snapshot;
     snapshot.reserve(ds->buffers_.size());
     for (auto* b : ds->buffers_) {
-      if (b && b->tryAddRef()) {
+      if (b && b->tryAddRefInternal()) {
         snapshot.push_back(b);
       }
     }
@@ -742,7 +753,7 @@ DWORD WINAPI notifyWatcherProc(LPVOID param) {
 
     for (auto* b : snapshot) {
       b->pollNotifyTick();
-      b->Release();
+      b->releaseInternal();
     }
   }
   return 0u;
@@ -1100,7 +1111,7 @@ void DxcaDirectSound::commitAllDeferred3D() {
   std::vector<DxcaDirectSoundBuffer*> snapshot;
   snapshot.reserve(buffers_.size());
   for (auto* b : buffers_) {
-    if (b && b->tryAddRef()) {
+    if (b && b->tryAddRefInternal()) {
       snapshot.push_back(b);
     }
   }
@@ -1108,7 +1119,7 @@ void DxcaDirectSound::commitAllDeferred3D() {
 
   for (auto* b : snapshot) {
     b->flushDeferred3D();
-    b->Release();
+    b->releaseInternal();
   }
 }
 
@@ -1260,6 +1271,7 @@ DxcaDirectSoundBuffer::DxcaDirectSoundBuffer(DxcaDirectSound* device,
                                              DsBufferSlab* slab,
                                              uint32_t voiceId)
     : device_(device), isPrimary_(isPrimary), flags_(flags), slab_(slab), voiceId_(voiceId) {
+  InitializeCriticalSection(&refCs_);
   InitializeCriticalSection(&cs_);
   gState.addObjCount();
   if (device_) {
@@ -1300,6 +1312,7 @@ DxcaDirectSoundBuffer::~DxcaDirectSoundBuffer() {
     slab_ = nullptr;
   }
   DeleteCriticalSection(&cs_);
+  DeleteCriticalSection(&refCs_);
   if (device_) {
     device_->Release();
     device_ = nullptr;
@@ -1314,59 +1327,92 @@ HRESULT WINAPI DxcaDirectSoundBuffer::QueryInterface(REFIID riid, void** ppv) {
   if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSoundBuffer) ||
       (!isPrimary_ && IsEqualGUID(riid, IID_IDirectSoundBuffer8))) {
     *ppv = static_cast<IDirectSoundBuffer8*>(this);
-    AddRef();
+    addRefInterface(refBuf_);
     return S_OK;
   }
   if (isPrimary_ && IsEqualGUID(riid, IID_IDirectSound3DListener)) {
     *ppv = &listenerTearoff_;
-    AddRef();
+    addRefInterface(refListener_);
     return S_OK;
   }
   if (!isPrimary_ && (flags_ & DSBCAPS_CTRL3D) && IsEqualGUID(riid, IID_IDirectSound3DBuffer)) {
     *ppv = &buffer3dTearoff_;
-    AddRef();
+    addRefInterface(ref3d_);
     return S_OK;
   }
   if (!isPrimary_ && (flags_ & DSBCAPS_CTRLPOSITIONNOTIFY) &&
       IsEqualGUID(riid, IID_IDirectSoundNotify)) {
     *ppv = &notifyTearoff_;
-    AddRef();
+    addRefInterface(refNotify_);
     return S_OK;
   }
   if (IsEqualGUID(riid, IID_IKsPropertySet)) {
     *ppv = &ksTearoff_;
-    AddRef();
+    addRefInterface(refKs_);
     return S_OK;
   }
   *ppv = nullptr;
   return E_NOINTERFACE;
 }
 
-ULONG WINAPI DxcaDirectSoundBuffer::AddRef() {
-  return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+ULONG DxcaDirectSoundBuffer::addRefInterface(uint32_t& ifaceRef) noexcept {
+  EnterCriticalSection(&refCs_);
+  ++ifaceRef;
+  ++refTotal_;
+  const ULONG res = static_cast<ULONG>(ifaceRef);
+  LeaveCriticalSection(&refCs_);
+  return res;
 }
 
-bool DxcaDirectSoundBuffer::tryAddRef() noexcept {
-  for (;;) {
-    const LONG cur = InterlockedCompareExchange(&refCount_, 0, 0);
-    if (cur <= 0) {
-      return false;
-    }
-    if (InterlockedCompareExchange(&refCount_, cur + 1, cur) == cur) {
-      return true;
-    }
-  }
-}
-
-ULONG WINAPI DxcaDirectSoundBuffer::Release() {
-  const LONG next = InterlockedDecrement(&refCount_);
-  if (next == 0) {
+ULONG DxcaDirectSoundBuffer::releaseInterface(uint32_t& ifaceRef) {
+  EnterCriticalSection(&refCs_);
+  const auto step = dxca::dsound::stepDsoundIfaceRelease(ifaceRef, refTotal_);
+  ifaceRef = static_cast<uint32_t>(step.nextIfaceRef);
+  refTotal_ = static_cast<uint32_t>(step.nextTotalRef);
+  const ULONG res = static_cast<ULONG>(step.nextIfaceRef);
+  const bool destroy = step.shouldDestroy;
+  LeaveCriticalSection(&refCs_);
+  if (destroy) {
     if (device_) {
       device_->unregisterBuffer(this);
     }
     delete this;
   }
-  return static_cast<ULONG>(next);
+  return res;
+}
+
+ULONG WINAPI DxcaDirectSoundBuffer::AddRef() {
+  return addRefInterface(refBuf_);
+}
+
+ULONG WINAPI DxcaDirectSoundBuffer::Release() {
+  return releaseInterface(refBuf_);
+}
+
+bool DxcaDirectSoundBuffer::tryAddRefInternal() noexcept {
+  EnterCriticalSection(&refCs_);
+  const bool ok = (refTotal_ > 0u);
+  if (ok) {
+    ++refTotal_;
+  }
+  LeaveCriticalSection(&refCs_);
+  return ok;
+}
+
+void DxcaDirectSoundBuffer::releaseInternal() {
+  EnterCriticalSection(&refCs_);
+  bool destroy = false;
+  if (refTotal_ > 0u) {
+    --refTotal_;
+    destroy = (refTotal_ == 0u);
+  }
+  LeaveCriticalSection(&refCs_);
+  if (destroy) {
+    if (device_) {
+      device_->unregisterBuffer(this);
+    }
+    delete this;
+  }
 }
 
 bool DxcaDirectSoundBuffer::uploadFullSlabLocked() {
@@ -1551,6 +1597,22 @@ void DxcaDirectSoundBuffer::flushDeferred3D() {
   }
 }
 
+namespace {
+
+uint64_t monotonicTimeMs() noexcept {
+  LARGE_INTEGER freq{};
+  LARGE_INTEGER now{};
+  if (QueryPerformanceFrequency(&freq) && freq.QuadPart > 0 && QueryPerformanceCounter(&now) &&
+      now.QuadPart >= 0) {
+    const uint64_t f = static_cast<uint64_t>(freq.QuadPart);
+    const uint64_t c = static_cast<uint64_t>(now.QuadPart);
+    return (c / f) * 1000ull + ((c % f) * 1000ull) / f;
+  }
+  return static_cast<uint64_t>(GetTickCount());
+}
+
+}  // namespace
+
 HRESULT WINAPI DxcaDirectSoundBuffer::GetCaps(LPDSBCAPS lpDSBufferCaps) {
   if (!lpDSBufferCaps ||
       !dxca::dsound::validateDsStructSize(lpDSBufferCaps->dwSize,
@@ -1558,7 +1620,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetCaps(LPDSBCAPS lpDSBufferCaps) {
     return DSERR_INVALIDPARAM;
   }
   lpDSBufferCaps->dwFlags = flags_;
-  lpDSBufferCaps->dwBufferBytes = slab_ ? slab_->byteSize : 0u;
+  if (isPrimary_) {
+    const uint32_t ba = primaryFmt_.Format.nBlockAlign > 0u ? primaryFmt_.Format.nBlockAlign : 4u;
+    lpDSBufferCaps->dwBufferBytes = (dxca::dsound::kPrimaryVirtualRingBytes / ba) * ba;
+  } else {
+    lpDSBufferCaps->dwBufferBytes = slab_ ? slab_->byteSize : 0u;
+  }
   lpDSBufferCaps->dwUnlockTransferRate = 0u;
   lpDSBufferCaps->dwPlayCpuOverhead = 0u;
   return DS_OK;
@@ -1566,7 +1633,32 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetCaps(LPDSBCAPS lpDSBufferCaps) {
 
 HRESULT WINAPI DxcaDirectSoundBuffer::GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
                                                          LPDWORD lpdwCurrentWriteCursor) {
-  if (isPrimary_ || !slab_) {
+  if (isPrimary_) {
+    EnterCriticalSection(&cs_);
+    uint64_t elapsedMs = primaryAccumMs_;
+    if (playing_) {
+      const uint64_t nowMs = monotonicTimeMs();
+      if (nowMs > primaryStartMs_) {
+        elapsedMs += (nowMs - primaryStartMs_);
+      }
+    }
+    const uint32_t avgBps = primaryFmt_.Format.nAvgBytesPerSec > 0u
+                                ? primaryFmt_.Format.nAvgBytesPerSec
+                                : (44100u * 4u);
+    const uint32_t ba = primaryFmt_.Format.nBlockAlign > 0u ? primaryFmt_.Format.nBlockAlign : 4u;
+    const uint32_t lead = playing_ ? (ba * 256u) : 0u;
+    const auto cur = dxca::dsound::computePrimaryCursor(
+        elapsedMs, avgBps, ba, dxca::dsound::kPrimaryVirtualRingBytes, lead);
+    LeaveCriticalSection(&cs_);
+    if (lpdwCurrentPlayCursor) {
+      *lpdwCurrentPlayCursor = static_cast<DWORD>(cur.playCursor);
+    }
+    if (lpdwCurrentWriteCursor) {
+      *lpdwCurrentWriteCursor = static_cast<DWORD>(cur.writeCursor);
+    }
+    return DS_OK;
+  }
+  if (!slab_) {
     if (lpdwCurrentPlayCursor) {
       *lpdwCurrentPlayCursor = 0u;
     }
@@ -1889,7 +1981,10 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
   }
   EnterCriticalSection(&cs_);
   if (isPrimary_) {
-    playing_ = true;
+    if (!playing_) {
+      primaryStartMs_ = monotonicTimeMs();
+      playing_ = true;
+    }
     LeaveCriticalSection(&cs_);
     return DS_OK;
   }
@@ -1905,7 +2000,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
 HRESULT WINAPI DxcaDirectSoundBuffer::Stop() {
   EnterCriticalSection(&cs_);
   if (isPrimary_) {
-    playing_ = false;
+    if (playing_) {
+      const uint64_t nowMs = monotonicTimeMs();
+      if (nowMs > primaryStartMs_) {
+        primaryAccumMs_ += (nowMs - primaryStartMs_);
+      }
+      playing_ = false;
+    }
     LeaveCriticalSection(&cs_);
     return DS_OK;
   }
@@ -2855,8 +2956,12 @@ void DxcaDirectSoundBuffer::pollNotifyTick() {
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::QueryInterface(REFIID riid, void** ppv) {
   return owner_->QueryInterface(riid, ppv);
 }
-ULONG WINAPI DxcaDirectSoundBuffer::ListenerTearoff::AddRef() { return owner_->AddRef(); }
-ULONG WINAPI DxcaDirectSoundBuffer::ListenerTearoff::Release() { return owner_->Release(); }
+ULONG WINAPI DxcaDirectSoundBuffer::ListenerTearoff::AddRef() {
+  return owner_->addRefInterface(owner_->refListener_);
+}
+ULONG WINAPI DxcaDirectSoundBuffer::ListenerTearoff::Release() {
+  return owner_->releaseInterface(owner_->refListener_);
+}
 
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetAllParameters(LPDS3DLISTENER lp) {
   if (!lp ||
@@ -3017,8 +3122,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::CommitDeferredSettings() 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::QueryInterface(REFIID riid, void** ppv) {
   return owner_->QueryInterface(riid, ppv);
 }
-ULONG WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::AddRef() { return owner_->AddRef(); }
-ULONG WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::Release() { return owner_->Release(); }
+ULONG WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::AddRef() {
+  return owner_->addRefInterface(owner_->ref3d_);
+}
+ULONG WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::Release() {
+  return owner_->releaseInterface(owner_->ref3d_);
+}
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetAllParameters(LPDS3DBUFFER lp) {
   if (!lp ||
@@ -3214,8 +3323,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetVelocity(D3DVALUE x,
 HRESULT WINAPI DxcaDirectSoundBuffer::NotifyTearoff::QueryInterface(REFIID riid, void** ppv) {
   return owner_->QueryInterface(riid, ppv);
 }
-ULONG WINAPI DxcaDirectSoundBuffer::NotifyTearoff::AddRef() { return owner_->AddRef(); }
-ULONG WINAPI DxcaDirectSoundBuffer::NotifyTearoff::Release() { return owner_->Release(); }
+ULONG WINAPI DxcaDirectSoundBuffer::NotifyTearoff::AddRef() {
+  return owner_->addRefInterface(owner_->refNotify_);
+}
+ULONG WINAPI DxcaDirectSoundBuffer::NotifyTearoff::Release() {
+  return owner_->releaseInterface(owner_->refNotify_);
+}
 
 HRESULT WINAPI DxcaDirectSoundBuffer::NotifyTearoff::SetNotificationPositions(
     DWORD cPositionNotifies, LPCDSBPOSITIONNOTIFY lpcPositionNotifies) {
@@ -3252,8 +3365,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::NotifyTearoff::SetNotificationPositions(
 HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::QueryInterface(REFIID riid, void** ppv) {
   return owner_->QueryInterface(riid, ppv);
 }
-ULONG WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::AddRef() { return owner_->AddRef(); }
-ULONG WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Release() { return owner_->Release(); }
+ULONG WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::AddRef() {
+  return owner_->addRefInterface(owner_->refKs_);
+}
+ULONG WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Release() {
+  return owner_->releaseInterface(owner_->refKs_);
+}
 
 HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::QuerySupport(REFGUID guidPropSet,
                                                                       ULONG dwPropID,
@@ -3926,8 +4043,8 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
       return owner_->QueryInterface(riid, ppv);
     }
-    ULONG WINAPI AddRef() override { return owner_->AddRef(); }
-    ULONG WINAPI Release() override { return owner_->Release(); }
+    ULONG WINAPI AddRef() override { return owner_->addRefInterface(owner_->refNotify_); }
+    ULONG WINAPI Release() override { return owner_->releaseInterface(owner_->refNotify_); }
     HRESULT WINAPI SetNotificationPositions(DWORD c, LPCDSBPOSITIONNOTIFY p) override {
       return owner_->setNotifies(c, p);
     }
@@ -3942,6 +4059,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
                     DWORD bufBytes,
                     DWORD flags)
       : parent_(parent), fmt_(fmt), dxcaFmt_(dxcaFmt), bufBytes_(bufBytes), flags_(flags) {
+    InitializeCriticalSection(&refCs_);
     InitializeCriticalSection(&cs_);
     gState.addObjCount();
     if (parent_) parent_->AddRef();
@@ -3955,6 +4073,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     }
     fxChain_.clear();
     DeleteCriticalSection(&cs_);
+    DeleteCriticalSection(&refCs_);
     if (parent_) parent_->Release();
     gState.decObjCount();
   }
@@ -3982,24 +4101,41 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSoundCaptureBuffer) ||
         IsEqualGUID(riid, IID_IDirectSoundCaptureBuffer8)) {
       *ppv = static_cast<IDirectSoundCaptureBuffer8*>(this);
-      AddRef();
+      addRefInterface(refBuf_);
       return S_OK;
     }
     if (IsEqualGUID(riid, IID_IDirectSoundNotify)) {
       *ppv = &notifyTearoff_;
-      AddRef();
+      addRefInterface(refNotify_);
       return S_OK;
     }
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
 
-  ULONG WINAPI AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
-  ULONG WINAPI Release() override {
-    const LONG next = InterlockedDecrement(&refCount_);
-    if (next == 0) delete this;
-    return static_cast<ULONG>(next);
+  ULONG addRefInterface(uint32_t& ifaceRef) noexcept {
+    EnterCriticalSection(&refCs_);
+    ++ifaceRef;
+    ++refTotal_;
+    const ULONG res = static_cast<ULONG>(ifaceRef);
+    LeaveCriticalSection(&refCs_);
+    return res;
   }
+
+  ULONG releaseInterface(uint32_t& ifaceRef) {
+    EnterCriticalSection(&refCs_);
+    const auto step = dxca::dsound::stepDsoundIfaceRelease(ifaceRef, refTotal_);
+    ifaceRef = static_cast<uint32_t>(step.nextIfaceRef);
+    refTotal_ = static_cast<uint32_t>(step.nextTotalRef);
+    const ULONG res = static_cast<ULONG>(step.nextIfaceRef);
+    const bool destroy = step.shouldDestroy;
+    LeaveCriticalSection(&refCs_);
+    if (destroy) delete this;
+    return res;
+  }
+
+  ULONG WINAPI AddRef() override { return addRefInterface(refBuf_); }
+  ULONG WINAPI Release() override { return releaseInterface(refBuf_); }
 
   HRESULT WINAPI GetCaps(LPDSCBCAPS lpCaps) override {
     if (!lpCaps ||
@@ -4204,7 +4340,10 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   uint32_t dxcaFmt_;
   DWORD bufBytes_;
   DWORD flags_;
-  LONG refCount_ = 1;
+  CRITICAL_SECTION refCs_{};
+  uint32_t refTotal_ = 1u;
+  uint32_t refBuf_ = 1u;
+  uint32_t refNotify_ = 0u;
   CRITICAL_SECTION cs_{};
   std::vector<uint8_t> pcmBytes_{};
   std::vector<DSBPOSITIONNOTIFY> notifies_{};

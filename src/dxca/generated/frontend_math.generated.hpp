@@ -45,6 +45,17 @@ struct WinmmCapsWriteFlat {
   std::uint64_t writeBytes = 0u;
 };
 
+struct DsIfaceReleaseFlat {
+  std::uint64_t nextIfaceRef = 0u;
+  std::uint64_t nextTotalRef = 0u;
+  bool shouldDestroy = false;
+};
+
+struct PrimaryCursorFlat {
+  std::uint64_t playCursor = 0u;
+  std::uint64_t writeCursor = 0u;
+};
+
 // @lean-extracted: DxcaCore.CircularCursor.computeCircularLockSlicesFlat
 [[nodiscard]] inline constexpr LockSlicesFlat computeCircularLockSlices(std::uint32_t bufBytes, std::uint32_t offset, std::uint32_t reqBytes, bool entireBuffer) noexcept {
   if ((static_cast<std::uint64_t>(bufBytes)) == (0ull)) {
@@ -253,6 +264,36 @@ struct WinmmCapsWriteFlat {
       } else {
         return ((((static_cast<std::uint64_t>(formatTag)) == (1ull))) || (((static_cast<std::uint64_t>(formatTag)) == (3ull))));
       }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.stepDsoundIfaceReleaseFlat
+[[nodiscard]] inline constexpr DsIfaceReleaseFlat stepDsoundIfaceRelease(std::uint32_t ifaceRef, std::uint32_t totalRef) noexcept {
+  if ((static_cast<std::uint64_t>(ifaceRef)) == (0ull)) {
+    return DsIfaceReleaseFlat{0ull, static_cast<std::uint64_t>(totalRef), false};
+  } else {
+    const auto nextIface_0 = ((static_cast<std::uint64_t>(ifaceRef)) > (1ull) ? ((static_cast<std::uint64_t>(ifaceRef)) - (1ull)) : 0ull);
+    const auto nextTotal_1 = ((((static_cast<std::uint64_t>(totalRef)) > (0ull))) ? (((static_cast<std::uint64_t>(totalRef)) > (1ull) ? ((static_cast<std::uint64_t>(totalRef)) - (1ull)) : 0ull)) : (0ull));
+    return DsIfaceReleaseFlat{nextIface_0, nextTotal_1, ((nextTotal_1) == (0ull))};
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.computePrimaryCursorFlat
+[[nodiscard]] inline constexpr PrimaryCursorFlat computePrimaryCursor(std::uint64_t elapsedMs, std::uint32_t avgBytesPerSec, std::uint32_t blockAlign, std::uint32_t ringBytes, std::uint32_t leadBytes) noexcept {
+  if ((((static_cast<std::uint64_t>(blockAlign)) == (0ull))) || (((static_cast<std::uint64_t>(ringBytes)) < (static_cast<std::uint64_t>(blockAlign))))) {
+    return PrimaryCursorFlat{0ull, 0ull};
+  } else {
+    const auto alignedRing_0 = ((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? 0ull : ((static_cast<std::uint64_t>(ringBytes)) / (static_cast<std::uint64_t>(blockAlign))))) * (static_cast<std::uint64_t>(blockAlign)));
+    if ((alignedRing_0) == (0ull)) {
+      return PrimaryCursorFlat{0ull, 0ull};
+    } else {
+      const auto rawBytes_1 = ((1000ull) == 0ull ? 0ull : ((((elapsedMs) * (static_cast<std::uint64_t>(avgBytesPerSec)))) / (1000ull)));
+      const auto alignedPlay_2 = ((alignedRing_0) == 0ull ? (((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? 0ull : ((rawBytes_1) / (static_cast<std::uint64_t>(blockAlign))))) * (static_cast<std::uint64_t>(blockAlign)))) : ((((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? 0ull : ((rawBytes_1) / (static_cast<std::uint64_t>(blockAlign))))) * (static_cast<std::uint64_t>(blockAlign)))) % (alignedRing_0)));
+      const auto rawLead_3 = ((((static_cast<std::uint64_t>(leadBytes)) >= (alignedRing_0))) ? (((alignedRing_0) > (static_cast<std::uint64_t>(blockAlign)) ? ((alignedRing_0) - (static_cast<std::uint64_t>(blockAlign))) : 0ull)) : (static_cast<std::uint64_t>(leadBytes)));
+      const auto alignedLead_4 = ((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? 0ull : ((rawLead_3) / (static_cast<std::uint64_t>(blockAlign))))) * (static_cast<std::uint64_t>(blockAlign)));
+      const auto writeCur_5 = ((alignedRing_0) == 0ull ? (((alignedPlay_2) + (alignedLead_4))) : ((((alignedPlay_2) + (alignedLead_4))) % (alignedRing_0)));
+      return PrimaryCursorFlat{alignedPlay_2, writeCur_5};
     }
   }
 }

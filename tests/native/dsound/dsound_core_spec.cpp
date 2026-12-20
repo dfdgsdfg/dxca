@@ -88,6 +88,43 @@ int main() {
     return 1;
   }
 
+  // 2c. Lean-extracted DirectSound per-interface refcount & primary cursor progression.
+  {
+    // Oblivion ~BSWin32AudioBuffer sequence: pDSB8 (ref=2) drained to 0 while pDS3DB (ref=1) alive.
+    uint32_t refBuf = 2u;
+    uint32_t ref3d = 1u;
+    uint32_t refTotal = 3u;
+    const auto s1 = dxca::dsound::stepDsoundIfaceRelease(refBuf, refTotal);
+    refBuf = static_cast<uint32_t>(s1.nextIfaceRef);
+    refTotal = static_cast<uint32_t>(s1.nextTotalRef);
+    const auto s2 = dxca::dsound::stepDsoundIfaceRelease(refBuf, refTotal);
+    refBuf = static_cast<uint32_t>(s2.nextIfaceRef);
+    refTotal = static_cast<uint32_t>(s2.nextTotalRef);
+    const auto sOver = dxca::dsound::stepDsoundIfaceRelease(refBuf, refTotal);
+    const auto s3 = dxca::dsound::stepDsoundIfaceRelease(ref3d, refTotal);
+    if (!check(s1.nextIfaceRef == 1u && s1.nextTotalRef == 2u && !s1.shouldDestroy &&
+                   s2.nextIfaceRef == 0u && s2.nextTotalRef == 1u && !s2.shouldDestroy &&
+                   sOver.nextIfaceRef == 0u && sOver.nextTotalRef == 1u && !sOver.shouldDestroy &&
+                   s3.nextIfaceRef == 0u && s3.nextTotalRef == 0u && s3.shouldDestroy,
+               "DirectSound per-interface refcount transition mismatch")) {
+      return 1;
+    }
+
+    const auto pZero = dxca::dsound::computePrimaryCursor(100u, 176400u, 0u, 32768u, 1024u);
+    const auto p0 = dxca::dsound::computePrimaryCursor(0u, 176400u, 4u, 32768u, 1024u);
+    const auto p50 = dxca::dsound::computePrimaryCursor(50u, 176400u, 4u, 32768u, 1024u);
+    const auto pWrap = dxca::dsound::computePrimaryCursor(5000u, 288000u, 12u, 32768u, 3072u);
+    if (!check(pZero.playCursor == 0u && pZero.writeCursor == 0u &&
+                   p0.playCursor == 0u && p0.writeCursor == 1024u &&
+                   p50.playCursor > 0u && p50.playCursor < 32768u && (p50.playCursor % 4u) == 0u &&
+                   p50.writeCursor < 32768u && (p50.writeCursor % 4u) == 0u &&
+                   pWrap.playCursor < 32768u && (pWrap.playCursor % 12u) == 0u &&
+                   pWrap.writeCursor < 32768u && (pWrap.writeCursor % 12u) == 0u,
+               "DirectSound primary virtual cursor mismatch")) {
+      return 1;
+    }
+  }
+
   // 3. Seeded PBT over circular lock slices and wrap-around offset notifications.
   constexpr uint64_t kSeed = 0xD500112233445566ull;
   dxca::test::SplitMix64 rng(kSeed);
