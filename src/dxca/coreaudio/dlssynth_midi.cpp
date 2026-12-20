@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -261,8 +262,9 @@ bool DlsSynthMidi::sendShortMsg(uint32_t msg) {
 }
 
 bool DlsSynthMidi::sendSysEx(const uint8_t* data, uint32_t byteLength) {
+  constexpr uint32_t kMaxSysExBytes = 65536u;
   std::lock_guard<std::mutex> lock(mu_);
-  if (!open_ || !synthUnit_ || !data || byteLength == 0u) {
+  if (!open_ || !synthUnit_ || !data || byteLength == 0u || byteLength > kMaxSysExBytes) {
     return false;
   }
   return MusicDeviceSysEx(synthUnit_, data, byteLength) == noErr;
@@ -301,6 +303,9 @@ bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength)
   size_t written = 0u;
   while (written < byteLength) {
     const ssize_t n = ::write(fd, data + written, byteLength - written);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
     if (n <= 0) {
       ::close(fd);
       ::unlink(pathBuf);

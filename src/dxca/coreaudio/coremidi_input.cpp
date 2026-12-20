@@ -50,15 +50,26 @@ bool isSelfVirtualOutSource(MIDIEndpointRef endpoint) {
 }  // namespace
 
 CoreMidiInput::~CoreMidiInput() {
-  close();
-  std::lock_guard<std::mutex> lock(mu_);
-  if (virtualDest_ != 0u) {
-    MIDIEndpointDispose(virtualDest_);
-    virtualDest_ = 0u;
+  DetachedMidiHandles detached{};
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    detached = detachTeardownLocked(true);
   }
-  if (client_ != 0u) {
-    MIDIClientDispose(client_);
-    client_ = 0u;
+  disposeDetachedHandles(detached);
+}
+
+void CoreMidiInput::disposeDetachedHandles(const DetachedMidiHandles& h) noexcept {
+  if (h.inputPort != 0u && h.connectedSource != 0u) {
+    (void)MIDIPortDisconnectSource(h.inputPort, h.connectedSource);
+  }
+  if (h.inputPort != 0u) {
+    (void)MIDIPortDispose(h.inputPort);
+  }
+  if (h.virtualDest != 0u) {
+    (void)MIDIEndpointDispose(h.virtualDest);
+  }
+  if (h.client != 0u) {
+    (void)MIDIClientDispose(h.client);
   }
 }
 
@@ -92,13 +103,19 @@ std::vector<MIDIEndpointRef> CoreMidiInput::collectRealSourcesLocked() const {
 }
 
 void CoreMidiInput::setVirtualPortEnabled(bool enabled) {
-  std::lock_guard<std::mutex> lock(mu_);
-  virtualPortEnabled_ = enabled;
-  if (enabled) {
-    ensureVirtualDestLocked();
-  } else if (virtualDest_ != 0u) {
-    MIDIEndpointDispose(virtualDest_);
-    virtualDest_ = 0u;
+  MIDIEndpointRef disposeDest = 0u;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    virtualPortEnabled_ = enabled;
+    if (enabled) {
+      ensureVirtualDestLocked();
+    } else if (virtualDest_ != 0u) {
+      disposeDest = virtualDest_;
+      virtualDest_ = 0u;
+    }
+  }
+  if (disposeDest != 0u) {
+    (void)MIDIEndpointDispose(disposeDest);
   }
 }
 
@@ -140,8 +157,14 @@ bool CoreMidiInput::getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) c
 }
 
 bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
+  DetachedMidiHandles detached{};
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    detached = detachTeardownLocked(false);
+  }
+  disposeDetachedHandles(detached);
+
   std::lock_guard<std::mutex> lock(mu_);
-  teardownLocked();
 
   if (!virtualFallbackOnly) {
     ensureVirtualDestLocked();
@@ -184,8 +207,12 @@ bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
 }
 
 void CoreMidiInput::close() {
-  std::lock_guard<std::mutex> lock(mu_);
-  teardownLocked();
+  DetachedMidiHandles detached{};
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    detached = detachTeardownLocked(false);
+  }
+  disposeDetachedHandles(detached);
 }
 
 bool CoreMidiInput::isOpen() const {
@@ -330,26 +357,43 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
         ev.shortMsg = static_cast<uint32_t>(b);
         pushEventLocked(ev);
         ++i;
-      } else if (msgLen == 2u) {
-        if (i + 1u < len) {
-          DxcaMidiInEvent ev{};
-          ev.isSysEx = 0u;
-          ev.timestampMs = elapsedMsLocked();
-          ev.shortMsg = static_cast<uint32_t>(b) | (static_cast<uint32_t>(pkt->data[i + 1u]) << 8u);
-          pushEventLocked(ev);
-          i = static_cast<uint16_t>(i + 2u);
-        } else {
-          break;
+      } else if (msgLen == 2u || msgLen == 3u) {
+        const uint32_t needData = msgLen - 1u;
+        uint8_t dataBytes[2] = {0u, 0u};
+        uint32_t gotData = 0u;
+        uint16_t j = static_cast<uint16_t>(i + 1u);
+        bool aborted = false;
+        while (j < len && gotData < needData) {
+          const uint8_t d = pkt->data[j];
+          if (d >= 0xF8u) {
+            // Interleaved System Realtime byte inside a multi-byte short message.
+            DxcaMidiInEvent rtEv{};
+            rtEv.isSysEx = 0u;
+            rtEv.timestampMs = elapsedMsLocked();
+            rtEv.shortMsg = static_cast<uint32_t>(d);
+            pushEventLocked(rtEv);
+            ++j;
+            continue;
+          }
+          if ((d & 0x80u) != 0u) {
+            // New status byte truncates the incomplete short message; re-dispatch at j.
+            aborted = true;
+            break;
+          }
+          dataBytes[gotData++] = static_cast<uint8_t>(d & 0x7Fu);
+          ++j;
         }
-      } else if (msgLen == 3u) {
-        if (i + 2u < len) {
+        if (gotData == needData) {
           DxcaMidiInEvent ev{};
           ev.isSysEx = 0u;
           ev.timestampMs = elapsedMsLocked();
-          ev.shortMsg = static_cast<uint32_t>(b) | (static_cast<uint32_t>(pkt->data[i + 1u]) << 8u) |
-                        (static_cast<uint32_t>(pkt->data[i + 2u]) << 16u);
+          ev.shortMsg = static_cast<uint32_t>(b) |
+                        (static_cast<uint32_t>(dataBytes[0]) << 8u) |
+                        (static_cast<uint32_t>(dataBytes[1]) << 16u);
           pushEventLocked(ev);
-          i = static_cast<uint16_t>(i + 3u);
+          i = j;
+        } else if (aborted) {
+          i = j;
         } else {
           break;
         }
@@ -361,21 +405,18 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
   }
 }
 
-void CoreMidiInput::teardownLocked() {
-  if (inputPort_ != 0u && connectedSource_ != 0u) {
-    (void)MIDIPortDisconnectSource(inputPort_, connectedSource_);
-  }
+CoreMidiInput::DetachedMidiHandles CoreMidiInput::detachTeardownLocked(bool forceAll) {
+  DetachedMidiHandles h{};
+  h.inputPort = inputPort_;
+  h.connectedSource = connectedSource_;
+  inputPort_ = 0u;
   connectedSource_ = 0u;
-  if (inputPort_ != 0u) {
-    (void)MIDIPortDispose(inputPort_);
-    inputPort_ = 0u;
-  }
-  if (!virtualPortEnabled_ && virtualDest_ != 0u) {
-    (void)MIDIEndpointDispose(virtualDest_);
+  if ((forceAll || !virtualPortEnabled_) && virtualDest_ != 0u) {
+    h.virtualDest = virtualDest_;
     virtualDest_ = 0u;
   }
-  if (!virtualPortEnabled_ && client_ != 0u) {
-    (void)MIDIClientDispose(client_);
+  if ((forceAll || !virtualPortEnabled_) && client_ != 0u) {
+    h.client = client_;
     client_ = 0u;
   }
   open_ = false;
@@ -384,6 +425,7 @@ void CoreMidiInput::teardownLocked() {
   queue_.clear();
   sysExAccum_.clear();
   inSysEx_ = false;
+  return h;
 }
 
 void CoreMidiInput::pushEventLocked(const DxcaMidiInEvent& ev) {

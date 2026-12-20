@@ -274,7 +274,8 @@ private def renderWireValidateHeader : String :=
       as "wrapResampleIndex" (idx : "std::int64_t", frameCount : "std::uint32_t", wrapLoop : "bool") -> "std::uint32_t",
     "",
     dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.hrirHistoryReadIdx
-      as "hrirHistoryReadIdx" (writeIdx : "std::uint32_t", delay : "std::uint32_t", tap : "std::uint32_t", taps : "std::uint32_t") -> "std::uint32_t",
+      as "hrirHistoryReadIdx" (writeIdx : "std::uint32_t", delay : "std::uint32_t", tap : "std::uint32_t", taps : "std::uint32_t") -> "std::uint32_t"
+      wide64,
     "",
     dxca_cpp_fn% DxcaCore.RtPeripherals.stepMidiInSysEx
       as "stepMidiInSysEx" (accumLen : "std::uint32_t", byte : "std::uint8_t") -> "MidiSysExStep"

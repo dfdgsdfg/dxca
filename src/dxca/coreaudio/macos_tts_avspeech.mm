@@ -111,13 +111,15 @@ float mapSapiRateToAvSpeech(int32_t rate) {
 struct AvSynthState {
   std::mutex mu;
   std::condition_variable cv;
-  std::atomic<bool> started{false};
-  std::atomic<bool> done{false};
+  bool started = false;
+  bool done = false;
+  bool cancelled = false;
   uint32_t srcSampleRate = 22050u;
   std::vector<float> monoSamples;
 };
 
 void appendPcmBuffer(AVAudioPCMBuffer* pcm, AvSynthState& st) {
+  constexpr size_t kMaxSynthFloats = 32u * 1024u * 1024u;
   const AVAudioFrameCount frames = pcm.frameLength;
   if (frames == 0u) {
     return;
@@ -128,6 +130,9 @@ void appendPcmBuffer(AVAudioPCMBuffer* pcm, AvSynthState& st) {
   const AVAudioCommonFormat cf = fmt.commonFormat;
 
   std::lock_guard<std::mutex> lk(st.mu);
+  if (st.cancelled || st.monoSamples.size() + frames > kMaxSynthFloats) {
+    return;
+  }
   if (sr >= 8000u && sr <= 192000u) {
     st.srcSampleRate = sr;
   }
@@ -260,14 +265,32 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
     AVSpeechSynthesizer* synth = [[AVSpeechSynthesizer alloc] init];
 
     auto startSynthesis = ^{
+      {
+        std::lock_guard<std::mutex> lk(st->mu);
+        if (st->cancelled) {
+          return;
+        }
+      }
       [synth writeUtterance:utt toBufferCallback:^(AVAudioBuffer* buffer) {
-        st->started.store(true, std::memory_order_release);
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          if (st->cancelled) {
+            return;
+          }
+          if (!st->started) {
+            st->started = true;
+            st->cv.notify_all();
+          }
+        }
         if (![buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
           return;
         }
         AVAudioPCMBuffer* pcm = static_cast<AVAudioPCMBuffer*>(buffer);
         if (pcm.frameLength == 0u) {
-          st->done.store(true, std::memory_order_release);
+          {
+            std::lock_guard<std::mutex> lk(st->mu);
+            st->done = true;
+          }
           st->cv.notify_all();
           return;
         }
@@ -275,13 +298,27 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       }];
     };
 
+    bool finished = false;
     if (pthread_main_np() != 0) {
       startSynthesis();
       NSRunLoop* rl = [NSRunLoop currentRunLoop];
       NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:8.0];
-      while (!st->done.load(std::memory_order_acquire) &&
-             [[NSDate date] compare:deadline] == NSOrderedAscending) {
+      while ([[NSDate date] compare:deadline] == NSOrderedAscending) {
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          if (st->done) {
+            finished = true;
+            break;
+          }
+        }
         [rl runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+      }
+      if (!finished) {
+        {
+          std::lock_guard<std::mutex> lk(st->mu);
+          st->cancelled = true;
+        }
+        [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
       }
     } else {
       // Dispatch onto main queue: succeeds when winemac.drv / AppKit pumps main RunLoop,
@@ -289,19 +326,27 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       dispatch_async(dispatch_get_main_queue(), startSynthesis);
       std::unique_lock<std::mutex> lk(st->mu);
       const bool startedOk = st->cv.wait_for(lk, std::chrono::milliseconds(450), [&]() {
-        return st->started.load(std::memory_order_acquire) ||
-               st->done.load(std::memory_order_acquire);
+        return st->started || st->done;
       });
-      if (!startedOk && !st->started.load(std::memory_order_acquire)) {
+      if (!startedOk && !st->started && !st->done) {
+        st->cancelled = true;
+        lk.unlock();
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+        });
         return res;
       }
       st->cv.wait_for(lk, std::chrono::milliseconds(8000), [&]() {
-        return st->done.load(std::memory_order_acquire);
+        return st->done;
       });
-    }
-
-    if (!st->done.load(std::memory_order_acquire)) {
-      [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+      finished = st->done;
+      if (!finished) {
+        st->cancelled = true;
+        lk.unlock();
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+        });
+      }
     }
 
     std::vector<float> captured;

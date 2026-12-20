@@ -198,9 +198,22 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
 void AudioSession::shutdown() noexcept {
   stopRequested_.store(true, std::memory_order_release);
   wakeCv_.notify_all();
+  syncUploadCv_.notify_all();
   if (controlThread_.joinable()) {
     controlThread_.join();
   }
+  {
+    std::lock_guard<std::mutex> lock(syncUploadMu_);
+    while (!syncUploads_.empty()) {
+      auto req = std::move(syncUploads_.front());
+      syncUploads_.pop();
+      if (req) {
+        req->ok = false;
+        req->done = true;
+      }
+    }
+  }
+  syncUploadCv_.notify_all();
   headTracker_.stop();
   capture_.stop();
   closeLiveStatusFile();
@@ -275,20 +288,23 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId,
     return false;
   }
 
-  PendingSyncUpload req{};
-  req.bufferId = bufferId;
-  req.slab = std::move(slab);
+  auto req = std::make_shared<PendingSyncUpload>();
+  req->bufferId = bufferId;
+  req->slab = std::move(slab);
   {
     std::lock_guard<std::mutex> lock(syncUploadMu_);
-    syncUploads_.push(&req);
+    if (stopRequested_.load(std::memory_order_acquire)) {
+      return false;
+    }
+    syncUploads_.push(req);
   }
   wakeCv_.notify_all();
 
   std::unique_lock<std::mutex> lock(syncUploadMu_);
   syncUploadCv_.wait(lock, [&req, this]() {
-    return req.done || stopRequested_.load(std::memory_order_acquire);
+    return req->done || stopRequested_.load(std::memory_order_acquire);
   });
-  return req.ok;
+  return req->done && req->ok;
 }
 
 void AudioSession::getMetrics(DxcaMetricsCounters* outCounters) const noexcept {
@@ -431,19 +447,22 @@ void AudioSession::controlThreadLoop() {
 
 void AudioSession::processPendingSyncUploads() {
   for (;;) {
-    PendingSyncUpload* req = nullptr;
+    std::shared_ptr<PendingSyncUpload> req;
     {
       std::lock_guard<std::mutex> lock(syncUploadMu_);
       if (syncUploads_.empty()) {
         break;
       }
-      req = syncUploads_.front();
+      req = std::move(syncUploads_.front());
       syncUploads_.pop();
     }
-    bindDecodedSlab(req->bufferId, std::move(req->slab));
+    if (!req) {
+      continue;
+    }
+    const bool bound = bindDecodedSlab(req->bufferId, std::move(req->slab));
     {
       std::lock_guard<std::mutex> lock(syncUploadMu_);
-      req->ok = true;
+      req->ok = bound;
       req->done = true;
     }
     syncUploadCv_.notify_all();
@@ -521,7 +540,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.op = dsp::RtOp::SetListener;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.listener, payload, sizeof(cmd.listener));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -534,7 +555,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.op = dsp::RtOp::SetGlobalModel;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.globalModel, payload, sizeof(cmd.globalModel));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -547,7 +570,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.op = dsp::RtOp::SetEfxEffect;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.efxEffect, payload, sizeof(cmd.efxEffect));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -560,7 +585,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.op = dsp::RtOp::SetEfxFilter;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.efxFilter, payload, sizeof(cmd.efxFilter));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -573,7 +600,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.op = dsp::RtOp::SetEfxSlot;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.efxSlot, payload, sizeof(cmd.efxSlot));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -585,9 +614,26 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       DxcaCmdCaptureControlPayload cap{};
       std::memcpy(&cap, payload, sizeof(cap));
       if (cap.action == DXCA_CAPTURE_ACT_CONFIGURE) {
-        loopbackRate_ = cap.sampleRate != 0u ? cap.sampleRate : 48000u;
-        loopbackChannels_ = cap.channels != 0u ? cap.channels : 2u;
-        loopbackFormat_ = cap.sampleFormat != 0u ? cap.sampleFormat : DXCA_FMT_STEREO16;
+        loopbackRate_ =
+            (cap.sampleRate >= 8000u && cap.sampleRate <= 192000u) ? cap.sampleRate : 48000u;
+        switch (cap.sampleFormat) {
+          case DXCA_FMT_MONO8:
+          case DXCA_FMT_MONO16:
+          case DXCA_FMT_MONO_F32:
+            loopbackFormat_ = cap.sampleFormat;
+            loopbackChannels_ = 1u;
+            break;
+          case DXCA_FMT_STEREO8:
+          case DXCA_FMT_STEREO16:
+          case DXCA_FMT_STEREO_F32:
+            loopbackFormat_ = cap.sampleFormat;
+            loopbackChannels_ = 2u;
+            break;
+          default:
+            loopbackFormat_ = (cap.channels == 1u) ? DXCA_FMT_MONO16 : DXCA_FMT_STEREO16;
+            loopbackChannels_ = (cap.channels == 1u) ? 1u : 2u;
+            break;
+        }
         capture_.configure(cap.sampleRate, cap.channels, cap.sampleFormat);
       } else if (cap.action == DXCA_CAPTURE_ACT_START) {
         loopbackActive_ = false;
@@ -599,9 +645,11 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
         capture_.stop();
         loopbackActive_ = true;
         if (capHdr_) {
-          capHdr_->sampleRate = loopbackRate_;
-          capHdr_->channels = loopbackChannels_;
-          capHdr_->sampleFormat = loopbackFormat_;
+          __atomic_store_n(&capHdr_->sampleRate, loopbackRate_, __ATOMIC_RELEASE);
+          __atomic_store_n(&capHdr_->channels, static_cast<uint16_t>(loopbackChannels_),
+                           __ATOMIC_RELEASE);
+          __atomic_store_n(&capHdr_->sampleFormat, static_cast<uint16_t>(loopbackFormat_),
+                           __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->writeByteOffset, 0u, __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->readByteOffset, 0u, __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->overrunCount, 0u, __ATOMIC_RELEASE);
@@ -634,7 +682,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
         return;
       }
       if (data.byteLength == 0u) {
-        retireBufferSlot(data.bufferId);
+        if (!retireBufferSlot(data.bufferId)) {
+          __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        }
         return;
       }
       auto slab = decodePcmToFloat(pcmPool_ + data.poolOffset, data.byteLength, data.format,
@@ -643,7 +693,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
-      bindDecodedSlab(data.bufferId, std::move(slab));
+      if (!bindDecodedSlab(data.bufferId, std::move(slab))) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -695,7 +747,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
-      bindDecodedSlab(patch.bufferId, std::move(slab));
+      if (!bindDecodedSlab(patch.bufferId, std::move(slab))) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -707,7 +761,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       DxcaCmdBufferDeletePayload del{};
       std::memcpy(&del, payload, sizeof(del));
       if (del.bufferId > 0u && del.bufferId < dsp::kMaxBuffers) {
-        retireBufferSlot(del.bufferId);
+        if (!retireBufferSlot(del.bufferId)) {
+          __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+        }
       }
       break;
     }
@@ -738,7 +794,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       } else {
         cmd.op = dsp::RtOp::VoiceRewind;
       }
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -753,7 +811,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.voiceId = pkt.voiceId;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.voiceParams, payload, sizeof(cmd.voiceParams));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -768,7 +828,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.voiceId = pkt.voiceId;
       cmd.sequenceId = pkt.sequenceId;
       std::memcpy(&cmd.voiceEfx, payload, sizeof(cmd.voiceEfx));
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -785,7 +847,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.voiceId = pkt.voiceId;
       cmd.sequenceId = pkt.sequenceId;
       cmd.argU64 = seek.frameOffset;
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -809,7 +873,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       cmd.sequenceId = pkt.sequenceId;
       cmd.argU32 = bufCmd.bufferId;
       cmd.argSeq = bufCmd.queueSeq;
-      pushRtCommandWithWait(cmd);
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
       break;
     }
 
@@ -830,7 +896,7 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
   }
 }
 
-void AudioSession::bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab) {
+bool AudioSession::bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab) {
   std::unique_ptr<BufferSlab> previous = std::move(activeSlabs_[bufferId]);
   dsp::RtCommand cmd{};
   cmd.op = dsp::RtOp::BindBuffer;
@@ -848,16 +914,17 @@ void AudioSession::bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab
   if (!pushRtCommandWithWait(cmd)) {
     // Do not retire `previous` if MixerRt never received the BindBuffer replacement.
     activeSlabs_[bufferId] = std::move(previous);
-    return;
+    return false;
   }
 
   if (previous) {
     previous->retireEpoch = mixer_->completedRenderEpoch() + 2u;
     retiredSlabs_.push_back(std::move(previous));
   }
+  return true;
 }
 
-void AudioSession::retireBufferSlot(uint32_t bufferId) {
+bool AudioSession::retireBufferSlot(uint32_t bufferId) {
   std::unique_ptr<BufferSlab> previous = std::move(activeSlabs_[bufferId]);
   dsp::RtCommand cmd{};
   cmd.op = dsp::RtOp::UnbindBuffer;
@@ -865,12 +932,13 @@ void AudioSession::retireBufferSlot(uint32_t bufferId) {
   if (!pushRtCommandWithWait(cmd)) {
     // Keep `previous` alive while MixerRt may still hold a pointer to it.
     activeSlabs_[bufferId] = std::move(previous);
-    return;
+    return false;
   }
   if (previous) {
     previous->retireEpoch = mixer_->completedRenderEpoch() + 2u;
     retiredSlabs_.push_back(std::move(previous));
   }
+  return true;
 }
 
 bool AudioSession::reloadHrirTableFromPath(const char* path) {
@@ -883,6 +951,7 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
   if (!loaded) {
     return false;
   }
+  std::lock_guard<std::mutex> lock(hrirMu_);
   auto previous = std::move(activeHrirTable_);
   activeHrirTable_ = std::move(loaded);
   // Publish the new table pointer before sampling completedRenderEpoch so any
@@ -915,20 +984,23 @@ void AudioSession::reapRetiredSlabs() noexcept {
   }
   retiredSlabs_.resize(writeIdx);
 
-  size_t hrirWriteIdx = 0u;
-  for (size_t i = 0u; i < retiredHrirTables_.size(); ++i) {
-    if (doneEpoch >= retiredHrirTables_[i].retireEpoch) {
-      retiredHrirTables_[i].table.reset();
-      ++reclaimedHrirCount_;
-      ++reclaimedNow;
-    } else {
-      if (hrirWriteIdx != i) {
-        retiredHrirTables_[hrirWriteIdx] = std::move(retiredHrirTables_[i]);
+  {
+    std::lock_guard<std::mutex> lock(hrirMu_);
+    size_t hrirWriteIdx = 0u;
+    for (size_t i = 0u; i < retiredHrirTables_.size(); ++i) {
+      if (doneEpoch >= retiredHrirTables_[i].retireEpoch) {
+        retiredHrirTables_[i].table.reset();
+        reclaimedHrirCount_.fetch_add(1u, std::memory_order_release);
+        ++reclaimedNow;
+      } else {
+        if (hrirWriteIdx != i) {
+          retiredHrirTables_[hrirWriteIdx] = std::move(retiredHrirTables_[i]);
+        }
+        ++hrirWriteIdx;
       }
-      ++hrirWriteIdx;
     }
+    retiredHrirTables_.resize(hrirWriteIdx);
   }
-  retiredHrirTables_.resize(hrirWriteIdx);
 
   if (reclaimedNow > 0u && traceFile_ != nullptr) {
     writeTraceEventJson(2u, static_cast<uint16_t>(dxca::tracing::TraceCategory::EpochReclaim),

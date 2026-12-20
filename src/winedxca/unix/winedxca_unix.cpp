@@ -34,8 +34,8 @@ std::mutex& sessionRegistryMutex() {
   return mu;
 }
 
-std::unordered_map<uint64_t, std::unique_ptr<dxca::runtime::AudioSession>>& sessionRegistry() {
-  static std::unordered_map<uint64_t, std::unique_ptr<dxca::runtime::AudioSession>> map;
+std::unordered_map<uint64_t, std::shared_ptr<dxca::runtime::AudioSession>>& sessionRegistry() {
+  static std::unordered_map<uint64_t, std::shared_ptr<dxca::runtime::AudioSession>> map;
   return map;
 }
 
@@ -44,12 +44,13 @@ uint64_t& nextSessionId() {
   return counter;
 }
 
-dxca::runtime::AudioSession* findSessionLocked(uint64_t handle) {
+std::shared_ptr<dxca::runtime::AudioSession> lookupSession(uint64_t handle) {
+  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
   auto it = sessionRegistry().find(handle);
   if (it == sessionRegistry().end()) {
-    return nullptr;
+    return {};
   }
-  return it->second.get();
+  return it->second;
 }
 
 uint32_t detectHostArch() noexcept {
@@ -94,13 +95,18 @@ NTSTATUS unixSessionCreate(void* rawArgs) {
     return DXCA_STATUS_SUCCESS;
   }
 
-  void* ringPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.controlRingAddr));
-  void* poolPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.pcmPoolAddr));
-  void* cursorPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.cursorTableAddr));
-  void* capturePtr = reinterpret_cast<void*>(static_cast<uintptr_t>(args->desc.captureRingAddr));
+  DxcaSessionCreateDesc safeDesc = args->desc;
+  safeDesc.tapWavPathUtf8[sizeof(safeDesc.tapWavPathUtf8) - 1u] = '\0';
+  safeDesc.hrtfSofaPathUtf8[sizeof(safeDesc.hrtfSofaPathUtf8) - 1u] = '\0';
+  safeDesc.headTrackingSocketUtf8[sizeof(safeDesc.headTrackingSocketUtf8) - 1u] = '\0';
 
-  auto session =
-      dxca::runtime::AudioSession::create(args->desc, ringPtr, poolPtr, cursorPtr, false, capturePtr);
+  void* ringPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(safeDesc.controlRingAddr));
+  void* poolPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(safeDesc.pcmPoolAddr));
+  void* cursorPtr = reinterpret_cast<void*>(static_cast<uintptr_t>(safeDesc.cursorTableAddr));
+  void* capturePtr = reinterpret_cast<void*>(static_cast<uintptr_t>(safeDesc.captureRingAddr));
+
+  std::shared_ptr<dxca::runtime::AudioSession> session =
+      dxca::runtime::AudioSession::create(safeDesc, ringPtr, poolPtr, cursorPtr, false, capturePtr);
   if (!session) {
     args->outSession = 0u;
     args->result = -2;
@@ -120,7 +126,7 @@ NTSTATUS unixSessionDestroy(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsSessionDestroy*>(rawArgs);
-  std::unique_ptr<dxca::runtime::AudioSession> removed;
+  std::shared_ptr<dxca::runtime::AudioSession> removed;
   {
     std::lock_guard<std::mutex> lock(sessionRegistryMutex());
     auto it = sessionRegistry().find(args->session);
@@ -141,8 +147,7 @@ NTSTATUS unixRingDoorbell(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsRingDoorbell*>(rawArgs);
-  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
-  auto* session = findSessionLocked(args->session);
+  auto session = lookupSession(args->session);
   if (!session) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -190,9 +195,10 @@ NTSTATUS unixBufferUploadSync(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsBufferUploadSync*>(rawArgs);
-  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
-  auto* session = findSessionLocked(args->desc.sessionHandle);
-  if (!session || !args->desc.peDataAddr) {
+  constexpr uint32_t kMaxSyncUploadBytes = 64u * 1024u * 1024u;
+  auto session = lookupSession(args->desc.sessionHandle);
+  if (!session || !args->desc.peDataAddr || args->desc.byteSize == 0u ||
+      args->desc.byteSize > kMaxSyncUploadBytes) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
@@ -209,8 +215,7 @@ NTSTATUS unixSessionGetMetrics(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsSessionGetMetrics*>(rawArgs);
-  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
-  auto* session = findSessionLocked(args->inOutMetrics.sessionHandle);
+  auto session = lookupSession(args->inOutMetrics.sessionHandle);
   if (!session) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -522,7 +527,8 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
       constexpr uint32_t kMaxTextBytes = 256u * 1024u;
       if (args->cmd.textBytes > kMaxTextBytes ||
           (args->cmd.textBytes > 0u && args->cmd.peTextAddr == 0u) ||
-          args->cmd.voiceBytes > 256u) {
+          args->cmd.voiceBytes > 256u ||
+          (args->cmd.voiceBytes > 0u && args->cmd.peVoiceAddr == 0u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -571,11 +577,13 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
       return DXCA_STATUS_SUCCESS;
     }
     case DXCA_TTS_ACT_SET_IPC_SOCKET: {
-      if (args->cmd.peTextAddr != 0u && args->cmd.textBytes > 0u && args->cmd.textBytes < 256u) {
-        const auto* sock =
-            reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peTextAddr));
-        eng.setIpcSocketPath(std::string_view(sock, args->cmd.textBytes));
+      if (args->cmd.peTextAddr == 0u || args->cmd.textBytes == 0u || args->cmd.textBytes >= 256u) {
+        args->result = -1;
+        return DXCA_STATUS_SUCCESS;
       }
+      const auto* sock =
+          reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peTextAddr));
+      eng.setIpcSocketPath(std::string_view(sock, args->cmd.textBytes));
       args->result = 0;
       return DXCA_STATUS_SUCCESS;
     }

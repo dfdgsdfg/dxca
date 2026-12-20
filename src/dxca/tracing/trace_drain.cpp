@@ -1,5 +1,6 @@
 #include "dxca/tracing.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 namespace dxca::tracing {
@@ -60,7 +61,7 @@ std::string formatClockBracketJson(const ClockBracket& bracket) {
   if (!isValidClockBracket(bracket)) {
     return {};
   }
-  char buf[256];
+  char buf[512];
   const double tsUs = static_cast<double>(bracket.hostMachNs) / 1000.0;
   const unsigned long long uncertaintyNs = bracketUncertaintyNs(bracket);
   const int n = std::snprintf(
@@ -72,7 +73,11 @@ std::string formatClockBracketJson(const ClockBracket& bracket) {
       static_cast<unsigned long long>(bracket.peQpcAfter),
       static_cast<unsigned long long>(bracket.peQpcFreqHz),
       static_cast<unsigned long long>(bracket.hostMachNs), uncertaintyNs);
-  return (n > 0) ? std::string(buf, static_cast<std::size_t>(n)) : std::string{};
+  if (n <= 0) {
+    return {};
+  }
+  const std::size_t len = std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(buf) - 1u);
+  return std::string(buf, len);
 }
 
 std::string drainToChromeTraceJson(RtTraceRing& ring, const ClockBracket* bracket) {
@@ -86,7 +91,7 @@ std::string drainToChromeTraceJson(RtTraceRing& ring, const ClockBracket* bracke
     }
   }
   DxcaTraceEvent ev{};
-  char buf[256];
+  char buf[512];
   while (ring.tryPop(ev)) {
     if (!first) {
       out += ',';
@@ -100,7 +105,8 @@ std::string drainToChromeTraceJson(RtTraceRing& ring, const ClockBracket* bracke
         ev.eventId, categoryName(ev.category), static_cast<char>(ev.phase), tsUs, ev.threadId,
         static_cast<unsigned long long>(ev.arg0), ev.arg1);
     if (n > 0) {
-      out.append(buf, static_cast<std::size_t>(n));
+      const std::size_t len = std::min<std::size_t>(static_cast<std::size_t>(n), sizeof(buf) - 1u);
+      out.append(buf, len);
     }
   }
   out += "]}";

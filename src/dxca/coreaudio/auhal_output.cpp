@@ -150,15 +150,11 @@ void AuhalOutput::notifyPropertyChanged() noexcept {
     return;
   }
   reconfigPending_.store(true, std::memory_order_release);
-  DeviceChangeFn fn = nullptr;
-  void* ud = nullptr;
-  {
-    std::lock_guard<std::mutex> lock(deviceChangeMu_);
-    fn = deviceChangeFn_;
-    ud = deviceChangeUserData_;
-  }
-  if (fn) {
-    fn(ud);
+  // Hold deviceChangeMu_ across the lightweight doorbell notification so stop()
+  // cannot return and tear down the owner AudioSession while fn(ud) is in flight.
+  std::lock_guard<std::mutex> lock(deviceChangeMu_);
+  if (deviceChangeFn_) {
+    deviceChangeFn_(deviceChangeUserData_);
   }
 }
 

@@ -4,6 +4,8 @@
 #include "dxca/dsp/hrtf_hrir.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -24,14 +26,15 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
   std::fseek(fp, 0, SEEK_END);
   const long sz = std::ftell(fp);
   std::fseek(fp, 0, SEEK_SET);
-  if (sz < 20 || sz > 4L * 1024L * 1024L) {
+  if (sz < static_cast<long>(protocol::kDxhrV1HeaderBytes) ||
+      sz > static_cast<long>(protocol::kDxhrV1MaxFileBytes)) {
     std::fclose(fp);
     return nullptr;
   }
   std::vector<uint8_t> raw(static_cast<size_t>(sz));
   const size_t got = std::fread(raw.data(), 1u, raw.size(), fp);
   std::fclose(fp);
-  if (got < 20u || std::memcmp(raw.data(), "DXHR", 4u) != 0) {
+  if (got < protocol::kDxhrV1HeaderBytes || std::memcmp(raw.data(), "DXHR", 4u) != 0) {
     return nullptr;
   }
 
@@ -58,15 +61,21 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
   table->azBins = azBins;
   table->elBins = elBins;
   table->taps = taps;
-  size_t off = 20u;
+  size_t off = protocol::kDxhrV1HeaderBytes;
+  const uint8_t maxDelay = static_cast<uint8_t>(taps > 0u ? (taps - 1u) : 0u);
   for (size_t i = 0u; i < entryCount; ++i) {
     auto& e = table->entries[i];
-    e.delayL = raw[off++];
-    e.delayR = raw[off++];
+    e.delayL = std::min<uint8_t>(raw[off++], maxDelay);
+    e.delayR = std::min<uint8_t>(raw[off++], maxDelay);
     std::memcpy(e.left.data(), raw.data() + off, taps * sizeof(float));
     off += taps * sizeof(float);
     std::memcpy(e.right.data(), raw.data() + off, taps * sizeof(float));
     off += taps * sizeof(float);
+    for (uint32_t k = 0u; k < taps; ++k) {
+      if (!std::isfinite(e.left[k]) || !std::isfinite(e.right[k])) {
+        return nullptr;
+      }
+    }
   }
   return table;
 }

@@ -864,6 +864,7 @@ declare_syntax_cat dxcaCppClause
 syntax "using" "(" dxcaCppMapEntry,* ")" : dxcaCppClause
 syntax "ctors" "(" dxcaCppMapEntry,* ")" : dxcaCppClause
 syntax "structs" "(" dxcaCppMapEntry,* ")" : dxcaCppClause
+syntax "wide64" : dxcaCppClause
 
 syntax "dxca_cpp_fn%" ident "as" str "(" dxcaCppParam,* ")" "->" str dxcaCppClause* : term
 
@@ -890,6 +891,7 @@ elab_rules : term
     let mut callMap : List (Name × String) := []
     let mut ctorMap : List (Name × String) := []
     let mut structMap : List (Name × String) := []
+    let mut wideUint64 : Bool := false
     for clause in clauses do
       match clause with
       | `(dxcaCppClause| using ( $entries,* )) =>
@@ -898,9 +900,11 @@ elab_rules : term
         ctorMap := ctorMap ++ (← parseMapEntries entries.getElems)
       | `(dxcaCppClause| structs ( $entries,* )) =>
         structMap := structMap ++ (← parseMapEntries entries.getElems)
+      | `(dxcaCppClause| wide64) =>
+        wideUint64 := true
       | _ => throwUnsupportedSyntax
     let extracted ← extractCppFunction leanName cppName.getString params retTy.getString
-      { callMap, ctorMap, structMap }
+      { callMap, ctorMap, structMap, wideUint64 }
     return mkStrLit extracted
 
 end DxcaCore.Codegen.CppExtract

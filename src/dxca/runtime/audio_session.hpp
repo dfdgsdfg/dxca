@@ -72,8 +72,13 @@ class AudioSession {
   bool reloadHrirTableFromPath(const char* path);
   coreaudio::HeadTracker& headTracker() noexcept { return headTracker_; }
   const coreaudio::HeadTracker& headTracker() const noexcept { return headTracker_; }
-  size_t pendingRetiredHrirCount() const noexcept { return retiredHrirTables_.size(); }
-  uint64_t reclaimedHrirCount() const noexcept { return reclaimedHrirCount_; }
+  size_t pendingRetiredHrirCount() const noexcept {
+    std::lock_guard<std::mutex> lock(hrirMu_);
+    return retiredHrirTables_.size();
+  }
+  uint64_t reclaimedHrirCount() const noexcept {
+    return reclaimedHrirCount_.load(std::memory_order_acquire);
+  }
   bool voiceProcessingConfigured() const noexcept { return capture_.voiceProcessingEnabled(); }
   const dsp::MixerRt* mixerForTest() const noexcept { return mixer_.get(); }
 
@@ -116,8 +121,8 @@ class AudioSession {
   void processPendingSyncUploads();
   void handleControlPacket(const DxcaControlPacketHeader& pkt, const uint8_t* payload);
   bool pushRtCommandWithWait(const dsp::RtCommand& cmd);
-  void bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab);
-  void retireBufferSlot(uint32_t bufferId);
+  bool bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab);
+  bool retireBufferSlot(uint32_t bufferId);
   void reapRetiredSlabs() noexcept;
   void drainWavTap();
   void openWavTap(const char* path);
@@ -159,9 +164,10 @@ class AudioSession {
   coreaudio::AuhalCapture capture_{};
   coreaudio::HeadTracker headTracker_{};
 
+  mutable std::mutex hrirMu_{};
   std::unique_ptr<dsp::HrirTable> activeHrirTable_{};
   std::vector<RetiredHrirTable> retiredHrirTables_{};
-  uint64_t reclaimedHrirCount_ = 0u;
+  std::atomic<uint64_t> reclaimedHrirCount_{0u};
 
   std::array<std::unique_ptr<BufferSlab>, dsp::kMaxBuffers> activeSlabs_{};
   std::vector<std::unique_ptr<BufferSlab>> retiredSlabs_{};
@@ -172,7 +178,7 @@ class AudioSession {
   std::condition_variable wakeCv_{};
   std::mutex syncUploadMu_{};
   std::condition_variable syncUploadCv_{};
-  std::queue<PendingSyncUpload*> syncUploads_{};
+  std::queue<std::shared_ptr<PendingSyncUpload>> syncUploads_{};
 
   std::atomic<bool> stopRequested_{false};
   bool forceFallbackClock_ = false;

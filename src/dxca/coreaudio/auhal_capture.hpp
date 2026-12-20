@@ -64,7 +64,7 @@ class AuhalCapture {
   uint32_t sampleFormat_ = DXCA_FMT_MONO16;
   uint32_t hwChannels_ = 1u;
 
-  void* audioUnit_ = nullptr;
+  std::atomic<void*> audioUnit_{nullptr};
   std::atomic<bool> started_{false};
   std::atomic<bool> stopRequested_{false};
   std::thread silenceThread_{};

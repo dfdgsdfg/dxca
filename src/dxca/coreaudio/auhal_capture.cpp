@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -228,10 +229,15 @@ bool AuhalCapture::tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept {
     status = AudioUnitInitialize(unit);
   }
   if (status == noErr) {
+    // Publish audioUnit_ before AudioOutputUnitStart so the RT input callback
+    // never races with the main thread on first invocation.
+    audioUnit_.store(unit, std::memory_order_release);
     status = AudioOutputUnitStart(unit);
+    if (status != noErr) {
+      audioUnit_.store(nullptr, std::memory_order_release);
+    }
   }
   if (status == noErr) {
-    audioUnit_ = unit;
     usingVoiceProcessing_ = (subType == kAudioUnitSubType_VoiceProcessingIO);
     return true;
   }
@@ -256,12 +262,12 @@ bool AuhalCapture::openHardwareInput() noexcept {
 
 void AuhalCapture::closeHardwareInput() noexcept {
   usingVoiceProcessing_ = false;
-  if (audioUnit_ != nullptr) {
-    AudioUnit unit = static_cast<AudioUnit>(audioUnit_);
+  void* rawUnit = audioUnit_.exchange(nullptr, std::memory_order_acq_rel);
+  if (rawUnit != nullptr) {
+    AudioUnit unit = static_cast<AudioUnit>(rawUnit);
     AudioOutputUnitStop(unit);
     AudioUnitUninitialize(unit);
     AudioComponentInstanceDispose(unit);
-    audioUnit_ = nullptr;
   }
 }
 
@@ -271,8 +277,8 @@ int32_t AuhalCapture::handleInputCallback(void* unitVoid,
                                           uint32_t inBusNumber,
                                           uint32_t inNumberFrames) noexcept {
   (void)unitVoid;
-  AudioUnit unit = static_cast<AudioUnit>(audioUnit_);
-  if (!unit || !started_.load(std::memory_order_relaxed)) {
+  AudioUnit unit = static_cast<AudioUnit>(audioUnit_.load(std::memory_order_acquire));
+  if (!unit || !started_.load(std::memory_order_acquire)) {
     return noErr;
   }
   const uint32_t frames = std::min<uint32_t>(inNumberFrames, 4096u);
@@ -295,40 +301,70 @@ int32_t AuhalCapture::handleInputCallback(void* unitVoid,
 void AuhalCapture::encodeAndPushFloat(const float* inFloat,
                                       uint32_t frames,
                                       uint32_t srcCh) noexcept {
-  if (!inFloat || frames == 0u) {
+  if (!inFloat || frames == 0u || srcCh == 0u) {
     return;
   }
-  const uint32_t dstCh = channels_;
-  const uint32_t bpf = bytesPerFrameForFormat(sampleFormat_, dstCh);
-  const uint32_t neededBytes = frames * bpf;
-  if (neededBytes > ioEncodedScratch_.size()) {
+  const auto spec = dxca::generated::lookupPcmFormat(sampleFormat_);
+  const uint32_t dstCh = spec.valid ? spec.inChannels : channels_;
+  const uint32_t sampleBits = spec.valid ? spec.sampleBits : 16u;
+  const bool isFloat = spec.valid ? spec.isFloat : false;
+  const uint32_t sampleBytes = sampleBits / 8u;
+  const uint32_t bpf = dstCh * sampleBytes;
+  if (dstCh == 0u || sampleBytes == 0u || bpf == 0u) {
     return;
   }
-  uint8_t* dst = ioEncodedScratch_.data();
+
+  const uint32_t maxFramesPerChunk =
+      static_cast<uint32_t>(ioEncodedScratch_.size()) / bpf;
+  if (maxFramesPerChunk == 0u) {
+    return;
+  }
 
   auto sampleAt = [inFloat, srcCh](uint32_t f, uint32_t c) noexcept -> float {
-    if (srcCh == 1u) {
-      return inFloat[f];
+    const float raw = (srcCh == 1u) ? inFloat[f] : inFloat[f * srcCh + (c < srcCh ? c : 0u)];
+    if (!std::isfinite(raw)) {
+      return 0.0f;
     }
-    return inFloat[f * srcCh + (c < srcCh ? c : 0u)];
+    return std::clamp(raw, -1.0f, 1.0f);
   };
 
-  for (uint32_t f = 0u; f < frames; ++f) {
-    for (uint32_t c = 0u; c < dstCh; ++c) {
-      const float s = std::clamp(sampleAt(f, c), -1.0f, 1.0f);
-      if (sampleFormat_ == DXCA_FMT_MONO8 || sampleFormat_ == DXCA_FMT_STEREO8) {
-        const long v = static_cast<long>(s * 127.0f) + 128L;
-        dst[f * dstCh + c] = static_cast<uint8_t>(std::clamp(v, 0L, 255L));
-      } else if (sampleFormat_ == DXCA_FMT_MONO_F32 || sampleFormat_ == DXCA_FMT_STEREO_F32) {
-        std::memcpy(dst + (f * dstCh + c) * 4u, &s, sizeof(float));
-      } else {
-        const long v = static_cast<long>(s * 32767.0f);
-        const int16_t i16 = static_cast<int16_t>(std::clamp(v, -32768L, 32767L));
-        std::memcpy(dst + (f * dstCh + c) * 2u, &i16, sizeof(int16_t));
+  uint8_t* dst = ioEncodedScratch_.data();
+  uint32_t frameOff = 0u;
+  while (frameOff < frames) {
+    const uint32_t chunkFrames = std::min<uint32_t>(frames - frameOff, maxFramesPerChunk);
+    size_t bytePos = 0u;
+    for (uint32_t f = 0u; f < chunkFrames; ++f) {
+      const uint32_t srcFrame = frameOff + f;
+      for (uint32_t c = 0u; c < dstCh; ++c) {
+        const float s = sampleAt(srcFrame, c);
+        if (isFloat && sampleBits == 32u) {
+          std::memcpy(dst + bytePos, &s, sizeof(float));
+        } else if (!isFloat && sampleBits == 8u) {
+          const long v = static_cast<long>(s * 127.0f) + 128L;
+          dst[bytePos] = static_cast<uint8_t>(std::clamp(v, 0L, 255L));
+        } else if (!isFloat && sampleBits == 24u) {
+          const double scaled = static_cast<double>(s) * 8388607.0;
+          const int32_t i24 = static_cast<int32_t>(
+              std::clamp(scaled, -8388608.0, 8388607.0));
+          dst[bytePos + 0u] = static_cast<uint8_t>(i24 & 0xFF);
+          dst[bytePos + 1u] = static_cast<uint8_t>((i24 >> 8) & 0xFF);
+          dst[bytePos + 2u] = static_cast<uint8_t>((i24 >> 16) & 0xFF);
+        } else if (!isFloat && sampleBits == 32u) {
+          const double scaled = static_cast<double>(s) * 2147483647.0;
+          const int32_t i32 = static_cast<int32_t>(
+              std::clamp(scaled, -2147483648.0, 2147483647.0));
+          std::memcpy(dst + bytePos, &i32, sizeof(int32_t));
+        } else {
+          const long v = static_cast<long>(s * 32767.0f);
+          const int16_t i16 = static_cast<int16_t>(std::clamp(v, -32768L, 32767L));
+          std::memcpy(dst + bytePos, &i16, sizeof(int16_t));
+        }
+        bytePos += sampleBytes;
       }
     }
+    pushCapturedPcm(dst, static_cast<uint32_t>(bytePos));
+    frameOff += chunkFrames;
   }
-  pushCapturedPcm(dst, neededBytes);
 }
 
 void AuhalCapture::pushCapturedPcm(const uint8_t* bytes, uint32_t byteSize) noexcept {
@@ -356,10 +392,11 @@ void AuhalCapture::pushSilenceFrames(uint32_t frames) noexcept {
   if (!hdr_ || !ringData_ || capBytes_ == 0u || frames == 0u) {
     return;
   }
+  const auto spec = dxca::generated::lookupPcmFormat(sampleFormat_);
   const uint32_t bpf = bytesPerFrameForFormat(sampleFormat_, channels_);
   uint32_t remaining = frames * bpf;
   const uint8_t fillByte =
-      (sampleFormat_ == DXCA_FMT_MONO8 || sampleFormat_ == DXCA_FMT_STEREO8) ? 128u : 0u;
+      (spec.valid && !spec.isFloat && spec.sampleBits == 8u) ? 128u : 0u;
   std::array<uint8_t, 4096u> zeros{};
   zeros.fill(fillByte);
   while (remaining > 0u) {

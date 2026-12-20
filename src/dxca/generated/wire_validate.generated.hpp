@@ -194,13 +194,13 @@ struct MidiSysExStep {
 
 // @lean-extracted: DxcaCore.OpenAlAndDspBounds.hrirHistoryReadIdx
 [[nodiscard]] inline constexpr std::uint32_t hrirHistoryReadIdx(std::uint32_t writeIdx, std::uint32_t delay, std::uint32_t tap, std::uint32_t taps) noexcept {
-  if ((taps) == (0u)) {
-    return static_cast<std::uint32_t>(0u);
+  if ((static_cast<std::uint64_t>(taps)) == (0ull)) {
+    return static_cast<std::uint32_t>(0ull);
   } else {
-    const auto histSize_0 = ((taps) * (2u));
-    const auto effDelay_1 = ((((delay) < (taps))) ? (delay) : (((taps) > (1u) ? ((taps) - (1u)) : 0u)));
-    const auto effTap_2 = ((((tap) < (taps))) ? (tap) : (((taps) > (1u) ? ((taps) - (1u)) : 0u)));
-    return static_cast<std::uint32_t>(((histSize_0) == 0u ? (((((((histSize_0) == 0u ? (writeIdx) : ((writeIdx) % (histSize_0)))) + (histSize_0))) > (((effDelay_1) + (effTap_2))) ? ((((((histSize_0) == 0u ? (writeIdx) : ((writeIdx) % (histSize_0)))) + (histSize_0))) - (((effDelay_1) + (effTap_2)))) : 0u)) : ((((((((histSize_0) == 0u ? (writeIdx) : ((writeIdx) % (histSize_0)))) + (histSize_0))) > (((effDelay_1) + (effTap_2))) ? ((((((histSize_0) == 0u ? (writeIdx) : ((writeIdx) % (histSize_0)))) + (histSize_0))) - (((effDelay_1) + (effTap_2)))) : 0u)) % (histSize_0))));
+    const auto histSize_0 = ((static_cast<std::uint64_t>(taps)) * (2ull));
+    const auto effDelay_1 = ((((static_cast<std::uint64_t>(delay)) < (static_cast<std::uint64_t>(taps)))) ? (static_cast<std::uint64_t>(delay)) : (((static_cast<std::uint64_t>(taps)) > (1ull) ? ((static_cast<std::uint64_t>(taps)) - (1ull)) : 0ull)));
+    const auto effTap_2 = ((((static_cast<std::uint64_t>(tap)) < (static_cast<std::uint64_t>(taps)))) ? (static_cast<std::uint64_t>(tap)) : (((static_cast<std::uint64_t>(taps)) > (1ull) ? ((static_cast<std::uint64_t>(taps)) - (1ull)) : 0ull)));
+    return static_cast<std::uint32_t>(((histSize_0) == 0ull ? (((((((histSize_0) == 0ull ? (static_cast<std::uint64_t>(writeIdx)) : ((static_cast<std::uint64_t>(writeIdx)) % (histSize_0)))) + (histSize_0))) > (((effDelay_1) + (effTap_2))) ? ((((((histSize_0) == 0ull ? (static_cast<std::uint64_t>(writeIdx)) : ((static_cast<std::uint64_t>(writeIdx)) % (histSize_0)))) + (histSize_0))) - (((effDelay_1) + (effTap_2)))) : 0ull)) : ((((((((histSize_0) == 0ull ? (static_cast<std::uint64_t>(writeIdx)) : ((static_cast<std::uint64_t>(writeIdx)) % (histSize_0)))) + (histSize_0))) > (((effDelay_1) + (effTap_2))) ? ((((((histSize_0) == 0ull ? (static_cast<std::uint64_t>(writeIdx)) : ((static_cast<std::uint64_t>(writeIdx)) % (histSize_0)))) + (histSize_0))) - (((effDelay_1) + (effTap_2)))) : 0ull)) % (histSize_0))));
   }
 }
 

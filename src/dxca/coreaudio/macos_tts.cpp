@@ -75,10 +75,16 @@ bool sendAllTimeout(int fd, const uint8_t* data, size_t len, int timeoutMs) {
     pfd.fd = fd;
     pfd.events = POLLOUT;
     const int pr = poll(&pfd, 1, static_cast<int>(remMs.count()));
+    if (pr < 0 && errno == EINTR) {
+      continue;
+    }
     if (pr <= 0) {
       return false;
     }
     const ssize_t n = send(fd, data + off, len - off, 0);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
     if (n <= 0) {
       return false;
     }
@@ -101,10 +107,16 @@ bool recvAllTimeout(int fd, uint8_t* dst, size_t len, int timeoutMs) {
     pfd.fd = fd;
     pfd.events = POLLIN;
     const int pr = poll(&pfd, 1, static_cast<int>(remMs.count()));
+    if (pr < 0 && errno == EINTR) {
+      continue;
+    }
     if (pr <= 0) {
       return false;
     }
     const ssize_t n = recv(fd, dst + off, len - off, 0);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
     if (n <= 0) {
       return false;
     }
@@ -121,6 +133,12 @@ int connectUnixSocketTimeout(const std::string& path, int timeoutMs) {
   if (fd < 0) {
     return -1;
   }
+#ifdef SO_NOSIGPIPE
+  {
+    const int one = 1;
+    (void)setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+  }
+#endif
   const int flags = fcntl(fd, F_GETFL, 0);
   if (flags >= 0) {
     (void)fcntl(fd, F_SETFL, flags | O_NONBLOCK);
@@ -447,11 +465,14 @@ void MacosTtsEngine::resampleFloatToMono22050(const float* srcMono,
   if (!srcMono || srcFrames == 0u || srcRate == 0u) {
     return;
   }
+  auto clampFinite = [](float x) noexcept -> float {
+    return std::isfinite(x) ? std::clamp(x, -1.0f, 1.0f) : 0.0f;
+  };
   const float volGain = static_cast<float>(std::min<uint32_t>(volume, 100u)) / 100.0f;
   if (srcRate == kOutputRate) {
     outPcm.resize(srcFrames);
     for (size_t i = 0; i < srcFrames; ++i) {
-      const float s = std::clamp(srcMono[i] * volGain, -1.0f, 1.0f);
+      const float s = clampFinite(srcMono[i] * volGain);
       outPcm[i] = static_cast<int16_t>(std::lround(s * 32767.0f));
     }
     return;
@@ -468,7 +489,7 @@ void MacosTtsEngine::resampleFloatToMono22050(const float* srcMono,
     const size_t idx1 = std::min(idx0 + 1u, srcFrames - 1u);
     const float frac = static_cast<float>(pos - static_cast<double>(idx0));
     const float interp = srcMono[idx0] + (srcMono[idx1] - srcMono[idx0]) * frac;
-    const float s = std::clamp(interp * volGain, -1.0f, 1.0f);
+    const float s = clampFinite(interp * volGain);
     outPcm[i] = static_cast<int16_t>(std::lround(s * 32767.0f));
   }
 }
@@ -542,23 +563,23 @@ bool MacosTtsEngine::parseWavToMono22050(const uint8_t* data,
   size_t off = 12u;
   while (off + 8u <= size) {
     const uint32_t chunkSize = readLe32(data + off + 4u);
-    const size_t bodyOff = off + 8u;
-    if (bodyOff > size || chunkSize > size - bodyOff) {
+    const auto step = dxca::protocol::stepRiffChunk(size, off, chunkSize);
+    if (!step.valid) {
       break;
     }
-    if (std::memcmp(data + off, "fmt ", 4u) == 0 && chunkSize >= 16u) {
-      audioFormat = readLe16(data + bodyOff + 0u);
-      channels = readLe16(data + bodyOff + 2u);
-      sampleRate = readLe32(data + bodyOff + 4u);
-      bitsPerSample = readLe16(data + bodyOff + 14u);
+    if (std::memcmp(data + off, "fmt ", 4u) == 0 && step.bodyLen >= 16u) {
+      audioFormat = readLe16(data + step.bodyStart + 0u);
+      channels = readLe16(data + step.bodyStart + 2u);
+      sampleRate = readLe32(data + step.bodyStart + 4u);
+      bitsPerSample = readLe16(data + step.bodyStart + 14u);
     } else if (std::memcmp(data + off, "data", 4u) == 0) {
-      pcmPtr = data + bodyOff;
-      pcmBytes = chunkSize;
+      pcmPtr = data + step.bodyStart;
+      pcmBytes = static_cast<uint32_t>(step.bodyLen);
     }
-    off = bodyOff + chunkSize + (chunkSize & 1u);
+    off = step.nextPos;
   }
 
-  if (!pcmPtr || pcmBytes == 0u || channels == 0u || sampleRate == 0u) {
+  if (!pcmPtr || pcmBytes == 0u || channels == 0u || sampleRate < 8000u || sampleRate > 192000u) {
     return false;
   }
 

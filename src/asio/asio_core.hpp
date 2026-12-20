@@ -156,6 +156,9 @@ inline long clampBufferFrames(long requested) noexcept {
   if (requested <= 0) {
     return kPreferredBufferFrames;
   }
+  if (requested >= kMaxBufferFrames) {
+    return kMaxBufferFrames;
+  }
   return static_cast<long>(
       dxca::generated::frontend_math::clampBufferFrames(static_cast<uint32_t>(requested)));
 }

@@ -254,20 +254,31 @@ bool CoreMidiOutput::sendBytesLocked(const OutSlot& slot,
     return !slot.isVirtualSource;
   }
 
-  std::vector<uint8_t> packetStorage(sizeof(MIDIPacketList) + byteCount + 64u, 0u);
-  auto* pktList = reinterpret_cast<MIDIPacketList*>(packetStorage.data());
-  MIDIPacket* pkt = MIDIPacketListInit(pktList);
-  pkt = MIDIPacketListAdd(pktList, packetStorage.size(), pkt, 0u, byteCount, data);
-  if (!pkt) {
+  if (!slot.isVirtualSource && !ensurePortLocked()) {
     return false;
   }
-  if (slot.isVirtualSource) {
-    return MIDIReceived(slot.endpoint, pktList) == noErr;
+
+  // Chunk payloads into <= 4096-byte MIDIPacketList calls so SysEx payloads up to
+  // kMaxSysExBytes (65536) never exceed CoreMIDI's UInt16 MIDIPacket::length limit.
+  constexpr uint32_t kMaxChunkBytes = 4096u;
+  std::vector<uint8_t> packetStorage(sizeof(MIDIPacketList) + kMaxChunkBytes + 64u, 0u);
+  uint32_t offset = 0u;
+  while (offset < byteCount) {
+    const uint32_t chunk = std::min<uint32_t>(byteCount - offset, kMaxChunkBytes);
+    auto* pktList = reinterpret_cast<MIDIPacketList*>(packetStorage.data());
+    MIDIPacket* pkt = MIDIPacketListInit(pktList);
+    pkt = MIDIPacketListAdd(pktList, packetStorage.size(), pkt, 0u, chunk, data + offset);
+    if (!pkt) {
+      return false;
+    }
+    const OSStatus status = slot.isVirtualSource ? MIDIReceived(slot.endpoint, pktList)
+                                                 : MIDISend(outputPort_, slot.endpoint, pktList);
+    if (status != noErr) {
+      return false;
+    }
+    offset += chunk;
   }
-  if (!ensurePortLocked()) {
-    return false;
-  }
-  return MIDISend(outputPort_, slot.endpoint, pktList) == noErr;
+  return true;
 }
 
 bool CoreMidiOutput::sendShortMsg(uint32_t slot, uint32_t shortMsg) {
@@ -297,16 +308,17 @@ bool CoreMidiOutput::reset(uint32_t slot) {
     return false;
   }
   const OutSlot target = slots_[slot];
+  bool ok = true;
   for (uint8_t ch = 0u; ch < 16u; ++ch) {
     const uint8_t status = static_cast<uint8_t>(0xB0u | ch);
     const uint8_t allSoundOff[3] = {status, 120u, 0u};
     const uint8_t resetCtrl[3] = {status, 121u, 0u};
     const uint8_t allNotesOff[3] = {status, 123u, 0u};
-    (void)sendBytesLocked(target, allSoundOff, 3u);
-    (void)sendBytesLocked(target, resetCtrl, 3u);
-    (void)sendBytesLocked(target, allNotesOff, 3u);
+    ok = sendBytesLocked(target, allSoundOff, 3u) && ok;
+    ok = sendBytesLocked(target, resetCtrl, 3u) && ok;
+    ok = sendBytesLocked(target, allNotesOff, 3u) && ok;
   }
-  return true;
+  return ok;
 }
 
 }  // namespace dxca::coreaudio

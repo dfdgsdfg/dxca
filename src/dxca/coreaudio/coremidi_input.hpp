@@ -42,9 +42,17 @@ class CoreMidiInput {
   void ingestPacketList(const MIDIPacketList* pktList);
 
  private:
+  struct DetachedMidiHandles {
+    MIDIPortRef inputPort = 0u;
+    MIDIEndpointRef connectedSource = 0u;
+    MIDIEndpointRef virtualDest = 0u;
+    MIDIClientRef client = 0u;
+  };
+  static void disposeDetachedHandles(const DetachedMidiHandles& h) noexcept;
+
   void ensureVirtualDestLocked();
   std::vector<MIDIEndpointRef> collectRealSourcesLocked() const;
-  void teardownLocked();
+  DetachedMidiHandles detachTeardownLocked(bool forceAll = false);
   void pushEventLocked(const DxcaMidiInEvent& ev);
   uint32_t elapsedMsLocked() const noexcept;
 
