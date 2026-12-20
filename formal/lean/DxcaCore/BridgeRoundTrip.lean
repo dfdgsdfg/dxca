@@ -277,4 +277,81 @@ theorem pcmAlloc_wrap_flushes (poolBytes cursor byteSize alignment : Nat) (plan 
     · injection hok with hok; subst hok; exact ⟨rfl, rfl⟩
     · injection hok with hok; subst hok; cases hflush
 
+/-- Flat POD projection of `planPeControlWrite` for direct C++23 `dxca_cpp_fn%` extraction.
+    `modeCode`: 0 = direct, 1 = wrapPad, 2 = wrapNop. -/
+structure PeWritePlanFlat where
+  ok : Bool
+  modeCode : Nat
+  nopPayloadBytes : Nat
+  pktRingPos : Nat
+  nextWrite : Nat
+  deriving DecidableEq, Repr
+
+def planPeControlWriteFlat (cap r w payloadBytes : Nat) : PeWritePlanFlat :=
+  if cap < kPacketHeaderBytes + kMaxPayloadBytes ∨ cap % 8 ≠ 0 ∨
+     payloadBytes > kMaxPayloadBytes ∨ payloadBytes % 8 ≠ 0 ∨
+     r > w ∨ w - r > cap then
+    { ok := false, modeCode := 0, nopPayloadBytes := 0, pktRingPos := 0, nextWrite := 0 }
+  else
+    let totalBytes := kPacketHeaderBytes + payloadBytes
+    let ringPos := w % cap
+    let contig := cap - ringPos
+    let freeBytes := cap - (w - r)
+    if contig < totalBytes then
+      if freeBytes < contig + totalBytes then
+        { ok := false, modeCode := 0, nopPayloadBytes := 0, pktRingPos := 0, nextWrite := 0 }
+      else if contig < kPacketHeaderBytes then
+        { ok := true, modeCode := 1, nopPayloadBytes := 0, pktRingPos := 0,
+          nextWrite := w + contig + totalBytes }
+      else
+        { ok := true, modeCode := 2, nopPayloadBytes := contig - kPacketHeaderBytes,
+          pktRingPos := 0, nextWrite := w + contig + totalBytes }
+    else
+      if freeBytes < totalBytes then
+        { ok := false, modeCode := 0, nopPayloadBytes := 0, pktRingPos := 0, nextWrite := 0 }
+      else
+        { ok := true, modeCode := 0, nopPayloadBytes := 0, pktRingPos := ringPos,
+          nextWrite := w + totalBytes }
+
+theorem planPeControlWriteFlat_matches (cap r w payloadBytes : Nat) :
+    (planPeControlWriteFlat cap r w payloadBytes).ok =
+      (planPeControlWrite cap r w payloadBytes).isSome := by
+  unfold planPeControlWriteFlat planPeControlWrite
+  split
+  · rfl
+  · dsimp only
+    split
+    · split
+      · rfl
+      · split <;> rfl
+    · split <;> rfl
+
+/-- Flat POD projection of `planPcmPoolAlloc` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure PcmAllocPlanFlat where
+  ok : Bool
+  offset : Nat
+  nextCursor : Nat
+  needsFlush : Bool
+  deriving DecidableEq, Repr
+
+def planPcmPoolAllocFlat (poolBytes cursor byteSize alignment : Nat) : PcmAllocPlanFlat :=
+  if byteSize = 0 ∨ poolBytes < 2 ∨ byteSize > poolBytes / 2 then
+    { ok := false, offset := 0, nextCursor := 0, needsFlush := false }
+  else
+    let a := effPcmAlign alignment
+    let alignedOff := ((cursor + (a - 1)) / a) * a
+    if alignedOff + byteSize > poolBytes then
+      { ok := true, offset := 0, nextCursor := byteSize, needsFlush := true }
+    else
+      { ok := true, offset := alignedOff, nextCursor := alignedOff + byteSize, needsFlush := false }
+
+theorem planPcmPoolAllocFlat_matches (poolBytes cursor byteSize alignment : Nat) :
+    (planPcmPoolAllocFlat poolBytes cursor byteSize alignment).ok =
+      (planPcmPoolAlloc poolBytes cursor byteSize alignment).isSome := by
+  unfold planPcmPoolAllocFlat planPcmPoolAlloc
+  split
+  · rfl
+  · dsimp only
+    split <;> rfl
+
 end DxcaCore.BridgeRoundTrip

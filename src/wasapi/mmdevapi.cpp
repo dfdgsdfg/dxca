@@ -14,6 +14,8 @@
 #include <spatialaudioclient.h>
 #include <propsys.h>
 
+#include "dxca/generated/pcm_format.generated.hpp"
+
 #ifndef __IAudioMeterInformation_INTERFACE_DEFINED__
 #define __IAudioMeterInformation_INTERFACE_DEFINED__
 DEFINE_GUID(IID_IAudioMeterInformation,
@@ -248,49 +250,7 @@ uint32_t defaultChannelMask(uint16_t channels) noexcept {
 }
 
 uint32_t mapPcmFormat(uint16_t channels, uint16_t bits, bool isFloat) noexcept {
-  if (isFloat) {
-    if (bits != 32u) {
-      return 0u;
-    }
-    switch (channels) {
-      case 1u: return DXCA_FMT_MONO_F32;
-      case 2u: return DXCA_FMT_STEREO_F32;
-      case 4u: return DXCA_FMT_QUAD_F32;
-      case 6u: return DXCA_FMT_51CHN_F32;
-      case 7u: return DXCA_FMT_61CHN_F32;
-      case 8u: return DXCA_FMT_71CHN_F32;
-      default: return 0u;
-    }
-  }
-  if (bits == 8u) {
-    switch (channels) {
-      case 1u: return DXCA_FMT_MONO8;
-      case 2u: return DXCA_FMT_STEREO8;
-      case 4u: return DXCA_FMT_QUAD8;
-      case 6u: return DXCA_FMT_51CHN8;
-      case 7u: return DXCA_FMT_61CHN8;
-      case 8u: return DXCA_FMT_71CHN8;
-      default: return 0u;
-    }
-  }
-  if (bits == 16u) {
-    switch (channels) {
-      case 1u: return DXCA_FMT_MONO16;
-      case 2u: return DXCA_FMT_STEREO16;
-      case 4u: return DXCA_FMT_QUAD16;
-      case 6u: return DXCA_FMT_51CHN16;
-      case 7u: return DXCA_FMT_61CHN16;
-      case 8u: return DXCA_FMT_71CHN16;
-      default: return 0u;
-    }
-  }
-  if (bits == 24u) {
-    return (channels == 1u) ? DXCA_FMT_MONO24 : ((channels == 2u) ? DXCA_FMT_STEREO24 : 0u);
-  }
-  if (bits == 32u) {
-    return (channels == 1u) ? DXCA_FMT_MONO32 : ((channels == 2u) ? DXCA_FMT_STEREO32 : 0u);
-  }
-  return 0u;
+  return dxca::generated::findPcmFormat(channels, bits, isFloat);
 }
 
 bool parseClientWaveFormat(const WAVEFORMATEX* wfx,

@@ -8,6 +8,59 @@
 
 namespace dxca::generated::frontend_math {
 
+struct LockSlicesFlat {
+  bool ok = false;
+  std::uint64_t off1 = 0u;
+  std::uint64_t len1 = 0u;
+  std::uint64_t off2 = 0u;
+  std::uint64_t len2 = 0u;
+};
+
+struct AsioSplit64Flat {
+  std::uint64_t hi = 0u;
+  std::uint64_t lo = 0u;
+};
+
+// @lean-extracted: DxcaCore.CircularCursor.computeCircularLockSlicesFlat
+[[nodiscard]] inline constexpr LockSlicesFlat computeCircularLockSlices(std::uint32_t bufBytes, std::uint32_t offset, std::uint32_t reqBytes, bool entireBuffer) noexcept {
+  if ((static_cast<std::uint64_t>(bufBytes)) == (0ull)) {
+    return LockSlicesFlat{false, 0ull, 0ull, 0ull, 0ull};
+  } else {
+    if (entireBuffer) {
+      return LockSlicesFlat{true, 0ull, static_cast<std::uint64_t>(bufBytes), 0ull, 0ull};
+    } else {
+      if ((((static_cast<std::uint64_t>(offset)) >= (static_cast<std::uint64_t>(bufBytes)))) || (((((static_cast<std::uint64_t>(reqBytes)) == (0ull))) || (((static_cast<std::uint64_t>(reqBytes)) > (static_cast<std::uint64_t>(bufBytes))))))) {
+        return LockSlicesFlat{false, 0ull, 0ull, 0ull, 0ull};
+      } else {
+        const auto tail_0 = ((static_cast<std::uint64_t>(bufBytes)) > (static_cast<std::uint64_t>(offset)) ? ((static_cast<std::uint64_t>(bufBytes)) - (static_cast<std::uint64_t>(offset))) : 0ull);
+        if ((static_cast<std::uint64_t>(reqBytes)) <= (tail_0)) {
+          return LockSlicesFlat{true, static_cast<std::uint64_t>(offset), static_cast<std::uint64_t>(reqBytes), 0ull, 0ull};
+        } else {
+          return LockSlicesFlat{true, static_cast<std::uint64_t>(offset), tail_0, 0ull, ((static_cast<std::uint64_t>(reqBytes)) > (tail_0) ? ((static_cast<std::uint64_t>(reqBytes)) - (tail_0)) : 0ull)};
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.inRangeCircular
+[[nodiscard]] inline constexpr bool inRangeCircular(std::uint32_t bufferBytes, std::uint32_t pos, std::uint32_t start, std::uint32_t len) noexcept {
+  if ((((static_cast<std::uint64_t>(len)) == (0ull))) || (((static_cast<std::uint64_t>(bufferBytes)) == (0ull)))) {
+    return false;
+  } else {
+    if ((static_cast<std::uint64_t>(len)) >= (static_cast<std::uint64_t>(bufferBytes))) {
+      return true;
+    } else {
+      const auto endPos_0 = ((static_cast<std::uint64_t>(start)) + (static_cast<std::uint64_t>(len)));
+      if ((((static_cast<std::uint64_t>(pos)) >= (static_cast<std::uint64_t>(start)))) && (((static_cast<std::uint64_t>(pos)) < (endPos_0)))) {
+        return true;
+      } else {
+        return ((((endPos_0) > (static_cast<std::uint64_t>(bufferBytes)))) && (((static_cast<std::uint64_t>(pos)) < (((static_cast<std::uint64_t>(bufferBytes)) == 0ull ? (endPos_0) : ((endPos_0) % (static_cast<std::uint64_t>(bufferBytes))))))));
+      }
+    }
+  }
+}
+
 // @lean-extracted: DxcaCore.CircularCursor.circularOffsetCrossed
 [[nodiscard]] inline constexpr bool circularOffsetCrossed(std::uint32_t prevPos, std::uint32_t curPos, std::uint32_t targetPos, std::uint32_t bufBytes) noexcept {
   if ((((bufBytes) == (0u))) || (((targetPos) >= (bufBytes)))) {
@@ -39,6 +92,11 @@ namespace dxca::generated::frontend_math {
       return static_cast<std::uint32_t>(static_cast<std::uint64_t>(bufferFrames));
     }
   }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.encodeSplit64Flat
+[[nodiscard]] inline constexpr AsioSplit64Flat encodeSplit64(std::uint64_t value) noexcept {
+  return AsioSplit64Flat{((4294967296ull) == 0ull ? (((4294967296ull) == 0ull ? 0ull : ((value) / (4294967296ull)))) : ((((4294967296ull) == 0ull ? 0ull : ((value) / (4294967296ull)))) % (4294967296ull))), ((4294967296ull) == 0ull ? (value) : ((value) % (4294967296ull)))};
 }
 
 // @lean-extracted: DxcaCore.FrontendProtocols.clampBufferFrames

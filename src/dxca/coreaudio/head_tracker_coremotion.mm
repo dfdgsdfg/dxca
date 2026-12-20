@@ -114,7 +114,7 @@ void HeadTracker::getQuaternion(float& outW, float& outX, float& outY, float& ou
     const float z = quat_[3].load(std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_acquire);
     const uint32_t s1 = seq_.load(std::memory_order_relaxed);
-    if (s0 == s1) {
+    if (dxca::protocol::seqReaderAccept(s0, s1)) {
       outW = w;
       outX = x;
       outY = y;

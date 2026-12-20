@@ -221,3 +221,14 @@ import DxcaCore
 #print axioms DxcaCore.OpenAlAndDspBounds.wrapResampleIndex_in_bounds
 #print axioms DxcaCore.OpenAlAndDspBounds.hrirHistory_no_underflow
 #print axioms DxcaCore.OpenAlAndDspBounds.hrirHistoryReadIdx_in_bounds
+
+-- Area 14: Flat POD Extraction Equivalence Theorems
+#print axioms DxcaCore.ControlRing.drainStepFlat_matches_drainStep
+#print axioms DxcaCore.AssetCodecs.stepRiffChunkFlat_matches_stepRiffChunk
+#print axioms DxcaCore.BridgeRoundTrip.planPeControlWriteFlat_matches
+#print axioms DxcaCore.BridgeRoundTrip.planPcmPoolAllocFlat_matches
+#print axioms DxcaCore.RtPeripherals.seqReaderAcceptBool_matches
+#print axioms DxcaCore.RtPeripherals.planCaptureRingPushFlat_matches
+#print axioms DxcaCore.GraphAndHrir.planHrirBilinearLookupFlat_matches
+#print axioms DxcaCore.CircularCursor.computeCircularLockSlicesFlat_matches
+#print axioms DxcaCore.FrontendProtocols.encodeSplit64Flat_matches

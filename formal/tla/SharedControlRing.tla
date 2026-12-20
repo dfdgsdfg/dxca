@@ -44,7 +44,7 @@ ConsConsume ==
 ConsTrySleep ==
   /\ consPc = "Running"
   /\ writePos = readPos
-  /\ consPc' = "SetSleep"
+  /\ consPc' = ControlRingNextPc("Running", "TrySleep", AllowUnsafeSleep)
   /\ UNCHANGED <<writePos, readPos, doorbell, prodPc>>
 
 ConsSetSleep ==
@@ -57,15 +57,15 @@ ConsRecheck ==
   /\ consPc = "Recheck"
   /\ IF writePos > readPos
        THEN /\ doorbell' = "Awake"
-            /\ consPc' = "Running"
+            /\ consPc' = ControlRingNextPc("Recheck", "QueueNonEmpty", AllowUnsafeSleep)
        ELSE /\ doorbell' = doorbell
-            /\ consPc' = "Asleep"
+            /\ consPc' = ControlRingNextPc("Recheck", "QueueEmpty", AllowUnsafeSleep)
   /\ UNCHANGED <<writePos, readPos, prodPc>>
 
 ConsWake ==
   /\ consPc = "Asleep"
   /\ doorbell = "Awake"
-  /\ consPc' = "Running"
+  /\ consPc' = ControlRingNextPc("Asleep", "ProdWake", AllowUnsafeSleep)
   /\ doorbell' = "Idle"
   /\ UNCHANGED <<writePos, readPos, prodPc>>
 

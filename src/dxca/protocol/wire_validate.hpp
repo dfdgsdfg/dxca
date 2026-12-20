@@ -86,58 +86,27 @@ inline ControlRingDrainStep stepControlRingDrain(uint32_t capacity,
                                                  uint64_t readOffset,
                                                  uint64_t writeOffset,
                                                  uint32_t pktPayloadBytes) noexcept {
+  const auto g =
+      dxca::generated::wire::stepControlRingDrain(capacity, readOffset, writeOffset, pktPayloadBytes);
   ControlRingDrainStep res{};
-  if (readOffset >= writeOffset) {
-    res.action = ControlRingDrainAction::Idle;
-    res.nextRead = readOffset;
-    return res;
-  }
-  if (capacity == 0u) {
-    res.action = ControlRingDrainAction::DropAndSkip;
-    res.nextRead = writeOffset;
-    res.dropped = 1u;
-    return res;
-  }
-  const uint64_t avail = writeOffset - readOffset;
-  const uint32_t ringPos = static_cast<uint32_t>(readOffset % capacity);
-  const uint32_t contigToEnd = capacity - ringPos;
-
-  if (contigToEnd < kControlPacketHeaderBytes) {
-    if (avail < contigToEnd) {
+  switch (g.actionCode) {
+    case 1u:
+      res.action = ControlRingDrainAction::SkipWrapPad;
+      break;
+    case 2u:
+      res.action = ControlRingDrainAction::DispatchPacket;
+      break;
+    case 3u:
       res.action = ControlRingDrainAction::DropAndSkip;
-      res.nextRead = writeOffset;
-      res.dropped = 1u;
-      return res;
-    }
-    res.action = ControlRingDrainAction::SkipWrapPad;
-    res.nextRead = readOffset + contigToEnd;
-    return res;
+      break;
+    default:
+      res.action = ControlRingDrainAction::Idle;
+      break;
   }
-  if (avail < kControlPacketHeaderBytes) {
-    res.action = ControlRingDrainAction::DropAndSkip;
-    res.nextRead = writeOffset;
-    res.dropped = 1u;
-    return res;
-  }
-
-  const uint64_t totalBytes =
-      static_cast<uint64_t>(kControlPacketHeaderBytes) + static_cast<uint64_t>(pktPayloadBytes);
-  if (pktPayloadBytes > kControlMaxPayloadBytes || (pktPayloadBytes % 8u) != 0u ||
-      totalBytes > avail || totalBytes > contigToEnd) {
-    const uint64_t cand =
-        (pktPayloadBytes == 0u && totalBytes <= contigToEnd && totalBytes <= avail)
-            ? (readOffset + kControlPacketHeaderBytes)
-            : (readOffset + contigToEnd);
-    res.action = ControlRingDrainAction::DropAndSkip;
-    res.nextRead = (cand > writeOffset) ? writeOffset : cand;
-    res.dropped = 1u;
-    return res;
-  }
-
-  res.action = ControlRingDrainAction::DispatchPacket;
-  res.nextRead = readOffset + totalBytes;
-  res.ringPos = ringPos;
-  res.payloadBytes = pktPayloadBytes;
+  res.nextRead = g.nextRead;
+  res.ringPos = static_cast<uint32_t>(g.ringPos);
+  res.payloadBytes = static_cast<uint32_t>(g.payloadBytes);
+  res.dropped = static_cast<uint32_t>(g.dropped);
   return res;
 }
 
@@ -316,21 +285,8 @@ struct RiffChunkStep {
 };
 
 inline RiffChunkStep stepRiffChunk(uint64_t total, uint64_t pos, uint32_t chunkSize) noexcept {
-  RiffChunkStep st{};
-  if (pos > total || total - pos < 8u) {
-    return st;
-  }
-  const uint64_t rem = total - (pos + 8u);
-  if (static_cast<uint64_t>(chunkSize) > rem) {
-    return st;
-  }
-  const uint64_t padded = ((static_cast<uint64_t>(chunkSize) + 1u) / 2u) * 2u;
-  const uint64_t adv = 8u + padded;
-  st.valid = true;
-  st.bodyStart = pos + 8u;
-  st.bodyLen = chunkSize;
-  st.nextPos = (adv > total - pos) ? total : (pos + adv);
-  return st;
+  const auto g = dxca::generated::wire::stepRiffChunk(total, pos, chunkSize);
+  return RiffChunkStep{g.valid, g.bodyStart, g.bodyLen, g.nextPos};
 }
 
 inline bool validateMsAdpcmConfig(uint16_t channels, uint16_t blockAlign) noexcept {
@@ -393,40 +349,23 @@ inline PeWritePlan planPeControlWrite(uint32_t capacity,
                                       uint64_t readOffset,
                                       uint64_t writeOffset,
                                       uint32_t payloadBytes) noexcept {
+  const auto g =
+      dxca::generated::wire::planPeControlWrite(capacity, readOffset, writeOffset, payloadBytes);
   PeWritePlan out{};
-  if (capacity < kControlPacketHeaderBytes + kControlMaxPayloadBytes || (capacity % 8u) != 0u ||
-      payloadBytes > kControlMaxPayloadBytes || (payloadBytes % 8u) != 0u ||
-      readOffset > writeOffset || (writeOffset - readOffset) > capacity) {
-    return out;
-  }
-  const uint32_t totalBytes = kControlPacketHeaderBytes + payloadBytes;
-  const uint32_t ringPos = static_cast<uint32_t>(writeOffset % capacity);
-  const uint32_t contig = capacity - ringPos;
-  const uint64_t freeBytes = static_cast<uint64_t>(capacity) - (writeOffset - readOffset);
-
-  if (contig < totalBytes) {
-    if (freeBytes < static_cast<uint64_t>(contig) + totalBytes) {
-      return out;
-    }
-    out.ok = true;
-    out.pktRingPos = 0u;
-    out.nextWrite = writeOffset + contig + totalBytes;
-    if (contig < kControlPacketHeaderBytes) {
-      out.mode = PeWriteMode::WrapPad;
-    } else {
-      out.mode = PeWriteMode::WrapNop;
-      out.nopPayloadBytes = contig - kControlPacketHeaderBytes;
-    }
-    return out;
-  }
-
-  if (freeBytes < totalBytes) {
+  if (!g.ok) {
     return out;
   }
   out.ok = true;
-  out.mode = PeWriteMode::Direct;
-  out.pktRingPos = ringPos;
-  out.nextWrite = writeOffset + totalBytes;
+  if (g.modeCode == 1u) {
+    out.mode = PeWriteMode::WrapPad;
+  } else if (g.modeCode == 2u) {
+    out.mode = PeWriteMode::WrapNop;
+  } else {
+    out.mode = PeWriteMode::Direct;
+  }
+  out.nopPayloadBytes = static_cast<uint32_t>(g.nopPayloadBytes);
+  out.pktRingPos = static_cast<uint32_t>(g.pktRingPos);
+  out.nextWrite = g.nextWrite;
   return out;
 }
 
@@ -441,27 +380,21 @@ inline PcmAllocPlan planPcmPoolAlloc(uint32_t poolBytes,
                                      uint32_t cursor,
                                      uint32_t byteSize,
                                      uint32_t alignment) noexcept {
-  PcmAllocPlan out{};
-  if (byteSize == 0u || poolBytes < 2u || byteSize > (poolBytes / 2u)) {
-    return out;
-  }
-  const uint64_t effAlign = static_cast<uint64_t>(dxca::generated::wire::effPcmAlign(alignment));
-  const uint64_t alignedOff =
-      ((static_cast<uint64_t>(cursor) + (effAlign - 1ULL)) / effAlign) * effAlign;
-  out.ok = true;
-  if (alignedOff + static_cast<uint64_t>(byteSize) > static_cast<uint64_t>(poolBytes)) {
-    out.offset = 0u;
-    out.nextCursor = byteSize;
-    out.needsFlush = true;
-  } else {
-    out.offset = static_cast<uint32_t>(alignedOff);
-    out.nextCursor = static_cast<uint32_t>(alignedOff + byteSize);
-    out.needsFlush = false;
-  }
-  return out;
+  const auto g =
+      dxca::generated::wire::planPcmPoolAlloc(poolBytes, cursor, byteSize, alignment);
+  return PcmAllocPlan{
+      g.ok,
+      static_cast<uint32_t>(g.offset),
+      static_cast<uint32_t>(g.nextCursor),
+      g.needsFlush,
+  };
 }
 
-// Area 9: Capture ring split-copy planner (DxcaCore.RtPeripherals).
+// Area 9: SeqLock reader check & capture ring split-copy planner (DxcaCore.RtPeripherals).
+inline bool seqReaderAccept(uint32_t s0, uint32_t s1) noexcept {
+  return dxca::generated::wire::seqReaderAccept(s0, s1);
+}
+
 struct CapturePushPlan {
   bool valid = false;
   uint32_t srcSkip = 0u;
@@ -477,34 +410,18 @@ inline CapturePushPlan planCaptureRingPush(uint64_t writeOff,
                                            uint64_t readOff,
                                            uint32_t capBytes,
                                            uint32_t byteSize) noexcept {
-  CapturePushPlan out{};
-  if (capBytes == 0u || byteSize == 0u) {
-    return out;
-  }
-  out.valid = true;
-  uint32_t overruns = 0u;
-  uint32_t effLen = byteSize;
-  uint32_t skip = 0u;
-  if (effLen > capBytes) {
-    skip = effLen - capBytes;
-    effLen = capBytes;
-    ++overruns;
-  }
-  const uint64_t used = (writeOff >= readOff) ? (writeOff - readOff) : 0u;
-  if (used + static_cast<uint64_t>(effLen) > static_cast<uint64_t>(capBytes)) {
-    ++overruns;
-  }
-  const uint32_t pos = static_cast<uint32_t>(writeOff % static_cast<uint64_t>(capBytes));
-  const uint32_t availTail = capBytes - pos;
-  const uint32_t first = (effLen < availTail) ? effLen : availTail;
-  out.srcSkip = skip;
-  out.writeLen = effLen;
-  out.pos = pos;
-  out.firstLen = first;
-  out.secondLen = effLen - first;
-  out.overrunDelta = overruns;
-  out.nextWriteOff = writeOff + static_cast<uint64_t>(effLen);
-  return out;
+  const auto g =
+      dxca::generated::wire::planCaptureRingPush(writeOff, readOff, capBytes, byteSize);
+  return CapturePushPlan{
+      g.valid,
+      static_cast<uint32_t>(g.srcSkip),
+      static_cast<uint32_t>(g.writeLen),
+      static_cast<uint32_t>(g.pos),
+      static_cast<uint32_t>(g.firstLen),
+      static_cast<uint32_t>(g.secondLen),
+      static_cast<uint32_t>(g.overrunDelta),
+      g.nextWriteOff,
+  };
 }
 
 // Area 10: MIDI 1.0 short-message length and SysEx framing transitions (DxcaCore.RtPeripherals).
@@ -514,16 +431,10 @@ inline uint32_t encodeMidiShortMsgLen(uint8_t status) noexcept {
   return dxca::generated::kMidiShortMsgLenTable[status];
 }
 
-struct MidiSysExStep {
-  bool nextInSysEx = false;
-  bool appendByte = false;
-  bool emitEvent = false;
-  uint32_t nextAccumLen = 0u;
-};
+using MidiSysExStep = dxca::generated::wire::MidiSysExStep;
 
 inline MidiSysExStep stepMidiInSysEx(uint32_t accumLen, uint8_t byte) noexcept {
-  const auto g = dxca::generated::wire::stepMidiInSysEx(accumLen, byte);
-  return MidiSysExStep{g.nextInSysEx, g.appendByte, g.emitEvent, g.nextAccumLen};
+  return dxca::generated::wire::stepMidiInSysEx(accumLen, byte);
 }
 
 // Area 11: XAudio2 voice send-graph DAG edge guard & DXHR v2 binary/LUT bounds (DxcaCore.GraphAndHrir).
@@ -587,18 +498,15 @@ inline HrirBilinearIdx planHrirBilinearLookup(uint32_t azBins,
                                               uint32_t elBins,
                                               uint32_t azIdx,
                                               uint32_t elIdx) noexcept {
-  HrirBilinearIdx out{};
-  if (azBins == 0u || elBins == 0u || azIdx >= azBins || elIdx >= elBins) {
-    return out;
-  }
-  const uint32_t azNext = (azIdx + 1u) % azBins;
-  const uint32_t elNext = (elIdx + 1u < elBins) ? (elIdx + 1u) : elIdx;
-  out.valid = true;
-  out.i00 = elIdx * azBins + azIdx;
-  out.i10 = elIdx * azBins + azNext;
-  out.i01 = elNext * azBins + azIdx;
-  out.i11 = elNext * azBins + azNext;
-  return out;
+  const auto g =
+      dxca::generated::wire::planHrirBilinearLookup(azBins, elBins, azIdx, elIdx);
+  return HrirBilinearIdx{
+      g.valid,
+      static_cast<uint32_t>(g.i00),
+      static_cast<uint32_t>(g.i10),
+      static_cast<uint32_t>(g.i01),
+      static_cast<uint32_t>(g.i11),
+  };
 }
 
 // Area 12: Resampler & HRIR history index bounds (DxcaCore.OpenAlAndDspBounds).

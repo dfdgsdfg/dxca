@@ -835,6 +835,10 @@ class XAudio2QueueShadow {
     processedBeforeQueueReset_ = rawBuffersProcessed;
   }
 
+  uint32_t processedWatermark() const noexcept {
+    return processedBeforeQueueReset_;
+  }
+
   uint32_t buffersQueued() const {
     return static_cast<uint32_t>(entries_.size());
   }

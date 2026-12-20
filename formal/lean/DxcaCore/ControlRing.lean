@@ -360,4 +360,59 @@ theorem drainStep_dispatch_in_bounds (cap r w pktPayload ringPos payloadBytes : 
             omega
   · cases hact
 
+/-- Flat POD projection of `drainStep` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure ControlRingDrainStepFlat where
+  actionCode : Nat
+  ringPos : Nat
+  payloadBytes : Nat
+  nextRead : Nat
+  dropped : Nat
+  deriving DecidableEq, Repr
+
+def drainStepFlat (cap r w pktPayload : Nat) : ControlRingDrainStepFlat :=
+  if r < w then
+    if cap = 0 then
+      { actionCode := 3, ringPos := 0, payloadBytes := 0, nextRead := w, dropped := 1 }
+    else
+      let avail := w - r
+      let ringPos := r % cap
+      let contigToEnd := cap - ringPos
+      if contigToEnd < kPacketHeaderBytes then
+        if avail < contigToEnd then
+          { actionCode := 3, ringPos := 0, payloadBytes := 0, nextRead := w, dropped := 1 }
+        else
+          { actionCode := 1, ringPos := 0, payloadBytes := 0, nextRead := r + contigToEnd, dropped := 0 }
+      else if avail < kPacketHeaderBytes then
+        { actionCode := 3, ringPos := 0, payloadBytes := 0, nextRead := w, dropped := 1 }
+      else
+        let totalBytes := kPacketHeaderBytes + pktPayload
+        if pktPayload > kMaxPayloadBytes ∨ pktPayload % 8 ≠ 0 ∨
+           totalBytes > avail ∨ totalBytes > contigToEnd then
+          let cand :=
+            if pktPayload = 0 ∧ totalBytes ≤ contigToEnd ∧ totalBytes ≤ avail then
+              r + kPacketHeaderBytes
+            else
+              r + contigToEnd
+          let nextR := if cand > w then w else cand
+          { actionCode := 3, ringPos := 0, payloadBytes := 0, nextRead := nextR, dropped := 1 }
+        else
+          { actionCode := 2, ringPos := ringPos, payloadBytes := pktPayload,
+            nextRead := r + totalBytes, dropped := 0 }
+  else
+    { actionCode := 0, ringPos := 0, payloadBytes := 0, nextRead := r, dropped := 0 }
+
+theorem drainStepFlat_matches_drainStep (cap r w pktPayload : Nat) :
+    (drainStepFlat cap r w pktPayload).nextRead = (drainStep cap r w pktPayload).nextRead := by
+  unfold drainStepFlat drainStep
+  split
+  · split
+    · rfl
+    · dsimp only
+      split
+      · split <;> rfl
+      · split
+        · rfl
+        · split <;> rfl
+  · rfl
+
 end DxcaCore.ControlRing

@@ -275,4 +275,55 @@ theorem midiSysEx_eox_emits_and_resets (accumLen : Nat) :
   unfold stepMidiInSysEx
   simp
 
+/-- Boolean SeqLock reader acceptance predicate for direct C++23 `dxca_cpp_fn%` extraction. -/
+def seqReaderAcceptBool (s0 s1 : Nat) : Bool :=
+  decide (s0 % 2 = 0 ∧ s0 = s1)
+
+theorem seqReaderAcceptBool_matches (s0 s1 : Nat) :
+    seqReaderAcceptBool s0 s1 = (seqReaderAccept s0 s1 ()).isSome := by
+  unfold seqReaderAcceptBool seqReaderAccept
+  by_cases h : s0 % 2 = 0 ∧ s0 = s1
+  · rcases h with ⟨h1, rfl⟩
+    simp [h1]
+  · simp [h]
+
+/-- Flat POD projection of `planCaptureRingPush` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure CapturePushPlanFlat where
+  valid : Bool
+  srcSkip : Nat
+  writeLen : Nat
+  pos : Nat
+  firstLen : Nat
+  secondLen : Nat
+  overrunDelta : Nat
+  nextWriteOff : Nat
+  deriving DecidableEq, Repr
+
+def planCaptureRingPushFlat (writeOff readOff capBytes byteSize : Nat) : CapturePushPlanFlat :=
+  if capBytes = 0 ∨ byteSize = 0 then
+    { valid := false, srcSkip := 0, writeLen := 0, pos := 0,
+      firstLen := 0, secondLen := 0, overrunDelta := 0, nextWriteOff := 0 }
+  else
+    let truncOverrun := if byteSize > capBytes then 1 else 0
+    let srcSkip := if byteSize > capBytes then byteSize - capBytes else 0
+    let effLen := if byteSize > capBytes then capBytes else byteSize
+    let used := if writeOff ≥ readOff then writeOff - readOff else 0
+    let ringOverrun := if used + effLen > capBytes then 1 else 0
+    let pos := writeOff % capBytes
+    let availTail := capBytes - pos
+    let first := if effLen < availTail then effLen else availTail
+    { valid := true
+      srcSkip := srcSkip
+      writeLen := effLen
+      pos := pos
+      firstLen := first
+      secondLen := effLen - first
+      overrunDelta := truncOverrun + ringOverrun
+      nextWriteOff := writeOff + effLen }
+
+theorem planCaptureRingPushFlat_matches (w r cap sz : Nat) :
+    (planCaptureRingPushFlat w r cap sz).valid = (planCaptureRingPush w r cap sz).isSome := by
+  unfold planCaptureRingPushFlat planCaptureRingPush
+  split <;> rfl
+
 end DxcaCore.RtPeripherals

@@ -168,7 +168,7 @@ theorem wasapiConsumeEvent_inv (s s' : WasapiState) (h : WasapiInv s)
 
 /-! ## 2. Unbounded `AsioDoubleBufferPump`, `AsioSplit64` & `clampBufferFrames` -/
 
-def kTwo32 : Nat := 2 ^ 32
+def kTwo32 : Nat := 4294967296
 def kTwo64 : Nat := 2 ^ 64
 
 def encodeSplit64 (v : Nat) : Nat × Nat :=
@@ -437,5 +437,19 @@ theorem midiPoll_inv (s s' : MidiState) (h : MidiInv s)
   · cases hstep
   · injection hstep with hstep; subst hstep
     dsimp [MidiInv] at *; omega
+
+/-- Flat POD projection of `encodeSplit64` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure AsioSplit64Flat where
+  hi : Nat
+  lo : Nat
+  deriving DecidableEq, Repr
+
+def encodeSplit64Flat (v : Nat) : AsioSplit64Flat :=
+  { hi := (v / kTwo32) % kTwo32, lo := v % kTwo32 }
+
+theorem encodeSplit64Flat_matches (v : Nat) :
+    let s := encodeSplit64Flat v
+    (s.hi, s.lo) = encodeSplit64 v := by
+  rfl
 
 end DxcaCore.FrontendProtocols

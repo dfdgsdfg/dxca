@@ -50,4 +50,14 @@ inline constexpr PcmFormatEntry lookupPcmFormat(uint32_t fmt) noexcept {
   return (fmt < kPcmFormatTable.size()) ? kPcmFormatTable[fmt] : PcmFormatEntry{};
 }
 
+inline constexpr uint32_t findPcmFormat(uint32_t channels, uint32_t sampleBits, bool isFloat) noexcept {
+  for (uint32_t fmt = 1u; fmt < kPcmFormatTable.size(); ++fmt) {
+    const PcmFormatEntry& e = kPcmFormatTable[fmt];
+    if (e.valid && e.inChannels == channels && e.sampleBits == sampleBits && e.isFloat == isFloat) {
+      return fmt;
+    }
+  }
+  return 0u;
+}
+
 }  // namespace dxca::generated

@@ -190,22 +190,13 @@ inline float xactPitchCentsToRatio(float cents) noexcept {
 }
 
 inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed, uint32_t durationSamples = 0u) noexcept {
+  const auto g = dxca::generated::wire::decodePackedWaveFormat(packed);
   WaveFormatInfo f{};
-  f.codec = static_cast<CodecTag>(packed & 0x3u);
-  f.channels = static_cast<uint16_t>(std::max<uint32_t>(1u, (packed >> 2u) & 0x7u));
-  f.sampleRate = (packed >> 5u) & 0x3FFFFu;
-  if (f.sampleRate == 0u) f.sampleRate = 48000u;
-  const uint32_t alignField = (packed >> 23u) & 0xFFu;
-  f.bitsPerSample = ((packed >> 31u) & 0x1u) ? 16u : 8u;
-  if (f.codec == CodecTag::Pcm) {
-    f.blockAlign = static_cast<uint16_t>(
-        alignField != 0u ? alignField : (f.channels * (f.bitsPerSample / 8u)));
-  } else if (f.codec == CodecTag::Adpcm) {
-    f.blockAlign = static_cast<uint16_t>((alignField + 22u) * f.channels);
-    f.bitsPerSample = 4u;
-  } else {
-    f.blockAlign = static_cast<uint16_t>(std::max<uint32_t>(alignField, f.channels * 2u));
-  }
+  f.codec = static_cast<CodecTag>(g.codec);
+  f.channels = static_cast<uint16_t>(g.channels);
+  f.sampleRate = static_cast<uint32_t>(g.sampleRate);
+  f.bitsPerSample = static_cast<uint16_t>(g.bitsPerSample);
+  f.blockAlign = static_cast<uint16_t>(g.blockAlign);
   f.durationSamples = durationSamples;
   return f;
 }

@@ -2,6 +2,7 @@
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -49,31 +50,18 @@ inline bool computeCircularLockSlices(uint32_t bufBytes,
                                       uint32_t* outLen1,
                                       uint32_t* outOff2,
                                       uint32_t* outLen2) noexcept {
-  if (bufBytes == 0u || !outOff1 || !outLen1 || !outOff2 || !outLen2) {
+  if (!outOff1 || !outLen1 || !outOff2 || !outLen2) {
     return false;
   }
-  if (entireBuffer) {
-    *outOff1 = 0u;
-    *outLen1 = bufBytes;
-    *outOff2 = 0u;
-    *outLen2 = 0u;
-    return true;
-  }
-  if (offset >= bufBytes || reqBytes == 0u || reqBytes > bufBytes) {
+  const auto sl = dxca::generated::frontend_math::computeCircularLockSlices(
+      bufBytes, offset, reqBytes, entireBuffer);
+  if (!sl.ok) {
     return false;
   }
-  const uint32_t tail = bufBytes - offset;
-  if (reqBytes <= tail) {
-    *outOff1 = offset;
-    *outLen1 = reqBytes;
-    *outOff2 = 0u;
-    *outLen2 = 0u;
-  } else {
-    *outOff1 = offset;
-    *outLen1 = tail;
-    *outOff2 = 0u;
-    *outLen2 = reqBytes - tail;
-  }
+  *outOff1 = static_cast<uint32_t>(sl.off1);
+  *outLen1 = static_cast<uint32_t>(sl.len1);
+  *outOff2 = static_cast<uint32_t>(sl.off2);
+  *outLen2 = static_cast<uint32_t>(sl.len2);
   return true;
 }
 
@@ -98,72 +86,7 @@ inline uint32_t waveFormatToDxcaFormat(uint16_t formatTag,
   } else if (!isIeeeFloat && formatTag != kTagPcm && formatTag != kTagExtensible) {
     return 0u;
   }
-
-  if (isIeeeFloat) {
-    if (bitsPerSample != 32u) {
-      return 0u;
-    }
-    switch (channels) {
-      case 1u:
-        return DXCA_FMT_MONO_F32;
-      case 2u:
-        return DXCA_FMT_STEREO_F32;
-      case 4u:
-        return DXCA_FMT_QUAD_F32;
-      case 6u:
-        return DXCA_FMT_51CHN_F32;
-      case 7u:
-        return DXCA_FMT_61CHN_F32;
-      case 8u:
-        return DXCA_FMT_71CHN_F32;
-      default:
-        return 0u;
-    }
-  }
-
-  if (bitsPerSample == 8u) {
-    switch (channels) {
-      case 1u:
-        return DXCA_FMT_MONO8;
-      case 2u:
-        return DXCA_FMT_STEREO8;
-      case 4u:
-        return DXCA_FMT_QUAD8;
-      case 6u:
-        return DXCA_FMT_51CHN8;
-      case 7u:
-        return DXCA_FMT_61CHN8;
-      case 8u:
-        return DXCA_FMT_71CHN8;
-      default:
-        return 0u;
-    }
-  }
-  if (bitsPerSample == 16u) {
-    switch (channels) {
-      case 1u:
-        return DXCA_FMT_MONO16;
-      case 2u:
-        return DXCA_FMT_STEREO16;
-      case 4u:
-        return DXCA_FMT_QUAD16;
-      case 6u:
-        return DXCA_FMT_51CHN16;
-      case 7u:
-        return DXCA_FMT_61CHN16;
-      case 8u:
-        return DXCA_FMT_71CHN16;
-      default:
-        return 0u;
-    }
-  }
-  if (bitsPerSample == 24u) {
-    return channels == 1u ? DXCA_FMT_MONO24 : (channels == 2u ? DXCA_FMT_STEREO24 : 0u);
-  }
-  if (bitsPerSample == 32u) {
-    return channels == 1u ? DXCA_FMT_MONO32 : (channels == 2u ? DXCA_FMT_STEREO32 : 0u);
-  }
-  return 0u;
+  return dxca::generated::findPcmFormat(channels, bitsPerSample, isIeeeFloat);
 }
 
 inline float dsfxDbToGain(float db) noexcept {

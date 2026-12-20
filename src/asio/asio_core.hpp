@@ -125,10 +125,8 @@ struct AsioCallbacks {
 #pragma pack(pop)
 
 inline AsioSplit64 encodeSplit64(uint64_t value) noexcept {
-  AsioSplit64 out{};
-  out.hi = static_cast<uint32_t>((value >> 32u) & 0xFFFFFFFFull);
-  out.lo = static_cast<uint32_t>(value & 0xFFFFFFFFull);
-  return out;
+  const auto g = dxca::generated::frontend_math::encodeSplit64(value);
+  return AsioSplit64{static_cast<uint32_t>(g.hi), static_cast<uint32_t>(g.lo)};
 }
 
 inline uint64_t decodeSplit64(const AsioSplit64& v) noexcept {

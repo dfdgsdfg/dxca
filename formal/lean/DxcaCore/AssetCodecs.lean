@@ -280,4 +280,37 @@ theorem xwmaFormat_safe (tag ch sr ba : Nat)
   simp only [decide_eq_true_eq] at hok
   omega
 
+/-- Flat POD projection of `stepRiffChunk` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure RiffChunkStepFlat where
+  valid : Bool
+  bodyStart : Nat
+  bodyLen : Nat
+  nextPos : Nat
+  deriving DecidableEq, Repr
+
+def stepRiffChunkFlat (total pos chunkSize : Nat) : RiffChunkStepFlat :=
+  if pos > total ∨ total - pos < 8 then
+    { valid := false, bodyStart := 0, bodyLen := 0, nextPos := 0 }
+  else
+    let rem := total - (pos + 8)
+    if chunkSize > rem then
+      { valid := false, bodyStart := 0, bodyLen := 0, nextPos := 0 }
+    else
+      let padded := ((chunkSize + 1) / 2) * 2
+      let adv := 8 + padded
+      let nextPos := if adv > total - pos then total else pos + adv
+      { valid := true, bodyStart := pos + 8, bodyLen := chunkSize, nextPos := nextPos }
+
+theorem stepRiffChunkFlat_matches_stepRiffChunk (total pos chunkSize : Nat) :
+    (stepRiffChunkFlat total pos chunkSize).valid = (stepRiffChunk total pos chunkSize).isSome := by
+  unfold stepRiffChunkFlat stepRiffChunk
+  by_cases h1 : pos + 8 > total
+  · have h1' : pos > total ∨ total - pos < 8 := by omega
+    simp [h1, h1']
+  · have h1' : ¬(pos > total ∨ total - pos < 8) := by omega
+    simp only [h1, h1', ↓reduceIte]
+    by_cases h2 : chunkSize > total - (pos + 8)
+    · simp [h2]
+    · simp [h2]
+
 end DxcaCore.AssetCodecs

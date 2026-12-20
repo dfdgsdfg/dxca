@@ -905,13 +905,12 @@ bool checkPoolAndQueue(LeanOracleClient& oracle, SplitMix64& rng) {
     uint32_t totalEnq = 0u;
     uint32_t totalComp = 0u;
     uint32_t totalFlushed = 0u;
-    uint32_t watermark = 0u;
     uint32_t rawProcessed = 0u;
 
     if (!expectEq("xa2q_init", "0 0 0 0 0 0", oracle.query("xa2q_init"))) return false;
 
     for (int step = 0; step < 80; ++step) {
-      const uint32_t op = rng.range(0u, 4u);
+      const uint32_t op = rng.range(0u, 5u);
       if (op == 0u || op == 1u) {
         q.enqueue({.context = static_cast<uintptr_t>(0x100u + totalEnq),
                    .decodedFrames = 256u,
@@ -921,8 +920,8 @@ bool checkPoolAndQueue(LeanOracleClient& oracle, SplitMix64& rng) {
                    .loopCount = 0u});
         ++totalEnq;
         std::ostringstream cpp;
-        cpp << q.buffersQueued() << ' ' << watermark << ' ' << totalEnq << ' ' << totalComp << ' '
-            << totalFlushed << " 0";
+        cpp << q.buffersQueued() << ' ' << q.processedWatermark() << ' ' << totalEnq << ' '
+            << totalComp << ' ' << totalFlushed << " 0";
         if (!expectEq("xa2q_enq", cpp.str(), oracle.query("xa2q_enq"))) return false;
       } else if (op == 2u || op == 3u) {
         // Deliberately repeat the same rawProcessed half the time to stress idempotence!
@@ -937,22 +936,31 @@ bool checkPoolAndQueue(LeanOracleClient& oracle, SplitMix64& rng) {
           }
         }
         totalComp += ended;
-        watermark += ended;
         std::ostringstream cpp;
-        cpp << q.buffersQueued() << ' ' << watermark << ' ' << totalEnq << ' ' << totalComp << ' '
-            << totalFlushed << ' ' << ended;
+        cpp << q.buffersQueued() << ' ' << q.processedWatermark() << ' ' << totalEnq << ' '
+            << totalComp << ' ' << totalFlushed << ' ' << ended;
         if (!expectEq("xa2q_adv", cpp.str(),
                       oracle.query("xa2q_adv " + std::to_string(rawProcessed)))) {
           return false;
         }
-      } else {
+      } else if (op == 4u) {
         const uint32_t fl = q.flush(events);
         totalFlushed += fl;
-        watermark += fl;
         std::ostringstream cpp;
-        cpp << q.buffersQueued() << ' ' << watermark << ' ' << totalEnq << ' ' << totalComp << ' '
-            << totalFlushed << ' ' << fl;
+        cpp << q.buffersQueued() << ' ' << q.processedWatermark() << ' ' << totalEnq << ' '
+            << totalComp << ' ' << totalFlushed << ' ' << fl;
         if (!expectEq("xa2q_flush", cpp.str(), oracle.query("xa2q_flush"))) return false;
+      } else {
+        const uint32_t syncTarget = rawProcessed + rng.range(0u, 3u);
+        q.syncProcessedWatermark(syncTarget);
+        rawProcessed = syncTarget;
+        std::ostringstream cpp;
+        cpp << q.buffersQueued() << ' ' << q.processedWatermark() << ' ' << totalEnq << ' '
+            << totalComp << ' ' << totalFlushed << " 0";
+        if (!expectEq("xa2q_sync", cpp.str(),
+                      oracle.query("xa2q_sync " + std::to_string(syncTarget)))) {
+          return false;
+        }
       }
     }
   }

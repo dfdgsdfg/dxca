@@ -308,4 +308,40 @@ theorem endLockWrite_inv (s s' : State) (h : Inv s)
     intro ⟨hlock, _⟩
     cases hlock
 
+/-- Flat POD projection of `computeCircularLockSlices` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure LockSlicesFlat where
+  ok : Bool
+  off1 : Nat
+  len1 : Nat
+  off2 : Nat
+  len2 : Nat
+  deriving DecidableEq, Repr
+
+def computeCircularLockSlicesFlat (bufBytes offset reqBytes : Nat) (entireBuffer : Bool) :
+    LockSlicesFlat :=
+  if bufBytes = 0 then
+    { ok := false, off1 := 0, len1 := 0, off2 := 0, len2 := 0 }
+  else if entireBuffer then
+    { ok := true, off1 := 0, len1 := bufBytes, off2 := 0, len2 := 0 }
+  else if offset ≥ bufBytes ∨ reqBytes = 0 ∨ reqBytes > bufBytes then
+    { ok := false, off1 := 0, len1 := 0, off2 := 0, len2 := 0 }
+  else
+    let tail := bufBytes - offset
+    if reqBytes ≤ tail then
+      { ok := true, off1 := offset, len1 := reqBytes, off2 := 0, len2 := 0 }
+    else
+      { ok := true, off1 := offset, len1 := tail, off2 := 0, len2 := reqBytes - tail }
+
+theorem computeCircularLockSlicesFlat_matches (bufBytes offset reqBytes : Nat) (entire : Bool) :
+    (computeCircularLockSlicesFlat bufBytes offset reqBytes entire).ok =
+      (computeCircularLockSlices bufBytes offset reqBytes entire).isSome := by
+  unfold computeCircularLockSlicesFlat computeCircularLockSlices
+  split
+  · rfl
+  · split
+    · rfl
+    · split
+      · rfl
+      · dsimp only; split <;> rfl
+
 end DxcaCore.CircularCursor

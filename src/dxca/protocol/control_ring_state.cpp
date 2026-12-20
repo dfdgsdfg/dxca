@@ -1,4 +1,5 @@
 #include "dxca/protocol/control_ring_state.hpp"
+#include "dxca/generated/frontend_math.generated.hpp"
 
 namespace dxca::protocol {
 
@@ -31,14 +32,14 @@ constexpr ConsPc parseConsPcRt(const char* name) noexcept {
   return ConsPc::Recheck;
 }
 
-ConsPc nextConsAfterSetSleep(bool allowUnsafe) noexcept {
+ConsPc lookupConsNextPc(const char* fromPc, const char* evt, bool allowUnsafe) noexcept {
 #define DXCA_DOORBELL_TRANSITION(FROM_PC, EVENT, SAFE_NEXT, UNSAFE_NEXT) \
-  if (strEqRt(FROM_PC, "SetSleep") && strEqRt(EVENT, "CommitSleep")) {   \
+  if (strEqRt(FROM_PC, fromPc) && strEqRt(EVENT, evt)) {                 \
     return parseConsPcRt(allowUnsafe ? (UNSAFE_NEXT) : (SAFE_NEXT));     \
   }
 #include "dxca/protocol/control_ring_table.inc"
 #undef DXCA_DOORBELL_TRANSITION
-  return ConsPc::Recheck;
+  return parseConsPcRt(fromPc);
 }
 
 }  // namespace
@@ -77,7 +78,7 @@ bool ControlRingModel::consTrySleep() noexcept {
   if (consPc != ConsPc::Running || writePos != readPos) {
     return false;
   }
-  consPc = ConsPc::SetSleep;
+  consPc = lookupConsNextPc("Running", "TrySleep", allowUnsafeSleep);
   return true;
 }
 
@@ -86,7 +87,7 @@ bool ControlRingModel::consSetSleep() noexcept {
     return false;
   }
   doorbell = DoorbellState::Sleeping;
-  consPc = nextConsAfterSetSleep(allowUnsafeSleep);
+  consPc = lookupConsNextPc("SetSleep", "CommitSleep", allowUnsafeSleep);
   return true;
 }
 
@@ -96,9 +97,9 @@ bool ControlRingModel::consRecheck() noexcept {
   }
   if (writePos > readPos) {
     doorbell = DoorbellState::Awake;
-    consPc = ConsPc::Running;
+    consPc = lookupConsNextPc("Recheck", "QueueNonEmpty", allowUnsafeSleep);
   } else {
-    consPc = ConsPc::Asleep;
+    consPc = lookupConsNextPc("Recheck", "QueueEmpty", allowUnsafeSleep);
   }
   return true;
 }
@@ -107,7 +108,7 @@ bool ControlRingModel::consWake() noexcept {
   if (consPc != ConsPc::Asleep || doorbell != DoorbellState::Awake) {
     return false;
   }
-  consPc = ConsPc::Running;
+  consPc = lookupConsNextPc("Asleep", "ProdWake", allowUnsafeSleep);
   doorbell = DoorbellState::Idle;
   return true;
 }
@@ -172,17 +173,7 @@ bool EpochLifetimeModel::noUseAfterFree() const noexcept {
 
 bool CircularCursorModel::inRangeCircular(uint32_t pos, uint32_t start,
                                           uint32_t len) const noexcept {
-  if (len == 0u || bufferBytes == 0u) {
-    return false;
-  }
-  if (len >= bufferBytes) {
-    return true;
-  }
-  const uint32_t end = start + len;
-  if (pos >= start && pos < end) {
-    return true;
-  }
-  return end > bufferBytes && pos < (end % bufferBytes);
+  return dxca::generated::frontend_math::inRangeCircular(bufferBytes, pos, start, len);
 }
 
 bool CircularCursorModel::advancePlay() noexcept {

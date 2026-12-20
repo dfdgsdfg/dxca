@@ -206,4 +206,31 @@ theorem hrirBilinear_corners_in_bounds (azBins elBins azIdx elIdx : Nat) (res : 
       · simp only [hnext, ↓reduceIte]
         exact hmul elIdx _ helLt hazNext
 
+/-- Flat POD projection of `planHrirBilinearLookup` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure HrirBilinearIdxFlat where
+  valid : Bool
+  i00 : Nat
+  i10 : Nat
+  i01 : Nat
+  i11 : Nat
+  deriving DecidableEq, Repr
+
+def planHrirBilinearLookupFlat (azBins elBins azIdx elIdx : Nat) : HrirBilinearIdxFlat :=
+  if azBins = 0 ∨ elBins = 0 ∨ azIdx ≥ azBins ∨ elIdx ≥ elBins then
+    { valid := false, i00 := 0, i10 := 0, i01 := 0, i11 := 0 }
+  else
+    let azNext := (azIdx + 1) % azBins
+    let elNext := if elIdx + 1 < elBins then elIdx + 1 else elIdx
+    { valid := true
+      i00 := elIdx * azBins + azIdx
+      i10 := elIdx * azBins + azNext
+      i01 := elNext * azBins + azIdx
+      i11 := elNext * azBins + azNext }
+
+theorem planHrirBilinearLookupFlat_matches (azBins elBins azIdx elIdx : Nat) :
+    (planHrirBilinearLookupFlat azBins elBins azIdx elIdx).valid =
+      (planHrirBilinearLookup azBins elBins azIdx elIdx).isSome := by
+  unfold planHrirBilinearLookupFlat planHrirBilinearLookup
+  split <;> rfl
+
 end DxcaCore.GraphAndHrir

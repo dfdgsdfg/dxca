@@ -2019,7 +2019,7 @@ void MixerRt::renderBlock(float* outStereo,
       const float candZ = headQuatZ_.load(std::memory_order_relaxed);
       std::atomic_thread_fence(std::memory_order_acquire);
       const uint32_t s2 = headQuatSeq_.load(std::memory_order_relaxed);
-      if (s1 == s2) {
+      if (dxca::protocol::seqReaderAccept(s1, s2)) {
         qw = candW;
         qx = candX;
         qy = candY;
