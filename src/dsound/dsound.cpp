@@ -676,7 +676,7 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
 
 class DxcaDirectSound final : public IDirectSound8 {
  public:
-  DxcaDirectSound();
+  explicit DxcaDirectSound(bool isDs8 = true);
   ~DxcaDirectSound();
 
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
@@ -706,6 +706,7 @@ class DxcaDirectSound final : public IDirectSound8 {
   void commitEax45SlotToUnix(uint32_t slotIdx);
 
   LONG refCount_ = 1;
+  bool isDs8_ = true;
   bool initialized_ = false;
   bool sessionAcquired_ = false;
   bool coopSet_ = false;
@@ -755,7 +756,7 @@ DWORD WINAPI notifyWatcherProc(LPVOID param) {
   return 0u;
 }
 
-DxcaDirectSound::DxcaDirectSound() {
+DxcaDirectSound::DxcaDirectSound(bool isDs8) : isDs8_(isDs8) {
   InitializeCriticalSection(&cs_);
   gState.addObjCount();
   listenerCommitted_.dwSize = sizeof(DS3DLISTENER);
@@ -800,7 +801,7 @@ HRESULT WINAPI DxcaDirectSound::QueryInterface(REFIID riid, void** ppv) {
     return E_POINTER;
   }
   if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSound) ||
-      IsEqualGUID(riid, IID_IDirectSound8)) {
+      (isDs8_ && IsEqualGUID(riid, IID_IDirectSound8))) {
     *ppv = static_cast<IDirectSound8*>(this);
     AddRef();
     return S_OK;
@@ -1149,8 +1150,11 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
     return DS_OK;
   }
 
-  if ((lpcDSBufferDesc->dwFlags & (DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)) ==
-      (DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)) {
+  // DirectSound 8 rejects CTRL3D | CTRLPAN together; DirectSound 7
+  // (DirectSoundCreate / CLSID_DirectSound, e.g. 3DMark2001SE sndmfc.dll) allows it.
+  if (isDs8_ &&
+      (lpcDSBufferDesc->dwFlags & (DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)) ==
+          (DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)) {
     return DSERR_INVALIDPARAM;
   }
 
@@ -4280,7 +4284,9 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
 
 class DxcaClassFactory final : public IClassFactory {
  public:
-  explicit DxcaClassFactory(bool isCapture) : isCapture_(isCapture) { gState.addObjCount(); }
+  DxcaClassFactory(bool isCapture, bool isDs8) : isCapture_(isCapture), isDs8_(isDs8) {
+    gState.addObjCount();
+  }
   ~DxcaClassFactory() { gState.decObjCount(); }
 
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
@@ -4310,7 +4316,7 @@ class DxcaClassFactory final : public IClassFactory {
       obj->Release();
       return hr;
     }
-    auto* obj = new (std::nothrow) DxcaDirectSound();
+    auto* obj = new (std::nothrow) DxcaDirectSound(isDs8_);
     if (!obj) return E_OUTOFMEMORY;
     const HRESULT hr = obj->QueryInterface(riid, ppv);
     obj->Release();
@@ -4321,6 +4327,7 @@ class DxcaClassFactory final : public IClassFactory {
  private:
   LONG refCount_ = 1;
   bool isCapture_;
+  bool isDs8_;
 };
 
 class DxcaDirectSoundFullDuplex final : public IDirectSoundFullDuplex {
@@ -4370,7 +4377,7 @@ HRESULT WINAPI DirectSoundCreate(LPCGUID lpcGuid, LPDIRECTSOUND* ppDS, LPUNKNOWN
   if (pUnkOuter) return DSERR_NOAGGREGATION;
   if (!ppDS) return DSERR_INVALIDPARAM;
   *ppDS = nullptr;
-  auto* obj = new (std::nothrow) DxcaDirectSound();
+  auto* obj = new (std::nothrow) DxcaDirectSound(false);
   if (!obj) return DSERR_OUTOFMEMORY;
   const HRESULT hr = obj->Initialize(lpcGuid);
   if (FAILED(hr)) {
@@ -4385,7 +4392,7 @@ HRESULT WINAPI DirectSoundCreate8(LPCGUID lpcGuid, LPDIRECTSOUND8* ppDS8, LPUNKN
   if (pUnkOuter) return DSERR_NOAGGREGATION;
   if (!ppDS8) return DSERR_INVALIDPARAM;
   *ppDS8 = nullptr;
-  auto* obj = new (std::nothrow) DxcaDirectSound();
+  auto* obj = new (std::nothrow) DxcaDirectSound(true);
   if (!obj) return DSERR_OUTOFMEMORY;
   const HRESULT hr = obj->Initialize(lpcGuid);
   if (FAILED(hr)) {
@@ -4535,12 +4542,12 @@ HRESULT WINAPI DirectSoundFullDuplexCreate(LPCGUID pcGuidCapture,
 HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
   if (!ppv) return E_POINTER;
   *ppv = nullptr;
-  const bool isRender =
-      IsEqualGUID(rclsid, CLSID_DirectSound) || IsEqualGUID(rclsid, CLSID_DirectSound8);
-  const bool isCapture = IsEqualGUID(rclsid, CLSID_DirectSoundCapture) ||
-                         IsEqualGUID(rclsid, CLSID_DirectSoundCapture8);
-  if (!isRender && !isCapture) return CLASS_E_CLASSNOTAVAILABLE;
-  auto* cf = new (std::nothrow) DxcaClassFactory(isCapture);
+  const bool isRender7 = IsEqualGUID(rclsid, CLSID_DirectSound);
+  const bool isRender8 = IsEqualGUID(rclsid, CLSID_DirectSound8);
+  const bool isCapture7 = IsEqualGUID(rclsid, CLSID_DirectSoundCapture);
+  const bool isCapture8 = IsEqualGUID(rclsid, CLSID_DirectSoundCapture8);
+  if (!isRender7 && !isRender8 && !isCapture7 && !isCapture8) return CLASS_E_CLASSNOTAVAILABLE;
+  auto* cf = new (std::nothrow) DxcaClassFactory(isCapture7 || isCapture8, isRender8 || isCapture8);
   if (!cf) return E_OUTOFMEMORY;
   const HRESULT hr = cf->QueryInterface(riid, ppv);
   cf->Release();

@@ -121,6 +121,34 @@ bool suiteDsoundCore() {
   ctx.expect(SUCCEEDED(DirectSoundCreate(nullptr, &ds1, nullptr)) && ds1 != nullptr,
              "DirectSoundCreate(nullptr)");
   if (ds1) {
+    LPDIRECTSOUND8 ds8FromDs7 = nullptr;
+    ctx.expect(ds1->QueryInterface(IID_IDirectSound8, reinterpret_cast<void**>(&ds8FromDs7)) ==
+                       E_NOINTERFACE &&
+                   ds8FromDs7 == nullptr,
+               "DirectSound7 rejects QI(IID_IDirectSound8)");
+    ctx.expect(SUCCEEDED(ds1->SetCooperativeLevel(GetDesktopWindow(), DSSCL_EXCLUSIVE)),
+               "DirectSound7 SetCooperativeLevel(EXCLUSIVE)");
+    // DirectSound 7 allows DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN together (3DMark2001SE sndmfc.dll).
+    WAVEFORMATEX wfx = makePcmStereo48k();
+    DSBUFFERDESC ds7Sec{};
+    ds7Sec.dwSize = sizeof(DSBUFFERDESC);
+    ds7Sec.dwFlags = DSBCAPS_CTRL3D | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLPAN |
+                     DSBCAPS_CTRLVOLUME | DSBCAPS_GETCURRENTPOSITION2 |
+                     DSBCAPS_MUTE3DATMAXDISTANCE;
+    ds7Sec.dwBufferBytes = 4096u;
+    ds7Sec.lpwfxFormat = &wfx;
+    LPDIRECTSOUNDBUFFER ds7Buf = nullptr;
+    ctx.expect(SUCCEEDED(ds1->CreateSoundBuffer(&ds7Sec, &ds7Buf, nullptr)) && ds7Buf != nullptr,
+               "DirectSound7 allows CTRL3D | CTRLPAN");
+    if (ds7Buf) {
+      LPDIRECTSOUND3DBUFFER ds7Buf3d = nullptr;
+      ctx.expect(SUCCEEDED(ds7Buf->QueryInterface(IID_IDirectSound3DBuffer,
+                                                  reinterpret_cast<void**>(&ds7Buf3d))) &&
+                     ds7Buf3d != nullptr,
+                 "DirectSound7 CTRL3D|CTRLPAN supports IID_IDirectSound3DBuffer");
+      if (ds7Buf3d) ds7Buf3d->Release();
+      ds7Buf->Release();
+    }
     ds1->Release();
   }
 
