@@ -1,7 +1,8 @@
-// @formal-binding: F-BACK-1.1, F-BACK-1.3, F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.ControlRing, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.RtPeripherals | tla: AudioEpochLifetime.tla, SharedControlRing.tla, SharedCaptureRing.tla
+// @formal-binding: F-BACK-1.1, F-BACK-1.3, F-BACK-2.2, F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.ControlRing, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.RtPeripherals, DxcaCore.SpatialAndCoreAudio | tla: AudioEpochLifetime.tla, SharedControlRing.tla, SharedCaptureRing.tla
 #include "dxca/runtime/audio_session.hpp"
 
 #include "dxca/coreaudio/auhal_ioproc_rt.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <fcntl.h>
@@ -237,8 +238,8 @@ void AudioSession::rtRenderTrampoline(void* userData,
   if (self->ringHdr_ && self->mixer_) {
     const uint32_t atten =
         __atomic_load_n(&self->ringHdr_->focusAttenMilli, __ATOMIC_ACQUIRE);
-    const uint32_t clampedAtten = (atten > 1000u) ? 1000u : atten;
-    self->mixer_->setFocusGain(1.0f - static_cast<float>(clampedAtten) * 0.001f);
+    const uint32_t gainMilli = dxca::generated::spatial_ca::computeFocusGainMilli(atten);
+    self->mixer_->setFocusGain(static_cast<float>(gainMilli) * 0.001f);
   }
   if (self->mixer_ &&
       (self->desc_.config.headTrackingMode != 0u || self->headTracker_.active())) {

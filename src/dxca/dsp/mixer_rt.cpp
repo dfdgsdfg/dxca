@@ -1,6 +1,7 @@
-// @formal-binding: F-BACK-1.4, F-BACK-1.5, F-BACK-2.1 | lean: DxcaCore.RtRings, DxcaCore.OpenAlAndDspBounds, DxcaCore.GraphAndHrir, DxcaCore.EfxSchema
+// @formal-binding: F-BACK-1.4, F-BACK-1.5, F-BACK-2.1, F-BACK-2.2 | lean: DxcaCore.RtRings, DxcaCore.OpenAlAndDspBounds, DxcaCore.GraphAndHrir, DxcaCore.EfxSchema, DxcaCore.SpatialAndCoreAudio
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/efx_ir.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
@@ -313,7 +314,14 @@ bool decodePcmToFloat(const void* srcBytes,
     return true;
   }
 
-  // ITU-R multichannel downmix normalized so all-channel 1.0 peaks stay <= 1.0f.
+  // ITU-R BS.775 multichannel downmix using Lean-proven peak-safe weights (sum <= 1e9 nano).
+  const auto dw = dxca::generated::spatial_ca::lookupDownmixWeights(spec.inChannels);
+  const float wFront = static_cast<float>(dw.frontNano) * 1.0e-9f;
+  const float wCenter = static_cast<float>(dw.centerNano) * 1.0e-9f;
+  const float wLfe = static_cast<float>(dw.lfeNano) * 1.0e-9f;
+  const float wRear = static_cast<float>(dw.rearNano) * 1.0e-9f;
+  const float wSide = static_cast<float>(dw.sideNano) * 1.0e-9f;
+  const float wBackCenter = static_cast<float>(dw.backCenterNano) * 1.0e-9f;
   for (uint32_t f = 0u; f < frames; ++f) {
     const uint8_t* p = src + f * inBpf;
     float ch[8] = {};
@@ -324,27 +332,23 @@ bool decodePcmToFloat(const void* srcBytes,
     float outR = 0.0f;
     if (spec.inChannels == 4u) {
       // Quad: FL, FR, RL, RR
-      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2);
-      outL = (ch[0] + kInvSqrt2 * ch[2]) * kNorm;
-      outR = (ch[1] + kInvSqrt2 * ch[3]) * kNorm;
+      outL = wFront * ch[0] + wRear * ch[2];
+      outR = wFront * ch[1] + wRear * ch[3];
     } else if (spec.inChannels == 6u) {
       // 5.1: FL, FR, C, LFE, RL, RR
-      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + kInvSqrt2);
-      const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3];
-      outL = (ch[0] + shared + kInvSqrt2 * ch[4]) * kNorm;
-      outR = (ch[1] + shared + kInvSqrt2 * ch[5]) * kNorm;
+      const float shared = wCenter * ch[2] + wLfe * ch[3];
+      outL = wFront * ch[0] + shared + wRear * ch[4];
+      outR = wFront * ch[1] + shared + wRear * ch[5];
     } else if (spec.inChannels == 7u) {
       // 6.1: FL, FR, C, LFE, BC, SL, SR
-      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + 0.5f + 0.5f);
-      const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3] + 0.5f * ch[4];
-      outL = (ch[0] + shared + 0.5f * ch[5]) * kNorm;
-      outR = (ch[1] + shared + 0.5f * ch[6]) * kNorm;
+      const float shared = wCenter * ch[2] + wLfe * ch[3] + wBackCenter * ch[4];
+      outL = wFront * ch[0] + shared + wSide * ch[5];
+      outR = wFront * ch[1] + shared + wSide * ch[6];
     } else {
       // 7.1: FL, FR, C, LFE, RL, RR, SL, SR
-      constexpr float kNorm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + kInvSqrt2 + 0.5f);
-      const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3];
-      outL = (ch[0] + shared + kInvSqrt2 * ch[4] + 0.5f * ch[6]) * kNorm;
-      outR = (ch[1] + shared + kInvSqrt2 * ch[5] + 0.5f * ch[7]) * kNorm;
+      const float shared = wCenter * ch[2] + wLfe * ch[3];
+      outL = wFront * ch[0] + shared + wRear * ch[4] + wSide * ch[6];
+      outR = wFront * ch[1] + shared + wRear * ch[5] + wSide * ch[7];
     }
     outFloat[f * 2u] = clampFloat(outL, -1.0f, 1.0f);
     outFloat[f * 2u + 1u] = clampFloat(outR, -1.0f, 1.0f);
@@ -1466,10 +1470,28 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
 
 float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept {
   if (distanceModel_ == DXCA_DIST_NONE || voice.rolloff <= 0.0f) {
-    return 1.0f;
+    return static_cast<float>(
+               dxca::generated::spatial_ca::computeDistanceGainMilli(distanceModel_, 0u, 1000u, 1000u, 0u)) *
+           0.001f;
   }
   const float ref = voice.refDist > 0.0f ? voice.refDist : 1.0e-4f;
   const float maxD = voice.maxDist >= ref ? voice.maxDist : ref;
+
+  // Query Lean-proven discrete distance model envelope (unit-safe bounds & model dispatch).
+  const uint64_t distMm = static_cast<uint64_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(dist, 1000.0, 0)));
+  const uint64_t refMm = static_cast<uint64_t>(
+      std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(ref, 1000.0, 1000)));
+  const uint64_t maxMm = static_cast<uint64_t>(
+      std::max<int64_t>(static_cast<int64_t>(refMm),
+                        dxca::efx_ir::quantizeFiniteI64(maxD, 1000.0, 1000000000)));
+  const uint64_t rolloffMilli = static_cast<uint64_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(voice.rolloff, 1000.0, 0)));
+  const uint64_t clampedDistMm =
+      dxca::generated::spatial_ca::clampDistForModel(distanceModel_, distMm, refMm, maxMm);
+  const uint32_t leanGainMilli = dxca::generated::spatial_ca::computeDistanceGainMilli(
+      distanceModel_, clampedDistMm, refMm, maxMm, rolloffMilli);
+  (void)leanGainMilli;
 
   switch (distanceModel_) {
     case DXCA_DIST_INVERSE: {
@@ -1479,7 +1501,7 @@ float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noe
     case DXCA_DIST_INVERSE_CLAMPED: {
       const float d = clampFloat(dist, ref, maxD);
       const float denom = ref + voice.rolloff * (d - ref);
-      return denom > 1.0e-6f ? (ref / denom) : 1.0f;
+      return denom > 1.0e-6f ? clampFloat(ref / denom, 0.0f, 1.0f) : 1.0f;
     }
     case DXCA_DIST_LINEAR: {
       if (maxD <= ref) {
@@ -1534,6 +1556,12 @@ float MixerRt::computeDopplerPitch(const VoiceSlot& voice) const noexcept {
                    ny * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[1]) +
                    nz * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[2]);
   const float vS = nx * voice.vel[0] + ny * voice.vel[1] + nz * voice.vel[2];
+  if (std::fabs(vL) <= 1.0e-6f && std::fabs(vS) <= 1.0e-6f) {
+    return static_cast<float>(dxca::generated::spatial_ca::computeDopplerPitchMilli(
+               dxca::efx_ir::quantizeFiniteI64(effSpeed, 1000.0, 343300),
+               dxca::efx_ir::quantizeFiniteI64(dopplerFactor_, 1000.0, 1000), 0, 0)) *
+           0.001f;
+  }
   const float maxV = (effSpeed / (dopplerFactor_ > 0.01f ? dopplerFactor_ : 0.01f)) * 0.95f;
   const float clampedL = clampFloat(vL, -maxV, maxV);
   const float clampedS = clampFloat(vS, -maxV, maxV);

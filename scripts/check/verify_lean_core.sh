@@ -58,6 +58,7 @@ required_files=(
   "DxcaCore/OpenAlAndDspBounds.lean"
   "DxcaCore/EfxSchema.lean"
   "DxcaCore/EaxLowering.lean"
+  "DxcaCore/SpatialAndCoreAudio.lean"
   "DxcaCore/AxiomAudit.lean"
   "DxcaCore/OracleMain.lean"
   "DxcaCore/CodegenMain.lean"

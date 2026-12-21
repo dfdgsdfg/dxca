@@ -3,7 +3,10 @@
 
 #include "dsound/dsound_math.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/efx_ir.hpp"
+#include "wasapi/wasapi_math.hpp"
+#include "xact/xact_core.hpp"
 #include "xaudio2/xaudio2_math.hpp"
 
 #include <cmath>
@@ -11,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -294,6 +298,191 @@ bool testAllAuxEffectsStabilityAndSilence() {
                  "selectActiveEaxSourceMb exclusivity mismatch");
 }
 
+bool testSpatialDistanceDopplerAndAuhal() {
+  namespace sp = dxca::generated::spatial_ca;
+
+  // 1. LH <-> RH Z-flip involution.
+  for (int64_t z : {-100000ll, -42ll, 0ll, 1ll, 999999ll}) {
+    if (!require(sp::flipZScalar(sp::flipZScalar(z)) == z, "flipZScalar must be involutive")) {
+      return false;
+    }
+  }
+
+  // 2. Distance models: unity at NONE / rolloff=0, antitone for INVERSE_CLAMPED & LINEAR_CLAMPED.
+  for (uint32_t m = 0u; m <= 6u; ++m) {
+    if (!require(sp::computeDistanceGainMilli(m, 5000u, 1000u, 10000u, 0u) == 1000u,
+                 "zero rolloff must yield unity gain")) {
+      return false;
+    }
+  }
+  if (!require(sp::computeDistanceGainMilli(DXCA_DIST_NONE, 99999u, 1000u, 10000u, 2000u) == 1000u,
+               "DXCA_DIST_NONE must always yield unity gain")) {
+    return false;
+  }
+  uint32_t prevInv = 1000u;
+  uint32_t prevLin = 1000u;
+  for (uint64_t d = 500u; d <= 12000u; d += 500u) {
+    const uint32_t gInv = sp::computeDistanceGainMilli(DXCA_DIST_INVERSE_CLAMPED, d, 1000u, 10000u, 1000u);
+    const uint32_t gLin = sp::computeDistanceGainMilli(DXCA_DIST_LINEAR_CLAMPED, d, 1000u, 10000u, 1000u);
+    if (!require(gInv <= prevInv && gLin <= prevLin,
+                 "clamped distance models must be monotonically non-increasing")) {
+      return false;
+    }
+    prevInv = gInv;
+    prevLin = gLin;
+  }
+  if (!require(prevLin == 0u, "LINEAR_CLAMPED at >= maxDist with rolloff=1 must reach 0")) {
+    return false;
+  }
+
+  // 3. Doppler pitch bounds & zero-velocity unity.
+  if (!require(sp::computeDopplerPitchMilli(343300, 1000, 0, 0) == 1000u,
+               "Doppler at zero velocity must equal 1000 milli")) {
+    return false;
+  }
+  for (int64_t v : {-500000ll, -340000ll, -50000ll, 0ll, 50000ll, 340000ll, 500000ll}) {
+    const uint32_t p = sp::computeDopplerPitchMilli(343300, 1000, v, -v);
+    if (!require(p >= 125u && p <= 4000u, "Doppler pitch must stay in [125, 4000] milli")) {
+      return false;
+    }
+  }
+
+  // 4. CoreAudio AUHAL negotiation + BT pop-guard + focus attenuation.
+  for (uint32_t req : {0u, 8000u, 44100u, 48000u, 96000u, 384000u}) {
+    const uint32_t r = sp::negotiateAuhalRate(req, 48000u);
+    if (!require(r >= 44100u && r <= 192000u, "AUHAL negotiated rate must be in [44100, 192000]")) {
+      return false;
+    }
+  }
+  if (!require(sp::negotiateAuhalPeriodFrames(128u, true, true) >= 512u &&
+                   sp::negotiateAuhalPeriodFrames(0u, false, false) == 256u &&
+                   sp::negotiateAuhalPeriodFrames(16u, false, false) == 64u &&
+                   sp::negotiateAuhalPeriodFrames(8192u, false, false) == 2048u,
+               "AUHAL period negotiation & BT pop-guard bounds")) {
+    return false;
+  }
+  if (!require(sp::computeFocusGainMilli(0u) == 1000u &&
+                   sp::computeFocusGainMilli(500u) == 500u &&
+                   sp::computeFocusGainMilli(1000u) == 0u &&
+                   sp::computeFocusGainMilli(5000u) == 0u,
+               "focus gain attenuation invariants")) {
+    return false;
+  }
+
+  // 5. WASAPI gain/pan & XACT pitch/gain clamps.
+  float wGain = 1.0f;
+  float wPan = 1.0f;
+  const float chVols[2] = {0.25f, 1.0f};
+  dxca::wasapi::computeStereoGainPan(chVols, 2u, 0.8f, true, wGain, wPan);
+  if (!require(wGain == 0.0f && wPan == 0.0f, "WASAPI muted must produce (0, 0)")) {
+    return false;
+  }
+  dxca::wasapi::computeStereoGainPan(chVols, 2u, 0.8f, false, wGain, wPan);
+  if (!require(wGain > 0.7f && wGain <= 0.81f && wPan > 0.7f && wPan <= 1.0f,
+               "WASAPI unmuted stereo gain/pan mismatch")) {
+    return false;
+  }
+  return require(std::fabs(dxca::xact::xactPitchCentsToRatio(5000.0f) - 4.0f) < 1e-4f &&
+                     std::fabs(dxca::xact::xactPitchCentsToRatio(-5000.0f) - 0.25f) < 1e-4f &&
+                     dxca::xact::clampXactLinearGain(99.0f) == 4.0f,
+                 "XACT pitch/gain clamp bounds");
+}
+
+bool testMultichannelDownmixPcmOracle() {
+  // Verify 5.1 & 7.1 Center-only and LFE-only PCM buffers survive decodePcmToFloat + MixerRt
+  // fold-down symmetrically (L == R > 0) and all-channel full-scale never clips (> 1.0).
+  auto renderSoloChannel = [](uint32_t fmt, uint32_t chCount, uint32_t soloCh, bool allOnes) {
+    constexpr uint32_t kBufFrames = 512u;
+    std::vector<float> pcm(kBufFrames * chCount, 0.0f);
+    for (uint32_t f = 0u; f < kBufFrames; ++f) {
+      if (allOnes) {
+        for (uint32_t c = 0u; c < chCount; ++c) {
+          pcm[f * chCount + c] = 1.0f;
+        }
+      } else {
+        pcm[f * chCount + soloCh] = 0.8f;
+      }
+    }
+    const uint32_t byteLen = static_cast<uint32_t>(pcm.size() * sizeof(float));
+    uint32_t outCh = 0u;
+    uint32_t outFrames = 0u;
+    uint32_t inBpf = 0u;
+    if (!dxca::dsp::computeDecodedLayout(fmt, byteLen, &outCh, &outFrames, &inBpf) ||
+        outCh != 2u || outFrames != kBufFrames) {
+      return std::vector<float>{};
+    }
+    std::vector<float> decoded(kBufFrames * 2u, 0.0f);
+    if (!dxca::dsp::decodePcmToFloat(pcm.data(), byteLen, fmt, decoded.data(),
+                                     static_cast<uint32_t>(decoded.size()))) {
+      return std::vector<float>{};
+    }
+
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView.interleavedSamples = decoded.data();
+    cmd.bufferView.frameCount = kBufFrames;
+    cmd.bufferView.channels = 2u;
+    cmd.bufferView.sampleRate = 48000u;
+    cmd.bufferView.byteSize = byteLen;
+    cmd.bufferView.bytesPerFrame = inBpf;
+    cmd.bufferView.valid = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 1u;
+    cmd.voiceParams.gain = 1.0f;
+    cmd.voiceParams.pitch = 1.0f;
+    cmd.voiceParams.sourceRelative = 1u;
+    cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_SOURCE_REL;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> out(256u * 2u, 0.0f);
+    mixer->renderBlock(out.data(), 256u, 48000u, nullptr, 0u);
+    return out;
+  };
+
+  for (auto [fmt, ch] : {std::pair{DXCA_FMT_51CHN_F32, 6u}, std::pair{DXCA_FMT_71CHN_F32, 8u}}) {
+    const auto outCenter = renderSoloChannel(fmt, ch, 2u, false);
+    const auto outLfe = renderSoloChannel(fmt, ch, 3u, false);
+    const auto outAll = renderSoloChannel(fmt, ch, 0u, true);
+    if (!require(!outCenter.empty() && computeRms(outCenter) > 0.05f &&
+                     std::fabs(outCenter[200u] - outCenter[201u]) < 1e-5f,
+                 "5.1/7.1 Center channel must fold symmetrically into L/R with positive energy")) {
+      return false;
+    }
+    if (!require(!outLfe.empty() && computeRms(outLfe) > 0.02f &&
+                     std::fabs(outLfe[200u] - outLfe[201u]) < 1e-5f,
+                 "5.1/7.1 LFE channel must fold symmetrically into L/R with positive energy")) {
+      return false;
+    }
+    if (!require(!outAll.empty() && allFiniteAndBounded(outAll, 1.001f),
+                 "5.1/7.1 all-channel unity peak must stay <= 1.0")) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main() {
@@ -309,6 +498,12 @@ int main() {
   if (!testAllAuxEffectsStabilityAndSilence()) {
     return 1;
   }
-  std::printf("dxca-semantic-lowering-spec: PASS (Phase S1 EFX/EAX/DSFX/XA2 semantic & PCM oracles)\n");
+  if (!testSpatialDistanceDopplerAndAuhal()) {
+    return 1;
+  }
+  if (!testMultichannelDownmixPcmOracle()) {
+    return 1;
+  }
+  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2 EFX/EAX/Spatial/Downmix/AUHAL/WASAPI/XACT oracles)\n");
   return 0;
 }

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-XACT-1.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines
+// @formal-binding: F-XACT-1.1, F-XACT-2.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.SpatialAndCoreAudio
 #pragma once
 
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 #include "xaudio2/xaudio2_math.hpp"
 
@@ -187,8 +188,16 @@ inline float xactDbToLinear(float db) noexcept {
 
 inline float xactPitchCentsToRatio(float cents) noexcept {
   if (!std::isfinite(cents)) return 1.0f;
-  const float clamped = std::clamp(cents, -2400.0f, 2400.0f);
-  return std::pow(2.0f, clamped / 1200.0f);
+  const int32_t clamped = dxca::generated::spatial_ca::clampXactPitchCents(
+      static_cast<int32_t>(std::lround(std::clamp(cents, -100000.0f, 100000.0f))));
+  return std::pow(2.0f, static_cast<float>(clamped) / 1200.0f);
+}
+
+inline float clampXactLinearGain(float gain) noexcept {
+  if (!std::isfinite(gain) || gain <= 0.0f) return 0.0f;
+  const uint32_t milli = dxca::generated::spatial_ca::clampXactGainMilli(
+      static_cast<uint32_t>(std::lround(std::clamp(gain, 0.0f, 1000.0f) * 1000.0f)));
+  return static_cast<float>(milli) * 0.001f;
 }
 
 inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed, uint32_t durationSamples = 0u) noexcept {

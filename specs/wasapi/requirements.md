@@ -32,3 +32,5 @@ Defines contracts for `mmdevapi.dll` (Phase 3), enabling `dxca` to serve modern 
 ## 4. Formal Obligations (`F-WASAPI-*`)
 
 **F-WASAPI-1.1** *(Traces to `R-WASAPI-2.1`, `R-WASAPI-2.2`, `R-WASAPI-2.3`)* `WasapiEventRing` padding (`computeWasapiPaddingFrames`), `hnsToFrames`/`framesToHns` conversion monotonicity, rewind-when-stopped, and event-driven wake signaling MUST preserve `0 <= padding <= bufferFrames` and `EventuallyDrained` progress (`DxcaCore.FrontendProtocols`, `WasapiEventRing.tla`, 9/9 tri-oracle replay), while WASAPI Voice/Buffer IDs MUST stay within their disjoint `id_space.h` slices (`DxcaCore.IdSpace`). *Exclusions:* COM endpoint property-store formatting and CoreAudio hardware clock drift.
+
+**F-WASAPI-2.1** *(Traces to `R-WASAPI-1.1`, `R-WASAPI-2.1`)* WASAPI `ISimpleAudioVolume` / `IChannelAudioVolume` stereo gain and pan lowering (`computeWasapiGainPanMilli`) MUST strictly mute to `(0, 0)` when muted, bound linear gain to `[0, 1000]` milli, and bound pan to `[-1000, 1000]` milli (`DxcaCore.SpatialAndCoreAudio`). *Exclusions:* logarithmic slider perception curve aesthetics.

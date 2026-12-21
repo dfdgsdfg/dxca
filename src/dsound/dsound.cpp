@@ -12,6 +12,7 @@
 
 #include "dsound_math.hpp"
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/com_lifecycle.hpp"
 #include "winedxca_pe.h"
@@ -1810,15 +1811,16 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
 
   const bool use3D = (flags_ & DSBCAPS_CTRL3D) && (ds3dCommitted_.dwMode != DS3DMODE_DISABLE);
   if (use3D) {
+    const float zSign = static_cast<float>(dxca::generated::spatial_ca::flipZScalar(1));
     vp.refDist = std::max(0.01f, ds3dCommitted_.flMinDistance);
     vp.maxDist = std::max(vp.refDist, ds3dCommitted_.flMaxDistance);
     vp.rolloff = listenerRolloff;
     vp.pos[0] = ds3dCommitted_.vPosition.x;
     vp.pos[1] = ds3dCommitted_.vPosition.y;
-    vp.pos[2] = -ds3dCommitted_.vPosition.z;
+    vp.pos[2] = zSign * ds3dCommitted_.vPosition.z;
     vp.vel[0] = ds3dCommitted_.vVelocity.x;
     vp.vel[1] = ds3dCommitted_.vVelocity.y;
-    vp.vel[2] = -ds3dCommitted_.vVelocity.z;
+    vp.vel[2] = zSign * ds3dCommitted_.vVelocity.z;
     vp.sourceRelative = (ds3dCommitted_.dwMode == DS3DMODE_HEADRELATIVE) ? 1u : 0u;
   } else {
     vp.refDist = 1.0f;

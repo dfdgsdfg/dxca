@@ -34,6 +34,7 @@ modules = [
   "OpenAlAndDspBounds",
   "EfxSchema",
   "EaxLowering",
+  "SpatialAndCoreAudio",
 ]
 generated_headers = [
   "src/dxca/generated/id_space.generated.hpp",
@@ -42,6 +43,7 @@ generated_headers = [
   "src/dxca/generated/wire_validate.generated.hpp",
   "src/dxca/generated/frontend_math.generated.hpp",
   "src/dxca/generated/efx_schema.generated.hpp",
+  "src/dxca/generated/spatial_ca.generated.hpp",
 ]
 support_files = [
   "Codegen/CppExtract.lean",
@@ -115,7 +117,7 @@ bound_sources = [
   "src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp",
   "src/dxca/coreaudio/head_tracker_coremotion.mm",
 ]
-lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds", "EfxSchema"]
+lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds", "EfxSchema", "SpatialAndCoreAudio"]
 tla_models = ["AudioEpochLifetime", "AudioHotSwitch", "SharedCaptureRing"]
 
 [[domain]]
@@ -148,7 +150,7 @@ bound_sources = [
   "src/wasapi/mmdevapi.cpp",
   "src/wasapi/wasapi_math.hpp",
 ]
-lean_modules = ["FrontendProtocols", "IdSpace"]
+lean_modules = ["FrontendProtocols", "IdSpace", "SpatialAndCoreAudio"]
 tla_models = ["WasapiEventRing", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
@@ -190,7 +192,7 @@ bound_sources = [
   "src/asio/dxcaasio.cpp",
   "src/asio/asio_core.hpp",
 ]
-lean_modules = ["FrontendProtocols", "IdSpace"]
+lean_modules = ["FrontendProtocols", "IdSpace", "SpatialAndCoreAudio"]
 tla_models = ["AsioDoubleBufferPump"]
 
 [[domain]]
@@ -214,7 +216,7 @@ bound_sources = [
   "src/xact/xactengine.cpp",
   "src/xact/xact_core.hpp",
 ]
-lean_modules = ["WireValidate", "AssetCodecs", "UpperStateMachines"]
+lean_modules = ["WireValidate", "AssetCodecs", "UpperStateMachines", "SpatialAndCoreAudio"]
 tla_models = []
 
 [[domain]]

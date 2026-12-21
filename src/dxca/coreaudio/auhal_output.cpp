@@ -1,5 +1,6 @@
-// @formal-binding: F-BACK-1.2 | lean: DxcaCore.VoiceAndSwitch | tla: AudioHotSwitch.tla
+// @formal-binding: F-BACK-1.2, F-BACK-2.2 | lean: DxcaCore.VoiceAndSwitch, DxcaCore.SpatialAndCoreAudio | tla: AudioHotSwitch.tla
 #include "dxca/coreaudio/auhal_output.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -37,13 +38,7 @@ bool containsIgnoreCase(const char* haystack, const char* needle) noexcept {
 }
 
 uint32_t clampPeriodFrames(uint32_t frames) noexcept {
-  if (frames < 64u) {
-    return 64u;
-  }
-  if (frames > 2048u) {
-    return 2048u;
-  }
-  return frames;
+  return dxca::generated::spatial_ca::negotiateAuhalPeriodFrames(frames, false, false);
 }
 
 AudioDeviceID queryDefaultOutputDeviceId() noexcept {
@@ -192,8 +187,8 @@ bool AuhalOutput::openHardwareUnit(uint32_t targetRate) noexcept {
   }
   isHeadphoneOutput_.store(isHeadphone, std::memory_order_release);
   isBluetoothOutput_.store(isBluetooth, std::memory_order_release);
-  const uint32_t effFrames =
-      (btPopGuardEnabled_ && isBluetooth) ? std::max<uint32_t>(periodFrames_, 512u) : periodFrames_;
+  const uint32_t effFrames = dxca::generated::spatial_ca::negotiateAuhalPeriodFrames(
+      periodFrames_, btPopGuardEnabled_, isBluetooth);
   effectivePeriodFrames_.store(effFrames, std::memory_order_release);
 
   auto trySubType = [&](OSType subType, AudioDeviceID bindDev) -> AudioUnit {
@@ -405,12 +400,9 @@ bool AuhalOutput::start(uint32_t requestedSampleRate,
   isHeadphoneOutput_.store(false, std::memory_order_release);
   isBluetoothOutput_.store(false, std::memory_order_release);
 
-  uint32_t rate = 48000u;
-  if (requestedSampleRate >= 44100u && requestedSampleRate <= 192000u) {
-    rate = requestedSampleRate;
-  } else {
-    rate = queryDeviceNominalRate(queryDefaultOutputDeviceId(), 48000u);
-  }
+  const uint32_t nominalRate = queryDeviceNominalRate(queryDefaultOutputDeviceId(), 48000u);
+  const uint32_t rate =
+      dxca::generated::spatial_ca::negotiateAuhalRate(requestedSampleRate, nominalRate);
   sampleRate_.store(rate, std::memory_order_release);
   reconfigPending_.store(false, std::memory_order_release);
   simulatedSampleRate_.store(0u, std::memory_order_release);

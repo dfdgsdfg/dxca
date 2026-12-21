@@ -15,3 +15,4 @@ import DxcaCore.GraphAndHrir
 import DxcaCore.OpenAlAndDspBounds
 import DxcaCore.EfxSchema
 import DxcaCore.EaxLowering
+import DxcaCore.SpatialAndCoreAudio

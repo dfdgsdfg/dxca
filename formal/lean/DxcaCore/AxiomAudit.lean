@@ -348,3 +348,32 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_split_bounds
 #print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_conserves_delay_up_to_600ms
 #print axioms DxcaCore.EaxLowering.lowerXa2FxLimiterIr_bounds
+
+-- Area 17: Phase S2 Spatial 3D, Multichannel Downmix, CoreAudio AUHAL, WASAPI & XACT Semantics
+#print axioms DxcaCore.SpatialAndCoreAudio.flipZ_involutive
+#print axioms DxcaCore.SpatialAndCoreAudio.flipZ_preserves_dot
+#print axioms DxcaCore.SpatialAndCoreAudio.flipZ_preserves_distSq
+#print axioms DxcaCore.SpatialAndCoreAudio.clampDistForModel_clamped_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.clampDistForModel_mono
+#print axioms DxcaCore.SpatialAndCoreAudio.distanceGain_none_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.distanceGain_zero_rolloff_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.distanceGain_linear_bounded
+#print axioms DxcaCore.SpatialAndCoreAudio.distanceGain_linear_clamped_antitone
+#print axioms DxcaCore.SpatialAndCoreAudio.distanceGain_inverse_clamped_le_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.distanceGain_inverse_clamped_antitone
+#print axioms DxcaCore.SpatialAndCoreAudio.dopplerPitch_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.dopplerPitch_zero_factor_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.dopplerPitch_zero_vel_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.downmixWeights_no_clip
+#print axioms DxcaCore.SpatialAndCoreAudio.downmixWeights_surround_preserve_center_lfe
+#print axioms DxcaCore.SpatialAndCoreAudio.negotiateAuhalRate_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.negotiateAuhalPeriod_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.negotiateAuhalPeriod_bt_guard
+#print axioms DxcaCore.SpatialAndCoreAudio.focusGain_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.focusGain_antitone
+#print axioms DxcaCore.SpatialAndCoreAudio.focusGain_muted_at_1000
+#print axioms DxcaCore.SpatialAndCoreAudio.focusGain_unity_at_0
+#print axioms DxcaCore.SpatialAndCoreAudio.wasapiGainPan_muted_silent
+#print axioms DxcaCore.SpatialAndCoreAudio.wasapiGainPan_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.xactPitchCents_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.xactGainMilli_bounds

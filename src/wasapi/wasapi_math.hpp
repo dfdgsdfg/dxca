@@ -1,7 +1,8 @@
-// @formal-binding: F-WASAPI-1.1 | lean: DxcaCore.FrontendProtocols | tla: WasapiEventRing.tla
+// @formal-binding: F-WASAPI-1.1, F-WASAPI-2.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.SpatialAndCoreAudio | tla: WasapiEventRing.tla
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -151,34 +152,29 @@ inline void computeStereoGainPan(const float* chVols,
                                    bool muted,
                                    float& outGain,
                                    float& outPan) noexcept {
-  const float m = std::clamp(masterVol, 0.0f, 1.0f);
-  if (muted) {
-    outGain = 0.0f;
-    outPan = 0.0f;
-    return;
+  auto toMilli = [](float v) noexcept -> uint32_t {
+    if (!std::isfinite(v) || v <= 0.0f) return 0u;
+    const float c = std::clamp(v, 0.0f, 1.0f);
+    return static_cast<uint32_t>(std::lround(c * 1000.0f));
+  };
+  const uint32_t masterM = toMilli(masterVol);
+  const bool hasCh = (channels > 0u && chVols != nullptr);
+  uint32_t peakM = 0u;
+  uint32_t leftM = 0u;
+  uint32_t rightM = 0u;
+  if (hasCh) {
+    for (uint32_t i = 0u; i < channels; ++i) {
+      peakM = std::max(peakM, toMilli(chVols[i]));
+    }
+    leftM = toMilli(chVols[0]);
+    if (channels >= 2u) {
+      rightM = toMilli(chVols[1]);
+    }
   }
-  if (channels == 0u || !chVols) {
-    outGain = m;
-    outPan = 0.0f;
-    return;
-  }
-  float peak = 0.0f;
-  for (uint32_t i = 0u; i < channels; ++i) {
-    peak = std::max(peak, std::clamp(chVols[i], 0.0f, 1.0f));
-  }
-  outGain = m * peak;
-  if (channels == 1u) {
-    outPan = 0.0f;
-    return;
-  }
-  const float l = std::clamp(chVols[0], 0.0f, 1.0f);
-  const float r = std::clamp(chVols[1], 0.0f, 1.0f);
-  const float lrMax = std::max(l, r);
-  if (lrMax <= 1.0e-6f) {
-    outPan = 0.0f;
-  } else {
-    outPan = std::clamp((r - l) / lrMax, -1.0f, 1.0f);
-  }
+  const auto gp = dxca::generated::spatial_ca::computeWasapiGainPanMilli(
+      masterM, peakM, leftM, rightM, hasCh, channels == 1u, muted);
+  outGain = static_cast<float>(gp.gainMilli) * 0.001f;
+  outPan = static_cast<float>(gp.panMilli) * 0.001f;
 }
 
 inline constexpr float kEndpointMinDb = -65.25f;

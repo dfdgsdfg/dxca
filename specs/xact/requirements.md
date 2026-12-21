@@ -30,3 +30,5 @@ Defines contracts for clean-room LGPL-2.1-or-later **XACT** (`xactengine2_0.dll`
 ## 4. Formal Obligations (`F-XACT-*`)
 
 **F-XACT-1.1** *(Traces to `R-XACT-2.1`, `R-XACT-2.2`)* XACT `WBND`/`SDBK`/`XGSF` header validators, 64-bit table/wave/name entry slices (`validateTableEntrySlice`, `validateWaveEntrySlice`, `validateWaveEntryNameSlice`), packed wave-format decoding (`decodePackedWaveFormat` nonzero channels/rate), and `acquireCategorySlot` voice-stealing optimality & instance cap MUST prevent OOB reads and enforce category limits (`DxcaCore.WireValidate`, `DxcaCore.AssetCodecs`, `DxcaCore.UpperStateMachines`). *Exclusions:* XACT RPC curve floating-point interpolation and COM refcount wrappers.
+
+**F-XACT-2.1** *(Traces to `R-XACT-3.1`)* XACT cue pitch-cent and linear-gain lowering onto `MixerRt` (`clampXactPitchCents`, `clampXactGainMilli`) MUST clamp pitch into `[-2400, +2400]` cents (`[0.25x, 4.0x]`) and voice gain into `[0, 4000]` milli (`DxcaCore.SpatialAndCoreAudio`). *Exclusions:* custom XACT RPC spline interpolation details.

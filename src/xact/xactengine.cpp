@@ -1222,7 +1222,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId, &vb, sizeof(vb), 0, nullptr);
 
     DxcaCmdVoiceParamsPayload vp{};
-    vp.gain = std::clamp(gain, 0.0f, 4.0f);
+    vp.gain = dxca::xact::clampXactLinearGain(gain);
     vp.pitch = std::clamp(pitchRatio, 0.25f, 4.0f);
     vp.minGain = 0.0f;
     vp.maxGain = 4.0f;
