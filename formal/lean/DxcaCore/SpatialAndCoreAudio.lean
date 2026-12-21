@@ -739,4 +739,275 @@ theorem wasapiPitchRatio_valid_bounds (targetRateMilli baseRate : Nat)
   simp only [h1, h2, h3, decide_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
   exact clampNat_bounds _ 62500 16000000 (by omega)
 
+-- =============================================================================
+-- X3DAudio 1.0 - 1.7 Spatial DSP Semantics SSOT
+-- =============================================================================
+
+/-- X3DAudio default volume curve (`pVolumeCurve == NULL`): inverse-distance clamped
+    (`1.0` for `normDist ≤ 1.0`, `1 / normDist` for `normDist > 1.0`), in milli-units `[0, 1000]`. -/
+def x3dDefaultVolumeGainMilli (normDistMilli : Nat) : Nat :=
+  if normDistMilli ≤ 1000 then 1000
+  else 1000000 / normDistMilli
+
+theorem x3dDefaultVolumeGainMilli_bounds (normDistMilli : Nat) :
+    x3dDefaultVolumeGainMilli normDistMilli ≤ 1000 := by
+  unfold x3dDefaultVolumeGainMilli
+  split
+  · omega
+  · rename_i hgt
+    have hPos : 1000 < normDistMilli := by omega
+    have hle : 1000000 / normDistMilli ≤ 1000000 / 1000 :=
+      Nat.div_le_div_left (by omega) (by omega)
+    omega
+
+theorem x3dDefaultVolumeGainMilli_unit_inside (normDistMilli : Nat) (h : normDistMilli ≤ 1000) :
+    x3dDefaultVolumeGainMilli normDistMilli = 1000 := by
+  unfold x3dDefaultVolumeGainMilli; simp [h]
+
+/-- X3DAudio default LFE curve (`X3DAudioDefault_LinearCurve`: `(0, 1) -> (1, 0)`),
+    strictly bounded in `[0, 1000]` milli-units. -/
+def x3dDefaultLfeGainMilli (normDistMilli : Nat) : Nat :=
+  1000 - min normDistMilli 1000
+
+theorem x3dDefaultLfeGainMilli_bounds (normDistMilli : Nat) :
+    x3dDefaultLfeGainMilli normDistMilli ≤ 1000 := by
+  unfold x3dDefaultLfeGainMilli; omega
+
+theorem x3dDefaultLfeGainMilli_antitone (d1 d2 : Nat) (h : d1 ≤ d2) :
+    x3dDefaultLfeGainMilli d2 ≤ x3dDefaultLfeGainMilli d1 := by
+  unfold x3dDefaultLfeGainMilli; omega
+
+/-- X3DAudio default LPFDirect curve (`(0, 1.0) -> (1.0, 0.75)`), bounded in `[750, 1000]`. -/
+def x3dDefaultLpfDirectMilli (normDistMilli : Nat) : Nat :=
+  1000 - (min normDistMilli 1000) / 4
+
+theorem x3dDefaultLpfDirectMilli_bounds (normDistMilli : Nat) :
+    750 ≤ x3dDefaultLpfDirectMilli normDistMilli ∧
+    x3dDefaultLpfDirectMilli normDistMilli ≤ 1000 := by
+  unfold x3dDefaultLpfDirectMilli; omega
+
+/-- X3DAudio default LPFReverb curve (flat `0.75` = `750` milli). -/
+def x3dDefaultLpfReverbMilli : Nat := 750
+
+/-- X3DAudio cone attenuation evaluator (`innerAngle..outerAngle` in milli-radians, values in milli-units).
+    Supports `[0, 2000]` for volume/reverb (`[0.0, 2.0]`) and `[0, 1000]` for LPF (`[0.0, 1.0]`),
+    safely handling zero-cones (`inner = outer = 0`) and inverted angles without division by zero. -/
+def x3dEvalConeMilli
+    (angleMilliRad innerAngleMilliRad outerAngleMilliRad
+     innerValMilli outerValMilli maxValMilli : Nat) : Nat :=
+  let inV := min innerValMilli maxValMilli
+  let outV := min outerValMilli maxValMilli
+  if angleMilliRad ≤ innerAngleMilliRad then
+    inV
+  else if angleMilliRad ≥ outerAngleMilliRad ∨ outerAngleMilliRad ≤ innerAngleMilliRad then
+    outV
+  else
+    let span := outerAngleMilliRad - innerAngleMilliRad
+    let delta := angleMilliRad - innerAngleMilliRad
+    if outV ≥ inV then
+      min (inV + ((outV - inV) * delta) / span) maxValMilli
+    else
+      inV - min (((inV - outV) * delta) / span) inV
+
+theorem x3dEvalConeMilli_bounds
+    (a i o iv ov mv : Nat) :
+    x3dEvalConeMilli a i o iv ov mv ≤ mv := by
+  unfold x3dEvalConeMilli
+  dsimp only
+  split
+  · exact Nat.min_le_right _ _
+  · split
+    · exact Nat.min_le_right _ _
+    · split
+      · exact Nat.min_le_right _ _
+      · exact Nat.le_trans (Nat.sub_le _ _) (Nat.min_le_right _ _)
+
+theorem x3dEvalConeMilli_inner_exact (a i o iv ov mv : Nat) (h : a ≤ i) :
+    x3dEvalConeMilli a i o iv ov mv = min iv mv := by
+  unfold x3dEvalConeMilli; simp [h]
+
+theorem x3dEvalConeMilli_outer_exact (a i o iv ov mv : Nat) (h1 : i < a) (h2 : o ≤ a) :
+    x3dEvalConeMilli a i o iv ov mv = min ov mv := by
+  unfold x3dEvalConeMilli
+  have hna : ¬ (a ≤ i) := by omega
+  have ho : a ≥ o ∨ o ≤ i := Or.inl h2
+  simp [hna, ho]
+
+/-- X3DAudio Doppler factor in milli-units (`[125, 8000]` = `[0.125x, 8.0x]`).
+    `dopplerFactor = clamp((c + vL * dScale) / (c + vE * dScale), 0.125, 8.0)`. -/
+def x3dComputeDopplerMilli
+    (speedMmPerSec dopplerScalerMilli vListenerMmPerSec vEmitterMmPerSec : Int) : Nat :=
+  if speedMmPerSec ≤ 0 ∨ dopplerScalerMilli ≤ 0 then
+    1000
+  else
+    let c : Int := clampInt speedMmPerSec 1000 100000000
+    let ds : Int := clampInt dopplerScalerMilli 0 100000
+    let cScaled : Int := c * 1000
+    let minTerm : Int := c * 10
+    let num : Int := max minTerm (cScaled + vListenerMmPerSec * ds)
+    let den : Int := max minTerm (cScaled + vEmitterMmPerSec * ds)
+    if den ≤ 0 then 8000
+    else if num ≤ 0 then 125
+    else clampNat ((num.toNat * 1000) / den.toNat) 125 8000
+
+theorem x3dComputeDopplerMilli_bounds (c ds vL vE : Int) :
+    125 ≤ x3dComputeDopplerMilli c ds vL vE ∧ x3dComputeDopplerMilli c ds vL vE ≤ 8000 := by
+  unfold x3dComputeDopplerMilli
+  split
+  · omega
+  · dsimp only
+    split
+    · omega
+    · split
+      · omega
+      · exact clampNat_bounds _ 125 8000 (by omega)
+
+theorem x3dComputeDopplerMilli_zero_scaler_unity (c vL vE : Int) (h : ds ≤ 0) :
+    x3dComputeDopplerMilli c ds vL vE = 1000 := by
+  unfold x3dComputeDopplerMilli
+  have hd : c ≤ 0 ∨ ds ≤ 0 := Or.inr h
+  simp [hd]
+
+/-- X3DAudio relative inter-channel delay (ITD) in microseconds (`[0, 600]` us = `[0.0, 0.6]` ms).
+    `panMilli > 0` (+X right) delays left speakers; `panMilli < 0` (-X left) delays right speakers. -/
+def x3dComputeRelativeDelayMicro (panMilli : Int) (isLeftCh isRightCh : Bool) : Nat :=
+  let p : Int := clampInt panMilli (-1000) 1000
+  if isLeftCh && p > 0 then
+    (p.toNat * 600) / 1000
+  else if isRightCh && p < 0 then
+    ((0 - p).toNat * 600) / 1000
+  else
+    0
+
+theorem x3dComputeRelativeDelayMicro_bounds (panMilli : Int) (isL isR : Bool) :
+    x3dComputeRelativeDelayMicro panMilli isL isR ≤ 600 := by
+  unfold x3dComputeRelativeDelayMicro
+  dsimp only
+  have hp := clampInt_bounds panMilli (-1000) 1000 (by omega)
+  split
+  · omega
+  · split <;> omega
+
+theorem x3dComputeRelativeDelayMicro_center_zero (isL isR : Bool) :
+    x3dComputeRelativeDelayMicro 0 isL isR = 0 := by
+  unfold x3dComputeRelativeDelayMicro clampInt
+  cases isL <;> cases isR <;> decide
+
+/-- Maps a Windows `WAVEFORMATEXTENSIBLE` speaker bit index (0..10) to canonical X3DAudio role:
+    `0=FL, 1=FR, 2=FC, 3=LFE, 4=BL, 5=BR, 6=BC, 7=SL, 8=SR, 9=Mono/Other`. -/
+def x3dBitToSpeakerRole (bitIdx : Nat) : Nat :=
+  match bitIdx with
+  | 0 => 0   -- SPEAKER_FRONT_LEFT (0x001)
+  | 1 => 1   -- SPEAKER_FRONT_RIGHT (0x002)
+  | 2 => 2   -- SPEAKER_FRONT_CENTER (0x004)
+  | 3 => 3   -- SPEAKER_LOW_FREQUENCY (0x008)
+  | 4 => 4   -- SPEAKER_BACK_LEFT (0x010)
+  | 5 => 5   -- SPEAKER_BACK_RIGHT (0x020)
+  | 6 => 0   -- SPEAKER_FRONT_LEFT_OF_CENTER (0x040)
+  | 7 => 1   -- SPEAKER_FRONT_RIGHT_OF_CENTER (0x080)
+  | 8 => 6   -- SPEAKER_BACK_CENTER (0x100)
+  | 9 => 7   -- SPEAKER_SIDE_LEFT (0x200)
+  | 10 => 8  -- SPEAKER_SIDE_RIGHT (0x400)
+  | _ => 9
+
+/-- Decodes the canonical speaker role for output matrix slot `slotIdx` given `speakerMask`
+    and `dstCh`. Correctly handles 1.0, 2.0, 2.1 (`0xB`), 4.0 (`0x33`), 4.1 (`0x3B`),
+    5.0 (`0x37`/`0x607`), 5.1 (`0x3F`/`0x60F`), 6.1 (`0x13F`), and 7.1 (`0x63F`). -/
+def x3dSpeakerRoleForSlot (speakerMask slotIdx dstCh : Nat) : Nat :=
+  if dstCh ≤ 1 then
+    9
+  else
+    let rec findBit (bit seen : Nat) : Nat :=
+      if bit ≥ 11 then
+        if slotIdx == 0 then 0 else if slotIdx == 1 then 1 else 9
+      else
+        let isSet := ((speakerMask >>> bit) &&& 1) != 0
+        if isSet then
+          if seen == slotIdx then x3dBitToSpeakerRole bit
+          else findBit (bit + 1) (seen + 1)
+        else
+          findBit (bit + 1) seen
+    termination_by 11 - bit
+    findBit 0 0
+
+private theorem x3dBitToSpeakerRole_le_9 (bitIdx : Nat) :
+    x3dBitToSpeakerRole bitIdx ≤ 9 := by
+  match bitIdx with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 => decide
+  | n + 11 => simp [x3dBitToSpeakerRole]
+
+/-- Non-recursive bit-scan decoder for clean C++23 kernel extraction via `dxca_cpp_fn%`. -/
+def x3dSpeakerRoleForSlotFlat (speakerMask slotIdx dstCh : Nat) : Nat :=
+  if dstCh ≤ 1 then 9
+  else
+    let b0 := if (speakerMask &&& 0x001) != 0 then 1 else 0
+    if (b0 == 1) && (slotIdx == 0) then 0
+    else
+      let b1 := b0 + (if (speakerMask &&& 0x002) != 0 then 1 else 0)
+      if ((speakerMask &&& 0x002) != 0) && (b0 == slotIdx) then 1
+      else
+        let b2 := b1 + (if (speakerMask &&& 0x004) != 0 then 1 else 0)
+        if ((speakerMask &&& 0x004) != 0) && (b1 == slotIdx) then 2
+        else
+          let b3 := b2 + (if (speakerMask &&& 0x008) != 0 then 1 else 0)
+          if ((speakerMask &&& 0x008) != 0) && (b2 == slotIdx) then 3
+          else
+            let b4 := b3 + (if (speakerMask &&& 0x010) != 0 then 1 else 0)
+            if ((speakerMask &&& 0x010) != 0) && (b3 == slotIdx) then 4
+            else
+              let b5 := b4 + (if (speakerMask &&& 0x020) != 0 then 1 else 0)
+              if ((speakerMask &&& 0x020) != 0) && (b4 == slotIdx) then 5
+              else
+                let b6 := b5 + (if (speakerMask &&& 0x040) != 0 then 1 else 0)
+                if ((speakerMask &&& 0x040) != 0) && (b5 == slotIdx) then 0
+                else
+                  let b7 := b6 + (if (speakerMask &&& 0x080) != 0 then 1 else 0)
+                  if ((speakerMask &&& 0x080) != 0) && (b6 == slotIdx) then 1
+                  else
+                    let b8 := b7 + (if (speakerMask &&& 0x100) != 0 then 1 else 0)
+                    if ((speakerMask &&& 0x100) != 0) && (b7 == slotIdx) then 6
+                    else
+                      let b9 := b8 + (if (speakerMask &&& 0x200) != 0 then 1 else 0)
+                      if ((speakerMask &&& 0x200) != 0) && (b8 == slotIdx) then 7
+                      else
+                        if ((speakerMask &&& 0x400) != 0) && (b9 == slotIdx) then 8
+                        else if slotIdx == 0 then 0
+                        else if slotIdx == 1 then 1
+                        else 9
+
+private theorem ite_le_9 {p : Prop} [Decidable p] {a b : Nat} (ha : a ≤ 9) (hb : b ≤ 9) :
+    (if p then a else b) ≤ 9 := by
+  split <;> assumption
+
+theorem x3dSpeakerRoleForSlotFlat_bounds (speakerMask slotIdx dstCh : Nat) :
+    x3dSpeakerRoleForSlotFlat speakerMask slotIdx dstCh ≤ 9 := by
+  unfold x3dSpeakerRoleForSlotFlat
+  dsimp only
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  apply ite_le_9 (by decide)
+  exact Nat.le_refl 9
+
+theorem x3dSpeakerRoleForSlotFlat_layouts :
+    x3dSpeakerRoleForSlotFlat 0x00B 2 3 = 3 ∧
+    x3dSpeakerRoleForSlotFlat 0x03B 2 5 = 3 ∧
+    x3dSpeakerRoleForSlotFlat 0x03B 3 5 = 4 ∧
+    x3dSpeakerRoleForSlotFlat 0x037 3 5 = 4 ∧
+    x3dSpeakerRoleForSlotFlat 0x03F 2 6 = 2 ∧
+    x3dSpeakerRoleForSlotFlat 0x03F 3 6 = 3 ∧
+    x3dSpeakerRoleForSlotFlat 0x63F 6 8 = 7 ∧
+    x3dSpeakerRoleForSlotFlat 0x63F 7 8 = 8 := by
+  decide
+
 end DxcaCore.SpatialAndCoreAudio

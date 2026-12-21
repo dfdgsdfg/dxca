@@ -208,9 +208,85 @@ bool testX3dAudioPhysicsAndPbt() {
       }
     }
     for (uint32_t d = 0; d < dstCh; ++d) {
-      if (!require(std::isfinite(dynDelays[d]) && dynDelays[d] >= 0.0f, "delay non-negative finite")) {
+      if (!require(std::isfinite(dynDelays[d]) && dynDelays[d] >= 0.0f && dynDelays[d] <= 0.601f,
+                   "relative ITD delay bounded in [0, 0.6] ms")) {
         return false;
       }
+    }
+  }
+
+  // Phase X4 X3DAudio 1.0-1.7 spec regressions:
+  // 1. Default LPFDirect (1->0.75), LPFReverb (0.75), and [0,2] volume/reverb curve boost.
+  listener.position = {0.0f, 0.0f, 0.0f};
+  listener.velocity = {0.0f, 0.0f, 0.0f};
+  {
+    X3dEmitterDesc farEm{};
+    farEm.position = {0.0f, 0.0f, 2.0f};
+    farEm.curveDistanceScaler = 1.0f;
+    X3dSettingsOut farOut{};
+    x3dAudioCalculate(state, listener, farEm, kX3dCalculateLpfDirect | kX3dCalculateLpfReverb, farOut);
+    if (!require(std::fabs(farOut.lpfDirectCoefficient - 0.75f) < 1e-3f &&
+                     std::fabs(farOut.lpfReverbCoefficient - 0.75f) < 1e-3f,
+                 "X3DAudio default LPFDirect(>=1)=0.75 and LPFReverb=0.75")) {
+      return false;
+    }
+
+    const X3dDistancePoint boostCurve[2] = {{0.0f, 1.8f}, {1.0f, 1.8f}};
+    X3dEmitterDesc boostEm{};
+    boostEm.position = {0.0f, 0.0f, 0.5f};
+    boostEm.volumeCurve = boostCurve;
+    boostEm.volumeCurveCount = 2u;
+    boostEm.reverbCurve = boostCurve;
+    boostEm.reverbCurveCount = 2u;
+    float monoMat[1] = {0.0f};
+    X3dSettingsOut boostOut{};
+    boostOut.matrixCoefficients = monoMat;
+    boostOut.srcChannelCount = 1u;
+    boostOut.dstChannelCount = 1u;
+    x3dAudioCalculate(state, listener, boostEm, kX3dCalculateMatrix | kX3dCalculateReverb, boostOut);
+    if (!require(monoMat[0] > 1.7f && boostOut.reverbLevel > 1.7f,
+                 "X3DAudio preserves [0, 2.0] volume/reverb curve range")) {
+      return false;
+    }
+  }
+
+  // 2. Speaker-mask routing: 2.1 (0xB) puts LFE at slot 2; 5.0 (0x37) has NO LFE; X3DAUDIO_2PI routes LFE only.
+  {
+    X3dHandleState st21{};
+    x3dAudioInit(0x0Bu, 343.5f, st21);  // FL, FR, LFE
+    float mat21[6] = {};
+    float az[2] = {0.0f, 6.2831853f};  // ch0 = normal, ch1 = X3DAUDIO_2PI dedicated LFE
+    X3dEmitterDesc em21{};
+    em21.position = {0.0f, 0.0f, 0.5f};
+    em21.channelAzimuths = az;
+    X3dSettingsOut out21{};
+    out21.matrixCoefficients = mat21;
+    out21.srcChannelCount = 2u;
+    out21.dstChannelCount = 3u;
+    x3dAudioCalculate(st21, listener, em21, kX3dCalculateMatrix | kX3dCalculateRedirectToLfe, out21);
+    if (!require(mat21[2] > 0.4f && mat21[3] == 0.0f && mat21[4] == 0.0f && mat21[5] > 0.4f,
+                 "2.1 layout puts LFE at slot 2 and X3DAUDIO_2PI routes exclusively to LFE")) {
+      return false;
+    }
+  }
+
+  // 3. Zero-channel OOB guard & zero-cone / NaN cone safety.
+  {
+    X3dCone zeroCone{0.0f, 0.0f, 1.0f, 0.5f, 0.0f, 0.5f, 1.0f, 0.5f};
+    const float gZero = evalConeGain(zeroCone, 1.0f, false, false);
+    const float gNan = evalConeGain(zeroCone, std::numeric_limits<float>::quiet_NaN(), false, false);
+    if (!require(std::isfinite(gZero) && std::isfinite(gNan), "evalConeGain handles zero-cone and NaN")) {
+      return false;
+    }
+    float sentinel = 42.0f;
+    X3dSettingsOut zeroOut{};
+    zeroOut.matrixCoefficients = &sentinel;
+    zeroOut.delayTimes = &sentinel;
+    zeroOut.srcChannelCount = 0u;
+    zeroOut.dstChannelCount = 0u;
+    x3dAudioCalculate(state, listener, rightEmitter, kX3dCalculateMatrix | kX3dCalculateDelay, zeroOut);
+    if (!require(sentinel == 42.0f, "X3DAudio 0-channel output never writes out of bounds")) {
+      return false;
     }
   }
   return true;

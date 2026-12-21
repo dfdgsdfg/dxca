@@ -467,6 +467,20 @@ import DxcaCore
 #print axioms DxcaCore.SpatialAndCoreAudio.matrixGainPan_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.wasapiPitchRatio_invalid_zero
 #print axioms DxcaCore.SpatialAndCoreAudio.wasapiPitchRatio_valid_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultVolumeGainMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultVolumeGainMilli_unit_inside
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLfeGainMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLfeGainMilli_antitone
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLpfDirectMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli_inner_exact
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli_outer_exact
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeDopplerMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeDopplerMilli_zero_scaler_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeRelativeDelayMicro_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeRelativeDelayMicro_center_zero
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat_layouts
 
 -- Area 18: Phase S3 Peripheral Audio Semantics (WinMM/DLSSynth, DirectMusic, SAPI 5, ASIO)
 #print axioms DxcaCore.PeripheralSemantics.winmmVolWordToMilli_zero

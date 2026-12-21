@@ -1498,6 +1498,44 @@ private def renderSpatialCaHeader : String :=
       using (DxcaCore.EfxSchema.clampNat => "clampNat")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dDefaultVolumeGainMilli
+      as "x3dDefaultVolumeGainMilli" (normDistMilli : "std::uint64_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dDefaultLfeGainMilli
+      as "x3dDefaultLfeGainMilli" (normDistMilli : "std::uint64_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dDefaultLpfDirectMilli
+      as "x3dDefaultLpfDirectMilli" (normDistMilli : "std::uint64_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli
+      as "x3dEvalConeMilli"
+      (angleMilliRad : "std::uint64_t", innerAngleMilliRad : "std::uint64_t",
+       outerAngleMilliRad : "std::uint64_t", innerValMilli : "std::uint64_t",
+       outerValMilli : "std::uint64_t", maxValMilli : "std::uint64_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dComputeDopplerMilli
+      as "x3dComputeDopplerMilli"
+      (speedMmPerSec : "std::int64_t", dopplerScalerMilli : "std::int64_t",
+       vListenerMmPerSec : "std::int64_t", vEmitterMmPerSec : "std::int64_t") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EfxSchema.clampNat => "clampNat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dComputeRelativeDelayMicro
+      as "x3dComputeRelativeDelayMicro"
+      (panMilli : "std::int64_t", isLeftCh : "bool", isRightCh : "bool") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat
+      as "x3dSpeakerRoleForSlot"
+      (speakerMask : "std::uint32_t", slotIdx : "std::uint32_t", dstCh : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
     "}  // namespace dxca::generated::spatial_ca",
     ""
   ]

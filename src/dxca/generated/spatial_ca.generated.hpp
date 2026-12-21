@@ -259,4 +259,152 @@ struct WasapiGainPanFlat {
   }
 }
 
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dDefaultVolumeGainMilli
+[[nodiscard]] inline constexpr std::uint32_t x3dDefaultVolumeGainMilli(std::uint64_t normDistMilli) noexcept {
+  if ((normDistMilli) <= (1000ull)) {
+    return static_cast<std::uint32_t>(1000ull);
+  } else {
+    return static_cast<std::uint32_t>(((normDistMilli) == 0ull ? 0ull : ((1000000ull) / (normDistMilli))));
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dDefaultLfeGainMilli
+[[nodiscard]] inline constexpr std::uint32_t x3dDefaultLfeGainMilli(std::uint64_t normDistMilli) noexcept {
+  return static_cast<std::uint32_t>(((1000ull) > (((normDistMilli) < (1000ull) ? (normDistMilli) : (1000ull))) ? ((1000ull) - (((normDistMilli) < (1000ull) ? (normDistMilli) : (1000ull)))) : 0ull));
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dDefaultLpfDirectMilli
+[[nodiscard]] inline constexpr std::uint32_t x3dDefaultLpfDirectMilli(std::uint64_t normDistMilli) noexcept {
+  return static_cast<std::uint32_t>(((1000ull) > (((4ull) == 0ull ? 0ull : ((((normDistMilli) < (1000ull) ? (normDistMilli) : (1000ull))) / (4ull)))) ? ((1000ull) - (((4ull) == 0ull ? 0ull : ((((normDistMilli) < (1000ull) ? (normDistMilli) : (1000ull))) / (4ull))))) : 0ull));
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli
+[[nodiscard]] inline constexpr std::uint32_t x3dEvalConeMilli(std::uint64_t angleMilliRad, std::uint64_t innerAngleMilliRad, std::uint64_t outerAngleMilliRad, std::uint64_t innerValMilli, std::uint64_t outerValMilli, std::uint64_t maxValMilli) noexcept {
+  const auto inV_0 = ((innerValMilli) < (maxValMilli) ? (innerValMilli) : (maxValMilli));
+  const auto outV_1 = ((outerValMilli) < (maxValMilli) ? (outerValMilli) : (maxValMilli));
+  if ((angleMilliRad) <= (innerAngleMilliRad)) {
+    return static_cast<std::uint32_t>(inV_0);
+  } else {
+    if ((((angleMilliRad) >= (outerAngleMilliRad))) || (((outerAngleMilliRad) <= (innerAngleMilliRad)))) {
+      return static_cast<std::uint32_t>(outV_1);
+    } else {
+      const auto span_2 = ((outerAngleMilliRad) > (innerAngleMilliRad) ? ((outerAngleMilliRad) - (innerAngleMilliRad)) : 0ull);
+      const auto delta_3 = ((angleMilliRad) > (innerAngleMilliRad) ? ((angleMilliRad) - (innerAngleMilliRad)) : 0ull);
+      if ((outV_1) >= (inV_0)) {
+        return static_cast<std::uint32_t>(((((inV_0) + (((span_2) == 0ull ? 0ull : ((((((outV_1) > (inV_0) ? ((outV_1) - (inV_0)) : 0ull)) * (delta_3))) / (span_2)))))) < (maxValMilli) ? (((inV_0) + (((span_2) == 0ull ? 0ull : ((((((outV_1) > (inV_0) ? ((outV_1) - (inV_0)) : 0ull)) * (delta_3))) / (span_2)))))) : (maxValMilli)));
+      } else {
+        return static_cast<std::uint32_t>(((inV_0) > (((((span_2) == 0ull ? 0ull : ((((((inV_0) > (outV_1) ? ((inV_0) - (outV_1)) : 0ull)) * (delta_3))) / (span_2)))) < (inV_0) ? (((span_2) == 0ull ? 0ull : ((((((inV_0) > (outV_1) ? ((inV_0) - (outV_1)) : 0ull)) * (delta_3))) / (span_2)))) : (inV_0))) ? ((inV_0) - (((((span_2) == 0ull ? 0ull : ((((((inV_0) > (outV_1) ? ((inV_0) - (outV_1)) : 0ull)) * (delta_3))) / (span_2)))) < (inV_0) ? (((span_2) == 0ull ? 0ull : ((((((inV_0) > (outV_1) ? ((inV_0) - (outV_1)) : 0ull)) * (delta_3))) / (span_2)))) : (inV_0)))) : 0ull));
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dComputeDopplerMilli
+[[nodiscard]] inline constexpr std::uint32_t x3dComputeDopplerMilli(std::int64_t speedMmPerSec, std::int64_t dopplerScalerMilli, std::int64_t vListenerMmPerSec, std::int64_t vEmitterMmPerSec) noexcept {
+  if ((((speedMmPerSec) <= (0ll))) || (((dopplerScalerMilli) <= (0ll)))) {
+    return static_cast<std::uint32_t>(1000ull);
+  } else {
+    const auto c_0 = clampInt(speedMmPerSec, 1000ll, 100000000ll);
+    const auto ds_1 = clampInt(dopplerScalerMilli, 0ll, 100000ll);
+    const auto cScaled_2 = ((c_0) * (1000ll));
+    const auto minTerm_3 = ((c_0) * (10ll));
+    const auto num_4 = ((minTerm_3) > (((cScaled_2) + (((vListenerMmPerSec) * (ds_1))))) ? (minTerm_3) : (((cScaled_2) + (((vListenerMmPerSec) * (ds_1))))));
+    const auto den_5 = ((minTerm_3) > (((cScaled_2) + (((vEmitterMmPerSec) * (ds_1))))) ? (minTerm_3) : (((cScaled_2) + (((vEmitterMmPerSec) * (ds_1))))));
+    if ((den_5) <= (0ll)) {
+      return static_cast<std::uint32_t>(8000ull);
+    } else {
+      if ((num_4) <= (0ll)) {
+        return static_cast<std::uint32_t>(125ull);
+      } else {
+        return static_cast<std::uint32_t>(clampNat(((((den_5) < 0ll ? 0ull : static_cast<std::uint64_t>(den_5))) == 0ull ? 0ull : ((((((num_4) < 0ll ? 0ull : static_cast<std::uint64_t>(num_4))) * (1000ull))) / (((den_5) < 0ll ? 0ull : static_cast<std::uint64_t>(den_5))))), 125ull, 8000ull));
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dComputeRelativeDelayMicro
+[[nodiscard]] inline constexpr std::uint32_t x3dComputeRelativeDelayMicro(std::int64_t panMilli, bool isLeftCh, bool isRightCh) noexcept {
+  const auto p_0 = clampInt(panMilli, (-1000ll), 1000ll);
+  if ((isLeftCh) && (((p_0) > (0ll)))) {
+    return static_cast<std::uint32_t>(((1000ull) == 0ull ? 0ull : ((((((p_0) < 0ll ? 0ull : static_cast<std::uint64_t>(p_0))) * (600ull))) / (1000ull))));
+  } else {
+    if ((isRightCh) && (((p_0) < (0ll)))) {
+      return static_cast<std::uint32_t>(((1000ull) == 0ull ? 0ull : ((((((((0ll) - (p_0))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (p_0))))) * (600ull))) / (1000ull))));
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat
+[[nodiscard]] inline constexpr std::uint32_t x3dSpeakerRoleForSlot(std::uint32_t speakerMask, std::uint32_t slotIdx, std::uint32_t dstCh) noexcept {
+  if ((static_cast<std::uint64_t>(dstCh)) <= (1ull)) {
+    return static_cast<std::uint32_t>(9ull);
+  } else {
+    const auto b0_0 = ((((((static_cast<std::uint64_t>(speakerMask)) & (1ull))) != (0ull))) ? (1ull) : (0ull));
+    if ((((b0_0) == (1ull))) && (((static_cast<std::uint64_t>(slotIdx)) == (0ull)))) {
+      return static_cast<std::uint32_t>(0ull);
+    } else {
+      const auto b1_1 = ((b0_0) + (((((((static_cast<std::uint64_t>(speakerMask)) & (2ull))) != (0ull))) ? (1ull) : (0ull))));
+      if ((((((static_cast<std::uint64_t>(speakerMask)) & (2ull))) != (0ull))) && (((b0_0) == (static_cast<std::uint64_t>(slotIdx))))) {
+        return static_cast<std::uint32_t>(1ull);
+      } else {
+        const auto b2_2 = ((b1_1) + (((((((static_cast<std::uint64_t>(speakerMask)) & (4ull))) != (0ull))) ? (1ull) : (0ull))));
+        if ((((((static_cast<std::uint64_t>(speakerMask)) & (4ull))) != (0ull))) && (((b1_1) == (static_cast<std::uint64_t>(slotIdx))))) {
+          return static_cast<std::uint32_t>(2ull);
+        } else {
+          const auto b3_3 = ((b2_2) + (((((((static_cast<std::uint64_t>(speakerMask)) & (8ull))) != (0ull))) ? (1ull) : (0ull))));
+          if ((((((static_cast<std::uint64_t>(speakerMask)) & (8ull))) != (0ull))) && (((b2_2) == (static_cast<std::uint64_t>(slotIdx))))) {
+            return static_cast<std::uint32_t>(3ull);
+          } else {
+            const auto b4_4 = ((b3_3) + (((((((static_cast<std::uint64_t>(speakerMask)) & (16ull))) != (0ull))) ? (1ull) : (0ull))));
+            if ((((((static_cast<std::uint64_t>(speakerMask)) & (16ull))) != (0ull))) && (((b3_3) == (static_cast<std::uint64_t>(slotIdx))))) {
+              return static_cast<std::uint32_t>(4ull);
+            } else {
+              const auto b5_5 = ((b4_4) + (((((((static_cast<std::uint64_t>(speakerMask)) & (32ull))) != (0ull))) ? (1ull) : (0ull))));
+              if ((((((static_cast<std::uint64_t>(speakerMask)) & (32ull))) != (0ull))) && (((b4_4) == (static_cast<std::uint64_t>(slotIdx))))) {
+                return static_cast<std::uint32_t>(5ull);
+              } else {
+                const auto b6_6 = ((b5_5) + (((((((static_cast<std::uint64_t>(speakerMask)) & (64ull))) != (0ull))) ? (1ull) : (0ull))));
+                if ((((((static_cast<std::uint64_t>(speakerMask)) & (64ull))) != (0ull))) && (((b5_5) == (static_cast<std::uint64_t>(slotIdx))))) {
+                  return static_cast<std::uint32_t>(0ull);
+                } else {
+                  const auto b7_7 = ((b6_6) + (((((((static_cast<std::uint64_t>(speakerMask)) & (128ull))) != (0ull))) ? (1ull) : (0ull))));
+                  if ((((((static_cast<std::uint64_t>(speakerMask)) & (128ull))) != (0ull))) && (((b6_6) == (static_cast<std::uint64_t>(slotIdx))))) {
+                    return static_cast<std::uint32_t>(1ull);
+                  } else {
+                    const auto b8_8 = ((b7_7) + (((((((static_cast<std::uint64_t>(speakerMask)) & (256ull))) != (0ull))) ? (1ull) : (0ull))));
+                    if ((((((static_cast<std::uint64_t>(speakerMask)) & (256ull))) != (0ull))) && (((b7_7) == (static_cast<std::uint64_t>(slotIdx))))) {
+                      return static_cast<std::uint32_t>(6ull);
+                    } else {
+                      const auto b9_9 = ((b8_8) + (((((((static_cast<std::uint64_t>(speakerMask)) & (512ull))) != (0ull))) ? (1ull) : (0ull))));
+                      if ((((((static_cast<std::uint64_t>(speakerMask)) & (512ull))) != (0ull))) && (((b8_8) == (static_cast<std::uint64_t>(slotIdx))))) {
+                        return static_cast<std::uint32_t>(7ull);
+                      } else {
+                        if ((((((static_cast<std::uint64_t>(speakerMask)) & (1024ull))) != (0ull))) && (((b9_9) == (static_cast<std::uint64_t>(slotIdx))))) {
+                          return static_cast<std::uint32_t>(8ull);
+                        } else {
+                          if ((static_cast<std::uint64_t>(slotIdx)) == (0ull)) {
+                            return static_cast<std::uint32_t>(0ull);
+                          } else {
+                            if ((static_cast<std::uint64_t>(slotIdx)) == (1ull)) {
+                              return static_cast<std::uint32_t>(1ull);
+                            } else {
+                              return static_cast<std::uint32_t>(9ull);
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 }  // namespace dxca::generated::spatial_ca

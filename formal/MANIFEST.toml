@@ -185,7 +185,7 @@ bound_sources = [
   "src/xaudio2/xaudio2_9.cpp",
   "src/xaudio2/xaudio2_math.hpp",
 ]
-lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering"]
+lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering", "SpatialAndCoreAudio"]
 tla_models = ["XAudio2VoiceGraph", "Xa2OperationSet", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
