@@ -236,6 +236,7 @@ int main() {
                  validateFilterParam(0x0001u, 0x0001u, 0.5f) == 0u &&
                  validateFilterParam(0x0001u, 0x0001u, 1.2f) == 1u &&
                  validateFilterParam(0x0001u, 0x0003u, 0.5f) == 2u &&
+                 validateFilterParam(0x0000u, 0x0001u, 2.0f) == 2u &&
                  validateFilterParam(0x0002u, 0x0002u, 0.5f) == 0u &&
                  validateFilterParam(0x0003u, 0x0003u, 0.5f) == 0u &&
                  validateAuxSlotGain(0.75f) && !validateAuxSlotGain(-0.01f) &&
@@ -243,6 +244,82 @@ int main() {
                  !validateAuxSlotGain(std::numeric_limits<float>::infinity()),
              "source/listener/EFX parameter validation mismatch")) {
     return 1;
+  }
+
+  // 9b. Batch 2 residual guards: EFX float table, filter type, bool int, pause/capture/queue FSMs,
+  // loopback O(1) wrap, 32-bit render overflow, EAX slot lock & mute preservation.
+  if (!check(validateFilterType(0u) && validateFilterType(3u) && !validateFilterType(4u) &&
+                 validateBoolInt(0) && validateBoolInt(1) && !validateBoolInt(2) &&
+                 !validateBoolInt(-1) &&
+                 validateEffectFloatParam(0x0001u, 0x0005u, 1.49f) == 0u &&
+                 validateEffectFloatParam(0x0001u, 0x0005u, -1.0f) == 2u &&
+                 validateEffectFloatParam(0x0000u, 0x0001u, -1.0f) == 1u &&
+                 validateEffectFloatParam(0x000Au, 0x0004u, 0.00003f) == 0u &&
+                 validateEffectFloatParam(0x000Au, 0x0004u, 0.00001f) == 2u &&
+                 validateEffectFloatParam(0x9000u, 0x0001u, 1.0f) == 0u &&
+                 validateEffectFloatParam(0x9000u, 0x0001u, -0.5f) == 2u &&
+                 sanitizeDedicatedGain(-5.0f) == 0.0f &&
+                 sanitizeDedicatedGain(2000.0f) == 1000.0f &&
+                 sanitizeDedicatedGain(std::numeric_limits<float>::quiet_NaN()) == 0.0f &&
+                 stepCaptureRunState(false, true).shouldEmit &&
+                 !stepCaptureRunState(true, true).shouldEmit &&
+                 stepCaptureRunState(true, false).shouldEmit &&
+                 !stepCaptureRunState(false, false).shouldEmit &&
+                 mapCaptureFormat(0x1100u) == 1u && mapCaptureFormat(0x10011u) == 6u &&
+                 mapCaptureFormat(0x9999u) == 0u &&
+                 validateLoopbackRenderArgs(48000u, 8u) &&
+                 !validateLoopbackRenderArgs(536870912u, 8u) &&
+                 !validateLoopbackRenderArgs(1024u, 0u) &&
+                 stepDevicePause(false, true).shouldTransition &&
+                 !stepDevicePause(true, true).shouldTransition &&
+                 stepDevicePause(true, false).shouldTransition &&
+                 !stepDevicePause(false, false).shouldTransition &&
+                 validateLoopbackContextAttrs(true, true, true, 48000, 0x1501u, 0x1406u) &&
+                 !validateLoopbackContextAttrs(false, true, true, 48000, 0x1501u, 0x1406u) &&
+                 validateSourceBufferBindStream(0x1014u, 1u, 1u, 64u, true, true, 2u) == 2u &&
+                 validateSourceBufferBindStream(0x1014u, 0u, 1u, 64u, false, true, 2u) == 0u &&
+                 validateSeekTarget(false, 100u, 0u) == 1u &&
+                 validateSeekTarget(true, 100u, 50u) == 2u &&
+                 validateSeekTarget(true, 50u, 50u) == 0u &&
+                 packSoftLatencyQ32(0xFFFFFFFFull, 0x1234u) < 9223372036854775808ull &&
+                 validateMaxVoices(32u, 64u) == 32u &&
+                 validateMaxVoices(4u, 64u) == 64u &&
+                 validateMaxVoices(128u, 64u) == 64u &&
+                 validateAdpcmDecodedBytes(1000000u) &&
+                 !validateAdpcmDecodedBytes(2000000000ull) &&
+                 validateEax45SlotSubOp(1u, true, false, 0) == 1u &&
+                 validateEax45SlotSubOp(2u, true, false, 0) == 1u &&
+                 validateEax45SlotSubOp(2u, true, true, 0) == 0u &&
+                 validateEax45SlotSubOp(4u, false, true, 2) == 2u &&
+                 !shouldForceReattachEaxSlot(0u, true) &&
+                 shouldForceReattachEaxSlot(0u, false) &&
+                 computeEaxSendProductMilli(500u, 500u) == 250u &&
+                 computeEaxSendProductMilli(5000u, 5000u) == 1000u &&
+                 resolveEffectGuidKind(1u) == 12u &&
+                 resolveEffectGuidKind(13u) == 0u &&
+                 !shouldEmitBatch(true) && shouldEmitBatch(false) &&
+                 validateBatchCount(-1, true) == 2u &&
+                 validateBatchCount(0, false) == 1u &&
+                 validateBatchCount(1, false) == 2u &&
+                 validateBatchCount(2, true) == 0u,
+             "Batch 2 OpenAL residual guard mismatch")) {
+    return 1;
+  }
+  {
+    // Queue shadow FSM: Stop followed by Queue preserves optimisticStopSeq!
+    const auto s1 = stepQueueShadow(1u, 3u, 10u, 7u, false, 0u, false, 0u);
+    const auto s2 = stepQueueShadow(0u, static_cast<uint32_t>(s1.fifoCount),
+                                    static_cast<uint32_t>(s1.nextSeq),
+                                    static_cast<uint32_t>(s1.unqueuedTotal), s1.optimisticStop,
+                                    static_cast<uint32_t>(s1.optimisticStopSeq),
+                                    s1.unixQueueCleared, 2u);
+    const auto adv = stepLoopbackAdvance(5000ull, 999999999999ull, 1000ull, 10000ull, true);
+    if (!check(s2.optimisticStop && s2.optimisticStopSeq == 10u && s2.fifoCount == 5u &&
+                   adv.wrapped && !adv.reachedEnd &&
+                   adv.nextPosMilli >= 1000ull && adv.nextPosMilli < 10000ull,
+               "queue shadow stop+queue or O(1) loopback advance mismatch")) {
+      return 1;
+    }
   }
 
   // 10. Randomized PBT invariants across capture, loopback, and processed count.

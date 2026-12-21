@@ -2014,6 +2014,67 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
       << valM;
     if (!expectEq("oal_b3_efx", cpp.str(), oracle.query(q.str()))) return false;
   }
+
+  // OpenAL Batch 4 (residual P0/P1/P2): EFX float table, filter type, bool int, capture/pause/queue
+  // FSMs, O(1) loopback advance, 32-bit render overflow, streaming bind, seek, Q32 latency, EAX slot lock.
+  const uint32_t capFmts[] = {0x1100u, 0x1101u, 0x1102u, 0x1103u, 0x10010u, 0x10011u, 0x1234u};
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t bm = rng.range(0u, 15u);
+    const uint32_t effT = effTypes[i % 15];
+    const uint32_t param = static_cast<uint32_t>(i % 24);
+    const int64_t valMicro = (i % 4 == 0)
+                                 ? static_cast<int64_t>(rng.range(0u, 50000000u)) - 2000000
+                                 : static_cast<int64_t>(rng.range(0u, 2000000u)) - 100000;
+    const uint32_t n1 = rng.range(0u, 2000u);
+    const uint32_t n2 = (i % 3 == 0) ? capFmts[i % 7] : rng.range(0u, 50000u);
+    const uint32_t n3 = (i == 0) ? 20000000u : rng.range(0u, 30000u);
+    const uint32_t n4 = rng.range(0u, 10000u);
+    const uint32_t op = static_cast<uint32_t>(i % 8);
+
+    const auto cr = dxca::openal::stepCaptureRunState((bm & 1u) != 0u, (bm & 2u) != 0u);
+    const auto la =
+        dxca::openal::stepLoopbackAdvance(n1, n2, n3, static_cast<uint64_t>(n3) + n4, (bm & 4u) != 0u);
+    const auto dp = dxca::openal::stepDevicePause((bm & 1u) != 0u, (bm & 2u) != 0u);
+    const auto qs = dxca::openal::stepQueueShadow(
+        op % 7u, n1 % 32u, n2, n3, (bm & 1u) != 0u, n4, (bm & 2u) != 0u, n4 % 5u);
+    std::ostringstream cpp, q;
+    cpp << (dxca::openal::validateFilterType(n1 % 6u) ? "1" : "0") << ' '
+        << (dxca::openal::validateBoolInt(static_cast<int32_t>(n1 % 4u) - 1) ? "1" : "0") << ' '
+        << dxca::openal::validateEffectFloatParamMicro(effT, param, valMicro) << ' '
+        << dxca::openal::sanitizeDedicatedGainMilli(valMicro) << ' '
+        << (cr.shouldEmit ? "1" : "0") << ' ' << (cr.nextRunning ? "1" : "0") << ' '
+        << dxca::openal::mapCaptureFormat(n2) << ' '
+        << (dxca::openal::validateLoopbackRenderArgs(n3, n1 % 10u) ? "1" : "0") << ' '
+        << (la.wrapped ? "1" : "0") << ' ' << (la.reachedEnd ? "1" : "0") << ' ' << la.nextPosMilli
+        << ' ' << (dp.shouldTransition ? "1" : "0") << ' ' << (dp.nextPaused ? "1" : "0") << ' '
+        << (dxca::openal::validateLoopbackContextAttrs((bm & 1u) != 0u, (bm & 2u) != 0u,
+                                                       (bm & 4u) != 0u, static_cast<int32_t>(n2),
+                                                       0x1500u + (n1 % 8u), 0x1400u + (n1 % 8u))
+                ? "1"
+                : "0")
+        << ' '
+        << dxca::openal::validateSourceBufferBindStream(0x1011u + (op % 4u), n1 % 70u, 1u, 64u,
+                                                        (bm & 1u) != 0u, (bm & 8u) != 0u, n4 % 4u)
+        << ' ' << dxca::openal::validateSeekTarget((bm & 1u) != 0u, n1, n4) << ' '
+        << dxca::openal::packSoftLatencyQ32(n1, n2) << ' '
+        << dxca::openal::validateMaxVoices(n1, 64u) << ' '
+        << (dxca::openal::validateAdpcmDecodedBytes(static_cast<uint64_t>(n3) * 100000ull) ? "1"
+                                                                                           : "0")
+        << ' ' << qs.fifoCount << ' ' << qs.nextSeq << ' ' << qs.unqueuedTotal << ' '
+        << (qs.optimisticStop ? "1" : "0") << ' ' << qs.optimisticStopSeq << ' '
+        << (qs.unixQueueCleared ? "1" : "0") << ' '
+        << dxca::openal::validateEax45SlotSubOp(op % 6u, (bm & 1u) != 0u, (bm & 2u) != 0u,
+                                                static_cast<int32_t>(n1 % 4u) - 1)
+        << ' '
+        << (dxca::openal::shouldForceReattachEaxSlot(n1 % 3u, (bm & 1u) != 0u) ? "1" : "0") << ' '
+        << dxca::openal::computeEaxSendProductMilli(n1, n2) << ' '
+        << dxca::openal::resolveEffectGuidKind(n1 % 16u) << ' '
+        << (dxca::openal::shouldEmitBatch((bm & 1u) != 0u) ? "1" : "0") << ' '
+        << dxca::openal::validateBatchCount(static_cast<int32_t>(n1 % 5u) - 1, (bm & 2u) != 0u);
+    q << "oal_b4_residual " << bm << ' ' << effT << ' ' << param << ' ' << valMicro << ' ' << n1
+      << ' ' << n2 << ' ' << n3 << ' ' << n4 << ' ' << op;
+    if (!expectEq("oal_b4_residual", cpp.str(), oracle.query(q.str()))) return false;
+  }
   return true;
 }
 

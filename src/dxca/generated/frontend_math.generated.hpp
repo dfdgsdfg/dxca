@@ -191,6 +191,31 @@ struct OalEffectIntStepFlat {
   std::int64_t clampedVal = 0;
 };
 
+struct OalCaptureRunFlat {
+  bool shouldEmit = false;
+  bool nextRunning = false;
+};
+
+struct OalLoopAdvFlat {
+  bool wrapped = false;
+  bool reachedEnd = false;
+  std::uint64_t nextPosMilli = 0u;
+};
+
+struct OalDevicePauseFlat {
+  bool shouldTransition = false;
+  bool nextPaused = false;
+};
+
+struct OalQueueShadowFlat {
+  std::uint64_t fifoCount = 0u;
+  std::uint64_t nextSeq = 0u;
+  std::uint64_t unqueuedTotal = 0u;
+  bool optimisticStop = false;
+  std::uint64_t optimisticStopSeq = 0u;
+  bool unixQueueCleared = false;
+};
+
 struct Xa2LoopPlanFlat {
   bool hasLoop = false;
   bool infinite = false;
@@ -2253,33 +2278,14 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
 
 // @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalFilterParam
 [[nodiscard]] inline constexpr std::uint32_t validateOalFilterParam(std::uint32_t filterType, std::uint32_t param, std::int64_t valMilli) noexcept {
-  if ((((valMilli) < (0ll))) || (((valMilli) > (1000ll)))) {
-    return static_cast<std::uint32_t>(1ull);
+  const auto validEnum_0 = ((((static_cast<std::uint64_t>(filterType)) == (1ull))) ? (((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull))))) : (((((static_cast<std::uint64_t>(filterType)) == (2ull))) ? (((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull))))) : (((((static_cast<std::uint64_t>(filterType)) == (3ull))) ? (((((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull))))) || (((static_cast<std::uint64_t>(param)) == (3ull))))) : (false))))));
+  if (!(validEnum_0)) {
+    return static_cast<std::uint32_t>(2ull);
   } else {
-    if ((static_cast<std::uint64_t>(filterType)) == (1ull)) {
-      if ((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull)))) {
-        return static_cast<std::uint32_t>(0ull);
-      } else {
-        return static_cast<std::uint32_t>(2ull);
-      }
+    if ((((valMilli) < (0ll))) || (((valMilli) > (1000ll)))) {
+      return static_cast<std::uint32_t>(1ull);
     } else {
-      if ((static_cast<std::uint64_t>(filterType)) == (2ull)) {
-        if ((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull)))) {
-          return static_cast<std::uint32_t>(0ull);
-        } else {
-          return static_cast<std::uint32_t>(2ull);
-        }
-      } else {
-        if ((static_cast<std::uint64_t>(filterType)) == (3ull)) {
-          if ((((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull))))) || (((static_cast<std::uint64_t>(param)) == (3ull)))) {
-            return static_cast<std::uint32_t>(0ull);
-          } else {
-            return static_cast<std::uint32_t>(2ull);
-          }
-        } else {
-          return static_cast<std::uint32_t>(2ull);
-        }
-      }
+      return static_cast<std::uint32_t>(0ull);
     }
   }
 }
@@ -2290,6 +2296,685 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
     return true;
   } else {
     return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalFilterType
+[[nodiscard]] inline constexpr bool validateOalFilterType(std::uint32_t alType) noexcept {
+  if ((alType) <= (3u)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalBoolInt
+[[nodiscard]] inline constexpr bool validateOalBoolInt(std::int32_t v) noexcept {
+  if ((((v) == (0ll))) || (((v) == (1ll)))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.oalInRangeMicro
+[[nodiscard]] inline constexpr std::uint32_t oalInRangeMicro(std::int64_t valMicro, std::int64_t lo, std::int64_t hi) noexcept {
+  if ((((lo) <= (valMicro))) && (((valMicro) <= (hi)))) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    return static_cast<std::uint32_t>(2ull);
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalEffectFloatParamMicro
+[[nodiscard]] inline constexpr std::uint32_t validateOalEffectFloatParamMicro(std::uint32_t effType, std::uint32_t param, std::int64_t valMicro) noexcept {
+  if ((static_cast<std::uint64_t>(effType)) == (1ull)) {
+    if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+    } else {
+      if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+      } else {
+        if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+        } else {
+          if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+          } else {
+            if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100000ll, 20000000ll));
+            } else {
+              if ((static_cast<std::uint64_t>(param)) == (6ull)) {
+                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100000ll, 2000000ll));
+              } else {
+                if ((static_cast<std::uint64_t>(param)) == (7ull)) {
+                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 3160000ll));
+                } else {
+                  if ((static_cast<std::uint64_t>(param)) == (8ull)) {
+                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 300000ll));
+                  } else {
+                    if ((static_cast<std::uint64_t>(param)) == (9ull)) {
+                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+                    } else {
+                      if ((static_cast<std::uint64_t>(param)) == (10ull)) {
+                        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 100000ll));
+                      } else {
+                        if ((static_cast<std::uint64_t>(param)) == (11ull)) {
+                          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 892000ll, 1000000ll));
+                        } else {
+                          if ((static_cast<std::uint64_t>(param)) == (12ull)) {
+                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+                          } else {
+                            return static_cast<std::uint32_t>(1ull);
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  } else {
+    if ((static_cast<std::uint64_t>(effType)) == (32768ull)) {
+      if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+      } else {
+        if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+        } else {
+          if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+          } else {
+            if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+            } else {
+              if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+              } else {
+                if ((static_cast<std::uint64_t>(param)) == (6ull)) {
+                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100000ll, 20000000ll));
+                } else {
+                  if ((static_cast<std::uint64_t>(param)) == (7ull)) {
+                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100000ll, 2000000ll));
+                  } else {
+                    if ((static_cast<std::uint64_t>(param)) == (8ull)) {
+                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100000ll, 2000000ll));
+                    } else {
+                      if ((static_cast<std::uint64_t>(param)) == (9ull)) {
+                        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 3160000ll));
+                      } else {
+                        if ((static_cast<std::uint64_t>(param)) == (10ull)) {
+                          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 300000ll));
+                        } else {
+                          if ((static_cast<std::uint64_t>(param)) == (12ull)) {
+                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+                          } else {
+                            if ((static_cast<std::uint64_t>(param)) == (13ull)) {
+                              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 100000ll));
+                            } else {
+                              if ((static_cast<std::uint64_t>(param)) == (15ull)) {
+                                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 75000ll, 250000ll));
+                              } else {
+                                if ((static_cast<std::uint64_t>(param)) == (16ull)) {
+                                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+                                } else {
+                                  if ((static_cast<std::uint64_t>(param)) == (17ull)) {
+                                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 40000ll, 4000000ll));
+                                  } else {
+                                    if ((static_cast<std::uint64_t>(param)) == (18ull)) {
+                                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+                                    } else {
+                                      if ((static_cast<std::uint64_t>(param)) == (19ull)) {
+                                        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 892000ll, 1000000ll));
+                                      } else {
+                                        if ((static_cast<std::uint64_t>(param)) == (20ull)) {
+                                          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 1000000000ll, 20000000000ll));
+                                        } else {
+                                          if ((static_cast<std::uint64_t>(param)) == (21ull)) {
+                                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 20000000ll, 1000000000ll));
+                                          } else {
+                                            if ((static_cast<std::uint64_t>(param)) == (22ull)) {
+                                              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+                                            } else {
+                                              return static_cast<std::uint32_t>(1ull);
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    } else {
+      if ((static_cast<std::uint64_t>(effType)) == (2ull)) {
+        if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+        } else {
+          if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+          } else {
+            if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, (-1000000ll), 1000000ll));
+            } else {
+              if ((static_cast<std::uint64_t>(param)) == (6ull)) {
+                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 16000ll));
+              } else {
+                return static_cast<std::uint32_t>(1ull);
+              }
+            }
+          }
+        }
+      } else {
+        if ((static_cast<std::uint64_t>(effType)) == (3ull)) {
+          if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+          } else {
+            if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 10000ll, 1000000ll));
+            } else {
+              if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 80000000ll, 24000000000ll));
+              } else {
+                if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 80000000ll, 24000000000ll));
+                } else {
+                  if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 80000000ll, 24000000000ll));
+                  } else {
+                    return static_cast<std::uint32_t>(1ull);
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          if ((static_cast<std::uint64_t>(effType)) == (4ull)) {
+            if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 207000ll));
+            } else {
+              if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 404000ll));
+              } else {
+                if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 990000ll));
+                } else {
+                  if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+                  } else {
+                    if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, (-1000000ll), 1000000ll));
+                    } else {
+                      return static_cast<std::uint32_t>(1ull);
+                    }
+                  }
+                }
+              }
+            }
+          } else {
+            if ((static_cast<std::uint64_t>(effType)) == (5ull)) {
+              if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+              } else {
+                if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000ll));
+                } else {
+                  if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, (-1000000ll), 1000000ll));
+                  } else {
+                    if ((static_cast<std::uint64_t>(param)) == (6ull)) {
+                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 4000ll));
+                    } else {
+                      return static_cast<std::uint32_t>(1ull);
+                    }
+                  }
+                }
+              }
+            } else {
+              if ((static_cast<std::uint64_t>(effType)) == (6ull)) {
+                if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 24000000000ll));
+                } else {
+                  return static_cast<std::uint32_t>(1ull);
+                }
+              } else {
+                if ((static_cast<std::uint64_t>(effType)) == (7ull)) {
+                  if ((static_cast<std::uint64_t>(param)) == (6ull)) {
+                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 10000000ll));
+                  } else {
+                    return static_cast<std::uint32_t>(1ull);
+                  }
+                } else {
+                  if ((static_cast<std::uint64_t>(effType)) == (9ull)) {
+                    if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 8000000000ll));
+                    } else {
+                      if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+                        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 24000000000ll));
+                      } else {
+                        return static_cast<std::uint32_t>(1ull);
+                      }
+                    }
+                  } else {
+                    if ((static_cast<std::uint64_t>(effType)) == (10ull)) {
+                      if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+                        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100ll, 1000000ll));
+                      } else {
+                        if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+                          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 100ll, 1000000ll));
+                        } else {
+                          if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 2000000ll, 1000000000ll));
+                          } else {
+                            if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+                              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 30ll, 31621000000ll));
+                            } else {
+                              return static_cast<std::uint32_t>(1ull);
+                            }
+                          }
+                        }
+                      }
+                    } else {
+                      if ((static_cast<std::uint64_t>(effType)) == (12ull)) {
+                        if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+                          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 126000ll, 7943000ll));
+                        } else {
+                          if ((static_cast<std::uint64_t>(param)) == (2ull)) {
+                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 50000000ll, 800000000ll));
+                          } else {
+                            if ((static_cast<std::uint64_t>(param)) == (3ull)) {
+                              return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 126000ll, 7943000ll));
+                            } else {
+                              if ((static_cast<std::uint64_t>(param)) == (4ull)) {
+                                return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 200000000ll, 3000000000ll));
+                              } else {
+                                if ((static_cast<std::uint64_t>(param)) == (5ull)) {
+                                  return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 10000ll, 1000000ll));
+                                } else {
+                                  if ((static_cast<std::uint64_t>(param)) == (6ull)) {
+                                    return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 126000ll, 7943000ll));
+                                  } else {
+                                    if ((static_cast<std::uint64_t>(param)) == (7ull)) {
+                                      return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 1000000000ll, 8000000000ll));
+                                    } else {
+                                      if ((static_cast<std::uint64_t>(param)) == (8ull)) {
+                                        return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 10000ll, 1000000ll));
+                                      } else {
+                                        if ((static_cast<std::uint64_t>(param)) == (9ull)) {
+                                          return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 126000ll, 7943000ll));
+                                        } else {
+                                          if ((static_cast<std::uint64_t>(param)) == (10ull)) {
+                                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 4000000000ll, 16000000000ll));
+                                          } else {
+                                            return static_cast<std::uint32_t>(1ull);
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      } else {
+                        if ((((static_cast<std::uint64_t>(effType)) == (36864ull))) || (((static_cast<std::uint64_t>(effType)) == (36865ull)))) {
+                          if ((static_cast<std::uint64_t>(param)) == (1ull)) {
+                            return static_cast<std::uint32_t>(oalInRangeMicro(valMicro, 0ll, 1000000000ll));
+                          } else {
+                            return static_cast<std::uint32_t>(1ull);
+                          }
+                        } else {
+                          return static_cast<std::uint32_t>(1ull);
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.sanitizeOalDedicatedGainMilli
+[[nodiscard]] inline constexpr std::int64_t sanitizeOalDedicatedGainMilli(std::int64_t gainMilli) noexcept {
+  if ((gainMilli) < (0ll)) {
+    return static_cast<std::int64_t>(0ll);
+  } else {
+    if ((gainMilli) > (1000000ll)) {
+      return static_cast<std::int64_t>(1000000ll);
+    } else {
+      return static_cast<std::int64_t>(gainMilli);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalCaptureRunState
+[[nodiscard]] inline constexpr OalCaptureRunFlat stepOalCaptureRunState(bool running, bool startOp) noexcept {
+  if (startOp) {
+    if (running) {
+      return OalCaptureRunFlat{false, true};
+    } else {
+      return OalCaptureRunFlat{true, true};
+    }
+  } else {
+    if (running) {
+      return OalCaptureRunFlat{true, false};
+    } else {
+      return OalCaptureRunFlat{false, false};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.mapOalCaptureFormat
+[[nodiscard]] inline constexpr std::uint32_t mapOalCaptureFormat(std::uint32_t alFmt) noexcept {
+  if ((alFmt) == (4352u)) {
+    return static_cast<std::uint32_t>(1u);
+  } else {
+    if ((alFmt) == (4353u)) {
+      return static_cast<std::uint32_t>(2u);
+    } else {
+      if ((alFmt) == (4354u)) {
+        return static_cast<std::uint32_t>(3u);
+      } else {
+        if ((alFmt) == (4355u)) {
+          return static_cast<std::uint32_t>(4u);
+        } else {
+          if ((alFmt) == (65552u)) {
+            return static_cast<std::uint32_t>(5u);
+          } else {
+            if ((alFmt) == (65553u)) {
+              return static_cast<std::uint32_t>(6u);
+            } else {
+              return static_cast<std::uint32_t>(0u);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalLoopbackRenderArgs
+[[nodiscard]] inline constexpr bool validateOalLoopbackRenderArgs(std::uint32_t samples, std::uint32_t dstCh) noexcept {
+  if ((((1u) <= (dstCh))) && (((((dstCh) <= (8u))) && (((samples) <= (16777216u)))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalLoopbackAdvance
+[[nodiscard]] inline constexpr OalLoopAdvFlat stepOalLoopbackAdvance(std::uint64_t posMilli, std::uint64_t stepMilli, std::uint64_t loopStartMilli, std::uint64_t loopEndMilli, bool looping) noexcept {
+  const auto clampedStep_0 = ((stepMilli) < (100000000ull) ? (stepMilli) : (100000000ull));
+  const auto nxt_1 = ((posMilli) + (clampedStep_0));
+  if ((loopEndMilli) <= (loopStartMilli)) {
+    return OalLoopAdvFlat{false, true, loopStartMilli};
+  } else {
+    if ((nxt_1) < (loopEndMilli)) {
+      return OalLoopAdvFlat{false, false, nxt_1};
+    } else {
+      if (looping) {
+        const auto span_2 = ((loopEndMilli) > (loopStartMilli) ? ((loopEndMilli) - (loopStartMilli)) : 0ull);
+        const auto rem_3 = ((span_2) == 0ull ? (((nxt_1) > (loopStartMilli) ? ((nxt_1) - (loopStartMilli)) : 0ull)) : ((((nxt_1) > (loopStartMilli) ? ((nxt_1) - (loopStartMilli)) : 0ull)) % (span_2)));
+        return OalLoopAdvFlat{true, false, ((loopStartMilli) + (rem_3))};
+      } else {
+        return OalLoopAdvFlat{false, true, loopEndMilli};
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalDevicePause
+[[nodiscard]] inline constexpr OalDevicePauseFlat stepOalDevicePause(bool paused, bool pauseOp) noexcept {
+  if (pauseOp) {
+    if (paused) {
+      return OalDevicePauseFlat{false, true};
+    } else {
+      return OalDevicePauseFlat{true, true};
+    }
+  } else {
+    if (paused) {
+      return OalDevicePauseFlat{true, false};
+    } else {
+      return OalDevicePauseFlat{false, false};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalLoopbackContextAttrs
+[[nodiscard]] inline constexpr bool validateOalLoopbackContextAttrs(bool hasFreq, bool hasCh, bool hasType, std::int32_t freq, std::uint32_t chEnum, std::uint32_t typeEnum) noexcept {
+  if ((((hasFreq) && (hasCh))) && (hasType)) {
+    return validateOalLoopbackFormat(freq, chEnum, typeEnum);
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalSourceBufferBindStream
+[[nodiscard]] inline constexpr std::uint32_t validateOalSourceBufferBindStream(std::uint32_t curState, std::uint32_t bid, std::uint32_t base, std::uint32_t count, bool allocated, bool queueMode, std::uint32_t fifoCount) noexcept {
+  if ((((bid) != (0u))) && ((((!(validateOalObjectId(bid, base, count)))) || ((!(allocated)))))) {
+    return static_cast<std::uint32_t>(1u);
+  } else {
+    if ((((curState) == (4114u))) || (((curState) == (4115u)))) {
+      return static_cast<std::uint32_t>(2u);
+    } else {
+      if ((((((bid) != (0u))) && (queueMode))) && (((fifoCount) > (0u)))) {
+        return static_cast<std::uint32_t>(2u);
+      } else {
+        return static_cast<std::uint32_t>(0u);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalSeekTarget
+[[nodiscard]] inline constexpr std::uint32_t validateOalSeekTarget(bool hasBuf, std::uint64_t targetFrame, std::uint64_t totalFrames) noexcept {
+  if (!(hasBuf)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((targetFrame) > (totalFrames)) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.packOalSoftLatencyQ32
+[[nodiscard]] inline constexpr std::uint64_t packOalSoftLatencyQ32(std::uint64_t whole, std::uint64_t fracQ32) noexcept {
+  const auto w_0 = ((2147483648ull) == 0ull ? (whole) : ((whole) % (2147483648ull)));
+  const auto f_1 = ((4294967296ull) == 0ull ? (fracQ32) : ((fracQ32) % (4294967296ull)));
+  return static_cast<std::uint64_t>(((((w_0) * (4294967296ull))) + (f_1)));
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalMaxVoices
+[[nodiscard]] inline constexpr std::uint32_t validateOalMaxVoices(std::uint32_t cfgMax, std::uint32_t openalCap) noexcept {
+  if ((((cfgMax) >= (16u))) && (((cfgMax) <= (openalCap)))) {
+    return static_cast<std::uint32_t>(cfgMax);
+  } else {
+    return static_cast<std::uint32_t>(openalCap);
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalAdpcmDecodedBytes
+[[nodiscard]] inline constexpr bool validateOalAdpcmDecodedBytes(std::uint64_t sampleCount) noexcept {
+  if ((((sampleCount) * (2ull))) <= (2147483647ull)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalQueueShadow
+[[nodiscard]] inline constexpr OalQueueShadowFlat stepOalQueueShadow(std::uint32_t op, std::uint32_t fifoCount, std::uint32_t nextSeq, std::uint32_t unqueuedTotal, bool optimisticStop, std::uint32_t optStopSeq, bool unixQueueCleared, std::uint32_t arg) noexcept {
+  if ((static_cast<std::uint64_t>(op)) == (0ull)) {
+    return OalQueueShadowFlat{((static_cast<std::uint64_t>(fifoCount)) + (static_cast<std::uint64_t>(arg))), ((static_cast<std::uint64_t>(nextSeq)) + (static_cast<std::uint64_t>(arg))), static_cast<std::uint64_t>(unqueuedTotal), optimisticStop, static_cast<std::uint64_t>(optStopSeq), unixQueueCleared};
+  } else {
+    if ((static_cast<std::uint64_t>(op)) == (1ull)) {
+      return OalQueueShadowFlat{static_cast<std::uint64_t>(fifoCount), static_cast<std::uint64_t>(nextSeq), static_cast<std::uint64_t>(unqueuedTotal), true, static_cast<std::uint64_t>(nextSeq), true};
+    } else {
+      if ((static_cast<std::uint64_t>(op)) == (2ull)) {
+        return OalQueueShadowFlat{static_cast<std::uint64_t>(fifoCount), static_cast<std::uint64_t>(nextSeq), static_cast<std::uint64_t>(unqueuedTotal), false, 0ull, false};
+      } else {
+        if ((static_cast<std::uint64_t>(op)) == (3ull)) {
+          return OalQueueShadowFlat{static_cast<std::uint64_t>(fifoCount), static_cast<std::uint64_t>(nextSeq), static_cast<std::uint64_t>(unqueuedTotal), false, 0ull, false};
+        } else {
+          if ((static_cast<std::uint64_t>(op)) == (4ull)) {
+            const auto nb_0 = ((static_cast<std::uint64_t>(arg)) < (static_cast<std::uint64_t>(fifoCount)) ? (static_cast<std::uint64_t>(arg)) : (static_cast<std::uint64_t>(fifoCount)));
+            const auto rem_1 = ((static_cast<std::uint64_t>(fifoCount)) > (nb_0) ? ((static_cast<std::uint64_t>(fifoCount)) - (nb_0)) : 0ull);
+            return OalQueueShadowFlat{rem_1, static_cast<std::uint64_t>(nextSeq), ((static_cast<std::uint64_t>(unqueuedTotal)) + (nb_0)), ((((rem_1) == (0ull))) ? (false) : (optimisticStop)), ((((rem_1) == (0ull))) ? (0ull) : (static_cast<std::uint64_t>(optStopSeq))), ((((rem_1) == (0ull))) ? (false) : (unixQueueCleared))};
+          } else {
+            if ((static_cast<std::uint64_t>(op)) == (5ull)) {
+              return OalQueueShadowFlat{0ull, static_cast<std::uint64_t>(nextSeq), static_cast<std::uint64_t>(nextSeq), false, 0ull, false};
+            } else {
+              return OalQueueShadowFlat{static_cast<std::uint64_t>(fifoCount), static_cast<std::uint64_t>(nextSeq), static_cast<std::uint64_t>(unqueuedTotal), optimisticStop, static_cast<std::uint64_t>(optStopSeq), unixQueueCleared};
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalEax45SlotSubOp
+[[nodiscard]] inline constexpr std::uint32_t validateOalEax45SlotSubOp(std::uint32_t sub, bool locked, bool sameEffect, std::int32_t lockVal) noexcept {
+  if ((sub) == (1u)) {
+    if ((locked) && ((!(sameEffect)))) {
+      return static_cast<std::uint32_t>(1u);
+    } else {
+      return static_cast<std::uint32_t>(0u);
+    }
+  } else {
+    if ((sub) == (2u)) {
+      if ((locked) && ((!(sameEffect)))) {
+        return static_cast<std::uint32_t>(1u);
+      } else {
+        return static_cast<std::uint32_t>(0u);
+      }
+    } else {
+      if ((sub) == (4u)) {
+        if ((((lockVal) == (0ll))) || (((lockVal) == (1ll)))) {
+          return static_cast<std::uint32_t>(0u);
+        } else {
+          return static_cast<std::uint32_t>(2u);
+        }
+      } else {
+        return static_cast<std::uint32_t>(0u);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.shouldForceReattachEaxSlot
+[[nodiscard]] inline constexpr bool shouldForceReattachEaxSlot(std::uint32_t curSlotId, bool eaxRoomMuted) noexcept {
+  if ((((curSlotId) == (0u))) && ((!(eaxRoomMuted)))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.computeOalEaxSendProductMilli
+[[nodiscard]] inline constexpr std::uint32_t computeOalEaxSendProductMilli(std::uint32_t sendMilli, std::uint32_t roomMilli) noexcept {
+  return static_cast<std::uint32_t>(((1000ull) == 0ull ? 0ull : ((((((static_cast<std::uint64_t>(sendMilli)) < (1000ull) ? (static_cast<std::uint64_t>(sendMilli)) : (1000ull))) * (((static_cast<std::uint64_t>(roomMilli)) < (1000ull) ? (static_cast<std::uint64_t>(roomMilli)) : (1000ull))))) / (1000ull))));
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.resolveOalEffectGuidKind
+[[nodiscard]] inline constexpr std::uint32_t resolveOalEffectGuidKind(std::uint32_t guidCode) noexcept {
+  if ((guidCode) == (0u)) {
+    return static_cast<std::uint32_t>(0u);
+  } else {
+    if ((guidCode) == (1u)) {
+      return static_cast<std::uint32_t>(12u);
+    } else {
+      if ((guidCode) == (2u)) {
+        return static_cast<std::uint32_t>(2u);
+      } else {
+        if ((guidCode) == (3u)) {
+          return static_cast<std::uint32_t>(3u);
+        } else {
+          if ((guidCode) == (4u)) {
+            return static_cast<std::uint32_t>(4u);
+          } else {
+            if ((guidCode) == (5u)) {
+              return static_cast<std::uint32_t>(5u);
+            } else {
+              if ((guidCode) == (6u)) {
+                return static_cast<std::uint32_t>(6u);
+              } else {
+                if ((guidCode) == (7u)) {
+                  return static_cast<std::uint32_t>(7u);
+                } else {
+                  if ((guidCode) == (8u)) {
+                    return static_cast<std::uint32_t>(8u);
+                  } else {
+                    if ((guidCode) == (9u)) {
+                      return static_cast<std::uint32_t>(9u);
+                    } else {
+                      if ((guidCode) == (10u)) {
+                        return static_cast<std::uint32_t>(10u);
+                      } else {
+                        if ((guidCode) == (11u)) {
+                          return static_cast<std::uint32_t>(11u);
+                        } else {
+                          if ((guidCode) == (12u)) {
+                            return static_cast<std::uint32_t>(13u);
+                          } else {
+                            return static_cast<std::uint32_t>(0u);
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.shouldEmitOalBatch
+[[nodiscard]] inline constexpr bool shouldEmitOalBatch(bool isLoopback) noexcept {
+  return (!(isLoopback));
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalBatchCount
+[[nodiscard]] inline constexpr std::uint32_t validateOalBatchCount(std::int32_t n, bool hasPtr) noexcept {
+  if ((n) < (0ll)) {
+    return static_cast<std::uint32_t>(2u);
+  } else {
+    if ((n) == (0ll)) {
+      return static_cast<std::uint32_t>(1u);
+    } else {
+      if (!(hasPtr)) {
+        return static_cast<std::uint32_t>(2u);
+      } else {
+        return static_cast<std::uint32_t>(0u);
+      }
+    }
   }
 }
 

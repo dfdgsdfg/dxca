@@ -171,26 +171,41 @@ inline bool validateListenerScalarMilli(uint32_t kind, int64_t valMilli) noexcep
   return dxca::generated::frontend_math::validateOalListenerScalarMilli(kind, valMilli);
 }
 
+enum class SourceScalarKind : uint32_t {
+  NonNeg = 0u,
+  Positive = 1u,
+  Unit01 = 2u,
+  Angle360 = 3u,
+  Range0To10 = 4u,
+  Resampler0To2 = 5u,
+  Spatialize0To2 = 6u,
+};
+
+enum class ListenerScalarKind : uint32_t {
+  NonNeg = 0u,
+  Positive = 1u,
+};
+
 inline bool validateSourceFloat(uint32_t kind, float value) noexcept {
   if (!std::isfinite(value)) return false;
-  if (kind == 1u && value > 0.0f && value < 1.0e-3f) {
-    return validateSourceScalarMilli(1u, 1);
+  if (kind == 1u) {
+    if (value <= 0.0f) return false;
+    if (value < 1.0e-3f) return validateSourceScalarMilli(1u, 1);
   }
-  const int64_t m = dxca::efx_ir::quantizeFiniteI64(value, 1000.0, -1);
   if (kind == 0u && value < 0.0f) return false;
   if (kind == 2u && (value < 0.0f || value > 1.0f)) return false;
   if (kind == 3u && (value < 0.0f || value > 360.0f)) return false;
   if (kind == 4u && (value < 0.0f || value > 10.0f)) return false;
-  return validateSourceScalarMilli(kind, m);
+  return validateSourceScalarMilli(kind, dxca::efx_ir::quantizeFiniteI64(value, 1000.0, -1));
 }
 
 inline bool validateListenerFloat(uint32_t kind, float value) noexcept {
   if (!std::isfinite(value)) return false;
-  if (kind == 1u && value > 0.0f && value < 1.0e-3f) {
-    return validateListenerScalarMilli(1u, 1);
+  if (kind == 1u) {
+    if (value <= 0.0f) return false;
+    if (value < 1.0e-3f) return validateListenerScalarMilli(1u, 1);
   }
   if (kind == 0u && value < 0.0f) return false;
-  if (kind == 1u && value <= 0.0f) return false;
   return validateListenerScalarMilli(kind, dxca::efx_ir::quantizeFiniteI64(value, 1000.0, -1));
 }
 
@@ -204,16 +219,143 @@ inline dxca::generated::frontend_math::OalEffectIntStepFlat validateEffectIntPar
 }
 
 inline uint32_t validateFilterParam(uint32_t filterType, uint32_t param, float value) noexcept {
-  if (!std::isfinite(value)) return 1u;
-  if (value < 0.0f || value > 1.0f) return 1u;
-  return dxca::generated::frontend_math::validateOalFilterParam(
-      filterType, param, dxca::efx_ir::quantizeFiniteI64(value, 1000.0, -1));
+  // Always delegate enum-before-value precedence to Lean SSOT (pass -1 for non-finite/OOB values).
+  const int64_t valMilli = (!std::isfinite(value) || value < 0.0f || value > 1.0f)
+                               ? -1
+                               : dxca::efx_ir::quantizeFiniteI64(value, 1000.0, -1);
+  return dxca::generated::frontend_math::validateOalFilterParam(filterType, param, valMilli);
 }
 
 inline bool validateAuxSlotGain(float value) noexcept {
   if (!std::isfinite(value) || value < 0.0f || value > 1.0f) return false;
   return dxca::generated::frontend_math::validateOalAuxSlotGainMilli(
       dxca::efx_ir::quantizeFiniteI64(value, 1000.0, -1));
+}
+
+inline bool validateFilterType(uint32_t alType) noexcept {
+  return dxca::generated::frontend_math::validateOalFilterType(alType);
+}
+
+inline bool validateBoolInt(int32_t v) noexcept {
+  return dxca::generated::frontend_math::validateOalBoolInt(v);
+}
+
+inline uint32_t validateEffectFloatParamMicro(
+    uint32_t effType, uint32_t param, int64_t valMicro) noexcept {
+  return dxca::generated::frontend_math::validateOalEffectFloatParamMicro(effType, param, valMicro);
+}
+
+inline uint32_t validateEffectFloatParam(uint32_t effType, uint32_t param, float value) noexcept {
+  // Enum-before-value precedence handled by Lean: non-finite/extreme values map to INT64_MIN/2 sentinel.
+  constexpr int64_t kInvalidMicro = -1000000000000LL;
+  int64_t valMicro = kInvalidMicro;
+  if (std::isfinite(value) && value >= -1.0e6f && value <= 1.0e6f) {
+    valMicro = static_cast<int64_t>(std::llround(static_cast<double>(value) * 1000000.0));
+  }
+  return dxca::generated::frontend_math::validateOalEffectFloatParamMicro(effType, param, valMicro);
+}
+
+inline int64_t sanitizeDedicatedGainMilli(int64_t gainMilli) noexcept {
+  return dxca::generated::frontend_math::sanitizeOalDedicatedGainMilli(gainMilli);
+}
+
+inline float sanitizeDedicatedGain(float gain) noexcept {
+  if (!std::isfinite(gain)) return 0.0f;
+  const int64_t m = dxca::efx_ir::quantizeFiniteI64(gain, 1000.0, 0);
+  return static_cast<float>(static_cast<double>(sanitizeDedicatedGainMilli(m)) / 1000.0);
+}
+
+inline dxca::generated::frontend_math::OalCaptureRunFlat stepCaptureRunState(
+    bool running, bool startOp) noexcept {
+  return dxca::generated::frontend_math::stepOalCaptureRunState(running, startOp);
+}
+
+inline uint32_t mapCaptureFormat(uint32_t alFmt) noexcept {
+  return dxca::generated::frontend_math::mapOalCaptureFormat(alFmt);
+}
+
+inline bool validateLoopbackRenderArgs(uint32_t samples, uint32_t dstCh) noexcept {
+  return dxca::generated::frontend_math::validateOalLoopbackRenderArgs(samples, dstCh);
+}
+
+inline dxca::generated::frontend_math::OalLoopAdvFlat stepLoopbackAdvance(
+    uint64_t posMilli, uint64_t stepMilli, uint64_t loopStartMilli, uint64_t loopEndMilli,
+    bool looping) noexcept {
+  return dxca::generated::frontend_math::stepOalLoopbackAdvance(
+      posMilli, stepMilli, loopStartMilli, loopEndMilli, looping);
+}
+
+inline dxca::generated::frontend_math::OalDevicePauseFlat stepDevicePause(
+    bool paused, bool pauseOp) noexcept {
+  return dxca::generated::frontend_math::stepOalDevicePause(paused, pauseOp);
+}
+
+inline bool validateLoopbackContextAttrs(
+    bool hasFreq, bool hasCh, bool hasType, int32_t freq, uint32_t chEnum,
+    uint32_t typeEnum) noexcept {
+  return dxca::generated::frontend_math::validateOalLoopbackContextAttrs(
+      hasFreq, hasCh, hasType, freq, chEnum, typeEnum);
+}
+
+inline uint32_t validateSourceBufferBindStream(uint32_t curState,
+                                               uint32_t bid,
+                                               uint32_t base,
+                                               uint32_t count,
+                                               bool allocated,
+                                               bool queueMode,
+                                               uint32_t fifoCount) noexcept {
+  return dxca::generated::frontend_math::validateOalSourceBufferBindStream(
+      curState, bid, base, count, allocated, queueMode, fifoCount);
+}
+
+inline uint32_t validateSeekTarget(bool hasBuf, uint64_t targetFrame,
+                                   uint64_t totalFrames) noexcept {
+  return dxca::generated::frontend_math::validateOalSeekTarget(hasBuf, targetFrame, totalFrames);
+}
+
+inline uint64_t packSoftLatencyQ32(uint64_t whole, uint64_t fracQ32) noexcept {
+  return dxca::generated::frontend_math::packOalSoftLatencyQ32(whole, fracQ32);
+}
+
+inline uint32_t validateMaxVoices(uint32_t cfgMax, uint32_t openalCap) noexcept {
+  return dxca::generated::frontend_math::validateOalMaxVoices(cfgMax, openalCap);
+}
+
+inline bool validateAdpcmDecodedBytes(uint64_t sampleCount) noexcept {
+  return dxca::generated::frontend_math::validateOalAdpcmDecodedBytes(sampleCount);
+}
+
+inline dxca::generated::frontend_math::OalQueueShadowFlat stepQueueShadow(
+    uint32_t op, uint32_t fifoCount, uint32_t nextSeq, uint32_t unqueuedTotal,
+    bool optimisticStop, uint32_t optStopSeq, bool unixQueueCleared, uint32_t arg) noexcept {
+  return dxca::generated::frontend_math::stepOalQueueShadow(
+      op, fifoCount, nextSeq, unqueuedTotal, optimisticStop, optStopSeq, unixQueueCleared, arg);
+}
+
+inline uint32_t validateEax45SlotSubOp(
+    uint32_t sub, bool locked, bool sameEffect, int32_t lockVal) noexcept {
+  return dxca::generated::frontend_math::validateOalEax45SlotSubOp(sub, locked, sameEffect,
+                                                                   lockVal);
+}
+
+inline bool shouldForceReattachEaxSlot(uint32_t curSlotId, bool eaxRoomMuted) noexcept {
+  return dxca::generated::frontend_math::shouldForceReattachEaxSlot(curSlotId, eaxRoomMuted);
+}
+
+inline uint32_t computeEaxSendProductMilli(uint32_t sendMilli, uint32_t roomMilli) noexcept {
+  return dxca::generated::frontend_math::computeOalEaxSendProductMilli(sendMilli, roomMilli);
+}
+
+inline uint32_t resolveEffectGuidKind(uint32_t guidCode) noexcept {
+  return dxca::generated::frontend_math::resolveOalEffectGuidKind(guidCode);
+}
+
+inline bool shouldEmitBatch(bool isLoopback) noexcept {
+  return dxca::generated::frontend_math::shouldEmitOalBatch(isLoopback);
+}
+
+inline uint32_t validateBatchCount(int32_t n, bool hasPtr) noexcept {
+  return dxca::generated::frontend_math::validateOalBatchCount(n, hasPtr);
 }
 
 }  // namespace dxca::openal

@@ -1567,6 +1567,38 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{ss} {ls} {et} {ei.code} {ei.clampedVal} {fp} {ag}")
         | _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "oal_b4_residual" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseInt? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some bm, some effT, some param, some valMicro, some n1, some n2, some n3, some n4,
+          some op =>
+          let ft := boolTo01 (OpenAlAndDspBounds.validateOalFilterType (n1 % 6))
+          let bi := boolTo01 (OpenAlAndDspBounds.validateOalBoolInt (Int.ofNat (n1 % 4) - 1))
+          let ef := OpenAlAndDspBounds.validateOalEffectFloatParamMicro effT param valMicro
+          let dg := OpenAlAndDspBounds.sanitizeOalDedicatedGainMilli valMicro
+          let cr := OpenAlAndDspBounds.stepOalCaptureRunState ((bm &&& 1) != 0) ((bm &&& 2) != 0)
+          let cf := OpenAlAndDspBounds.mapOalCaptureFormat n2
+          let lr := boolTo01 (OpenAlAndDspBounds.validateOalLoopbackRenderArgs n3 (n1 % 10))
+          let la := OpenAlAndDspBounds.stepOalLoopbackAdvance n1 n2 n3 (n3 + n4) ((bm &&& 4) != 0)
+          let dp := OpenAlAndDspBounds.stepOalDevicePause ((bm &&& 1) != 0) ((bm &&& 2) != 0)
+          let lc := boolTo01 (OpenAlAndDspBounds.validateOalLoopbackContextAttrs ((bm &&& 1) != 0) ((bm &&& 2) != 0) ((bm &&& 4) != 0) (Int.ofNat n2) (0x1500 + (n1 % 8)) (0x1400 + (n1 % 8)))
+          let sb := OpenAlAndDspBounds.validateOalSourceBufferBindStream (0x1011 + (op % 4)) (n1 % 70) 1 64 ((bm &&& 1) != 0) ((bm &&& 8) != 0) (n4 % 4)
+          let sk := OpenAlAndDspBounds.validateOalSeekTarget ((bm &&& 1) != 0) n1 n4
+          let q32 := OpenAlAndDspBounds.packOalSoftLatencyQ32 n1 n2
+          let mv := OpenAlAndDspBounds.validateOalMaxVoices n1 64
+          let ab := boolTo01 (OpenAlAndDspBounds.validateOalAdpcmDecodedBytes (n3 * 100000))
+          let qs := OpenAlAndDspBounds.stepOalQueueShadow (op % 7) (n1 % 32) n2 n3 ((bm &&& 1) != 0) n4 ((bm &&& 2) != 0) (n4 % 5)
+          let es := OpenAlAndDspBounds.validateOalEax45SlotSubOp (op % 6) ((bm &&& 1) != 0) ((bm &&& 2) != 0) (Int.ofNat (n1 % 4) - 1)
+          let fr := boolTo01 (OpenAlAndDspBounds.shouldForceReattachEaxSlot (n1 % 3) ((bm &&& 1) != 0))
+          let sp := OpenAlAndDspBounds.computeOalEaxSendProductMilli n1 n2
+          let gk := OpenAlAndDspBounds.resolveOalEffectGuidKind (n1 % 16)
+          let eb := boolTo01 (OpenAlAndDspBounds.shouldEmitOalBatch ((bm &&& 1) != 0))
+          let bc := OpenAlAndDspBounds.validateOalBatchCount (Int.ofNat (n1 % 5) - 1) ((bm &&& 2) != 0)
+          (sess, some s!"{ft} {bi} {ef} {dg} {boolTo01 cr.shouldEmit} {boolTo01 cr.nextRunning} {cf} {lr} {boolTo01 la.wrapped} {boolTo01 la.reachedEnd} {la.nextPosMilli} {boolTo01 dp.shouldTransition} {boolTo01 dp.nextPaused} {lc} {sb} {sk} {q32} {mv} {ab} {qs.fifoCount} {qs.nextSeq} {qs.unqueuedTotal} {boolTo01 qs.optimisticStop} {qs.optimisticStopSeq} {boolTo01 qs.unixQueueCleared} {es} {fr} {sp} {gk} {eb} {bc}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 
