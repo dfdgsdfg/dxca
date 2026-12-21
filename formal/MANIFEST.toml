@@ -75,7 +75,7 @@ progress_configs = [
   "AudioEpochLifetime.progress",
   "WasapiEventRing.progress",
 ]
-counterexample_count = 15
+counterexample_count = 16
 generated_dir = "formal/tla/generated"
 transition_table_spec = "formal/specs/protocol_tables.toml"
 transition_table_generator = "formal/generator/gen_protocol_tables.py"

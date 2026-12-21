@@ -89,6 +89,17 @@ private def renderIdSpaceHeader : String :=
     s!"inline constexpr uint32_t kXAudio2FilterBase = {IdSpace.rXAudio2Filter.base}u;",
     s!"inline constexpr uint32_t kXAudio2FilterCount = {IdSpace.rXAudio2Filter.count}u;",
     "",
+    s!"inline constexpr uint32_t kOpenAlAuxSlotBase = {IdSpace.rOpenAlAuxSlot.base}u;",
+    s!"inline constexpr uint32_t kOpenAlAuxSlotCount = {IdSpace.rOpenAlAuxSlot.count}u;",
+    s!"inline constexpr uint32_t kOpenAlEaxAuxSlotBase = {IdSpace.rOpenAlEaxAuxSlot.base}u;",
+    s!"inline constexpr uint32_t kOpenAlEaxAuxSlotCount = {IdSpace.rOpenAlEaxAuxSlot.count}u;",
+    s!"inline constexpr uint32_t kDsoundEaxAuxSlotBase = {IdSpace.rDsoundEaxAuxSlot.base}u;",
+    s!"inline constexpr uint32_t kDsoundEaxAuxSlotCount = {IdSpace.rDsoundEaxAuxSlot.count}u;",
+    s!"inline constexpr uint32_t kDsoundFxAuxSlotBase = {IdSpace.rDsoundFxAuxSlot.base}u;",
+    s!"inline constexpr uint32_t kDsoundFxAuxSlotCount = {IdSpace.rDsoundFxAuxSlot.count}u;",
+    s!"inline constexpr uint32_t kXAudio2AuxSlotBase = {IdSpace.rXAudio2AuxSlot.base}u;",
+    s!"inline constexpr uint32_t kXAudio2AuxSlotCount = {IdSpace.rXAudio2AuxSlot.count}u;",
+    "",
     dxca_cpp_fn% DxcaCore.IdSpace.slotLeaseId
       as "slotLeaseId"
       (owned : "bool", slotIdx : "std::uint32_t", base : "std::uint32_t", count : "std::uint32_t") -> "std::uint32_t",
@@ -427,6 +438,25 @@ private def renderWireValidateHeader : String :=
        sampleBits : "std::uint32_t", byteLen : "std::uint32_t") -> "DecodedLayoutFlat"
       structs (DxcaCore.OpenAlAndDspBounds.DecodedLayoutFlat.mk => "DecodedLayoutFlat")
       wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.WireValidate.validateControlPacketPayload
+      as "validateControlPacketPayload"
+      (opcode : "std::uint32_t", payloadBytes : "std::uint32_t", voiceId : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.WireValidate.validateEfxCommandIds
+      as "validateEfxCommandIds"
+      (opcode : "std::uint32_t", id1 : "std::uint32_t", id2 : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.WireValidate.validateVoiceEfxSlots
+      as "validateVoiceEfxSlots"
+      (directFlt : "std::uint32_t",
+       auxS0 : "std::uint32_t", auxS1 : "std::uint32_t", auxS2 : "std::uint32_t", auxS3 : "std::uint32_t",
+       auxF0 : "std::uint32_t", auxF1 : "std::uint32_t", auxF2 : "std::uint32_t", auxF3 : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.WireValidate.planBatchSafeDrainCount
+      as "planBatchSafeDrainCount"
+      (pendingCount : "std::uint32_t", lastSafeCount : "std::uint32_t",
+       openBatchDepth : "std::uint32_t", cap : "std::uint32_t") -> "std::uint32_t",
     "",
     "}  // namespace dxca::generated::wire",
     ""

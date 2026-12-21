@@ -81,11 +81,12 @@ counterexample_models=(
   "ComLifecycleAndCallback|.lock-callback.counterexample|Invariant NoLockHeldCallback is violated"
   "LockHierarchy|.abba.counterexample|Invariant NoAbbaDeadlock is violated"
   "EaxDeferredCommit|.leak-deferred.counterexample|Invariant NoUncommittedLiveLeak is violated"
+  "EaxDeferredCommit|.torn-batch.counterexample|Invariant NoTornBatchRender is violated"
 )
 
 expected_normal_count=12
 expected_progress_count=3
-expected_counterexample_count=15
+expected_counterexample_count=16
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||

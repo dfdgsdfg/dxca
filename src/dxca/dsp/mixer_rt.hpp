@@ -69,6 +69,8 @@ enum class RtOp : uint16_t {
   SetEfxFilter = 16u,
   SetEfxSlot = 17u,
   VoiceSetEfx = 18u,
+  BatchBegin = 19u,
+  BatchEnd = 20u,
 };
 
 struct RtCommand {
@@ -272,6 +274,11 @@ struct MixerRt {
     uint32_t directFilterId = 0u;
     std::array<uint32_t, kMaxVoiceAuxSends> auxSlotIds{};
     std::array<uint32_t, kMaxVoiceAuxSends> auxFilterIds{};
+    uint32_t inlineFilterFlags = 0u;
+    float directInlineGain = 1.0f;
+    float directInlineGainHf = 1.0f;
+    std::array<float, kMaxVoiceAuxSends> auxInlineGain = {1.0f, 1.0f, 1.0f, 1.0f};
+    std::array<float, kMaxVoiceAuxSends> auxInlineGainHf = {1.0f, 1.0f, 1.0f, 1.0f};
     BiquadFilter directBiquad{};
     std::array<BiquadFilter, kMaxVoiceAuxSends> auxBiquads{};
     float lastSampleL = 0.0f;
@@ -358,6 +365,7 @@ struct MixerRt {
   std::array<AuxSlotState, kMaxAuxSlots> auxSlots_{};
   std::array<FdnReverbState, kMaxAuxSlots> reverbStates_{};
   std::array<AuxEffectState, kMaxAuxSlots> auxEffectStates_{};
+  std::array<std::array<float, kMixChunkFrames * 2u>, kMaxAuxSlots> auxStorage_{};
 
   alignas(64) std::atomic<uint32_t> cmdWriteIdx_{0u};
   alignas(64) std::atomic<uint32_t> cmdReadIdx_{0u};

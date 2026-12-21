@@ -1141,6 +1141,9 @@ void MixerRt::updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) no
   if (voice.directFilterId > 0u && voice.directFilterId < kMaxEfxFilters) {
     const FilterParams& fp = filters_[voice.directFilterId];
     voice.directBiquad.configure(fp.type, fp.gain, fp.gainHf, fp.gainLf, sr);
+  } else if ((voice.inlineFilterFlags & 1u) != 0u) {
+    voice.directBiquad.configure(DXCA_EFX_FILTER_LOWPASS, voice.directInlineGain,
+                                 voice.directInlineGainHf, 1.0f, sr);
   } else {
     voice.directBiquad.configure(DXCA_EFX_FILTER_NULL, 1.0f, 1.0f, 1.0f, sr);
   }
@@ -1149,6 +1152,9 @@ void MixerRt::updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) no
     if (fid > 0u && fid < kMaxEfxFilters) {
       const FilterParams& fp = filters_[fid];
       voice.auxBiquads[s].configure(fp.type, fp.gain, fp.gainHf, fp.gainLf, sr);
+    } else if ((voice.inlineFilterFlags & (1u << (1u + s))) != 0u) {
+      voice.auxBiquads[s].configure(DXCA_EFX_FILTER_LOWPASS, voice.auxInlineGain[s],
+                                   voice.auxInlineGainHf[s], 1.0f, sr);
     } else {
       voice.auxBiquads[s].configure(DXCA_EFX_FILTER_NULL, 1.0f, 1.0f, 1.0f, sr);
     }
@@ -1207,7 +1213,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
 
   if (cmd.op == RtOp::SetEfxEffect) {
     const uint32_t eid = cmd.efxEffect.effectId;
-    if (eid > 0u && eid < kMaxEfxEffects) {
+    if (dxca::protocol::validateEfxCommandIds(DXCA_CMD_EFX_EFFECT_SET, eid, 0u)) {
       const uint32_t prevType = effects_[eid].effectType;
       effects_[eid] = cmd.efxEffect;
       if (prevType != cmd.efxEffect.effectType) {
@@ -1224,7 +1230,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
 
   if (cmd.op == RtOp::SetEfxFilter) {
     const uint32_t fid = cmd.efxFilter.filterId;
-    if (fid > 0u && fid < kMaxEfxFilters) {
+    if (dxca::protocol::validateEfxCommandIds(DXCA_CMD_EFX_FILTER_SET, fid, 0u)) {
       filters_[fid].type = cmd.efxFilter.filterType;
       if (std::isfinite(cmd.efxFilter.gain)) {
         filters_[fid].gain = clampFloat(cmd.efxFilter.gain, 0.0f, 1.0f);
@@ -1242,10 +1248,11 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
 
   if (cmd.op == RtOp::SetEfxSlot) {
     const uint32_t sid = cmd.efxSlot.slotId;
-    if (sid > 0u && sid <= kMaxAuxSlots) {
+    const uint32_t effId = (cmd.efxSlot.effectId < kMaxEfxEffects) ? cmd.efxSlot.effectId : 0u;
+    if (dxca::protocol::validateEfxCommandIds(DXCA_CMD_EFX_SLOT_SET, sid, effId)) {
       AuxSlotState& slot = auxSlots_[sid - 1u];
       const uint32_t prevEffect = slot.effectId;
-      slot.effectId = (cmd.efxSlot.effectId < kMaxEfxEffects) ? cmd.efxSlot.effectId : 0u;
+      slot.effectId = effId;
       if (std::isfinite(cmd.efxSlot.gain)) {
         slot.gain = clampFloat(cmd.efxSlot.gain, 0.0f, 1.0f);
       }
@@ -1255,6 +1262,10 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
         auxEffectStates_[sid - 1u].reset();
       }
     }
+    return;
+  }
+
+  if (cmd.op == RtOp::BatchBegin || cmd.op == RtOp::BatchEnd) {
     return;
   }
 
@@ -1342,13 +1353,42 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
     }
     case RtOp::VoiceSetEfx: {
       const auto& e = cmd.voiceEfx;
-      if ((e.updateMask & DXCA_VEFX_DIRECT_FILTER) != 0u) {
-        voice.directFilterId = e.directFilterId;
+      const uint32_t candDirect =
+          ((e.updateMask & DXCA_VEFX_DIRECT_FILTER) != 0u) ? e.directFilterId : voice.directFilterId;
+      uint32_t candSlots[4]{};
+      uint32_t candFilters[4]{};
+      for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+        candSlots[s] =
+            ((e.updateMask & DXCA_VEFX_AUX_SEND) != 0u) ? e.auxSlotId[s] : voice.auxSlotIds[s];
+        candFilters[s] =
+            ((e.updateMask & DXCA_VEFX_AUX_SEND) != 0u) ? e.auxFilterId[s] : voice.auxFilterIds[s];
       }
-      if ((e.updateMask & DXCA_VEFX_AUX_SEND) != 0u) {
+      if (dxca::protocol::validateVoiceEfxSlots(candDirect, candSlots, candFilters)) {
+        if ((e.updateMask & DXCA_VEFX_DIRECT_FILTER) != 0u) {
+          voice.directFilterId = candDirect;
+        }
+        if ((e.updateMask & DXCA_VEFX_AUX_SEND) != 0u) {
+          for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+            voice.auxSlotIds[s] = candSlots[s];
+            voice.auxFilterIds[s] = candFilters[s];
+          }
+        }
+      }
+      if ((e.updateMask & DXCA_VEFX_INLINE_FILTERS) != 0u) {
+        voice.inlineFilterFlags = e.inlineFilterFlags & 0x1Fu;
+        if (std::isfinite(e.directInlineGain)) {
+          voice.directInlineGain = clampFloat(e.directInlineGain, 0.0f, 1.0f);
+        }
+        if (std::isfinite(e.directInlineGainHf)) {
+          voice.directInlineGainHf = clampFloat(e.directInlineGainHf, 0.0f, 1.0f);
+        }
         for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
-          voice.auxSlotIds[s] = e.auxSlotId[s];
-          voice.auxFilterIds[s] = e.auxFilterId[s];
+          if (std::isfinite(e.auxInlineGain[s])) {
+            voice.auxInlineGain[s] = clampFloat(e.auxInlineGain[s], 0.0f, 1.0f);
+          }
+          if (std::isfinite(e.auxInlineGainHf[s])) {
+            voice.auxInlineGainHf[s] = clampFloat(e.auxInlineGainHf[s], 0.0f, 1.0f);
+          }
         }
       }
       if ((e.updateMask & DXCA_VEFX_DIRECTION) != 0u) {
@@ -1485,6 +1525,8 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
     case RtOp::SetEfxSlot:
     case RtOp::BindBuffer:
     case RtOp::UnbindBuffer:
+    case RtOp::BatchBegin:
+    case RtOp::BatchEnd:
       break;
   }
 }
@@ -2080,7 +2122,26 @@ void MixerRt::renderBlock(float* outStereo,
 
   uint32_t r = cmdReadIdx_.load(std::memory_order_relaxed);
   const uint32_t w = cmdWriteIdx_.load(std::memory_order_acquire);
-  while (r != w) {
+  const uint32_t pending = (w - r) & (kRtCmdCapacity - 1u);
+  uint32_t lastSafe = 0u;
+  uint32_t batchDepth = 0u;
+  for (uint32_t i = 0u; i < pending; ++i) {
+    const uint32_t idx = (r + i) & (kRtCmdCapacity - 1u);
+    const RtOp op = cmdRing_[idx].op;
+    if (op == RtOp::BatchBegin) {
+      ++batchDepth;
+    } else if (op == RtOp::BatchEnd) {
+      if (batchDepth > 0u) {
+        --batchDepth;
+      }
+    }
+    if (batchDepth == 0u) {
+      lastSafe = i + 1u;
+    }
+  }
+  const uint32_t toDrain =
+      dxca::protocol::planBatchSafeDrainCount(pending, lastSafe, batchDepth, kRtCmdCapacity);
+  for (uint32_t i = 0u; i < toDrain; ++i) {
     applyCommand(cmdRing_[r], outputSampleRate);
     r = (r + 1u) & (kRtCmdCapacity - 1u);
   }
@@ -2156,10 +2217,9 @@ void MixerRt::renderBlock(float* outStereo,
     }
   }
 
-  float auxStorage[kMaxAuxSlots][kMixChunkFrames * 2u] = {};
   std::array<float*, kMaxAuxSlots> auxPtrs{};
   for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
-    auxPtrs[s] = auxActive[s] ? auxStorage[s] : nullptr;
+    auxPtrs[s] = auxActive[s] ? auxStorage_[s].data() : nullptr;
   }
 
   uint32_t frameOffset = 0u;
@@ -2173,7 +2233,7 @@ void MixerRt::renderBlock(float* outStereo,
     for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
       if (auxActive[s]) {
         for (uint32_t i = 0u; i < chunkFrames * 2u; ++i) {
-          auxStorage[s][i] = 0.0f;
+          auxStorage_[s][i] = 0.0f;
         }
       }
     }
@@ -2204,10 +2264,10 @@ void MixerRt::renderBlock(float* outStereo,
         }
         if (effects_[eid].effectType == DXCA_EFX_EFFECT_REVERB ||
             effects_[eid].effectType == DXCA_EFX_EFFECT_EAXREVERB) {
-          reverbStates_[s].processBlock(auxStorage[s], dryChunk, chunkFrames, outputSampleRate,
+          reverbStates_[s].processBlock(auxStorage_[s].data(), dryChunk, chunkFrames, outputSampleRate,
                                         effects_[eid], auxSlots_[s].gain);
         } else {
-          auxEffectStates_[s].processBlock(auxStorage[s], dryChunk, chunkFrames, outputSampleRate,
+          auxEffectStates_[s].processBlock(auxStorage_[s].data(), dryChunk, chunkFrames, outputSampleRate,
                                            effects_[eid], auxSlots_[s].gain);
         }
       }

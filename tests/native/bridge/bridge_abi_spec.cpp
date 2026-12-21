@@ -71,7 +71,7 @@ static_assert(sizeof(DxcaCmdEfxSlotPayload) == 16u);
 
 static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceEfxPayload>);
 static_assert(std::is_standard_layout_v<DxcaCmdVoiceEfxPayload>);
-static_assert(sizeof(DxcaCmdVoiceEfxPayload) == 80u);
+static_assert(sizeof(DxcaCmdVoiceEfxPayload) == 128u);
 
 static_assert(std::is_trivially_copyable_v<DxcaCmdCaptureControlPayload>);
 static_assert(std::is_standard_layout_v<DxcaCmdCaptureControlPayload>);

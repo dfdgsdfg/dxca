@@ -195,6 +195,24 @@ import DxcaCore
 #print axioms DxcaCore.IdSpace.openal_eax45_slots_in_bounds
 #print axioms DxcaCore.IdSpace.dsound_eax_filters_in_bounds
 #print axioms DxcaCore.IdSpace.openal_eax_filters_in_bounds
+#print axioms DxcaCore.IdSpace.auxSlots_within_cap
+#print axioms DxcaCore.IdSpace.auxSlots_pairwise_disjoint
+#print axioms DxcaCore.IdSpace.auxSlots_exact_partition
+#print axioms DxcaCore.IdSpace.dsound_eax_aux_slots_in_bounds
+#print axioms DxcaCore.IdSpace.dsound_fx_aux_slots_in_bounds
+#print axioms DxcaCore.IdSpace.openal_eax_aux_slots_in_bounds
+#print axioms DxcaCore.IdSpace.xaudio2_aux_slots_in_bounds
+#print axioms DxcaCore.IdSpace.voiceInlineFilter_no_aliasing
+#print axioms DxcaCore.IdSpace.voiceInlineFilter_in_bounds
+#print axioms DxcaCore.WireValidate.controlPacket_accept_payload_bounded
+#print axioms DxcaCore.WireValidate.controlPacket_voice_efx_requires_valid_voice
+#print axioms DxcaCore.WireValidate.efxCommandIds_effect_in_bounds
+#print axioms DxcaCore.WireValidate.efxCommandIds_slot_in_bounds
+#print axioms DxcaCore.WireValidate.voiceEfxSlots_accept_in_bounds
+#print axioms DxcaCore.WireValidate.planBatchSafeDrainCount_le_pending
+#print axioms DxcaCore.WireValidate.planBatchSafeDrainCount_no_torn_when_not_full
+#print axioms DxcaCore.WireValidate.planBatchSafeDrainCount_liveness_on_half_full
+#print axioms DxcaCore.WireValidate.planBatchSafeDrainCount_closed_drains_all
 
 -- Area 11: RT Peripherals (HeadTracker SeqLock, Capture Ring Push, MIDI 1.0/SysEx Framing)
 #print axioms DxcaCore.RtPeripherals.seqLockInit_inv

@@ -530,11 +530,58 @@ bool AudioSession::pushRtCommandWithWait(const dsp::RtCommand& cmd) {
   return true;
 }
 
+// Compile-time lockstep between shared_planes.h POD payload sizes and Lean DxcaCore.WireValidate.
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_SET_LISTENER, sizeof(DxcaCmdListenerPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_BUFFER_DATA, sizeof(DxcaCmdBufferDataPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_BUFFER_DELETE, sizeof(DxcaCmdBufferDeletePayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_VOICE_SET_PARAMS, sizeof(DxcaCmdVoiceParamsPayload), 1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_VOICE_SET_BUFFER, sizeof(DxcaCmdVoiceBufferPayload), 1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_FLUSH_SYNC, sizeof(DxcaCmdFlushSyncPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_SET_GLOBAL_MODEL, sizeof(DxcaCmdGlobalModelPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_VOICE_SEEK, sizeof(DxcaCmdVoiceSeekPayload), 1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_EFX_EFFECT_SET, sizeof(DxcaCmdEfxEffectPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_EFX_FILTER_SET, sizeof(DxcaCmdEfxFilterPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_EFX_SLOT_SET, sizeof(DxcaCmdEfxSlotPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_VOICE_SET_EFX, sizeof(DxcaCmdVoiceEfxPayload), 1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_CAPTURE_CONTROL, sizeof(DxcaCmdCaptureControlPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(
+    DXCA_CMD_BUFFER_PATCH, sizeof(DxcaCmdBufferPatchPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_BATCH_BEGIN, 0u, 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_BATCH_END, 0u, 0u));
+
 void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
                                        const uint8_t* payload) {
+  if (!protocol::validateControlPacketPayload(pkt.opcode, pkt.payloadBytes, pkt.voiceId)) {
+    __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+    return;
+  }
   switch (pkt.opcode) {
     case DXCA_CMD_NOP:
       break;
+
+    case DXCA_CMD_BATCH_BEGIN:
+    case DXCA_CMD_BATCH_END: {
+      dsp::RtCommand cmd{};
+      cmd.op = (pkt.opcode == DXCA_CMD_BATCH_BEGIN) ? dsp::RtOp::BatchBegin : dsp::RtOp::BatchEnd;
+      cmd.sequenceId = pkt.sequenceId;
+      if (!pushRtCommandWithWait(cmd)) {
+        __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
+      }
+      break;
+    }
 
     case DXCA_CMD_SET_LISTENER: {
       if (pkt.payloadBytes != sizeof(DxcaCmdListenerPayload)) {

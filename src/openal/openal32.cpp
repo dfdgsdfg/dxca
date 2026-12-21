@@ -61,11 +61,18 @@ constexpr uint32_t kOpenAlFilterBase = DXCA_OPENAL_FILTER_BASE;
 constexpr uint32_t kOpenAlFilterEnd = DXCA_OPENAL_FILTER_BASE + DXCA_OPENAL_FILTER_COUNT;
 constexpr uint32_t kMaxAuxSlots = DXCA_ID_MAX_AUX_SLOTS;
 constexpr uint32_t kMaxAuxSends = 4u;
+constexpr ALuint kOpenAlAuxSlotBase = DXCA_OPENAL_AUX_SLOT_BASE;
+constexpr ALuint kOpenAlAuxSlotEnd = DXCA_OPENAL_AUX_SLOT_BASE + DXCA_OPENAL_AUX_SLOT_COUNT;
 constexpr ALuint kEaxEffectBase = DXCA_OPENAL_EAX_EFFECT_BASE;
-constexpr ALuint kEaxFilterBase = DXCA_OPENAL_EAX_FILTER_BASE;
+constexpr ALuint kEaxAuxSlotBase = DXCA_OPENAL_EAX_AUX_SLOT_BASE;
 constexpr ALuint kEax20EffectId = DXCA_OPENAL_EAX20_EFFECT_ID;
-constexpr ALuint kEax20SlotId = 1u;
+constexpr ALuint kEax20SlotId = DXCA_OPENAL_EAX_AUX_SLOT_BASE;
 constexpr ALuint kEax20DeferredBit = 0x80000000u;
+
+struct OalBatchGuard {
+  OalBatchGuard() { winedxca_submit_packet(DXCA_CMD_BATCH_BEGIN, 0u, nullptr, 0u, 1, nullptr); }
+  ~OalBatchGuard() { winedxca_submit_packet(DXCA_CMD_BATCH_END, 0u, nullptr, 0u, 1, nullptr); }
+};
 
 constexpr GUID kOalGuidNull = {0u, 0u, 0u, {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}};
 
@@ -451,6 +458,11 @@ struct SourceMeta {
   uint32_t directFilterId = 0u;
   std::array<uint32_t, kMaxAuxSends> auxSlotId{};
   std::array<uint32_t, kMaxAuxSends> auxFilterId{};
+  uint32_t inlineFilterFlags = 0u;
+  float directInlineGain = 1.0f;
+  float directInlineGainHf = 1.0f;
+  std::array<float, kMaxAuxSends> auxInlineGain = {1.0f, 1.0f, 1.0f, 1.0f};
+  std::array<float, kMaxAuxSends> auxInlineGainHf = {1.0f, 1.0f, 1.0f, 1.0f};
 
   std::array<ALuint, kMaxSourceFifo> fifo{};
   uint32_t fifoHead = 0u;
@@ -1069,6 +1081,13 @@ void pushSourceEfxLocked(ALuint sid, const SourceMeta& s, uint32_t updateMask) {
   p.airAbsorptionFactor = s.airAbsorptionFactor;
   p.roomRolloffFactor = s.roomRolloffFactor;
   p.updateMask = updateMask;
+  p.inlineFilterFlags = s.inlineFilterFlags;
+  p.directInlineGain = s.directInlineGain;
+  p.directInlineGainHf = s.directInlineGainHf;
+  for (uint32_t i = 0u; i < kMaxAuxSends; ++i) {
+    p.auxInlineGain[i] = s.auxInlineGain[i];
+    p.auxInlineGainHf[i] = s.auxInlineGainHf[i];
+  }
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, sid, &p, sizeof(p), 0, nullptr);
 }
 
@@ -1291,6 +1310,7 @@ void commitEax20ListenerLocked() {
   eff.airAbsorptionGainHf = packed.airAbsorptionGainHf;
   eff.roomRolloffFactor = packed.roomRolloffFactor;
   eff.decayHfLimit = (packed.decayHfLimit != 0u) ? AL_TRUE : AL_FALSE;
+  OalBatchGuard batch;
   pushEffectPacketLocked(kEax20EffectId, eff);
 
   AuxSlotMeta& slot = gAuxSlots[kEax20SlotId];
@@ -1310,6 +1330,7 @@ void commitEax20ListenerLocked() {
 }
 
 void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
+  OalBatchGuard batch;
   const uint32_t ver = (s.activeEaxVersion != 0u) ? s.activeEaxVersion : 2u;
   const auto eaxSrcMb = dxca::efx_ir::selectActiveEaxSourceMb(
       ver,
@@ -1368,20 +1389,18 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
   s.airAbsorptionFactor = static_cast<float>(eaxLowered.airAbsMilli) * 0.001f;
   s.coneOuterGainHf = static_cast<float>(eaxLowered.coneOuterGainHfMilli) * 0.001f;
 
-  // Bind Lean-partitioned Direct LPF filter if no user EFX direct filter is attached.
-  if (s.directFilterId == 0u || s.directFilterId == kEaxFilterBase) {
-    if (eaxFlt.directLpGainHfMilli < 1000u) {
-      FilterMeta& df = gFilters[kEaxFilterBase];
-      df.allocated = true;
-      df.type = AL_FILTER_LOWPASS;
-      df.gain = 1.0f;
-      df.gainHf = static_cast<float>(eaxFlt.directLpGainHfMilli) * 0.001f;
-      df.gainLf = 1.0f;
-      pushFilterPacketLocked(kEaxFilterBase, df);
-      s.directFilterId = kEaxFilterBase;
-    } else if (s.directFilterId == kEaxFilterBase) {
-      s.directFilterId = 0u;
-    }
+  // Per-voice non-aliasing inline Direct & Aux LPF filters (never overwrites other voices).
+  s.inlineFilterFlags = 0u;
+  s.directInlineGain = 1.0f;
+  s.directInlineGainHf = 1.0f;
+  for (uint32_t i = 0u; i < kMaxAuxSends; ++i) {
+    s.auxInlineGain[i] = 1.0f;
+    s.auxInlineGainHf[i] = 1.0f;
+  }
+  if (eaxFlt.directLpGainHfMilli < 1000u) {
+    s.inlineFilterFlags |= 1u;
+    s.directInlineGain = 1.0f;
+    s.directInlineGainHf = static_cast<float>(eaxFlt.directLpGainHfMilli) * 0.001f;
   }
 
   if (ver == 4u) {
@@ -1408,17 +1427,11 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
           std::clamp<int64_t>(s.eax45Committed.sendHf[slotIdx], -10000, 0), 1000u));
       const uint32_t combinedHfMilli =
           (sendHfMilli * static_cast<uint32_t>(eaxFlt.roomLpGainHfMilli)) / 1000u;
-      s.auxSlotId[i] = slotIdx + 1u;
+      s.auxSlotId[i] = kEaxAuxSlotBase + slotIdx;
       if (combinedGainMilli < 1000u || combinedHfMilli < 1000u) {
-        const ALuint fid = kEaxFilterBase + 1u + i;
-        FilterMeta& af = gFilters[fid];
-        af.allocated = true;
-        af.type = AL_FILTER_LOWPASS;
-        af.gain = static_cast<float>(combinedGainMilli) * 0.001f;
-        af.gainHf = static_cast<float>(combinedHfMilli) * 0.001f;
-        af.gainLf = 1.0f;
-        pushFilterPacketLocked(fid, af);
-        s.auxFilterId[i] = fid;
+        s.inlineFilterFlags |= (1u << (1u + i));
+        s.auxInlineGain[i] = static_cast<float>(combinedGainMilli) * 0.001f;
+        s.auxInlineGainHf[i] = static_cast<float>(combinedHfMilli) * 0.001f;
       }
     }
   } else if (gEaxActive) {
@@ -1430,17 +1443,9 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
         s.auxSlotId[0] = 0u;
         s.auxFilterId[0] = 0u;
       } else if (eaxLowered.roomSendGainMilli < 1000u || eaxFlt.roomLpGainHfMilli < 1000u) {
-        const ALuint fid = kEaxFilterBase + 1u;
-        FilterMeta& af = gFilters[fid];
-        af.allocated = true;
-        af.type = AL_FILTER_LOWPASS;
-        af.gain = static_cast<float>(eaxLowered.roomSendGainMilli) * 0.001f;
-        af.gainHf = static_cast<float>(eaxFlt.roomLpGainHfMilli) * 0.001f;
-        af.gainLf = 1.0f;
-        pushFilterPacketLocked(fid, af);
-        s.auxFilterId[0] = fid;
-      } else if (s.auxFilterId[0] == kEaxFilterBase + 1u) {
-        s.auxFilterId[0] = 0u;
+        s.inlineFilterFlags |= (1u << 1u);
+        s.auxInlineGain[0] = static_cast<float>(eaxLowered.roomSendGainMilli) * 0.001f;
+        s.auxInlineGainHf[0] = static_cast<float>(eaxFlt.roomLpGainHfMilli) * 0.001f;
       }
     }
   }
@@ -1449,10 +1454,11 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
                        DXCA_VPARAM_VELOCITY);
   pushSourceEfxLocked(sid, s,
                       DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_CONE | DXCA_VEFX_AIR_ROOM |
-                          DXCA_VEFX_AUX_SEND);
+                          DXCA_VEFX_AUX_SEND | DXCA_VEFX_INLINE_FILTERS);
 }
 
 void commitEax30ListenerLocked() {
+  OalBatchGuard batch;
   const auto ir = dxca::efx_ir::lowerEax30ReverbIr(
       gEax30Committed.lRoom, gEax30Committed.lRoomHF, gEax30Committed.lRoomLF,
       gEax30Committed.lReflections, gEax30Committed.lReverb,
@@ -1507,9 +1513,10 @@ void commitEax30ListenerLocked() {
 
 void commitEax45SlotLocked(uint32_t slotIdx) {
   if (slotIdx >= 4u) return;
+  OalBatchGuard batch;
   const auto& st = gEax45SlotsCommitted[slotIdx];
   const ALuint effId = kEaxEffectBase + slotIdx;
-  const ALuint auxSlot = slotIdx + 1u;
+  const ALuint auxSlot = kEaxAuxSlotBase + slotIdx;
   const uint32_t effType = mapOalEaxEffectGuid(st.guidLoadEffect);
   DxcaCmdEfxEffectPayload eff{};
   eff.effectId = effId;
@@ -2190,6 +2197,7 @@ ALenum handleEax30BufferPropGet(const SourceMeta& s, ALuint baseProp, ALvoid* va
 ALenum handleEax45ContextSet(ALuint baseProp, bool deferred, const ALvoid* value, ALuint size) {
   if (baseProp == 0u) {
     if (!deferred) {
+      OalBatchGuard batch;
       if (const auto tr = dxca::efx_ir::stepEaxDeferred(gEax45ContextDirty, "Commit");
           tr.publishesLive) {
         gEax45ContextCommitted = gEax45ContextDeferred;
@@ -6962,16 +6970,12 @@ void __cdecl alGenAuxiliaryEffectSlots(ALsizei n, ALuint* effectslots) {
   ensureOalLockReady();
   EnterCriticalSection(&gOalCs);
   ALsizei found = 0;
-  // Allocate slots 2..kMaxAuxSlots first so kEax20SlotId (1) is preserved if EAX 2.0 is active.
-  for (uint32_t pass = 0u; pass < 2u && found < n; ++pass) {
-    for (uint32_t i = 1u; i <= kMaxAuxSlots && found < n; ++i) {
-      if (pass == 0u && i == kEax20SlotId) continue;
-      if (pass == 1u && (i != kEax20SlotId || gEaxActive)) continue;
-      if (!gAuxSlots[i].allocated) {
-        gAuxSlots[i] = AuxSlotMeta{};
-        gAuxSlots[i].allocated = true;
-        effectslots[found++] = i;
-      }
+  // Allocate exclusively from Lean-partitioned OpenAL user EFX slots [1..4], disjoint from EAX [5..8].
+  for (uint32_t i = kOpenAlAuxSlotBase; i < kOpenAlAuxSlotEnd && found < n; ++i) {
+    if (!gAuxSlots[i].allocated) {
+      gAuxSlots[i] = AuxSlotMeta{};
+      gAuxSlots[i].allocated = true;
+      effectslots[found++] = i;
     }
   }
   if (found < n) {

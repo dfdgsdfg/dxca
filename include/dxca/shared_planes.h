@@ -125,6 +125,7 @@ enum DxcaVoiceEfxMask {
   DXCA_VEFX_CONE = 1u << 2,
   DXCA_VEFX_DIRECTION = 1u << 3,
   DXCA_VEFX_AIR_ROOM = 1u << 4,
+  DXCA_VEFX_INLINE_FILTERS = 1u << 5,
 };
 
 enum DxcaControlOpcode {
@@ -150,6 +151,8 @@ enum DxcaControlOpcode {
   DXCA_CMD_VOICE_SET_EFX = 19u,
   DXCA_CMD_CAPTURE_CONTROL = 20u,
   DXCA_CMD_BUFFER_PATCH = 21u,
+  DXCA_CMD_BATCH_BEGIN = 22u,
+  DXCA_CMD_BATCH_END = 23u,
 };
 
 enum DxcaVoiceParamMask {
@@ -310,7 +313,13 @@ typedef struct DxcaCmdVoiceEfxPayload {
   float airAbsorptionFactor;
   float roomRolloffFactor;
   uint32_t updateMask;
-  uint32_t reserved;
+  uint32_t inlineFilterFlags; /* bit0 = direct inline LPF active, bits 1..4 = aux[0..3] inline LPF active */
+  float directInlineGain;
+  float directInlineGainHf;
+  float auxInlineGain[4];
+  float auxInlineGainHf[4];
+  uint32_t reserved0;
+  uint32_t reserved1;
 } DxcaCmdVoiceEfxPayload;
 
 typedef struct DxcaCmdCaptureControlPayload {

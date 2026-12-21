@@ -472,4 +472,114 @@ struct DecodedLayoutFlat {
   }
 }
 
+// @lean-extracted: DxcaCore.WireValidate.validateControlPacketPayload
+[[nodiscard]] inline constexpr bool validateControlPacketPayload(std::uint32_t opcode, std::uint32_t payloadBytes, std::uint32_t voiceId) noexcept {
+  const auto voiceOk_0 = ((((1u) <= (voiceId))) && (((voiceId) < (256u))));
+  if ((opcode) == (0u)) {
+    return ((((payloadBytes) <= (256u))) && (((((8u) == 0u ? (payloadBytes) : ((payloadBytes) % (8u)))) == (0u))));
+  } else {
+    if ((opcode) == (1u)) {
+      return ((payloadBytes) == (56u));
+    } else {
+      if ((opcode) == (2u)) {
+        return ((payloadBytes) == (24u));
+      } else {
+        if ((opcode) == (3u)) {
+          return ((payloadBytes) == (8u));
+        } else {
+          if ((((opcode) == (4u))) || (((((opcode) == (5u))) || (((((opcode) == (9u))) || (((((opcode) == (10u))) || (((((opcode) == (11u))) || (((opcode) == (12u)))))))))))) {
+            return ((((payloadBytes) == (0u))) && (voiceOk_0));
+          } else {
+            if ((opcode) == (6u)) {
+              return ((((payloadBytes) == (72u))) && (voiceOk_0));
+            } else {
+              if ((((opcode) == (7u))) || (((opcode) == (8u)))) {
+                return ((((payloadBytes) == (8u))) && (voiceOk_0));
+              } else {
+                if ((opcode) == (13u)) {
+                  return ((payloadBytes) == (8u));
+                } else {
+                  if ((opcode) == (14u)) {
+                    return ((payloadBytes) == (24u));
+                  } else {
+                    if ((opcode) == (15u)) {
+                      return ((((payloadBytes) == (16u))) && (voiceOk_0));
+                    } else {
+                      if ((opcode) == (16u)) {
+                        return ((payloadBytes) == (64u));
+                      } else {
+                        if ((opcode) == (17u)) {
+                          return ((payloadBytes) == (24u));
+                        } else {
+                          if ((opcode) == (18u)) {
+                            return ((payloadBytes) == (16u));
+                          } else {
+                            if ((opcode) == (19u)) {
+                              return ((((payloadBytes) == (128u))) && (voiceOk_0));
+                            } else {
+                              if ((opcode) == (20u)) {
+                                return ((payloadBytes) == (16u));
+                              } else {
+                                if ((opcode) == (21u)) {
+                                  return ((payloadBytes) == (24u));
+                                } else {
+                                  if ((((opcode) == (22u))) || (((opcode) == (23u)))) {
+                                    return ((payloadBytes) == (0u));
+                                  } else {
+                                    return false;
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.WireValidate.validateEfxCommandIds
+[[nodiscard]] inline constexpr bool validateEfxCommandIds(std::uint32_t opcode, std::uint32_t id1, std::uint32_t id2) noexcept {
+  if ((opcode) == (16u)) {
+    return ((((1u) <= (id1))) && (((id1) < (64u))));
+  } else {
+    if ((opcode) == (17u)) {
+      return ((((1u) <= (id1))) && (((id1) < (64u))));
+    } else {
+      if ((opcode) == (18u)) {
+        return ((((1u) <= (id1))) && (((((id1) <= (18u))) && (((id2) < (64u))))));
+      } else {
+        return false;
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.WireValidate.validateVoiceEfxSlots
+[[nodiscard]] inline constexpr bool validateVoiceEfxSlots(std::uint32_t directFlt, std::uint32_t auxS0, std::uint32_t auxS1, std::uint32_t auxS2, std::uint32_t auxS3, std::uint32_t auxF0, std::uint32_t auxF1, std::uint32_t auxF2, std::uint32_t auxF3) noexcept {
+  return ((((directFlt) < (64u))) && (((((auxS0) <= (18u))) && (((((auxS1) <= (18u))) && (((((auxS2) <= (18u))) && (((((auxS3) <= (18u))) && (((((auxF0) < (64u))) && (((((auxF1) < (64u))) && (((((auxF2) < (64u))) && (((auxF3) < (64u))))))))))))))))));
+}
+
+// @lean-extracted: DxcaCore.WireValidate.planBatchSafeDrainCount
+[[nodiscard]] inline constexpr std::uint32_t planBatchSafeDrainCount(std::uint32_t pendingCount, std::uint32_t lastSafeCount, std::uint32_t openBatchDepth, std::uint32_t cap) noexcept {
+  const auto safe_0 = ((lastSafeCount) < (pendingCount) ? (lastSafeCount) : (pendingCount));
+  if ((openBatchDepth) == (0u)) {
+    return static_cast<std::uint32_t>(pendingCount);
+  } else {
+    if ((((pendingCount) * (2u))) >= (cap)) {
+      return static_cast<std::uint32_t>(pendingCount);
+    } else {
+      return static_cast<std::uint32_t>(safe_0);
+    }
+  }
+}
+
 }  // namespace dxca::generated::wire

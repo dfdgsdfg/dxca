@@ -1150,6 +1150,36 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
       match toks[1]? >>= parseInt? with
       | some s => (sess, some s!"{PeripheralSemantics.asioScaleSampleNanoToInt32 s}")
       | none => (sess, some "error bad_args")
+    | "val_ctrl_pkt" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some op, some pb, some vid =>
+          (sess, some (boolTo01 (WireValidate.validateControlPacketPayload op pb vid)))
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_efx_ids" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some op, some i1, some i2 =>
+          (sess, some (boolTo01 (WireValidate.validateEfxCommandIds op i1 i2)))
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "val_voice_efx_slots" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some d, some s0, some s1, some s2, some s3, some f0, some f1, some f2, some f3 =>
+          (sess, some (boolTo01 (WireValidate.validateVoiceEfxSlots d s0 s1 s2 s3 f0 f1 f2 f3)))
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "plan_batch_drain" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some p, some ls, some d, some cap =>
+          (sess, some s!"{WireValidate.planBatchSafeDrainCount p ls d cap}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

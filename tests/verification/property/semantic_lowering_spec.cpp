@@ -865,8 +865,10 @@ bool testCompleteEax10To50AndI3dl2Suite() {
       cmd.voiceId = 1u;
       cmd.voiceParams.gain = 1.0f;
       cmd.voiceParams.pitch = 1.0f;
+      cmd.voiceParams.looping = 1u;
       cmd.voiceParams.sourceRelative = 1u;
-      cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_SOURCE_REL;
+      cmd.voiceParams.paramMask =
+          DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
       mixer->tryPushCommand(cmd);
 
       cmd = {};
@@ -901,16 +903,119 @@ bool testCompleteEax10To50AndI3dl2Suite() {
     const auto spLeft = efx::computeEax50SpeakerGainPanMilli(0, -10000, -10000, -10000, -10000, -10000, -10000, -10000);
     const auto spRight = efx::computeEax50SpeakerGainPanMilli(-10000, 0, -10000, -10000, -10000, -10000, -10000, -10000);
     const auto spMute = efx::computeEax50SpeakerGainPanMilli(-10000, -10000, -10000, -10000, -10000, -10000, -10000, -10000);
-    return require(efx::eax45SlotWriteAllowed(false, false) &&
-                       !efx::eax45SlotWriteAllowed(true, false) &&
-                       efx::eax45SlotWriteAllowed(true, true) &&
-                       f2.effectiveRolloffMilli == 2000u && f2.effectiveDopplerMilli == 1500u &&
-                       f3.effectiveRolloffMilli == 6000u && f3.effectiveDopplerMilli == 3000u &&
-                       f3Zero.effectiveRolloffMilli == 2000u && f3Zero.effectiveDopplerMilli == 1500u &&
-                       spLeft.gainMilli == 1000u && spLeft.panMilli == -1000 &&
-                       spRight.gainMilli == 1000u && spRight.panMilli == 1000 &&
-                       spMute.gainMilli == 0u && spMute.panMilli == 0,
-                   "EAX 4/5 slot lock, 3D rolloff/doppler, or 5.0 8-speaker mix invariant failed");
+    if (!require(efx::eax45SlotWriteAllowed(false, false) &&
+                     !efx::eax45SlotWriteAllowed(true, false) &&
+                     efx::eax45SlotWriteAllowed(true, true) &&
+                     f2.effectiveRolloffMilli == 2000u && f2.effectiveDopplerMilli == 1500u &&
+                     f3.effectiveRolloffMilli == 6000u && f3.effectiveDopplerMilli == 3000u &&
+                     f3Zero.effectiveRolloffMilli == 2000u && f3Zero.effectiveDopplerMilli == 1500u &&
+                     spLeft.gainMilli == 1000u && spLeft.panMilli == -1000 &&
+                     spRight.gainMilli == 1000u && spRight.panMilli == 1000 &&
+                     spMute.gainMilli == 0u && spMute.panMilli == 0,
+                 "EAX 4/5 slot lock, 3D rolloff/doppler, or 5.0 8-speaker mix invariant failed")) {
+      return false;
+    }
+  }
+
+  // 10. Per-Voice Inline LPF Non-Aliasing & Atomic Batch Commit Drain in MixerRt.
+  {
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    constexpr uint32_t kN = 1024u;
+    std::vector<float> pcm(kN);
+    for (uint32_t i = 0u; i < kN; ++i) {
+      pcm[i] = 0.5f * std::sin(2.0f * 3.14159265f * 10000.0f * static_cast<float>(i) / 48000.0f);
+    }
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {pcm.data(), kN, 1u, 48000u, kN * sizeof(float), sizeof(float), 1u};
+    mixer->tryPushCommand(cmd);
+
+    // Voice 1 = muffled (inline gainHf = 0.05), Voice 2 = bright (inline gainHf = 1.0).
+    for (uint32_t vid : {1u, 2u}) {
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = vid;
+      mixer->tryPushCommand(cmd);
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = vid;
+      cmd.argU32 = 1u;
+      mixer->tryPushCommand(cmd);
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+      cmd.voiceId = vid;
+      cmd.voiceParams.gain = 1.0f;
+      cmd.voiceParams.pitch = 1.0f;
+      cmd.voiceParams.looping = 1u;
+      cmd.voiceParams.sourceRelative = 1u;
+      cmd.voiceParams.paramMask =
+          DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
+      mixer->tryPushCommand(cmd);
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+      cmd.voiceId = vid;
+      cmd.voiceEfx.inlineFilterFlags = 1u;
+      cmd.voiceEfx.directInlineGain = 1.0f;
+      cmd.voiceEfx.directInlineGainHf = (vid == 1u) ? 0.05f : 1.0f;
+      cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_INLINE_FILTERS;
+      mixer->tryPushCommand(cmd);
+    }
+    // Play only Voice 1 AFTER Voice 2 configured its bright inline filter -> Voice 1 MUST stay muffled!
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+    std::vector<float> outMuffled(kN * 2u, 0.0f);
+    mixer->renderBlock(outMuffled.data(), kN, 48000u, nullptr, 0u);
+    const float rmsV1 = computeRms(outMuffled);
+
+    // Now stop Voice 1 and play Voice 2 -> Voice 2 MUST remain bright!
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceStop;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 2u;
+    mixer->tryPushCommand(cmd);
+    std::vector<float> outBright(kN * 2u, 0.0f);
+    mixer->renderBlock(outBright.data(), kN, 48000u, nullptr, 0u);
+    const float rmsV2 = computeRms(outBright);
+    if (!require(rmsV2 > 0.1f && rmsV1 > 0.0f && rmsV1 < rmsV2 * 0.2f,
+                 "Per-voice inline LPF filters must never alias across concurrent voices")) {
+      return false;
+    }
+
+    // Atomic batch commit: open batch with Voice 2 gain=0.05 without BatchEnd -> render must NOT tear!
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 2u;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BatchBegin;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 2u;
+    cmd.voiceParams.gain = 0.05f;
+    cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> outMidBatch(256u * 2u, 0.0f);
+    mixer->renderBlock(outMidBatch.data(), 256u, 48000u, nullptr, 0u);
+    const float rmsMid = computeRms(outMidBatch);
+
+    // Now close the batch with BatchEnd -> next block must atomically observe gain=0.05!
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::BatchEnd;
+    mixer->tryPushCommand(cmd);
+    std::vector<float> outPostBatch(256u * 2u, 0.0f);
+    mixer->renderBlock(outPostBatch.data(), 256u, 48000u, nullptr, 0u);
+    const float rmsPost = computeRms(outPostBatch);
+    return require(rmsMid > 0.15f && rmsPost > 0.0f && rmsPost < rmsMid * 0.15f,
+                   "MixerRt must hold off open BatchBegin until BatchEnd to prevent torn commits");
   }
 }
 

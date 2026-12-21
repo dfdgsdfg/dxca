@@ -36,8 +36,14 @@ constexpr uint32_t kDsVoiceEnd = DXCA_DSOUND_VOICE_BASE + DXCA_DSOUND_VOICE_COUN
 constexpr uint32_t kDsBufferBase = DXCA_DSOUND_BUFFER_BASE;
 constexpr uint32_t kDsBufferEnd = DXCA_DSOUND_BUFFER_BASE + DXCA_DSOUND_BUFFER_COUNT;
 constexpr uint32_t kEaxEffectId = DXCA_DSOUND_EAX_EFFECT_BASE;
-constexpr uint32_t kEaxAuxSlotId = 1u;
-constexpr uint32_t kFxEffectBaseId = DXCA_DSOUND_FX_EFFECT_BASE;  // 52..55 for DirectSound SetFX slots 1..4
+constexpr uint32_t kEaxAuxSlotId = DXCA_DSOUND_EAX_AUX_SLOT_BASE;
+constexpr uint32_t kFxEffectBaseId = DXCA_DSOUND_FX_EFFECT_BASE;
+constexpr uint32_t kFxAuxSlotBase = DXCA_DSOUND_FX_AUX_SLOT_BASE;
+
+struct DxcaBatchGuard {
+  DxcaBatchGuard() { winedxca_submit_packet(DXCA_CMD_BATCH_BEGIN, 0u, nullptr, 0u, 1, nullptr); }
+  ~DxcaBatchGuard() { winedxca_submit_packet(DXCA_CMD_BATCH_END, 0u, nullptr, 0u, 1, nullptr); }
+};
 constexpr uint32_t kMaxInlinePoolUpload = 4u * 1024u * 1024u;
 constexpr uint32_t kEaxDeferredFlag = 0x80000000u;
 
@@ -1224,6 +1230,7 @@ void DxcaDirectSound::commitEaxListenerToUnix() {
       dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flReverbDelay, 1.0e6, 11000),
       dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flRoomRolloffFactor, 1000.0, 0),
       eaxCommitted_.dwFlags, true, 1000);
+  DxcaBatchGuard batch;
   const DxcaCmdEfxEffectPayload eff =
       dxca::efx_ir::packReverbPayload(kEaxEffectId, DXCA_EFX_EFFECT_EAXREVERB, ir);
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
@@ -1237,6 +1244,7 @@ void DxcaDirectSound::commitEax10ToUnix() {
   if (cfg && cfg->eaxEnabled == 0u) {
     return;
   }
+  DxcaBatchGuard batch;
   const DxcaCmdEfxEffectPayload eff = dxca::dsound::lowerEax10ToEfx(
       kEaxEffectId, eax10Committed_.environment, eax10Committed_.fVolume,
       eax10Committed_.fDecayTime_sec, eax10Committed_.fDamping);
@@ -1250,6 +1258,7 @@ void DxcaDirectSound::commitEax30ToUnix() {
   if (cfg && cfg->eaxEnabled == 0u) {
     return;
   }
+  DxcaBatchGuard batch;
   const auto ir = dxca::efx_ir::lowerEax30ReverbIr(
       eax30Committed_.lRoom, eax30Committed_.lRoomHF, eax30Committed_.lRoomLF,
       eax30Committed_.lReflections, eax30Committed_.lReverb,
@@ -1428,6 +1437,7 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
         break;
     }
   }
+  DxcaBatchGuard batch;
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
 
   DxcaCmdEfxSlotPayload slot{};
@@ -1440,6 +1450,7 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
 }
 
 void DxcaDirectSound::commitAllDeferred3D() {
+  DxcaBatchGuard batch;
   if (listenerDirty_) {
     listenerCommitted_ = listenerDeferred_;
     listenerDirty_ = false;
@@ -2025,27 +2036,28 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   mask |= DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF |
           DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY | DXCA_VPARAM_SOURCE_REL;
   vp.paramMask = mask;
+  DxcaBatchGuard batch;
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
 
-  // Configure Lean-partitioned Direct & Aux LPF filters (DXCA_DSOUND_EAX_FILTER_BASE..+5).
-  uint32_t directFid = 0u;
-  if (activeEaxVersion_ >= 2u && eaxFlt.directLpGainHfMilli < 1000u) {
-    directFid = DXCA_DSOUND_EAX_FILTER_BASE;
-    DxcaCmdEfxFilterPayload fp{};
-    fp.filterId = directFid;
-    fp.filterType = DXCA_EFX_FILTER_LOWPASS;
-    fp.gain = 1.0f;
-    fp.gainHf = static_cast<float>(eaxFlt.directLpGainHfMilli) * 0.001f;
-    fp.gainLf = 1.0f;
-    winedxca_submit_packet(DXCA_CMD_EFX_FILTER_SET, 0u, &fp, sizeof(fp), 0, nullptr);
-  }
-
+  // Per-voice non-aliasing inline Direct & Aux LPF filters (proved disjoint in DxcaCore.IdSpace).
   auto populateEaxSendsAndFilters = [&](DxcaCmdVoiceEfxPayload& vefx) {
-    vefx.directFilterId = directFid;
+    vefx.directFilterId = 0u;
+    vefx.directInlineGain = 1.0f;
+    vefx.directInlineGainHf = 1.0f;
+    vefx.inlineFilterFlags = 0u;
+    for (uint32_t i = 0u; i < 4u; ++i) {
+      vefx.auxInlineGain[i] = 1.0f;
+      vefx.auxInlineGainHf[i] = 1.0f;
+    }
+    if (activeEaxVersion_ >= 2u && eaxFlt.directLpGainHfMilli < 1000u) {
+      vefx.inlineFilterFlags |= 1u;
+      vefx.directInlineGain = 1.0f;
+      vefx.directInlineGainHf = static_cast<float>(eaxFlt.directLpGainHfMilli) * 0.001f;
+    }
     uint32_t sendIdx = 0u;
     for (DxcaFxNode* node : fxChain_) {
       if (node && node->auxSlot() >= 1u && node->auxSlot() <= 4u && sendIdx < 4u) {
-        vefx.auxSlotId[sendIdx++] = node->auxSlot();
+        vefx.auxSlotId[sendIdx++] = kFxAuxSlotBase + (node->auxSlot() - 1u);
       }
     }
     if (sendIdx == 0u && activeEaxVersion_ == 4u) {
@@ -2056,19 +2068,16 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
               eax45Source_.sendGain[matched], eax45Source_.sendOcclusion[matched],
               eax45Source_.sendExclusion[matched]);
           if (sendGainM > 0u) {
-            const uint32_t auxFid = DXCA_DSOUND_EAX_FILTER_BASE + 1u + sendIdx;
             const uint32_t sendHfM = dxca::efx_ir::mbToGainMilli(eax45Source_.sendHf[matched], 1000u);
             const uint32_t combHfM = static_cast<uint32_t>(
                 (static_cast<uint64_t>(eaxFlt.roomLpGainHfMilli) * sendHfM) / 1000u);
-            DxcaCmdEfxFilterPayload afp{};
-            afp.filterId = auxFid;
-            afp.filterType = DXCA_EFX_FILTER_LOWPASS;
-            afp.gain = static_cast<float>(sendGainM) * 0.001f;
-            afp.gainHf = static_cast<float>(combHfM) * 0.001f;
-            afp.gainLf = 1.0f;
-            winedxca_submit_packet(DXCA_CMD_EFX_FILTER_SET, 0u, &afp, sizeof(afp), 0, nullptr);
             vefx.auxSlotId[sendIdx] = kEaxAuxSlotId + matched;
-            vefx.auxFilterId[sendIdx] = auxFid;
+            vefx.auxFilterId[sendIdx] = 0u;
+            if (sendGainM < 1000u || combHfM < 1000u) {
+              vefx.inlineFilterFlags |= (1u << (1u + sendIdx));
+              vefx.auxInlineGain[sendIdx] = static_cast<float>(sendGainM) * 0.001f;
+              vefx.auxInlineGainHf[sendIdx] = static_cast<float>(combHfM) * 0.001f;
+            }
             ++sendIdx;
           }
         }
@@ -2078,18 +2087,13 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
       const uint32_t sendGainM =
           (activeEaxVersion_ >= 2u) ? static_cast<uint32_t>(eaxLowered.roomSendGainMilli)
                                     : eax10MixMilli;
-      const uint32_t auxFid = DXCA_DSOUND_EAX_FILTER_BASE + 1u;
-      if (sendGainM < 1000u || eaxFlt.roomLpGainHfMilli < 1000u) {
-        DxcaCmdEfxFilterPayload afp{};
-        afp.filterId = auxFid;
-        afp.filterType = DXCA_EFX_FILTER_LOWPASS;
-        afp.gain = static_cast<float>(sendGainM) * 0.001f;
-        afp.gainHf = static_cast<float>(eaxFlt.roomLpGainHfMilli) * 0.001f;
-        afp.gainLf = 1.0f;
-        winedxca_submit_packet(DXCA_CMD_EFX_FILTER_SET, 0u, &afp, sizeof(afp), 0, nullptr);
-        vefx.auxFilterId[0] = auxFid;
-      }
       vefx.auxSlotId[0] = kEaxAuxSlotId;
+      vefx.auxFilterId[0] = 0u;
+      if (sendGainM < 1000u || eaxFlt.roomLpGainHfMilli < 1000u) {
+        vefx.inlineFilterFlags |= (1u << 1u);
+        vefx.auxInlineGain[0] = static_cast<float>(sendGainM) * 0.001f;
+        vefx.auxInlineGainHf[0] = static_cast<float>(eaxFlt.roomLpGainHfMilli) * 0.001f;
+      }
     }
   };
 
@@ -2109,12 +2113,12 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     vefx.airAbsorptionFactor = static_cast<float>(eaxLowered.airAbsMilli) * 0.001f;
     vefx.roomRolloffFactor = static_cast<float>(eaxLowered.roomRolloffMilli) * 0.001f;
     vefx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_DIRECTION | DXCA_VEFX_CONE |
-                      DXCA_VEFX_AUX_SEND | DXCA_VEFX_AIR_ROOM;
+                      DXCA_VEFX_AUX_SEND | DXCA_VEFX_AIR_ROOM | DXCA_VEFX_INLINE_FILTERS;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
   } else {
     DxcaCmdVoiceEfxPayload vefx{};
     populateEaxSendsAndFilters(vefx);
-    vefx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_AUX_SEND;
+    vefx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_AUX_SEND | DXCA_VEFX_INLINE_FILTERS;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
   }
   LeaveCriticalSection(&cs_);
@@ -2675,7 +2679,7 @@ class DxcaFxGargle final : public IDirectSoundFXGargle, public DxcaFxNode {
     const DxcaCmdEfxEffectPayload eff =
         dxca::dsound::lowerDsfxGargle(effId, params_.dwRateHz, params_.dwWaveShape);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -2733,7 +2737,7 @@ class DxcaFxChorus final : public IDirectSoundFXChorus, public DxcaFxNode {
         effId, params_.fWetDryMix, params_.fDepth, params_.fFeedback, params_.fFrequency,
         params_.lWaveform, params_.fDelay, params_.lPhase);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -2791,7 +2795,7 @@ class DxcaFxFlanger final : public IDirectSoundFXFlanger, public DxcaFxNode {
         effId, params_.fWetDryMix, params_.fDepth, params_.fFeedback, params_.fFrequency,
         params_.lWaveform, params_.fDelay, params_.lPhase);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -2849,7 +2853,7 @@ class DxcaFxEcho final : public IDirectSoundFXEcho, public DxcaFxNode {
         effId, params_.fWetDryMix, params_.fFeedback, params_.fLeftDelay, params_.fRightDelay,
         params_.lPanDelay);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -2907,7 +2911,7 @@ class DxcaFxDistortion final : public IDirectSoundFXDistortion, public DxcaFxNod
         effId, params_.fGain, params_.fEdge, params_.fPostEQCenterFrequency,
         params_.fPostEQBandwidth, params_.fPreLowpassCutoff);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -2964,7 +2968,7 @@ class DxcaFxCompressor final : public IDirectSoundFXCompressor, public DxcaFxNod
     const DxcaCmdEfxEffectPayload eff = dxca::dsound::lowerDsfxCompressor(
         effId, params_.fGain, params_.fAttack, params_.fRelease, params_.fThreshold, params_.fRatio);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -3021,7 +3025,7 @@ class DxcaFxParamEq final : public IDirectSoundFXParamEq, public DxcaFxNode {
     const DxcaCmdEfxEffectPayload eff =
         dxca::dsound::lowerDsfxParamEq(effId, params_.fCenter, params_.fBandwidth, params_.fGain);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -3079,7 +3083,7 @@ class DxcaFxWavesReverb final : public IDirectSoundFXWavesReverb, public DxcaFxN
         effId, params_.fInGain, params_.fReverbMix, params_.fReverbTime,
         params_.fHighFreqRTRatio);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
@@ -3171,7 +3175,7 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
         params_.flDecayHFRatio, params_.lReflections, params_.flReflectionsDelay, params_.lReverb,
         params_.flReverbDelay, params_.flDiffusion, params_.flDensity);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
-    DxcaCmdEfxSlotPayload slot{auxSlot_, effId, 1.0f, 1u};
+    DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 

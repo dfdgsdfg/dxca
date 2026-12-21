@@ -36,9 +36,9 @@ inline constexpr size_t kMaxQueuedBuffers = 64u;  // XAUDIO2_MAX_QUEUED_BUFFERS 
 inline constexpr uint32_t kXaFilterIdBase = DXCA_XAUDIO2_FILTER_BASE;
 inline constexpr uint32_t kXaFilterIdCount = DXCA_XAUDIO2_FILTER_COUNT;
 inline constexpr uint32_t kXaReverbEffectId = DXCA_XAUDIO2_REVERB_EFFECT_ID;
-inline constexpr uint32_t kXaReverbAuxSlotId = 2u;  // < kMaxAuxSlots(4)
+inline constexpr uint32_t kXaReverbAuxSlotId = DXCA_XAUDIO2_REVERB_AUX_SLOT_ID;
 inline constexpr uint32_t kXaFxEffectId = DXCA_XAUDIO2_FX_EFFECT_ID;
-inline constexpr uint32_t kXaFxAuxSlotId = 3u;  // < kMaxAuxSlots(4)
+inline constexpr uint32_t kXaFxAuxSlotId = DXCA_XAUDIO2_FX_AUX_SLOT_ID;
 
 inline constexpr uint32_t kXaVParamGain = 1u << 0;
 inline constexpr uint32_t kXaVParamPitch = 1u << 1;

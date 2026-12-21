@@ -236,4 +236,169 @@ theorem wbnd_entry_name_slice_in_bounds
   have hmul : (idx + 1) * elemSize = idx * elemSize + elemSize := Nat.succ_mul idx elemSize
   omega
 
+/-! ## 5. Control-Ring Command Framing, EFX ID Bounds & Atomic Batch Drain Cutoff -/
+
+/-- Exact control-ring command payload & voiceId validator mirroring `shared_planes.h`.
+    Opcodes: 0=NOP, 1=SET_LISTENER(56), 2=BUFFER_DATA(24), 3=BUFFER_DELETE(8),
+    4..5,9..12=VOICE_LIFECYCLE(0), 6=VOICE_SET_PARAMS(72), 7..8=VOICE_BUF(8),
+    13=FLUSH_SYNC(8), 14=SET_GLOBAL_MODEL(24), 15=VOICE_SEEK(16),
+    16=EFX_EFFECT_SET(64), 17=EFX_FILTER_SET(24), 18=EFX_SLOT_SET(16),
+    19=VOICE_SET_EFX(128), 20=CAPTURE_CONTROL(16), 21=BUFFER_PATCH(24),
+    22=BATCH_BEGIN(0), 23=BATCH_END(0). -/
+def validateControlPacketPayload (opcode payloadBytes voiceId : Nat) : Bool :=
+  let voiceOk := decide (1 ≤ voiceId ∧ voiceId < 256)
+  if opcode = 0 then decide (payloadBytes ≤ 256 ∧ payloadBytes % 8 = 0)
+  else if opcode = 1 then decide (payloadBytes = 56)
+  else if opcode = 2 then decide (payloadBytes = 24)
+  else if opcode = 3 then decide (payloadBytes = 8)
+  else if opcode = 4 ∨ opcode = 5 ∨ opcode = 9 ∨ opcode = 10 ∨ opcode = 11 ∨ opcode = 12 then
+    decide (payloadBytes = 0) && voiceOk
+  else if opcode = 6 then decide (payloadBytes = 72) && voiceOk
+  else if opcode = 7 ∨ opcode = 8 then decide (payloadBytes = 8) && voiceOk
+  else if opcode = 13 then decide (payloadBytes = 8)
+  else if opcode = 14 then decide (payloadBytes = 24)
+  else if opcode = 15 then decide (payloadBytes = 16) && voiceOk
+  else if opcode = 16 then decide (payloadBytes = 64)
+  else if opcode = 17 then decide (payloadBytes = 24)
+  else if opcode = 18 then decide (payloadBytes = 16)
+  else if opcode = 19 then decide (payloadBytes = 128) && voiceOk
+  else if opcode = 20 then decide (payloadBytes = 16)
+  else if opcode = 21 then decide (payloadBytes = 24)
+  else if opcode = 22 ∨ opcode = 23 then decide (payloadBytes = 0)
+  else false
+
+theorem controlPacket_accept_payload_bounded (opcode payloadBytes voiceId : Nat)
+    (hok : validateControlPacketPayload opcode payloadBytes voiceId = true) :
+    payloadBytes ≤ 256 ∧ payloadBytes % 8 = 0 := by
+  unfold validateControlPacketPayload at hok
+  dsimp only at hok
+  by_cases h0 : opcode = 0
+  · subst h0; simp at hok; exact hok
+  by_cases h1 : opcode = 1
+  · subst h1; simp at hok; omega
+  by_cases h2 : opcode = 2
+  · subst h2; simp at hok; omega
+  by_cases h3 : opcode = 3
+  · subst h3; simp at hok; omega
+  by_cases h4 : opcode = 4 ∨ opcode = 5 ∨ opcode = 9 ∨ opcode = 10 ∨ opcode = 11 ∨ opcode = 12
+  · simp only [h0, h1, h2, h3, h4, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hok; omega
+  by_cases h6 : opcode = 6
+  · subst h6; simp at hok; omega
+  by_cases h7 : opcode = 7 ∨ opcode = 8
+  · simp only [h0, h1, h2, h3, h4, h6, h7, ↓reduceIte, Bool.and_eq_true, decide_eq_true_eq] at hok; omega
+  by_cases h13 : opcode = 13
+  · subst h13; simp at hok; omega
+  by_cases h14 : opcode = 14
+  · subst h14; simp at hok; omega
+  by_cases h15 : opcode = 15
+  · subst h15; simp at hok; omega
+  by_cases h16 : opcode = 16
+  · subst h16; simp at hok; omega
+  by_cases h17 : opcode = 17
+  · subst h17; simp at hok; omega
+  by_cases h18 : opcode = 18
+  · subst h18; simp at hok; omega
+  by_cases h19 : opcode = 19
+  · subst h19; simp at hok; omega
+  by_cases h20 : opcode = 20
+  · subst h20; simp at hok; omega
+  by_cases h21 : opcode = 21
+  · subst h21; simp at hok; omega
+  by_cases h22 : opcode = 22 ∨ opcode = 23
+  · simp only [h0, h1, h2, h3, h4, h6, h7, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22,
+               ↓reduceIte, decide_eq_true_eq] at hok; omega
+  · simp only [h0, h1, h2, h3, h4, h6, h7, h13, h14, h15, h16, h17, h18, h19, h20, h21, h22,
+               ↓reduceIte] at hok
+    cases hok
+
+theorem controlPacket_voice_efx_requires_valid_voice (payloadBytes voiceId : Nat)
+    (hok : validateControlPacketPayload 19 payloadBytes voiceId = true) :
+    payloadBytes = 128 ∧ 1 ≤ voiceId ∧ voiceId < 256 := by
+  unfold validateControlPacketPayload at hok
+  simp at hok
+  exact ⟨hok.1, hok.2.1, hok.2.2⟩
+
+/-- Bounds validator for EFX resource IDs in `MixerRt::applyCommand`:
+    opcode 16 (`SetEfxEffect`): `id1 = effectId ∈ [1, 64)`
+    opcode 17 (`SetEfxFilter`): `id1 = filterId ∈ [1, 64)`
+    opcode 18 (`SetEfxSlot`):   `id1 = slotId ∈ [1, 18]`, `id2 = effectId < 64`. -/
+def validateEfxCommandIds (opcode id1 id2 : Nat) : Bool :=
+  if opcode = 16 then decide (1 ≤ id1 ∧ id1 < 64)
+  else if opcode = 17 then decide (1 ≤ id1 ∧ id1 < 64)
+  else if opcode = 18 then decide (1 ≤ id1 ∧ id1 ≤ 18 ∧ id2 < 64)
+  else false
+
+theorem efxCommandIds_effect_in_bounds (eid aux : Nat)
+    (hok : validateEfxCommandIds 16 eid aux = true) :
+    1 ≤ eid ∧ eid < 64 := by
+  unfold validateEfxCommandIds at hok
+  simpa [decide_eq_true_eq] using hok
+
+theorem efxCommandIds_slot_in_bounds (sid eid : Nat)
+    (hok : validateEfxCommandIds 18 sid eid = true) :
+    1 ≤ sid ∧ sid ≤ 18 ∧ eid < 64 := by
+  unfold validateEfxCommandIds at hok
+  simpa [decide_eq_true_eq] using hok
+
+/-- Bounds validator for all direct & 4x aux send slot/filter IDs on a `VoiceSetEfx` command. -/
+def validateVoiceEfxSlots
+    (directFlt auxS0 auxS1 auxS2 auxS3 auxF0 auxF1 auxF2 auxF3 : Nat) : Bool :=
+  decide (
+    directFlt < 64 ∧
+    auxS0 ≤ 18 ∧ auxS1 ≤ 18 ∧ auxS2 ≤ 18 ∧ auxS3 ≤ 18 ∧
+    auxF0 < 64 ∧ auxF1 < 64 ∧ auxF2 < 64 ∧ auxF3 < 64)
+
+theorem voiceEfxSlots_accept_in_bounds
+    (d s0 s1 s2 s3 f0 f1 f2 f3 : Nat)
+    (hok : validateVoiceEfxSlots d s0 s1 s2 s3 f0 f1 f2 f3 = true) :
+    d < 64 ∧ s0 ≤ 18 ∧ s1 ≤ 18 ∧ s2 ≤ 18 ∧ s3 ≤ 18 ∧
+    f0 < 64 ∧ f1 < 64 ∧ f2 < 64 ∧ f3 < 64 := by
+  unfold validateVoiceEfxSlots at hok
+  simpa [decide_eq_true_eq] using hok
+
+/-- Atomic batch-boundary drain cutoff for `MixerRt::renderBlock`:
+    - When `openBatchDepth = 0`, all `pendingCount` commands are complete and drained.
+    - When `openBatchDepth > 0` (mid-batch) and `pendingCount < cap / 2`, only drain up to
+      `min lastSafeCount pendingCount` so IOProc NEVER renders a torn half-committed batch.
+    - When `pendingCount ≥ cap / 2` (ring saturation guard), force-drain all `pendingCount`
+      so an orphaned/unclosed batch can never deadlock the ring. -/
+def planBatchSafeDrainCount (pendingCount lastSafeCount openBatchDepth cap : Nat) : Nat :=
+  let safe := min lastSafeCount pendingCount
+  if openBatchDepth = 0 then pendingCount
+  else if pendingCount * 2 ≥ cap then pendingCount
+  else safe
+
+theorem planBatchSafeDrainCount_le_pending (pending lastSafe depth cap : Nat) :
+    planBatchSafeDrainCount pending lastSafe depth cap ≤ pending := by
+  unfold planBatchSafeDrainCount
+  split
+  · exact Nat.le_refl _
+  · split
+    · exact Nat.le_refl _
+    · exact Nat.min_le_right _ _
+
+theorem planBatchSafeDrainCount_no_torn_when_not_full
+    (pending lastSafe depth cap : Nat)
+    (hopen : depth > 0) (hnotfull : pending * 2 < cap) (hle : lastSafe ≤ pending) :
+    planBatchSafeDrainCount pending lastSafe depth cap = lastSafe := by
+  unfold planBatchSafeDrainCount
+  have hne : depth ≠ 0 := by omega
+  have hge : ¬ (pending * 2 ≥ cap) := by omega
+  simp [hne, hge, Nat.min_eq_left hle]
+
+theorem planBatchSafeDrainCount_liveness_on_half_full
+    (pending lastSafe depth cap : Nat)
+    (hfull : pending * 2 ≥ cap) :
+    planBatchSafeDrainCount pending lastSafe depth cap = pending := by
+  unfold planBatchSafeDrainCount
+  dsimp only
+  split
+  · rfl
+  · rfl
+
+theorem planBatchSafeDrainCount_closed_drains_all (pending lastSafe cap : Nat) :
+    planBatchSafeDrainCount pending lastSafe 0 cap = pending := by
+  unfold planBatchSafeDrainCount
+  simp
+
 end DxcaCore.WireValidate

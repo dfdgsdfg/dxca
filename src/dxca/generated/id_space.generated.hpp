@@ -13,7 +13,7 @@ inline constexpr uint32_t kMaxBuffers = 4096u;
 inline constexpr uint32_t kMaxVoiceQueue = 128u;
 inline constexpr uint32_t kMaxEfxEffects = 64u;
 inline constexpr uint32_t kMaxEfxFilters = 64u;
-inline constexpr uint32_t kMaxAuxSlots = 4u;
+inline constexpr uint32_t kMaxAuxSlots = 18u;
 
 inline constexpr uint32_t kOpenAlVoiceBase = 1u;
 inline constexpr uint32_t kOpenAlVoiceCount = 64u;
@@ -69,6 +69,17 @@ inline constexpr uint32_t kDsoundEaxFilterBase = 41u;
 inline constexpr uint32_t kDsoundEaxFilterCount = 7u;
 inline constexpr uint32_t kXAudio2FilterBase = 48u;
 inline constexpr uint32_t kXAudio2FilterCount = 16u;
+
+inline constexpr uint32_t kOpenAlAuxSlotBase = 1u;
+inline constexpr uint32_t kOpenAlAuxSlotCount = 4u;
+inline constexpr uint32_t kOpenAlEaxAuxSlotBase = 5u;
+inline constexpr uint32_t kOpenAlEaxAuxSlotCount = 4u;
+inline constexpr uint32_t kDsoundEaxAuxSlotBase = 9u;
+inline constexpr uint32_t kDsoundEaxAuxSlotCount = 4u;
+inline constexpr uint32_t kDsoundFxAuxSlotBase = 13u;
+inline constexpr uint32_t kDsoundFxAuxSlotCount = 4u;
+inline constexpr uint32_t kXAudio2AuxSlotBase = 17u;
+inline constexpr uint32_t kXAudio2AuxSlotCount = 2u;
 
 // @lean-extracted: DxcaCore.IdSpace.slotLeaseId
 [[nodiscard]] inline constexpr std::uint32_t slotLeaseId(bool owned, std::uint32_t slotIdx, std::uint32_t base, std::uint32_t count) noexcept {

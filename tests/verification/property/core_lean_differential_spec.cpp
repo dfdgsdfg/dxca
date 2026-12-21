@@ -1720,6 +1720,15 @@ bool checkIdSpace(LeanOracleClient& oracle) {
                   DXCA_ID_MAX_EFX_FILTERS)) {
     return false;
   }
+  if (!checkTable("id_aux_slots",
+                  {{"openal", DXCA_OPENAL_AUX_SLOT_BASE, DXCA_OPENAL_AUX_SLOT_COUNT},
+                   {"openal_eax", DXCA_OPENAL_EAX_AUX_SLOT_BASE, DXCA_OPENAL_EAX_AUX_SLOT_COUNT},
+                   {"dsound_eax", DXCA_DSOUND_EAX_AUX_SLOT_BASE, DXCA_DSOUND_EAX_AUX_SLOT_COUNT},
+                   {"dsound_fx", DXCA_DSOUND_FX_AUX_SLOT_BASE, DXCA_DSOUND_FX_AUX_SLOT_COUNT},
+                   {"xaudio2", DXCA_XAUDIO2_AUX_SLOT_BASE, DXCA_XAUDIO2_AUX_SLOT_COUNT}},
+                  DXCA_ID_MAX_AUX_SLOTS + 1u)) {
+    return false;
+  }
   return true;
 }
 
@@ -2674,6 +2683,53 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     q << "eax50_speaker_mix";
     for (int k = 0; k < 8; ++k) q << ' ' << sp[k];
     if (!expectEq("eax50_speaker_mix", cpp.str(), oracle.query(q.str()))) return false;
+  }
+
+  // 6. Control-ring packet framing, EFX ID bounds & atomic batch drain cutoff vs Lean WireValidate.
+  for (uint32_t op = 0u; op <= 25u; ++op) {
+    for (uint32_t pb : {0u, 8u, 16u, 24u, 56u, 64u, 72u, 128u, 256u, 264u}) {
+      for (uint32_t vid : {0u, 1u, 255u, 256u}) {
+        const bool ok = dxca::protocol::validateControlPacketPayload(op, pb, vid);
+        std::ostringstream q;
+        q << "val_ctrl_pkt " << op << ' ' << pb << ' ' << vid;
+        if (!expectEq("val_ctrl_pkt", ok ? "1" : "0", oracle.query(q.str()))) return false;
+      }
+    }
+  }
+  for (uint32_t op : {15u, 16u, 17u, 18u, 19u}) {
+    for (uint32_t i1 : {0u, 1u, 18u, 19u, 63u, 64u}) {
+      for (uint32_t i2 : {0u, 1u, 63u, 64u}) {
+        const bool ok = dxca::protocol::validateEfxCommandIds(op, i1, i2);
+        std::ostringstream q;
+        q << "val_efx_ids " << op << ' ' << i1 << ' ' << i2;
+        if (!expectEq("val_efx_ids", ok ? "1" : "0", oracle.query(q.str()))) return false;
+      }
+    }
+  }
+  for (int i = 0; i < 24; ++i) {
+    const uint32_t df = (i % 5 == 0) ? 64u : rng.range(0u, 63u);
+    uint32_t ss[4]{};
+    uint32_t ff[4]{};
+    for (int k = 0; k < 4; ++k) {
+      ss[k] = (i % 7 == k) ? 19u : rng.range(0u, 18u);
+      ff[k] = (i % 9 == k) ? 64u : rng.range(0u, 63u);
+    }
+    const bool ok = dxca::protocol::validateVoiceEfxSlots(df, ss, ff);
+    std::ostringstream q;
+    q << "val_voice_efx_slots " << df << ' ' << ss[0] << ' ' << ss[1] << ' ' << ss[2] << ' '
+      << ss[3] << ' ' << ff[0] << ' ' << ff[1] << ' ' << ff[2] << ' ' << ff[3];
+    if (!expectEq("val_voice_efx_slots", ok ? "1" : "0", oracle.query(q.str()))) return false;
+  }
+  for (uint32_t cap : {64u, 4096u}) {
+    for (uint32_t depth : {0u, 1u, 2u}) {
+      for (uint32_t pending : {0u, 1u, 10u, cap / 2u - 1u, cap / 2u, cap - 1u}) {
+        const uint32_t ls = (pending >= 3u) ? (pending - 3u) : 0u;
+        const uint32_t got = dxca::protocol::planBatchSafeDrainCount(pending, ls, depth, cap);
+        std::ostringstream q;
+        q << "plan_batch_drain " << pending << ' ' << ls << ' ' << depth << ' ' << cap;
+        if (!expectEq("plan_batch_drain", std::to_string(got), oracle.query(q.str()))) return false;
+      }
+    }
   }
   return true;
 }

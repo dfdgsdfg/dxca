@@ -76,3 +76,17 @@
 #define DXCA_DSOUND_EAX_FILTER_COUNT (dxca::generated::id_space::kDsoundEaxFilterCount)
 #define DXCA_XAUDIO2_FILTER_BASE (dxca::generated::id_space::kXAudio2FilterBase)
 #define DXCA_XAUDIO2_FILTER_COUNT (dxca::generated::id_space::kXAudio2FilterCount)
+
+// AuxSlots: exact 1-based pairwise-disjoint partition of [1, 18].
+#define DXCA_OPENAL_AUX_SLOT_BASE (dxca::generated::id_space::kOpenAlAuxSlotBase)
+#define DXCA_OPENAL_AUX_SLOT_COUNT (dxca::generated::id_space::kOpenAlAuxSlotCount)
+#define DXCA_OPENAL_EAX_AUX_SLOT_BASE (dxca::generated::id_space::kOpenAlEaxAuxSlotBase)
+#define DXCA_OPENAL_EAX_AUX_SLOT_COUNT (dxca::generated::id_space::kOpenAlEaxAuxSlotCount)
+#define DXCA_DSOUND_EAX_AUX_SLOT_BASE (dxca::generated::id_space::kDsoundEaxAuxSlotBase)
+#define DXCA_DSOUND_EAX_AUX_SLOT_COUNT (dxca::generated::id_space::kDsoundEaxAuxSlotCount)
+#define DXCA_DSOUND_FX_AUX_SLOT_BASE (dxca::generated::id_space::kDsoundFxAuxSlotBase)
+#define DXCA_DSOUND_FX_AUX_SLOT_COUNT (dxca::generated::id_space::kDsoundFxAuxSlotCount)
+#define DXCA_XAUDIO2_AUX_SLOT_BASE (dxca::generated::id_space::kXAudio2AuxSlotBase)
+#define DXCA_XAUDIO2_AUX_SLOT_COUNT (dxca::generated::id_space::kXAudio2AuxSlotCount)
+#define DXCA_XAUDIO2_REVERB_AUX_SLOT_ID (dxca::generated::id_space::kXAudio2AuxSlotBase)
+#define DXCA_XAUDIO2_FX_AUX_SLOT_ID (dxca::generated::id_space::kXAudio2AuxSlotBase + 1u)

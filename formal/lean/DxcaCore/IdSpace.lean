@@ -43,7 +43,7 @@ def kMaxVoices : Nat := 256
 def kMaxBuffers : Nat := 4096
 def kMaxEfxEffects : Nat := 64
 def kMaxEfxFilters : Nat := 64
-def kMaxAuxSlots : Nat := 4
+def kMaxAuxSlots : Nat := 18
 
 -- Voice ranges: exact partition of [1, 255].
 def rOpenAlVoice : IdRange := ⟨1, 64⟩
@@ -93,6 +93,16 @@ def rXAudio2Filter : IdRange := ⟨48, 16⟩
 
 def filterRanges : List IdRange :=
   [rOpenAlFilter, rOpenAlEaxFilter, rDsoundEaxFilter, rXAudio2Filter]
+
+-- AuxSlot ranges: exact 1-based pairwise-disjoint partition of [1, 18].
+def rOpenAlAuxSlot : IdRange := ⟨1, 4⟩
+def rOpenAlEaxAuxSlot : IdRange := ⟨5, 4⟩
+def rDsoundEaxAuxSlot : IdRange := ⟨9, 4⟩
+def rDsoundFxAuxSlot : IdRange := ⟨13, 4⟩
+def rXAudio2AuxSlot : IdRange := ⟨17, 2⟩
+
+def auxSlotRanges : List IdRange :=
+  [rOpenAlAuxSlot, rOpenAlEaxAuxSlot, rDsoundEaxAuxSlot, rDsoundFxAuxSlot, rXAudio2AuxSlot]
 
 /-- Soundness of the boolean `disjoint` check: no ID can belong to both ranges. -/
 theorem disjoint_no_overlap (a b : IdRange) (h : a.disjoint b = true) (id : Nat)
@@ -156,6 +166,46 @@ theorem dsound_eax_filters_in_bounds (idx : Nat) (h : idx < 7) :
 theorem openal_eax_filters_in_bounds (idx : Nat) (h : idx < 8) :
     1 ≤ rOpenAlEaxFilter.base + idx ∧ rOpenAlEaxFilter.base + idx < kMaxEfxFilters := by
   simp only [rOpenAlEaxFilter, kMaxEfxFilters]
+  omega
+
+theorem auxSlots_within_cap : allWithinCap auxSlotRanges (kMaxAuxSlots + 1) = true := by decide
+theorem auxSlots_pairwise_disjoint : allPairwiseDisjoint auxSlotRanges = true := by decide
+theorem auxSlots_exact_partition : totalCount auxSlotRanges = kMaxAuxSlots := by decide
+
+theorem dsound_eax_aux_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
+    1 ≤ rDsoundEaxAuxSlot.base + slotIdx ∧ rDsoundEaxAuxSlot.base + slotIdx ≤ kMaxAuxSlots := by
+  simp only [rDsoundEaxAuxSlot, kMaxAuxSlots]
+  omega
+
+theorem dsound_fx_aux_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
+    1 ≤ rDsoundFxAuxSlot.base + slotIdx ∧ rDsoundFxAuxSlot.base + slotIdx ≤ kMaxAuxSlots := by
+  simp only [rDsoundFxAuxSlot, kMaxAuxSlots]
+  omega
+
+theorem openal_eax_aux_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
+    1 ≤ rOpenAlEaxAuxSlot.base + slotIdx ∧ rOpenAlEaxAuxSlot.base + slotIdx ≤ kMaxAuxSlots := by
+  simp only [rOpenAlEaxAuxSlot, kMaxAuxSlots]
+  omega
+
+theorem xaudio2_aux_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 2) :
+    1 ≤ rXAudio2AuxSlot.base + slotIdx ∧ rXAudio2AuxSlot.base + slotIdx ≤ kMaxAuxSlots := by
+  simp only [rXAudio2AuxSlot, kMaxAuxSlots]
+  omega
+
+/-- Per-voice inline LPF filter storage index (`voiceId * 5 + sendIdx`, where `0 = direct`, `1..4 = aux[0..3]`). -/
+def voiceInlineFilterSlot (voiceId sendIdx : Nat) : Nat :=
+  voiceId * 5 + sendIdx
+
+/-- Distinct voices NEVER alias each other's inline EAX direct or aux LPF filter state. -/
+theorem voiceInlineFilter_no_aliasing (v1 v2 s1 s2 : Nat)
+    (hs1 : s1 < 5) (hs2 : s2 < 5) (hne : v1 ≠ v2) :
+    voiceInlineFilterSlot v1 s1 ≠ voiceInlineFilterSlot v2 s2 := by
+  unfold voiceInlineFilterSlot
+  omega
+
+theorem voiceInlineFilter_in_bounds (v s : Nat) (hv : v < kMaxVoices) (hs : s < 5) :
+    voiceInlineFilterSlot v s < kMaxVoices * 5 := by
+  unfold voiceInlineFilterSlot
   omega
 
 /-- Owned slot lease projection: returns `0` (invalid sentinel) whenever a frontend

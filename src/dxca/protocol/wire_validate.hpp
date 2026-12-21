@@ -66,6 +66,16 @@ static_assert(DXCA_DSOUND_EAX_FILTER_BASE == dxca::generated::id_space::kDsoundE
               DXCA_DSOUND_EAX_FILTER_COUNT == dxca::generated::id_space::kDsoundEaxFilterCount);
 static_assert(DXCA_XAUDIO2_FILTER_BASE == dxca::generated::id_space::kXAudio2FilterBase &&
               DXCA_XAUDIO2_FILTER_COUNT == dxca::generated::id_space::kXAudio2FilterCount);
+static_assert(DXCA_OPENAL_AUX_SLOT_BASE == dxca::generated::id_space::kOpenAlAuxSlotBase &&
+              DXCA_OPENAL_AUX_SLOT_COUNT == dxca::generated::id_space::kOpenAlAuxSlotCount);
+static_assert(DXCA_OPENAL_EAX_AUX_SLOT_BASE == dxca::generated::id_space::kOpenAlEaxAuxSlotBase &&
+              DXCA_OPENAL_EAX_AUX_SLOT_COUNT == dxca::generated::id_space::kOpenAlEaxAuxSlotCount);
+static_assert(DXCA_DSOUND_EAX_AUX_SLOT_BASE == dxca::generated::id_space::kDsoundEaxAuxSlotBase &&
+              DXCA_DSOUND_EAX_AUX_SLOT_COUNT == dxca::generated::id_space::kDsoundEaxAuxSlotCount);
+static_assert(DXCA_DSOUND_FX_AUX_SLOT_BASE == dxca::generated::id_space::kDsoundFxAuxSlotBase &&
+              DXCA_DSOUND_FX_AUX_SLOT_COUNT == dxca::generated::id_space::kDsoundFxAuxSlotCount);
+static_assert(DXCA_XAUDIO2_AUX_SLOT_BASE == dxca::generated::id_space::kXAudio2AuxSlotBase &&
+              DXCA_XAUDIO2_AUX_SLOT_COUNT == dxca::generated::id_space::kXAudio2AuxSlotCount);
 
 namespace dxca::protocol {
 
@@ -469,6 +479,33 @@ inline uint32_t hrirHistoryReadIdx(uint32_t writeIdx,
                                    uint32_t tap,
                                    uint32_t taps) noexcept {
   return dxca::generated::wire::hrirHistoryReadIdx(writeIdx, delay, tap, taps);
+}
+
+// Area 13: Control-ring command framing, EFX ID bounds, and atomic batch drain cutoff (DxcaCore.WireValidate).
+inline bool validateControlPacketPayload(uint32_t opcode,
+                                         uint32_t payloadBytes,
+                                         uint32_t voiceId) noexcept {
+  return dxca::generated::wire::validateControlPacketPayload(opcode, payloadBytes, voiceId);
+}
+
+inline bool validateEfxCommandIds(uint32_t opcode, uint32_t id1, uint32_t id2) noexcept {
+  return dxca::generated::wire::validateEfxCommandIds(opcode, id1, id2);
+}
+
+inline bool validateVoiceEfxSlots(uint32_t directFlt,
+                                  const uint32_t auxSlots[4],
+                                  const uint32_t auxFilters[4]) noexcept {
+  return dxca::generated::wire::validateVoiceEfxSlots(
+      directFlt, auxSlots[0], auxSlots[1], auxSlots[2], auxSlots[3],
+      auxFilters[0], auxFilters[1], auxFilters[2], auxFilters[3]);
+}
+
+inline uint32_t planBatchSafeDrainCount(uint32_t pendingCount,
+                                        uint32_t lastSafeCount,
+                                        uint32_t openBatchDepth,
+                                        uint32_t cap) noexcept {
+  return dxca::generated::wire::planBatchSafeDrainCount(
+      pendingCount, lastSafeCount, openBatchDepth, cap);
 }
 
 }  // namespace dxca::protocol
