@@ -17,6 +17,20 @@ namespace {
 
 constexpr GUID kEax20BufferGuid = {
     0x0306A6A7u, 0xB224u, 0x11d2u, {0x99u, 0xE5u, 0x00u, 0x00u, 0xE8u, 0xD8u, 0xC7u, 0x22u}};
+constexpr GUID kEax30ListenerGuid = {
+    0xa8fa6882u, 0xb476u, 0x11d3u, {0xbdu, 0xb9u, 0x00u, 0xc0u, 0xf0u, 0x2du, 0xdfu, 0x87u}};
+constexpr GUID kEax40ContextGuid = {
+    0x1d4870adu, 0x0defu, 0x43c0u, {0xa4u, 0x0cu, 0x52u, 0x36u, 0x32u, 0x29u, 0x63u, 0x42u}};
+constexpr GUID kEax40SlotGuids[4] = {
+    {0xc4d79f1eu, 0xf1acu, 0x436bu, {0xa8u, 0x1du, 0xa7u, 0x38u, 0xe7u, 0x04u, 0x54u, 0x69u}},
+    {0x08c00e96u, 0x74beu, 0x4491u, {0x93u, 0xaau, 0xe8u, 0xadu, 0x35u, 0xa4u, 0x91u, 0x17u}},
+    {0x1d433b88u, 0xf0f6u, 0x4637u, {0x91u, 0x9fu, 0x60u, 0xe7u, 0xe0u, 0x6bu, 0x5eu, 0xddu}},
+    {0xefff08eau, 0xc7d8u, 0x44abu, {0x93u, 0xadu, 0x6du, 0xbdu, 0x5fu, 0x91u, 0x00u, 0x64u}},
+};
+constexpr GUID kEax40SourceGuid = {
+    0x1b86b823u, 0x22dfu, 0x4eaeu, {0x8bu, 0x3cu, 0x12u, 0x78u, 0xceu, 0x54u, 0x42u, 0x27u}};
+constexpr GUID kEaxEffectReverb = {
+    0x0cf95c8fu, 0xa3ccu, 0x4849u, {0xb0u, 0xb6u, 0x83u, 0x2eu, 0xccu, 0x18u, 0x22u, 0xdfu}};
 constexpr GUID kBogusPropSetGuid = {
     0x11223344u, 0x5566u, 0x7788u, {0x99u, 0xAAu, 0xBBu, 0xCCu, 0xDDu, 0xEEu, 0xFFu, 0x00u}};
 
@@ -81,6 +95,11 @@ bool suiteDsoundCore() {
     ctx.expect(SUCCEEDED(rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_NORMAL)),
                "SetCooperativeLevel(NORMAL)");
     ctx.expect(rawDs->Compact() == DSERR_PRIOLEVELNEEDED, "Compact under DSSCL_NORMAL");
+    ctx.expect(rawDs->SetCooperativeLevel(nullptr, DSSCL_WRITEPRIMARY) == DSERR_INVALIDPARAM,
+               "SetCooperativeLevel(NULL, WRITEPRIMARY) == INVALIDPARAM");
+    ctx.expect(rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_WRITEPRIMARY) ==
+                   DSERR_UNSUPPORTED,
+               "SetCooperativeLevel(WRITEPRIMARY) == UNSUPPORTED");
     ctx.expect(SUCCEEDED(rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_PRIORITY)),
                "SetCooperativeLevel(PRIORITY)");
     ctx.expect(rawDs->Compact() == DS_OK, "Compact under DSSCL_PRIORITY");
@@ -623,6 +642,91 @@ bool suitePropsetNotify() {
                    "Deferred EAX buffer commit");
         ks->Get(kEax20BufferGuid, 4u, nullptr, 0u, &curRoom, sizeof(curRoom), &ret);
         ctx.expect(curRoom == roomVal, "Committed EAX buffer value observed");
+
+        // Miles Sound System (msseax.flt / msseax.m3d) EAX 3.0 & EAX 4.0 GUID + Source props.
+        ctx.expect(SUCCEEDED(ks->QuerySupport(kEax30ListenerGuid, 1u, &sup)) &&
+                       sup == (KSPROPERTY_SUPPORT_GET | KSPROPERTY_SUPPORT_SET),
+                   "EAX3.0 real listener GUID QuerySupport");
+        ctx.expect(SUCCEEDED(ks->QuerySupport(kEax40ContextGuid, 1u, &sup)) &&
+                       sup == (KSPROPERTY_SUPPORT_GET | KSPROPERTY_SUPPORT_SET),
+                   "EAX4.0 real context GUID QuerySupport");
+        ctx.expect(SUCCEEDED(ks->QuerySupport(kEax40SourceGuid, 0x17u, &sup)) &&
+                       SUCCEEDED(ks->QuerySupport(kEax40SourceGuid, 0x19u, &sup)) &&
+                       SUCCEEDED(ks->QuerySupport(kEax40SourceGuid, 0x1Bu, &sup)),
+                   "EAX4.0 source props 0x17/0x19/0x1B QuerySupport");
+
+        GUID loadedEff = GUID_NULL;
+        ret = 0u;
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SlotGuids[0], 2u, nullptr, 0u, &loadedEff,
+                                     sizeof(loadedEff), &ret)) &&
+                       ret == sizeof(GUID) && IsEqualGUID(loadedEff, kEaxEffectReverb),
+                   "EAX4.0 slot default effect == real EAX_REVERB_EFFECT");
+
+        GUID activeOut[2]{};
+        ret = 0u;
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x1Bu, nullptr, 0u, activeOut,
+                                     sizeof(activeOut), &ret)) &&
+                       ret == 0x20u && IsEqualGUID(activeOut[0], kEax40SlotGuids[0]),
+                   "EAX4.0 EAXSOURCE_ACTIVEFXSLOTID (0x1B) Get 0x20B");
+
+        GUID activeSet[2] = {kEax40SlotGuids[0], kEax40SlotGuids[1]};
+        ctx.expect(SUCCEEDED(ks->Set(kEax40SourceGuid, 0x1Bu, nullptr, 0u, activeSet,
+                                     sizeof(activeSet))),
+                   "EAX4.0 EAXSOURCE_ACTIVEFXSLOTID (0x1B) Set 0x20B");
+        ret = 0u;
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x1Bu, nullptr, 0u, activeOut,
+                                     sizeof(activeOut), &ret)) &&
+                       ret == 0x20u && IsEqualGUID(activeOut[1], kEax40SlotGuids[1]),
+                   "EAX4.0 EAXSOURCE_ACTIVEFXSLOTID round-trip");
+
+        struct Eax4SendWire {
+          GUID slot;
+          int32_t lSend;
+          int32_t lSendHF;
+        };
+        static_assert(sizeof(Eax4SendWire) == 24u);
+        Eax4SendWire sendIn[4]{};
+        for (int i = 0; i < 4; ++i) {
+          sendIn[i].slot = kEax40SlotGuids[i];
+          sendIn[i].lSend = -500 * (i + 1);
+          sendIn[i].lSendHF = -100 * (i + 1);
+        }
+        ctx.expect(SUCCEEDED(ks->Set(kEax40SourceGuid, 0x17u, nullptr, 0u, sendIn, sizeof(sendIn))),
+                   "EAX4.0 EAXSOURCE_SENDPARAMETERS (0x17) Set 0x60B");
+        Eax4SendWire sendOut[4]{};
+        ret = 0u;
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x17u, nullptr, 0u, sendOut,
+                                     sizeof(sendOut), &ret)) &&
+                       ret == 0x60u && IsEqualGUID(sendOut[1].slot, kEax40SlotGuids[1]) &&
+                       sendOut[1].lSend == -1000 && sendOut[1].lSendHF == -200,
+                   "EAX4.0 EAXSOURCE_SENDPARAMETERS (0x17) Get 0x60B round-trip");
+
+        struct Eax4OccSendWire {
+          GUID slot;
+          int32_t lOcclusion;
+          float flLf;
+          float flRoom;
+          float flDirect;
+        };
+        static_assert(sizeof(Eax4OccSendWire) == 32u);
+        Eax4OccSendWire occIn[4]{};
+        for (int i = 0; i < 4; ++i) {
+          occIn[i].slot = kEax40SlotGuids[i];
+          occIn[i].lOcclusion = -300 * (i + 1);
+          occIn[i].flLf = 0.35f;
+          occIn[i].flRoom = 1.25f;
+          occIn[i].flDirect = 0.85f;
+        }
+        ctx.expect(SUCCEEDED(ks->Set(kEax40SourceGuid, 0x19u, nullptr, 0u, occIn, sizeof(occIn))),
+                   "EAX4.0 EAXSOURCE_OCCLUSIONSENDPARAMETERS (0x19) Set 0x80B");
+        Eax4OccSendWire occOut[4]{};
+        ret = 0u;
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x19u, nullptr, 0u, occOut, sizeof(occOut),
+                                     &ret)) &&
+                       ret == 0x80u && IsEqualGUID(occOut[2].slot, kEax40SlotGuids[2]) &&
+                       occOut[2].lOcclusion == -900 && std::fabs(occOut[2].flRoom - 1.25f) < 1e-4f,
+                   "EAX4.0 EAXSOURCE_OCCLUSIONSENDPARAMETERS (0x19) Get 0x80B round-trip");
+
         ks->Release();
       }
 

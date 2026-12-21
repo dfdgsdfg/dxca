@@ -258,6 +258,34 @@ int main() {
     }
   }
 
+  // 4. DirectSound cooperative level policy & EAX 4/5 bounded send array counts
+  //    (Lean-extracted @lean-extracted invariants for Miles mss32/msseax parity).
+  {
+    if (!check(dxca::dsound::validateDsCoopLevel(true, 1u) == 1u &&
+                   dxca::dsound::validateDsCoopLevel(true, 2u) == 1u &&
+                   dxca::dsound::validateDsCoopLevel(true, 3u) == 1u &&
+                   dxca::dsound::validateDsCoopLevel(true, 4u) == 2u &&
+                   dxca::dsound::validateDsCoopLevel(false, 1u) == 1u &&
+                   dxca::dsound::validateDsCoopLevel(false, 2u) == 0u &&
+                   dxca::dsound::validateDsCoopLevel(false, 3u) == 0u &&
+                   dxca::dsound::validateDsCoopLevel(false, 4u) == 0u &&
+                   dxca::dsound::validateDsCoopLevel(true, 0u) == 0u &&
+                   dxca::dsound::validateDsCoopLevel(true, 5u) == 0u,
+               "validateDsCoopLevel policy mismatch")) {
+      return 1;
+    }
+    if (!check(dxca::dsound::eax4SendArrayCount(0x20u, 16u, 4u) == 2u &&
+                   dxca::dsound::eax4SendArrayCount(0x40u, 16u, 4u) == 4u &&
+                   dxca::dsound::eax4SendArrayCount(0x60u, 24u, 4u) == 4u &&
+                   dxca::dsound::eax4SendArrayCount(0x80u, 32u, 4u) == 4u &&
+                   dxca::dsound::eax4SendArrayCount(0x200u, 24u, 4u) == 4u &&
+                   dxca::dsound::eax4SendArrayCount(0x10u, 24u, 4u) == 0u &&
+                   dxca::dsound::eax4SendArrayCount(0x60u, 0u, 4u) == 0u,
+               "eax4SendArrayCount bounds mismatch")) {
+      return 1;
+    }
+  }
+
   std::printf("dsound_core_spec ok: non_wrap=%llu wrap_split=%llu entire=%llu wrap_hit=%llu\n",
               static_cast<unsigned long long>(hits.count("non_wrap")),
               static_cast<unsigned long long>(hits.count("wrap_split")),

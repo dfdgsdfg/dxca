@@ -564,6 +564,15 @@ private def renderFrontendMathHeader : String :=
       structs (DxcaCore.FrontendProtocols.PrimaryCursorFlat.mk => "PrimaryCursorFlat")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.validateDsCoopLevel
+      as "validateDsCoopLevel"
+      (hasHwnd : "bool", dwLevel : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.eax4SendArrayCount
+      as "eax4SendArrayCount"
+      (cbPropData : "std::uint32_t", elemBytes : "std::uint32_t",
+       maxElems : "std::uint32_t") -> "std::uint32_t",
+    "",
     dxca_cpp_fn% DxcaCore.UpperStateMachines.dmusStepLoopFlat
       as "dmusStepLoop"
       (loopDur : "std::uint64_t", repeatsMax : "std::uint32_t",

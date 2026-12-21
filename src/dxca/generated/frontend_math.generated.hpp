@@ -298,6 +298,41 @@ struct PrimaryCursorFlat {
   }
 }
 
+// @lean-extracted: DxcaCore.FrontendProtocols.validateDsCoopLevel
+[[nodiscard]] inline constexpr std::uint32_t validateDsCoopLevel(bool hasHwnd, std::uint32_t dwLevel) noexcept {
+  if ((((dwLevel) < (1u))) || (((dwLevel) > (4u)))) {
+    return static_cast<std::uint32_t>(0u);
+  } else {
+    if (hasHwnd) {
+      if ((dwLevel) == (4u)) {
+        return static_cast<std::uint32_t>(2u);
+      } else {
+        return static_cast<std::uint32_t>(1u);
+      }
+    } else {
+      if ((dwLevel) == (1u)) {
+        return static_cast<std::uint32_t>(1u);
+      } else {
+        return static_cast<std::uint32_t>(0u);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.eax4SendArrayCount
+[[nodiscard]] inline constexpr std::uint32_t eax4SendArrayCount(std::uint32_t cbPropData, std::uint32_t elemBytes, std::uint32_t maxElems) noexcept {
+  if ((elemBytes) == (0u)) {
+    return static_cast<std::uint32_t>(0u);
+  } else {
+    const auto n_0 = ((elemBytes) == 0u ? 0u : ((cbPropData) / (elemBytes)));
+    if ((n_0) <= (maxElems)) {
+      return static_cast<std::uint32_t>(n_0);
+    } else {
+      return static_cast<std::uint32_t>(maxElems);
+    }
+  }
+}
+
 // @lean-extracted: DxcaCore.UpperStateMachines.dmusStepLoopFlat
 [[nodiscard]] inline constexpr DmusLoopStepFlat dmusStepLoop(std::uint64_t loopDur, std::uint32_t repeatsMax, std::uint32_t completedRepeats, std::uint64_t cursorUs, bool finished) noexcept {
   if (finished) {

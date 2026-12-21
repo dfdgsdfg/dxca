@@ -816,4 +816,92 @@ theorem primaryCursor_zero_guard (elapsedMs avgBytesPerSec ringBytes leadBytes :
       { playCursor := 0, writeCursor := 0 } := by
   simp [computePrimaryCursorFlat]
 
+/-! ## 6. DirectSound Cooperative Level Policy & EAX 4/5 Bounded Send Array Count -/
+
+/-- DirectSound `SetCooperativeLevel` validation matching Windows Vista+/Wine `dsound.dll`:
+    `0` = `DSERR_INVALIDPARAM`, `1` = `DS_OK`, `2` = `DSERR_UNSUPPORTED` (`DSSCL_WRITEPRIMARY`).
+    Rejecting `DSSCL_WRITEPRIMARY` (4) ensures Miles Sound System (`mss32.dll`, e.g.
+    *The Witcher 1*) falls back cleanly to `DSSCL_PRIORITY` + secondary streaming buffer
+    instead of calling `Primary->Lock()`. -/
+def validateDsCoopLevel (hasHwnd : Bool) (dwLevel : Nat) : Nat :=
+  if dwLevel < 1 ∨ dwLevel > 4 then
+    0
+  else if hasHwnd then
+    if dwLevel = 4 then 2 else 1
+  else
+    if dwLevel = 1 then 1 else 0
+
+theorem dsCoopLevel_writeprimary_unsupported :
+    validateDsCoopLevel true 4 = 2 := by
+  rfl
+
+theorem dsCoopLevel_normal_allows_null_hwnd :
+    validateDsCoopLevel false 1 = 1 := by
+  rfl
+
+theorem dsCoopLevel_non_normal_requires_hwnd (dwLevel : Nat) (hne : dwLevel ≠ 1) :
+    validateDsCoopLevel false dwLevel = 0 := by
+  unfold validateDsCoopLevel
+  split
+  · rfl
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+
+theorem dsCoopLevel_out_of_range_invalid (hasHwnd : Bool) (dwLevel : Nat)
+    (h : dwLevel = 0 ∨ dwLevel > 4) :
+    validateDsCoopLevel hasHwnd dwLevel = 0 := by
+  unfold validateDsCoopLevel
+  split
+  · rfl
+  · omega
+
+theorem dsCoopLevel_valid_levels_ok (dwLevel : Nat) (h1 : dwLevel ≥ 1) (h2 : dwLevel ≤ 3) :
+    validateDsCoopLevel true dwLevel = 1 := by
+  unfold validateDsCoopLevel
+  split
+  · omega
+  · have hne4 : dwLevel ≠ 4 := by omega
+    simp [hne4]
+
+/-- Bounded element count for EAX 4.0/5.0 source array properties (`EAXSOURCE_SENDPARAMETERS`
+    0x17, `EAXSOURCE_OBSTRUCTIONSENDPARAMETERS` 0x18, `EAXSOURCE_OCCLUSIONSENDPARAMETERS` 0x19,
+    `EAXSOURCE_EXCLUSIONSENDPARAMETERS` 0x1A, `EAXSOURCE_ACTIVEFXSLOTID` 0x1B).
+    Guarantees callers never over-read or over-write past `cbPropData` or `maxElems`. -/
+def eax4SendArrayCount (cbPropData elemBytes maxElems : Nat) : Nat :=
+  if elemBytes = 0 then
+    0
+  else
+    let n := cbPropData / elemBytes
+    if n ≤ maxElems then n else maxElems
+
+theorem eax4SendArrayCount_le_max (cb elem maxE : Nat) :
+    eax4SendArrayCount cb elem maxE ≤ maxE := by
+  unfold eax4SendArrayCount
+  split
+  · omega
+  · dsimp only
+    split <;> omega
+
+theorem eax4SendArrayCount_bytes_le_caller (cb elem maxE : Nat) :
+    eax4SendArrayCount cb elem maxE * elem ≤ cb := by
+  unfold eax4SendArrayCount
+  split
+  · rename_i hz; subst hz; simp
+  · dsimp only
+    have hdiv : (cb / elem) * elem ≤ cb := Nat.div_mul_le_self cb elem
+    split
+    · exact hdiv
+    · rename_i hgt
+      have hle : maxE ≤ cb / elem := by omega
+      exact Nat.le_trans (Nat.mul_le_mul_right elem hle) hdiv
+
+theorem eax4SendArrayCount_zero_elem_safe (cb maxE : Nat) :
+    eax4SendArrayCount cb 0 maxE = 0 := by
+  rfl
+
+theorem eax4SendArrayCount_exact_fit (n elem maxE : Nat) (he : elem > 0) (hle : n ≤ maxE) :
+    eax4SendArrayCount (n * elem) elem maxE = n := by
+  unfold eax4SendArrayCount
+  have hne : elem ≠ 0 := by omega
+  simp [hne, Nat.mul_div_cancel _ he, hle]
+
 end DxcaCore.FrontendProtocols

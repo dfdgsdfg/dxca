@@ -267,3 +267,12 @@ import DxcaCore
 #print axioms DxcaCore.FrontendProtocols.primaryCursor_in_bounds
 #print axioms DxcaCore.FrontendProtocols.primaryCursor_block_aligned
 #print axioms DxcaCore.FrontendProtocols.primaryCursor_zero_guard
+#print axioms DxcaCore.FrontendProtocols.dsCoopLevel_writeprimary_unsupported
+#print axioms DxcaCore.FrontendProtocols.dsCoopLevel_normal_allows_null_hwnd
+#print axioms DxcaCore.FrontendProtocols.dsCoopLevel_non_normal_requires_hwnd
+#print axioms DxcaCore.FrontendProtocols.dsCoopLevel_out_of_range_invalid
+#print axioms DxcaCore.FrontendProtocols.dsCoopLevel_valid_levels_ok
+#print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_le_max
+#print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_bytes_le_caller
+#print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_zero_elem_safe
+#print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_exact_fit

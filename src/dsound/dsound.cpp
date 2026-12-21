@@ -45,11 +45,11 @@ constexpr GUID kEax20ListenerGuid = {
 constexpr GUID kEax20BufferGuid = {
     0x0306A6A7u, 0xB224u, 0x11d2u, {0x99u, 0xE5u, 0x00u, 0x00u, 0xE8u, 0xD8u, 0xC7u, 0x22u}};
 constexpr GUID kEax30ListenerGuid = {
-    0xa8fa6880u, 0xb476u, 0x11d3u, {0xbdu, 0xb9u, 0x00u, 0xc0u, 0xf0u, 0x2du, 0xdfu, 0x87u}};
+    0xa8fa6882u, 0xb476u, 0x11d3u, {0xbdu, 0xb9u, 0x00u, 0xc0u, 0xf0u, 0x2du, 0xdfu, 0x87u}};
 constexpr GUID kEax30BufferGuid = {
     0xa8fa6881u, 0xb476u, 0x11d3u, {0xbdu, 0xb9u, 0x00u, 0xc0u, 0xf0u, 0x2du, 0xdfu, 0x87u}};
 constexpr GUID kEax40ContextGuid = {
-    0x1d4870adu, 0x0defu, 0x43c0u, {0xa4u, 0x0cu, 0x52u, 0x36u, 0x32u, 0x29u, 0xb4u, 0xefu}};
+    0x1d4870adu, 0x0defu, 0x43c0u, {0xa4u, 0x0cu, 0x52u, 0x36u, 0x32u, 0x29u, 0x63u, 0x42u}};
 constexpr GUID kEax40SlotGuids[4] = {
     {0xc4d79f1eu, 0xf1acu, 0x436bu, {0xa8u, 0x1du, 0xa7u, 0x38u, 0xe7u, 0x04u, 0x54u, 0x69u}},
     {0x08c00e96u, 0x74beu, 0x4491u, {0x93u, 0xaau, 0xe8u, 0xadu, 0x35u, 0xa4u, 0x91u, 0x17u}},
@@ -71,7 +71,7 @@ constexpr GUID kEax50SourceGuid = {
 
 // EAX 4/5 effect GUIDs accepted by EAXFXSLOT_LOADEFFECT.
 constexpr GUID kEaxEffectReverb = {
-    0x0cf95c8fu, 0xa3ccu, 0x4b0cu, {0xb0u, 0x2fu, 0x54u, 0xa8u, 0x06u, 0xe0u, 0x0au, 0xd1u}};
+    0x0cf95c8fu, 0xa3ccu, 0x4849u, {0xb0u, 0xb6u, 0x83u, 0x2eu, 0xccu, 0x18u, 0x22u, 0xdfu}};
 constexpr GUID kEaxEffectEcho = {
     0xc144b572u, 0x2084u, 0x49deu, {0xa9u, 0x50u, 0xcdu, 0xa9u, 0x1au, 0xcbu, 0xd5u, 0x82u}};
 constexpr GUID kEaxEffectChorus = {
@@ -198,8 +198,7 @@ struct Eax45ContextProps {
 };
 
 struct Eax45SlotProps {
-  GUID guidLoadEffect = {
-      0x0cf95c8fu, 0xa3ccu, 0x4b0cu, {0xb0u, 0x2fu, 0x54u, 0xa8u, 0x06u, 0xe0u, 0x0au, 0xd1u}};
+  GUID guidLoadEffect = kEaxEffectReverb;
   int32_t lVolume = 0;
   int32_t lLock = 0;
   uint32_t ulFlags = 1u;
@@ -216,12 +215,47 @@ struct Eax45SourceProps {
       GUID_NULL,
       GUID_NULL};
   int32_t sendGain[4] = {0, -10000, -10000, -10000};
-  int32_t lDirect = 0;
-  int32_t lRoom = 0;
-  float flAirAbsorptionFactor = 1.0f;
-  float flRoomRolloffFactor = 0.0f;
-  uint32_t ulFlags = 1u;
+  int32_t sendHf[4] = {0, 0, 0, 0};
+  int32_t sendObstruction[4] = {0, 0, 0, 0};
+  float sendObstructionLfRatio[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+  int32_t sendOcclusion[4] = {0, 0, 0, 0};
+  float sendOcclusionLfRatio[4] = {0.25f, 0.25f, 0.25f, 0.25f};
+  float sendOcclusionRoomRatio[4] = {1.5f, 1.5f, 1.5f, 1.5f};
+  float sendOcclusionDirectRatio[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  int32_t sendExclusion[4] = {0, 0, 0, 0};
+  float sendExclusionLfRatio[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+  Eax30BufferProps base{};
 };
+
+struct Eax45SourceSendWire {
+  GUID guidReceivingFXSlotID;
+  int32_t lSend;
+  int32_t lSendHF;
+};
+static_assert(sizeof(Eax45SourceSendWire) == 24u);
+
+struct Eax45SourceObstructionSendWire {
+  GUID guidReceivingFXSlotID;
+  int32_t lObstruction;
+  float flObstructionLFRatio;
+};
+static_assert(sizeof(Eax45SourceObstructionSendWire) == 24u);
+
+struct Eax45SourceOcclusionSendWire {
+  GUID guidReceivingFXSlotID;
+  int32_t lOcclusion;
+  float flOcclusionLFRatio;
+  float flOcclusionRoomRatio;
+  float flOcclusionDirectRatio;
+};
+static_assert(sizeof(Eax45SourceOcclusionSendWire) == 32u);
+
+struct Eax45SourceExclusionSendWire {
+  GUID guidReceivingFXSlotID;
+  int32_t lExclusion;
+  float flExclusionLFRatio;
+};
+static_assert(sizeof(Eax45SourceExclusionSendWire) == 24u);
 
 uint32_t matchEax45SlotGuid(REFGUID g) noexcept {
   for (uint32_t i = 0u; i < 4u; ++i) {
@@ -848,11 +882,12 @@ HRESULT WINAPI DxcaDirectSound::SetCooperativeLevel(HWND hwnd, DWORD dwLevel) {
   if (!initialized_) {
     return DSERR_UNINITIALIZED;
   }
-  if (dwLevel < DSSCL_NORMAL || dwLevel > DSSCL_WRITEPRIMARY) {
+  const uint32_t verdict = dxca::dsound::validateDsCoopLevel(hwnd != nullptr, dwLevel);
+  if (verdict == 0u) {
     return DSERR_INVALIDPARAM;
   }
-  if (!hwnd && dwLevel != DSSCL_NORMAL) {
-    return DSERR_INVALIDPARAM;
+  if (verdict == 2u) {
+    return DSERR_UNSUPPORTED;
   }
   coopHwnd_ = hwnd;
   coopLevel_ = dwLevel;
@@ -1544,7 +1579,7 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     if (sendIdx == 0u) {
       for (uint32_t s = 0u; s < 4u && sendIdx < 4u; ++s) {
         const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s]);
-        if (matched < 4u && eax45Source_.sendGain[s] > -10000) {
+        if (matched < 4u && eax45Source_.sendGain[matched] > -10000) {
           vefx.auxSlotId[sendIdx++] = kEaxAuxSlotId + matched;
         }
       }
@@ -1568,7 +1603,7 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     if (sendIdx == 0u) {
       for (uint32_t s = 0u; s < 4u && sendIdx < 4u; ++s) {
         const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s]);
-        if (matched < 4u && eax45Source_.sendGain[s] > -10000) {
+        if (matched < 4u && eax45Source_.sendGain[matched] > -10000) {
           vefx.auxSlotId[sendIdx++] = kEaxAuxSlotId + matched;
         }
       }
@@ -3390,7 +3425,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::QuerySupport(REFGUID gu
        prop <= 10u) ||
       ((IsEqualGUID(guidPropSet, kEax40SourceGuid) ||
         IsEqualGUID(guidPropSet, kEax50SourceGuid)) &&
-       prop <= 26u) ||
+       prop <= 29u) ||
       (matchEax45SlotGuid(guidPropSet) < 4u && ((prop & 0xFFFFu) <= 27u))) {
     *pTypeSupport = KSPROPERTY_SUPPORT_GET | KSPROPERTY_SUPPORT_SET;
     return DS_OK;
@@ -3618,13 +3653,109 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Get(REFGUID guidPropSet
   }
   if (IsEqualGUID(guidPropSet, kEax40SourceGuid) || IsEqualGUID(guidPropSet, kEax50SourceGuid)) {
     const auto& src = owner_->eax45Source_;
+    const GUID* slotGuids =
+        IsEqualGUID(guidPropSet, kEax50SourceGuid) ? kEax50SlotGuids : kEax40SlotGuids;
     switch (prop) {
-      case 1u: return retVal(&src.lDirect, sizeof(int32_t));
-      case 4u: return retVal(&src.lRoom, sizeof(int32_t));
-      case 17u: return retVal(&src.flRoomRolloffFactor, sizeof(float));
-      case 18u: return retVal(&src.flAirAbsorptionFactor, sizeof(float));
-      case 19u: return retVal(&src.ulFlags, sizeof(uint32_t));
-      case 20u: return retVal(src.activeSlots, std::min<ULONG>(cbPropData, sizeof(src.activeSlots)));
+      case 1u:
+        return retVal(&src.base, dxca::dsound::boundedOutCopyBytes(
+                                     cbPropData, static_cast<uint32_t>(sizeof(src.base))));
+      case 2u: return retVal(&src.base.lDirect, sizeof(int32_t));
+      case 3u: return retVal(&src.base.lDirectHF, sizeof(int32_t));
+      case 4u: return retVal(&src.base.lRoom, sizeof(int32_t));
+      case 5u: return retVal(&src.base.lRoomHF, sizeof(int32_t));
+      case 6u: return retVal(&src.base.lObstruction, sizeof(int32_t));
+      case 7u: return retVal(&src.base.flObstructionLFRatio, sizeof(float));
+      case 8u: return retVal(&src.base.lOcclusion, sizeof(int32_t));
+      case 9u: return retVal(&src.base.flOcclusionLFRatio, sizeof(float));
+      case 10u: return retVal(&src.base.flOcclusionRoomRatio, sizeof(float));
+      case 11u: return retVal(&src.base.flOcclusionDirectRatio, sizeof(float));
+      case 12u: return retVal(&src.base.lExclusion, sizeof(int32_t));
+      case 13u: return retVal(&src.base.flExclusionLFRatio, sizeof(float));
+      case 14u: return retVal(&src.base.lOutsideVolumeHF, sizeof(int32_t));
+      case 15u: return retVal(&src.base.flDopplerFactor, sizeof(float));
+      case 16u: return retVal(&src.base.flRolloffFactor, sizeof(float));
+      case 17u: return retVal(&src.base.flRoomRolloffFactor, sizeof(float));
+      case 18u: return retVal(&src.base.flAirAbsorptionFactor, sizeof(float));
+      case 19u: return retVal(&src.base.ulFlags, sizeof(uint32_t));
+      case 20u:
+      case 27u: {
+        const uint32_t n = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(GUID)), 4u);
+        if (n == 0u) return DSERR_INVALIDPARAM;
+        const ULONG bytes = n * static_cast<ULONG>(sizeof(GUID));
+        std::memcpy(pPropData, src.activeSlots, bytes);
+        if (pcbReturned) *pcbReturned = bytes;
+        return DS_OK;
+      }
+      case 21u:
+      case 23u: {
+        const uint32_t n = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceSendWire)), 4u);
+        if (n == 0u) return DSERR_INVALIDPARAM;
+        auto* out = static_cast<uint8_t*>(pPropData);
+        for (uint32_t i = 0u; i < n; ++i) {
+          Eax45SourceSendWire wire{};
+          wire.guidReceivingFXSlotID = slotGuids[i];
+          wire.lSend = src.sendGain[i];
+          wire.lSendHF = src.sendHf[i];
+          std::memcpy(out + i * sizeof(wire), &wire, sizeof(wire));
+        }
+        if (pcbReturned) *pcbReturned = n * static_cast<ULONG>(sizeof(Eax45SourceSendWire));
+        return DS_OK;
+      }
+      case 24u: {
+        const uint32_t n = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceObstructionSendWire)), 4u);
+        if (n == 0u) return DSERR_INVALIDPARAM;
+        auto* out = static_cast<uint8_t*>(pPropData);
+        for (uint32_t i = 0u; i < n; ++i) {
+          Eax45SourceObstructionSendWire wire{};
+          wire.guidReceivingFXSlotID = slotGuids[i];
+          wire.lObstruction = src.sendObstruction[i];
+          wire.flObstructionLFRatio = src.sendObstructionLfRatio[i];
+          std::memcpy(out + i * sizeof(wire), &wire, sizeof(wire));
+        }
+        if (pcbReturned) {
+          *pcbReturned = n * static_cast<ULONG>(sizeof(Eax45SourceObstructionSendWire));
+        }
+        return DS_OK;
+      }
+      case 25u: {
+        const uint32_t n = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceOcclusionSendWire)), 4u);
+        if (n == 0u) return DSERR_INVALIDPARAM;
+        auto* out = static_cast<uint8_t*>(pPropData);
+        for (uint32_t i = 0u; i < n; ++i) {
+          Eax45SourceOcclusionSendWire wire{};
+          wire.guidReceivingFXSlotID = slotGuids[i];
+          wire.lOcclusion = src.sendOcclusion[i];
+          wire.flOcclusionLFRatio = src.sendOcclusionLfRatio[i];
+          wire.flOcclusionRoomRatio = src.sendOcclusionRoomRatio[i];
+          wire.flOcclusionDirectRatio = src.sendOcclusionDirectRatio[i];
+          std::memcpy(out + i * sizeof(wire), &wire, sizeof(wire));
+        }
+        if (pcbReturned) {
+          *pcbReturned = n * static_cast<ULONG>(sizeof(Eax45SourceOcclusionSendWire));
+        }
+        return DS_OK;
+      }
+      case 26u: {
+        const uint32_t n = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceExclusionSendWire)), 4u);
+        if (n == 0u) return DSERR_INVALIDPARAM;
+        auto* out = static_cast<uint8_t*>(pPropData);
+        for (uint32_t i = 0u; i < n; ++i) {
+          Eax45SourceExclusionSendWire wire{};
+          wire.guidReceivingFXSlotID = slotGuids[i];
+          wire.lExclusion = src.sendExclusion[i];
+          wire.flExclusionLFRatio = src.sendExclusionLfRatio[i];
+          std::memcpy(out + i * sizeof(wire), &wire, sizeof(wire));
+        }
+        if (pcbReturned) {
+          *pcbReturned = n * static_cast<ULONG>(sizeof(Eax45SourceExclusionSendWire));
+        }
+        return DS_OK;
+      }
       default: return DSERR_UNSUPPORTED;
     }
   }
@@ -3864,28 +3995,107 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
     if (!pPropData) return DSERR_INVALIDPARAM;
     auto& src = owner_->eax45Source_;
     switch (prop) {
-      case 4u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.lRoom, pPropData, 4u); break;
-      case 17u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.flRoomRolloffFactor, pPropData, 4u); break;
-      case 18u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.flAirAbsorptionFactor, pPropData, 4u); break;
-      case 19u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.ulFlags, pPropData, 4u); break;
-      case 20u: {
-        const ULONG nGuids = std::min<ULONG>(4u, cbPropData / sizeof(GUID));
-        for (ULONG i = 0u; i < nGuids; ++i) {
-          std::memcpy(&src.activeSlots[i], static_cast<const uint8_t*>(pPropData) + i * sizeof(GUID),
-                      sizeof(GUID));
+      case 1u: {
+        const uint32_t cpy = dxca::dsound::boundedOutCopyBytes(
+            cbPropData, static_cast<uint32_t>(sizeof(src.base)));
+        if (cpy < sizeof(int32_t)) return DSERR_INVALIDPARAM;
+        std::memcpy(&src.base, pPropData, cpy);
+        break;
+      }
+      case 2u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lDirect, pPropData, 4u); break;
+      case 3u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lDirectHF, pPropData, 4u); break;
+      case 4u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lRoom, pPropData, 4u); break;
+      case 5u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lRoomHF, pPropData, 4u); break;
+      case 6u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lObstruction, pPropData, 4u); break;
+      case 7u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flObstructionLFRatio, pPropData, 4u); break;
+      case 8u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lOcclusion, pPropData, 4u); break;
+      case 9u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flOcclusionLFRatio, pPropData, 4u); break;
+      case 10u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flOcclusionRoomRatio, pPropData, 4u); break;
+      case 11u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flOcclusionDirectRatio, pPropData, 4u); break;
+      case 12u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lExclusion, pPropData, 4u); break;
+      case 13u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flExclusionLFRatio, pPropData, 4u); break;
+      case 14u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.lOutsideVolumeHF, pPropData, 4u); break;
+      case 15u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flDopplerFactor, pPropData, 4u); break;
+      case 16u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flRolloffFactor, pPropData, 4u); break;
+      case 17u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flRoomRolloffFactor, pPropData, 4u); break;
+      case 18u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.flAirAbsorptionFactor, pPropData, 4u); break;
+      case 19u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&src.base.ulFlags, pPropData, 4u); break;
+      case 20u:
+      case 27u: {
+        const uint32_t nGuids = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(GUID)), 4u);
+        if (nGuids == 0u) return DSERR_INVALIDPARAM;
+        for (uint32_t i = 0u; i < nGuids; ++i) {
+          std::memcpy(&src.activeSlots[i],
+                      static_cast<const uint8_t*>(pPropData) + i * sizeof(GUID), sizeof(GUID));
+        }
+        for (uint32_t i = nGuids; i < 4u; ++i) {
+          src.activeSlots[i] = GUID_NULL;
         }
         break;
       }
-      case 21u: {
-        struct EaxSend { GUID slot; int32_t send; int32_t sendHf; };
-        const ULONG nSends = cbPropData / sizeof(EaxSend);
-        for (ULONG i = 0u; i < nSends; ++i) {
-          EaxSend es{};
-          std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(EaxSend), sizeof(es));
-          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.slot);
+      case 21u:
+      case 23u: {
+        const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceSendWire)), 4u);
+        if (nSends == 0u) return DSERR_INVALIDPARAM;
+        for (uint32_t i = 0u; i < nSends; ++i) {
+          Eax45SourceSendWire es{};
+          std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
           if (slotIdxMatched < 4u) {
-            src.activeSlots[slotIdxMatched] = es.slot;
-            src.sendGain[slotIdxMatched] = es.send;
+            if (prop == 21u) {
+              src.activeSlots[slotIdxMatched] = es.guidReceivingFXSlotID;
+            }
+            src.sendGain[slotIdxMatched] = es.lSend;
+            src.sendHf[slotIdxMatched] = es.lSendHF;
+          }
+        }
+        break;
+      }
+      case 24u: {
+        const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceObstructionSendWire)), 4u);
+        if (nSends == 0u) return DSERR_INVALIDPARAM;
+        for (uint32_t i = 0u; i < nSends; ++i) {
+          Eax45SourceObstructionSendWire es{};
+          std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          if (slotIdxMatched < 4u) {
+            src.sendObstruction[slotIdxMatched] = es.lObstruction;
+            src.sendObstructionLfRatio[slotIdxMatched] = es.flObstructionLFRatio;
+          }
+        }
+        break;
+      }
+      case 25u: {
+        const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceOcclusionSendWire)), 4u);
+        if (nSends == 0u) return DSERR_INVALIDPARAM;
+        for (uint32_t i = 0u; i < nSends; ++i) {
+          Eax45SourceOcclusionSendWire es{};
+          std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          if (slotIdxMatched < 4u) {
+            src.sendOcclusion[slotIdxMatched] = es.lOcclusion;
+            src.sendOcclusionLfRatio[slotIdxMatched] = es.flOcclusionLFRatio;
+            src.sendOcclusionRoomRatio[slotIdxMatched] = es.flOcclusionRoomRatio;
+            src.sendOcclusionDirectRatio[slotIdxMatched] = es.flOcclusionDirectRatio;
+          }
+        }
+        break;
+      }
+      case 26u: {
+        const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
+            cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceExclusionSendWire)), 4u);
+        if (nSends == 0u) return DSERR_INVALIDPARAM;
+        for (uint32_t i = 0u; i < nSends; ++i) {
+          Eax45SourceExclusionSendWire es{};
+          std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          if (slotIdxMatched < 4u) {
+            src.sendExclusion[slotIdxMatched] = es.lExclusion;
+            src.sendExclusionLfRatio[slotIdxMatched] = es.flExclusionLFRatio;
           }
         }
         break;

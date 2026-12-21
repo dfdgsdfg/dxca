@@ -109,6 +109,20 @@ inline dxca::generated::frontend_math::PrimaryCursorFlat computePrimaryCursor(
                                                               ringBytes, leadBytes);
 }
 
+inline uint32_t validateDsCoopLevel(bool hasHwnd, uint32_t dwLevel) noexcept {
+  return dxca::generated::frontend_math::validateDsCoopLevel(hasHwnd, dwLevel);
+}
+
+inline uint32_t eax4SendArrayCount(uint32_t cbPropData,
+                                   uint32_t elemBytes,
+                                   uint32_t maxElems) noexcept {
+  return dxca::generated::frontend_math::eax4SendArrayCount(cbPropData, elemBytes, maxElems);
+}
+
+inline uint32_t boundedOutCopyBytes(uint32_t callerLen, uint32_t structSize) noexcept {
+  return dxca::generated::frontend_math::boundedOutCopyBytes(callerLen, structSize);
+}
+
 inline uint32_t waveFormatToDxcaFormat(uint16_t formatTag,
                                        uint16_t channels,
                                        uint16_t bitsPerSample,
