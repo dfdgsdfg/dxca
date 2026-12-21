@@ -374,8 +374,10 @@ void BiquadFilter::configure(uint32_t filterType,
   const float sr = (std::isfinite(sampleRate) && sampleRate >= 8000.0f) ? sampleRate : 48000.0f;
 
   if (filterType == DXCA_EFX_FILTER_NULL ||
-      (filterType == DXCA_EFX_FILTER_LOWPASS && g >= 0.999f && ghf >= 0.999f) ||
-      (filterType == DXCA_EFX_FILTER_HIGHPASS && g >= 0.999f && glf >= 0.999f)) {
+      (filterType == DXCA_EFX_FILTER_LOWPASS && g >= 0.999f && ghf >= 0.999f && glf >= 0.999f) ||
+      (filterType == DXCA_EFX_FILTER_HIGHPASS && g >= 0.999f && glf >= 0.999f && ghf >= 0.999f) ||
+      (filterType == DXCA_EFX_FILTER_LOWPASS_1P && g >= 0.999f && ghf >= 0.999f) ||
+      (filterType == DXCA_EFX_FILTER_HIGHPASS_1P && g >= 0.999f && glf >= 0.999f)) {
     active = false;
     b0 = 1.0f;
     b1 = 0.0f;
@@ -386,7 +388,8 @@ void BiquadFilter::configure(uint32_t filterType,
   }
 
   active = true;
-  if (filterType == DXCA_EFX_FILTER_LOWPASS && ghf >= 0.999f) {
+  if ((filterType == DXCA_EFX_FILTER_LOWPASS && ghf >= 0.999f && glf >= 0.999f) ||
+      (filterType == DXCA_EFX_FILTER_LOWPASS_1P && ghf >= 0.999f)) {
     b0 = g;
     b1 = 0.0f;
     b2 = 0.0f;
@@ -394,7 +397,8 @@ void BiquadFilter::configure(uint32_t filterType,
     a2 = 0.0f;
     return;
   }
-  if (filterType == DXCA_EFX_FILTER_HIGHPASS && glf >= 0.999f) {
+  if ((filterType == DXCA_EFX_FILTER_HIGHPASS && glf >= 0.999f && ghf >= 0.999f) ||
+      (filterType == DXCA_EFX_FILTER_HIGHPASS_1P && glf >= 0.999f)) {
     b0 = g;
     b1 = 0.0f;
     b2 = 0.0f;
@@ -403,15 +407,47 @@ void BiquadFilter::configure(uint32_t filterType,
     return;
   }
 
+  // Exact 1-pole (-6 dB/oct) filters for XAudio2 LowPassOnePole / HighPassOnePole.
+  if (filterType == DXCA_EFX_FILTER_LOWPASS_1P) {
+    const float fc = clampFloat(250.0f + 14000.0f * (ghf * ghf), 150.0f, sr * 0.42f);
+    const float a = std::exp(-2.0f * kPi * (fc / sr));
+    b0 = g * (1.0f - a);
+    b1 = 0.0f;
+    b2 = 0.0f;
+    a1 = -a;
+    a2 = 0.0f;
+    return;
+  }
+  if (filterType == DXCA_EFX_FILTER_HIGHPASS_1P) {
+    const float fc = clampFloat(180.0f + 6000.0f * (1.0f - glf), 80.0f, sr * 0.42f);
+    const float a = std::exp(-2.0f * kPi * (fc / sr));
+    const float half = g * 0.5f * (1.0f + a);
+    b0 = half;
+    b1 = -half;
+    b2 = 0.0f;
+    a1 = -a;
+    a2 = 0.0f;
+    return;
+  }
+
   float fc = 2400.0f;
   float q = kInvSqrt2;
   if (filterType == DXCA_EFX_FILTER_LOWPASS) {
     fc = clampFloat(250.0f + 14000.0f * (ghf * ghf), 150.0f, sr * 0.42f);
+    if (glf < 0.999f) {
+      q = clampFloat(0.5f / clampFloat(glf, 0.0625f, 0.999f), 0.5f, 8.0f);
+    }
   } else if (filterType == DXCA_EFX_FILTER_HIGHPASS) {
     fc = clampFloat(180.0f + 6000.0f * (1.0f - glf), 80.0f, sr * 0.42f);
+    if (ghf < 0.999f) {
+      q = clampFloat(0.5f / clampFloat(ghf, 0.0625f, 0.999f), 0.5f, 8.0f);
+    }
   } else if (filterType == DXCA_EFX_FILTER_BANDPASS) {
     fc = clampFloat(800.0f + 1600.0f * (1.0f - glf + ghf) * 0.5f, 200.0f, sr * 0.35f);
     q = clampFloat(1.2f / clampFloat(ghf + glf, 0.25f, 2.0f), 0.5f, 4.0f);
+  } else if (filterType == DXCA_EFX_FILTER_NOTCH) {
+    fc = clampFloat(250.0f + 14000.0f * (ghf * ghf), 150.0f, sr * 0.42f);
+    q = clampFloat(0.5f / clampFloat(glf, 0.0625f, 0.999f), 0.5f, 8.0f);
   }
 
   const float w0 = 2.0f * kPi * (fc / sr);
@@ -429,6 +465,10 @@ void BiquadFilter::configure(uint32_t filterType,
     const float onePlusCos = 1.0f + cosW0;
     b0 = g * (onePlusCos * 0.5f) * a0Inv;
     b1 = -g * onePlusCos * a0Inv;
+    b2 = b0;
+  } else if (filterType == DXCA_EFX_FILTER_NOTCH) {
+    b0 = g * a0Inv;
+    b1 = (-2.0f * g * cosW0) * a0Inv;
     b2 = b0;
   } else {
     b0 = g * alpha * a0Inv;

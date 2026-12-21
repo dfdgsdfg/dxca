@@ -237,10 +237,50 @@ bool testReverbAndFilterLowering() {
 
   const EfxFilterScalarParams lp = filterParamsToEfx(XaFilterType::LowPass, 0.25f, 1.0f);
   const EfxFilterScalarParams hp = filterParamsToEfx(XaFilterType::HighPass, 0.5f, 1.0f);
-  if (!require(lp.filterType == 1u && std::abs(lp.gainHf - 0.25f) < 1e-4f, "LowPass lowers to EFX LPF")) {
+  const EfxFilterScalarParams bp = filterParamsToEfx(XaFilterType::BandPass, 0.4f, 0.5f);
+  const EfxFilterScalarParams nt = filterParamsToEfx(XaFilterType::Notch, 0.35f, 0.25f);
+  const EfxFilterScalarParams lp1 = filterParamsToEfx(XaFilterType::LowPassOnePole, 0.25f, 1.0f);
+  const EfxFilterScalarParams hp1 = filterParamsToEfx(XaFilterType::HighPassOnePole, 0.5f, 1.0f);
+  if (!require(lp.filterType == DXCA_EFX_FILTER_LOWPASS && std::abs(lp.gainHf - 0.25f) < 1e-3f &&
+                   lp.gainLf < 0.99f,
+               "LowPass lowers to EFX LPF with Q encoding")) {
     return false;
   }
-  if (!require(hp.filterType == 2u && hp.gainLf < 0.8f, "HighPass lowers to EFX HPF")) {
+  if (!require(hp.filterType == DXCA_EFX_FILTER_HIGHPASS && hp.gainLf < 0.8f,
+               "HighPass lowers to EFX HPF")) {
+    return false;
+  }
+  if (!require(bp.filterType == DXCA_EFX_FILTER_BANDPASS &&
+                   nt.filterType == DXCA_EFX_FILTER_NOTCH &&
+                   lp1.filterType == DXCA_EFX_FILTER_LOWPASS_1P &&
+                   hp1.filterType == DXCA_EFX_FILTER_HIGHPASS_1P,
+               "BandPass/Notch/1-pole LP/HP lower to distinct active filter types")) {
+    return false;
+  }
+
+  // ReverbConvertI3DL2ToNative (2.7 2-arg and 2.9 3-arg sevenDotOneReverb).
+  DxcaXAudio2FxReverbI3dl2Params i3dl2{};
+  i3dl2.wetDryMix = 80.0f;
+  i3dl2.room = -1000;
+  i3dl2.decayTime = 2.5f;
+  DxcaXAudio2FxReverbParams29 nat51{}, nat71{};
+  DxcaXAudio2FxReverbParams nat27{};
+  reverbConvertI3dl2ToNative(i3dl2, nat51, false);
+  reverbConvertI3dl2ToNative(i3dl2, nat71, true);
+  reverbConvertI3dl2ToNative(i3dl2, nat27);
+  if (!require(std::fabs(nat51.wetDryMix - 80.0f) < 1e-2f &&
+                   std::fabs(nat51.decayTime - 2.5f) < 1e-2f &&
+                   nat51.sideDelay == 0u && nat71.sideDelay == 5u &&
+                   std::fabs(nat27.decayTime - 2.5f) < 1e-2f,
+               "ReverbConvertI3DL2ToNative maps 2.7 and 2.9 (5.1/7.1) parameters")) {
+    return false;
+  }
+
+  // Finite loop count up to 254 (no longer capped at 8).
+  const auto lp50 = dxca::generated::frontend_math::computeXa2LoopPlan(1000u, 100u, 400u, 50u);
+  if (!require(lp50.hasLoop && !lp50.infinite && lp50.loopReps == 51u &&
+                   lp50.introFrames == 100u && lp50.outroFrames == 500u,
+               "computeXa2LoopPlan preserves finite LoopCount up to 254")) {
     return false;
   }
 
@@ -453,26 +493,26 @@ bool testXapofxParameterMappings() {
   DxcaFxEchoParams echo{};
   echo.wetDryMix = 0.75f;
   echo.feedback = 0.6f;
-  echo.delay = 400.0f;
+  echo.delay = 1500.0f;
   const FxEffectEfxMapping mEcho = fxEchoParamsToEfx(echo);
   if (!require(mEcho.effect.effectType == DXCA_EFX_EFFECT_ECHO &&
-                   std::fabs(mEcho.effect.reflectionsDelay - 0.25f) < 1e-3f &&
-                   std::fabs(mEcho.effect.lateReverbDelay - 0.15f) < 1e-3f &&
+                   std::fabs((mEcho.effect.reflectionsDelay + mEcho.effect.lateReverbDelay) - 1.5f) < 1e-3f &&
                    std::fabs(mEcho.effect.reflectionsGain - 0.6f) < 1e-3f &&
                    std::fabs(mEcho.wetGain - 0.75f) < 1e-3f,
-               "fxEchoParamsToEfx splits delay and maps feedback/wetDryMix")) {
+               "fxEchoParamsToEfx conserves delay up to 2000ms and maps feedback/wetDryMix")) {
     return false;
   }
 
   DxcaFxLimiterParams lim{};
-  lim.release = 10u;
+  lim.release = 3u;
   lim.loudness = 900u;
   const FxEffectEfxMapping mLim = fxLimiterParamsToEfx(lim);
   if (!require(mLim.effect.effectType == DXCA_EFX_EFFECT_COMPRESSOR &&
                    mLim.effect.decayHfLimit == 1u &&
                    mLim.effect.density < 0.0f &&
-                   mLim.effect.diffusion >= 10.0f,
-               "fxLimiterParamsToEfx configures hard-RT compressor in limiter mode")) {
+                   std::fabs(mLim.effect.lateReverbDelay - 0.003f) < 1e-5f &&
+                   std::fabs(mLim.effect.diffusion - 20.0f) < 0.05f,
+               "fxLimiterParamsToEfx preserves exact release in [1,20] ms and 20:1 brickwall ratio")) {
     return false;
   }
 

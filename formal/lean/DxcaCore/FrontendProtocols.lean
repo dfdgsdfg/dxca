@@ -967,7 +967,7 @@ def computeXa2LoopPlan (effPlayFrames relLoopStart loopLength loopCount : Nat) :
     let ls := if relLoopStart ≤ effPlayFrames then relLoopStart else effPlayFrames
     let avail := effPlayFrames - ls
     let lf := if loopLength = 0 then avail else if loopLength ≤ avail then loopLength else avail
-    let reps := if loopCount ≤ 8 then loopCount else 8
+    let reps := if loopCount ≤ 254 then loopCount else 254
     if lf = 0 then
       { hasLoop := false, infinite := false, introFrames := effPlayFrames,
         loopStart := ls, loopFrames := 0, loopReps := 0,
@@ -1032,13 +1032,14 @@ theorem xa2LoopPlan_zero_length_loops_to_end (eff rel cnt : Nat)
     (heff : eff > 0) (hrel : rel < eff) (hcnt1 : cnt ≥ 1) (hcnt2 : cnt < 255) :
     let p := computeXa2LoopPlan eff rel 0 cnt
     p.hasLoop = true ∧ p.infinite = false ∧ p.loopStart = rel ∧
-    p.loopFrames = eff - rel ∧ p.outroFrames = 0 := by
+    p.loopFrames = eff - rel ∧ p.outroFrames = 0 ∧ p.loopReps = cnt + 1 := by
   unfold computeXa2LoopPlan
   have h1 : ¬(cnt = 0 ∨ eff = 0) := by omega
   have h2 : ¬(cnt = 255 ∨ cnt = 0xFFFFFFFF) := by omega
   have h3 : rel ≤ eff := by omega
   have h4 : eff - rel ≠ 0 := by omega
-  simp [h1, h2, h3, h4]
+  have h5 : cnt ≤ 254 := by omega
+  simp [h1, h2, h3, h4, h5]
 
 /-- XAudio2 stream discontinuity state transition:
     op=0 (Discontinuity) -> true; op=1 (Submit) | op=2 (Flush) | op=3 (Start) -> false;

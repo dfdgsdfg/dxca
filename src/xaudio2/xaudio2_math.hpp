@@ -801,31 +801,15 @@ struct EfxFilterScalarParams {
 };
 
 inline EfxFilterScalarParams filterParamsToEfx(XaFilterType type, float omegaRadians, float oneOverQ) {
+  const auto f = dxca::efx_ir::lowerXa2FilterIr(
+      static_cast<uint32_t>(type),
+      dxca::efx_ir::quantizeFiniteI64(omegaRadians, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(oneOverQ, 1000.0, 1000));
   EfxFilterScalarParams out{};
-  const float w = std::isfinite(omegaRadians) ? std::clamp(omegaRadians, 0.0f, 1.0f) : 1.0f;
-  const float damp = std::isfinite(oneOverQ) ? std::clamp(oneOverQ * 0.5f, 0.1f, 1.0f) : 0.5f;
-  switch (type) {
-    case XaFilterType::LowPass:
-    case XaFilterType::LowPassOnePole:
-      out.filterType = 1u;
-      out.gainHf = std::clamp(w, 0.02f, 1.0f);
-      out.gainLf = 1.0f;
-      break;
-    case XaFilterType::HighPass:
-    case XaFilterType::HighPassOnePole:
-      out.filterType = 2u;
-      out.gainLf = std::clamp(1.0f - w * 0.9f, 0.02f, 1.0f);
-      out.gainHf = 1.0f;
-      break;
-    case XaFilterType::BandPass:
-      out.filterType = 3u;
-      out.gainLf = std::clamp(damp, 0.1f, 1.0f);
-      out.gainHf = std::clamp(w, 0.05f, 1.0f);
-      break;
-    case XaFilterType::Notch:
-      out.filterType = 0u;
-      break;
-  }
+  out.filterType = static_cast<uint32_t>(f.filterType);
+  out.gain = static_cast<float>(f.gainMilli) * 0.001f;
+  out.gainHf = static_cast<float>(f.gainHfMilli) * 0.001f;
+  out.gainLf = static_cast<float>(f.gainLfMilli) * 0.001f;
   return out;
 }
 
@@ -1165,22 +1149,21 @@ inline float clampFiniteOr(float v, float lo, float hi, float fallback) {
 }
 
 inline FxEffectEfxMapping fxEqParamsToEfx(const DxcaFxEqParams& in) {
+  const auto ir = dxca::efx_ir::lowerXa2FxEqIr(
+      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter0, 1.0, 100),
+      dxca::efx_ir::quantizeFiniteI64(in.gain0, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.bandwidth0, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter1, 1.0, 800),
+      dxca::efx_ir::quantizeFiniteI64(in.gain1, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.bandwidth1, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter2, 1.0, 2000),
+      dxca::efx_ir::quantizeFiniteI64(in.gain2, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.bandwidth2, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter3, 1.0, 10000),
+      dxca::efx_ir::quantizeFiniteI64(in.gain3, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.bandwidth3, 1000.0, 1000));
   FxEffectEfxMapping out{};
-  out.effect.effectType = DXCA_EFX_EFFECT_EQUALIZER;
-  // Equalizer bands: Band0 -> low shelf, Band1 -> mid1 peak, Band2 -> mid2 peak, Band3 -> high shelf.
-  out.effect.reflectionsDelay = clampFiniteOr(in.frequencyCenter0, 50.0f, 800.0f, 100.0f);
-  out.effect.gainLf = clampFiniteOr(in.gain0, 0.126f, 7.943f, 1.0f);
-
-  out.effect.decayTime = clampFiniteOr(in.frequencyCenter1, 200.0f, 3000.0f, 800.0f);
-  out.effect.gain = clampFiniteOr(in.gain1, 0.126f, 7.943f, 1.0f);
-  out.effect.density = clampFiniteOr(in.bandwidth1, 0.1f, 1.0f, 1.0f);
-
-  out.effect.lateReverbDelay = clampFiniteOr(in.frequencyCenter2, 1000.0f, 8000.0f, 2000.0f);
-  out.effect.lateReverbGain = clampFiniteOr(in.gain2, 0.126f, 7.943f, 1.0f);
-  out.effect.diffusion = clampFiniteOr(in.bandwidth2, 0.1f, 1.0f, 1.0f);
-
-  out.effect.airAbsorptionGainHf = clampFiniteOr(in.frequencyCenter3, 4000.0f, 16000.0f, 10000.0f);
-  out.effect.gainHf = clampFiniteOr(in.gain3, 0.126f, 7.943f, 1.0f);
+  out.effect = dxca::efx_ir::packEqualizerPayload(0u, ir);
   out.wetGain = 1.0f;
   return out;
 }
@@ -1205,35 +1188,101 @@ inline FxEffectEfxMapping fxLimiterParamsToEfx(const DxcaFxLimiterParams& in) {
 }
 
 inline FxEffectEfxMapping fxReverbSimpleToEfx(const DxcaFxReverbSimpleParams& in) {
-  DxcaXAudio2FxReverbParams p{};
-  const float diff = clampFiniteOr(in.diffusion, 0.0f, 1.0f, 0.9f);
-  const float room = clampFiniteOr(in.roomSize, 0.0001f, 1.0f, 0.6f);
-  const uint8_t diffVal = static_cast<uint8_t>(std::clamp(std::lround(diff * 15.0f), 0l, 15l));
-  p.earlyDiffusion = diffVal;
-  p.lateDiffusion = diffVal;
-  p.density = std::clamp(room * 100.0f, 0.01f, 100.0f);
-  p.roomSize = p.density;
-  p.decayTime = std::clamp(0.3f + room * 2.7f, 0.1f, 20.0f);
-  p.wetDryMix = std::clamp(40.0f + diff * 40.0f, 0.0f, 100.0f);
-  const EfxReverbScalarParams r = reverbParamsToEfx(p);
+  const auto xr = dxca::efx_ir::lowerXa2FxReverbIr(
+      dxca::efx_ir::quantizeFiniteI64(in.diffusion, 1000.0, 900),
+      dxca::efx_ir::quantizeFiniteI64(in.roomSize, 1000.0, 600));
   FxEffectEfxMapping out{};
-  out.effect.effectType = DXCA_EFX_EFFECT_REVERB;
-  out.effect.density = r.density;
-  out.effect.diffusion = r.diffusion;
-  out.effect.gain = r.gain;
-  out.effect.gainHf = r.gainHf;
-  out.effect.gainLf = 1.0f;
-  out.effect.decayTime = r.decayTime;
-  out.effect.decayHfRatio = r.decayHfRatio;
-  out.effect.reflectionsGain = r.reflectionsGain;
-  out.effect.reflectionsDelay = r.reflectionsDelay;
-  out.effect.lateReverbGain = r.lateReverbGain;
-  out.effect.lateReverbDelay = r.lateReverbDelay;
-  out.effect.airAbsorptionGainHf = 0.994f;
-  out.effect.roomRolloffFactor = 0.0f;
-  out.effect.decayHfLimit = 1u;
-  out.wetGain = r.wetGain;
+  out.effect = dxca::efx_ir::packReverbPayload(0u, DXCA_EFX_EFFECT_REVERB, xr.reverb);
+  out.wetGain = static_cast<float>(xr.wetGainMilli) * 0.001f;
   return out;
+}
+
+// Binary-compatible POD mirror of `XAUDIO2FX_REVERB_I3DL2_PARAMETERS` (52 bytes).
+#pragma pack(push, 1)
+struct DxcaXAudio2FxReverbI3dl2Params {
+  float wetDryMix = 100.0f;
+  int32_t room = -1000;
+  int32_t roomHf = -100;
+  float roomRolloffFactor = 0.0f;
+  float decayTime = 1.49f;
+  float decayHfRatio = 0.83f;
+  int32_t reflections = -2602;
+  float reflectionsDelay = 0.007f;
+  int32_t reverb = 200;
+  float reverbDelay = 0.011f;
+  float diffusion = 100.0f;
+  float density = 100.0f;
+  float hfReference = 5000.0f;
+};
+#pragma pack(pop)
+static_assert(sizeof(DxcaXAudio2FxReverbI3dl2Params) == 52u);
+
+inline void reverbConvertI3dl2ToNative(const DxcaXAudio2FxReverbI3dl2Params& in,
+                                       DxcaXAudio2FxReverbParams29& out,
+                                       bool sevenDotOneReverb = false) noexcept {
+  const auto n = dxca::efx_ir::convertI3dl2ToXa2Reverb(
+      dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 100000),
+      in.room,
+      in.roomHf,
+      dxca::efx_ir::quantizeFiniteI64(in.decayTime, 1000.0, 1490),
+      dxca::efx_ir::quantizeFiniteI64(in.decayHfRatio, 1000.0, 830),
+      in.reflections,
+      dxca::efx_ir::quantizeFiniteI64(in.reflectionsDelay, 1000000.0, 7000),
+      in.reverb,
+      dxca::efx_ir::quantizeFiniteI64(in.reverbDelay, 1000000.0, 11000),
+      dxca::efx_ir::quantizeFiniteI64(in.diffusion, 1000.0, 100000),
+      dxca::efx_ir::quantizeFiniteI64(in.density, 1000.0, 100000),
+      dxca::efx_ir::quantizeFiniteI64(in.hfReference, 1.0, 5000),
+      sevenDotOneReverb);
+  out = DxcaXAudio2FxReverbParams29{};
+  out.wetDryMix = static_cast<float>(n.wetDryMixMilli) * 0.001f;
+  out.reflectionsDelay = static_cast<uint32_t>(n.reflectionsDelayMs);
+  out.reverbDelay = static_cast<uint8_t>(n.reverbDelayMs);
+  out.rearDelay = static_cast<uint8_t>(n.rearDelayMs);
+  out.sideDelay = static_cast<uint8_t>(n.sideDelayMs);
+  out.earlyDiffusion = static_cast<uint8_t>(n.earlyDiffusion);
+  out.lateDiffusion = static_cast<uint8_t>(n.lateDiffusion);
+  out.lowEqGain = static_cast<uint8_t>(n.lowEqGain);
+  out.lowEqCutoff = static_cast<uint8_t>(n.lowEqCutoff);
+  out.highEqGain = static_cast<uint8_t>(n.highEqGain);
+  out.highEqCutoff = static_cast<uint8_t>(n.highEqCutoff);
+  out.roomFilterFreq = static_cast<float>(n.roomFilterFreqHz);
+  out.roomFilterMain = static_cast<float>(n.roomFilterMainCentiDb) * 0.01f;
+  out.roomFilterHf = static_cast<float>(n.roomFilterHfCentiDb) * 0.01f;
+  out.reflectionsGain = static_cast<float>(n.reflectionsGainCentiDb) * 0.01f;
+  out.reverbGain = static_cast<float>(n.reverbGainCentiDb) * 0.01f;
+  out.decayTime = static_cast<float>(n.decayTimeMs) * 0.001f;
+  out.density = static_cast<float>(n.densityPctMilli) * 0.001f;
+  out.roomSize = static_cast<float>(n.roomSizeFeetMilli) * 0.001f;
+  out.disableLateField = n.disableLateField ? 1u : 0u;
+}
+
+inline void reverbConvertI3dl2ToNative(const DxcaXAudio2FxReverbI3dl2Params& in,
+                                       DxcaXAudio2FxReverbParams& out) noexcept {
+  DxcaXAudio2FxReverbParams29 full{};
+  reverbConvertI3dl2ToNative(in, full, false);
+  out.wetDryMix = full.wetDryMix;
+  out.reflectionsDelay = full.reflectionsDelay;
+  out.reverbDelay = full.reverbDelay;
+  out.rearDelay = full.rearDelay;
+  out.positionLeft = full.positionLeft;
+  out.positionRight = full.positionRight;
+  out.positionMatrixLeft = full.positionMatrixLeft;
+  out.positionMatrixRight = full.positionMatrixRight;
+  out.earlyDiffusion = full.earlyDiffusion;
+  out.lateDiffusion = full.lateDiffusion;
+  out.lowEqGain = full.lowEqGain;
+  out.lowEqCutoff = full.lowEqCutoff;
+  out.highEqGain = full.highEqGain;
+  out.highEqCutoff = full.highEqCutoff;
+  out.roomFilterFreq = full.roomFilterFreq;
+  out.roomFilterMain = full.roomFilterMain;
+  out.roomFilterHf = full.roomFilterHf;
+  out.reflectionsGain = full.reflectionsGain;
+  out.reverbGain = full.reverbGain;
+  out.decayTime = full.decayTime;
+  out.density = full.density;
+  out.roomSize = full.roomSize;
 }
 
 // Bidirectional TLA+<->C++ OperationSet staging/commit transition table

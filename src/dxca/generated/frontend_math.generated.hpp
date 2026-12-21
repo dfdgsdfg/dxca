@@ -463,7 +463,7 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
       const auto ls_0 = ((((static_cast<std::uint64_t>(relLoopStart)) <= (static_cast<std::uint64_t>(effPlayFrames)))) ? (static_cast<std::uint64_t>(relLoopStart)) : (static_cast<std::uint64_t>(effPlayFrames)));
       const auto avail_1 = ((static_cast<std::uint64_t>(effPlayFrames)) > (ls_0) ? ((static_cast<std::uint64_t>(effPlayFrames)) - (ls_0)) : 0ull);
       const auto lf_2 = ((((static_cast<std::uint64_t>(loopLength)) == (0ull))) ? (avail_1) : (((((static_cast<std::uint64_t>(loopLength)) <= (avail_1))) ? (static_cast<std::uint64_t>(loopLength)) : (avail_1))));
-      const auto reps_3 = ((((static_cast<std::uint64_t>(loopCount)) <= (8ull))) ? (static_cast<std::uint64_t>(loopCount)) : (8ull));
+      const auto reps_3 = ((((static_cast<std::uint64_t>(loopCount)) <= (254ull))) ? (static_cast<std::uint64_t>(loopCount)) : (254ull));
       if ((lf_2) == (0ull)) {
         return Xa2LoopPlanFlat{false, false, static_cast<std::uint64_t>(effPlayFrames), ls_0, 0ull, 0ull, static_cast<std::uint64_t>(effPlayFrames), 0ull};
       } else {

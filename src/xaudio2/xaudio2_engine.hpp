@@ -263,6 +263,7 @@ class VoiceCore {
   bool hasReverb() const { return hasReverb_.load(std::memory_order_acquire); }
   bool hasFx() const { return hasFx_.load(std::memory_order_acquire); }
   float selfBusGain() const noexcept { return selfBusGain_.load(std::memory_order_acquire); }
+  float effectiveBusGain() const noexcept { return effectiveBusGain_.load(std::memory_order_acquire); }
 
   bool routesToReverbLocked(uint32_t depth = 0u) const;
   bool routesToFxLocked(uint32_t depth = 0u) const;
@@ -430,6 +431,11 @@ class VoiceCore {
   }
 
   void updateSelfBusGainLocked() noexcept {
+    float matGain = volume_;
+    float unusedPan = 0.0f;
+    if (!matrix_.empty()) {
+      computeMatrixGainPan(matrixSrcCh_, matrixDstCh_, matrix_.data(), volume_, matGain, unusedPan);
+    }
     float chAvg = 1.0f;
     if (!channelVolumes_.empty()) {
       float sum = 0.0f;
@@ -438,8 +444,11 @@ class VoiceCore {
       }
       chAvg = sum / static_cast<float>(channelVolumes_.size());
     }
-    selfBusGain_.store(std::clamp(std::fabs(volume_ * chAvg), 0.0f, 16.0f),
-                       std::memory_order_release);
+    const float g = std::clamp(std::fabs(matGain * chAvg), 0.0f, 16.0f);
+    selfBusGain_.store(g, std::memory_order_release);
+    if (kind_ == Kind::Mastering) {
+      effectiveBusGain_.store(g, std::memory_order_release);
+    }
   }
 
   virtual void pushParamsLocked() {}
@@ -472,6 +481,7 @@ class VoiceCore {
   mutable std::mutex mu_;
   float volume_ = 1.0f;
   std::atomic<float> selfBusGain_{1.0f};
+  std::atomic<float> effectiveBusGain_{1.0f};
   std::vector<float> channelVolumes_;
   std::vector<float> matrix_;
   uint32_t matrixSrcCh_ = 0u;
@@ -743,7 +753,7 @@ inline bool VoiceCore::routesToReverbLocked(uint32_t depth) const {
   if (reverbEnabledLocked()) {
     return true;
   }
-  if (depth >= 4u) {
+  if (depth >= 64u) {
     return false;
   }
   for (const auto& s : sends_) {
@@ -760,7 +770,7 @@ inline bool VoiceCore::routesToFxLocked(uint32_t depth) const {
   if (fxEnabledLocked()) {
     return true;
   }
-  if (depth >= 4u) {
+  if (depth >= 64u) {
     return false;
   }
   for (const auto& s : sends_) {
@@ -777,7 +787,7 @@ inline void VoiceCore::collectCustomXapos(std::vector<IXAPO*>& out,
                                           std::vector<const VoiceCore*>& visited,
                                           uint32_t depth) const {
   std::lock_guard<std::recursive_mutex> gLock(engine_.lifecycleMutex());
-  if (depth >= 4u || std::find(visited.begin(), visited.end(), this) != visited.end()) {
+  if (depth >= 64u || std::find(visited.begin(), visited.end(), this) != visited.end()) {
     return;
   }
   visited.push_back(this);
@@ -893,8 +903,12 @@ inline void VoiceCore::setOutputMatrix(const VoiceCore* dst,
     matrixSrcCh_ = entry.srcCh;
     matrixDstCh_ = entry.dstCh;
     matrix_ = entry.mat;
+    updateSelfBusGainLocked();
   }
   pushParamsLocked();
+  if (kind_ != Kind::Source) {
+    engine_.refreshAllVoiceRouting();
+  }
 }
 
 inline void VoiceCore::setFilter(uint32_t type, float freq, float oneOverQ, uint32_t opSet) {
@@ -944,7 +958,7 @@ inline void VoiceCore::collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
                                            std::vector<const VoiceCore*>& visited,
                                            uint32_t depth) const {
   std::lock_guard<std::recursive_mutex> gLock(engine_.lifecycleMutex());
-  if (depth >= 4u || std::find(visited.begin(), visited.end(), this) != visited.end()) {
+  if (depth >= 64u || std::find(visited.begin(), visited.end(), this) != visited.end()) {
     return;
   }
   visited.push_back(this);
@@ -1162,6 +1176,22 @@ inline void VoiceCore::notifyMasterChanged() {
   std::lock_guard<std::mutex> lock(mu_);
   cachedRoutesToReverb_.store(routesToReverbLocked(), std::memory_order_release);
   cachedRoutesToFx_.store(routesToFxLocked(), std::memory_order_release);
+  updateSelfBusGainLocked();
+  if (kind_ == Kind::Submix) {
+    const float selfG = selfBusGain_.load(std::memory_order_relaxed);
+    float downG = 0.0f;
+    if (!hasExplicitSends_) {
+      downG = engine_.masterBusGain();
+    } else if (!sends_.empty()) {
+      for (const auto& s : sends_) {
+        const auto* tgt = static_cast<const VoiceCore*>(s.targetCore);
+        if (tgt) {
+          downG = std::max(downG, tgt->effectiveBusGain());
+        }
+      }
+    }
+    effectiveBusGain_.store(std::clamp(selfG * downG, 0.0f, 16.0f), std::memory_order_release);
+  }
   pushReverbToUnixLocked();
   pushFilterLocked();
   pushParamsLocked();
@@ -1309,23 +1339,20 @@ inline void SourceVoiceCore::pushParamsLocked() {
       static_cast<uint32_t>(std::lround(std::clamp(engine_.masterBusGain(), 0.0f, 16.0f) * 1000.0f));
   uint32_t maxSendGainMilli = 0u;
   uint32_t sendCount = 0u;
-  bool hasSubmix = false;
   for (const auto& s : sends_) {
     const auto* tgt = static_cast<const VoiceCore*>(s.targetCore);
     if (tgt) {
-      const uint32_t gMilli =
-          static_cast<uint32_t>(std::lround(std::clamp(tgt->selfBusGain(), 0.0f, 16.0f) * 1000.0f));
+      // tgt->effectiveBusGain() already cascades arbitrary-depth Submix chains down to Master.
+      const uint32_t gMilli = static_cast<uint32_t>(
+          std::lround(std::clamp(tgt->effectiveBusGain(), 0.0f, 16.0f) * 1000.0f));
       if (gMilli > maxSendGainMilli) {
         maxSendGainMilli = gMilli;
       }
       ++sendCount;
-      if (tgt->kind() == Kind::Submix) {
-        hasSubmix = true;
-      }
     }
   }
   const uint32_t busGainMilli = dxca::generated::frontend_math::xa2ResolveBusGainMilli(
-      hasExplicitSends_, sendCount, maxSendGainMilli, hasSubmix, masterGainMilli);
+      hasExplicitSends_, sendCount, maxSendGainMilli, false, masterGainMilli);
   const float busCascade = static_cast<float>(busGainMilli) * 0.001f;
   DxcaCmdVoiceParamsPayload vp{};
   vp.gain = std::clamp(std::fabs(matGain * chAvg * busCascade), 0.0f, 16.0f);
@@ -1351,8 +1378,8 @@ inline void SourceVoiceCore::pushFilterLocked() {
   const EfxFilterScalarParams f =
       filterParamsToEfx(static_cast<XaFilterType>(filter_.type), filter_.frequency, filter_.oneOverQ);
   DxcaCmdVoiceEfxPayload vefx{};
-  if (f.filterType == DXCA_EFX_FILTER_LOWPASS) {
-    // Per-voice inline LPF: works for all 64 voices without global filter-ID aliasing.
+  if (f.filterType == DXCA_EFX_FILTER_LOWPASS && f.gainLf >= 0.999f) {
+    // Per-voice inline LPF (flat Q): works for all 64 voices without global filter-ID aliasing.
     vefx.directFilterId = 0u;
     vefx.inlineFilterFlags |= 1u;
     vefx.directInlineGain = f.gain;
@@ -1366,6 +1393,12 @@ inline void SourceVoiceCore::pushFilterLocked() {
     fp.gainLf = f.gainLf;
     winedxca_submit_packet(DXCA_CMD_EFX_FILTER_SET, 0u, &fp, sizeof(fp), 0, nullptr);
     vefx.directFilterId = filterId_;
+  } else if (f.filterType == DXCA_EFX_FILTER_LOWPASS || f.filterType == DXCA_EFX_FILTER_LOWPASS_1P) {
+    // Overflow fallback for voices 17..64: still apply per-voice inline LPF instead of dropping!
+    vefx.directFilterId = 0u;
+    vefx.inlineFilterFlags |= 1u;
+    vefx.directInlineGain = f.gain;
+    vefx.directInlineGainHf = f.gainHf;
   } else {
     vefx.directFilterId = 0u;
   }
@@ -1381,6 +1414,27 @@ inline void SourceVoiceCore::pushFilterLocked() {
        engine_.anyFxActive());
   vefx.auxSlotId[0] = attachReverb ? kXaReverbAuxSlotId : 0u;
   vefx.auxSlotId[1] = attachFx ? kXaFxAuxSlotId : 0u;
+  // Apply per-send SetOutputFilterParameters to aux send inline filters (reverb/FX wet buses).
+  for (const auto& r : outputRoutes_) {
+    if (!r.hasFilter || !r.dst) {
+      continue;
+    }
+    const EfxFilterScalarParams rf =
+        filterParamsToEfx(static_cast<XaFilterType>(r.filter.type), r.filter.frequency, r.filter.oneOverQ);
+    if (rf.filterType == 0u) {
+      continue;
+    }
+    if (attachReverb && (r.dst->hasReverb() || r.dst->routesToReverbLocked())) {
+      vefx.inlineFilterFlags |= (1u << 1u);
+      vefx.auxInlineGain[0] = rf.gain;
+      vefx.auxInlineGainHf[0] = rf.gainHf;
+    }
+    if (attachFx && (r.dst->hasFx() || r.dst->routesToFxLocked())) {
+      vefx.inlineFilterFlags |= (1u << 2u);
+      vefx.auxInlineGain[1] = rf.gain;
+      vefx.auxInlineGainHf[1] = rf.gainHf;
+    }
+  }
   vefx.updateMask = kXaVefxDirectFilter | kXaVefxAuxSend | DXCA_VEFX_INLINE_FILTERS;
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
 }
@@ -1575,9 +1629,22 @@ inline HRESULT SourceVoiceCore::submitBuffer(
   }
 
   const uint32_t totalFrames = srcBytesPerFrame > 0u ? (pcmBytes / srcBytesPerFrame) : 0u;
-  const uint32_t startFrame = std::min(playBegin, totalFrames);
+  if (playBegin > totalFrames ||
+      (playLength > 0u && (static_cast<uint64_t>(playBegin) + playLength > totalFrames))) {
+    return kXaErrInvalidCall;
+  }
+  const uint32_t startFrame = playBegin;
   const uint32_t availFrames = totalFrames - startFrame;
-  const uint32_t effPlayFrames = (playLength > 0u) ? std::min(playLength, availFrames) : availFrames;
+  const uint32_t effPlayFrames = (playLength > 0u) ? playLength : availFrames;
+  if (loopCount > 254u && loopCount != 255u && loopCount != 0xFFFFFFFFu) {
+    return kXaErrInvalidCall;
+  }
+  if (loopCount > 0u) {
+    if (loopBegin < startFrame || loopBegin > startFrame + effPlayFrames ||
+        (loopLength > 0u && (static_cast<uint64_t>(loopBegin) + loopLength > totalFrames))) {
+      return kXaErrInvalidCall;
+    }
+  }
 
   // Downmix >2ch or convert >16-bit integer PCM to stereo/mono S16/F32/U8 compatible with MixerRt.
   std::vector<uint8_t> uploadVec;
@@ -1728,16 +1795,23 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     const size_t loopBytes = static_cast<size_t>(loopPlan.loopFrames) * decodedBytesPerFrame_;
     const size_t outroStartBytes = static_cast<size_t>(loopPlan.outroStart) * decodedBytesPerFrame_;
     const size_t outroBytes = static_cast<size_t>(loopPlan.outroFrames) * decodedBytesPerFrame_;
+    constexpr uint64_t kMaxExpandedBytes = 64ull * 1024ull * 1024ull;
+    const uint64_t fixedBytes = introBytes + outroBytes;
+    const uint64_t maxRepsByMem =
+        (loopBytes > 0u && kMaxExpandedBytes > fixedBytes)
+            ? ((kMaxExpandedBytes - fixedBytes) / loopBytes)
+            : 1u;
+    const uint64_t effReps = std::max<uint64_t>(1u, std::min<uint64_t>(loopPlan.loopReps, maxRepsByMem));
     const uint64_t expandedFrames =
-        loopPlan.introFrames + loopPlan.loopFrames * loopPlan.loopReps + loopPlan.outroFrames;
+        loopPlan.introFrames + loopPlan.loopFrames * effReps + loopPlan.outroFrames;
     const uint64_t expandedBytes64 = expandedFrames * decodedBytesPerFrame_;
-    if (expandedBytes64 <= 64ull * 1024ull * 1024ull) {
+    if (expandedBytes64 <= kMaxExpandedBytes) {
       loopExpanded.reserve(static_cast<size_t>(expandedBytes64));
       if (introBytes > 0u) {
         loopExpanded.insert(loopExpanded.end(), uploadPtr, uploadPtr + introBytes);
       }
       const uint8_t* loopSrc = uploadPtr + loopStartBytes;
-      for (uint64_t r = 0u; r < loopPlan.loopReps; ++r) {
+      for (uint64_t r = 0u; r < effReps; ++r) {
         loopExpanded.insert(loopExpanded.end(), loopSrc, loopSrc + loopBytes);
       }
       if (outroBytes > 0u) {
@@ -2344,13 +2418,28 @@ inline void EngineCore::refreshAllVoiceRouting() {
     std::lock_guard<std::mutex> lock(mu_);
     snapshot = allVoices_;
   }
-  // Propagate transitive reverb/FX flags up to 4 hops (matching XAudio2 DAG depth)
+  // Propagate transitive reverb/FX flags and multi-hop Submix effectiveBusGain across
+  // arbitrary DAG depth (bounded by |V| passes since XAudio2VoiceGraph enforces strict stage DAG)
   // in strict LockHierarchy order (lifecycleMu_ -> VoiceCore::mu_).
-  for (uint32_t pass = 0u; pass < 4u; ++pass) {
-    for (VoiceCore* v : snapshot) {
-      if (v) {
-        v->notifyMasterChanged();
+  const size_t maxPasses = std::max<size_t>(1u, std::min<size_t>(snapshot.size(), 64u));
+  std::vector<float> prevGains(snapshot.size(), -1.0f);
+  std::vector<uint8_t> prevFlags(snapshot.size(), 0xFFu);
+  for (size_t pass = 0u; pass < maxPasses; ++pass) {
+    bool changed = false;
+    for (size_t i = 0u; i < snapshot.size(); ++i) {
+      VoiceCore* v = snapshot[i];
+      if (!v) continue;
+      v->notifyMasterChanged();
+      const float g = v->effectiveBusGain();
+      const uint8_t fl = (v->hasReverb() ? 1u : 0u) | (v->hasFx() ? 2u : 0u);
+      if (std::fabs(g - prevGains[i]) > 1e-6f || fl != prevFlags[i]) {
+        prevGains[i] = g;
+        prevFlags[i] = fl;
+        changed = true;
       }
+    }
+    if (!changed && pass > 0u) {
+      break;
     }
   }
 }

@@ -146,7 +146,7 @@ struct FdnReverbState {
 };
 
 struct AuxEffectState {
-  static constexpr uint32_t kDelayLen = 32768u;
+  static constexpr uint32_t kDelayLen = 131072u;
 
   std::array<float, kDelayLen> delayL{};
   std::array<float, kDelayLen> delayR{};

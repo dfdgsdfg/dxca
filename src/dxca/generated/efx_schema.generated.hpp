@@ -182,6 +182,36 @@ struct Xa2EchoIrFlat {
   std::uint64_t wetGainMilli = 500u;
 };
 
+struct Xa2FilterIrFlat {
+  std::uint64_t filterType = 0u;
+  std::uint64_t gainMilli = 1000u;
+  std::uint64_t gainHfMilli = 1000u;
+  std::uint64_t gainLfMilli = 1000u;
+};
+
+struct Xa2ReverbNativeParamsFlat {
+  std::uint64_t wetDryMixMilli = 100000u;
+  std::uint64_t reflectionsDelayMs = 5u;
+  std::uint64_t reverbDelayMs = 5u;
+  std::uint64_t rearDelayMs = 5u;
+  std::uint64_t sideDelayMs = 0u;
+  std::uint64_t earlyDiffusion = 8u;
+  std::uint64_t lateDiffusion = 8u;
+  std::uint64_t lowEqGain = 8u;
+  std::uint64_t lowEqCutoff = 4u;
+  std::uint64_t highEqGain = 8u;
+  std::uint64_t highEqCutoff = 6u;
+  std::uint64_t roomFilterFreqHz = 5000u;
+  std::int64_t roomFilterMainCentiDb = 0;
+  std::int64_t roomFilterHfCentiDb = 0;
+  std::int64_t reflectionsGainCentiDb = 0;
+  std::int64_t reverbGainCentiDb = 0;
+  std::uint64_t decayTimeMs = 1000u;
+  std::uint64_t densityPctMilli = 100000u;
+  std::uint64_t roomSizeFeetMilli = 100000u;
+  bool disableLateField = false;
+};
+
 // @lean-extracted: DxcaCore.EfxSchema.clampNat
 [[nodiscard]] inline constexpr std::uint64_t clampNat(std::uint64_t v, std::uint64_t lo, std::uint64_t hi) noexcept {
   if ((v) < (lo)) {
@@ -241,7 +271,7 @@ struct Xa2EchoIrFlat {
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeEchoIr
 [[nodiscard]] inline constexpr EchoIrFlat sanitizeEchoIr(std::int64_t delayUs, std::int64_t lrDelayUs, std::int64_t dampingMilli, std::int64_t feedbackMilli, std::int64_t spreadMilli, std::int64_t gainMilli) noexcept {
-  return EchoIrFlat{((clampInt(delayUs, 0ll, 250000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(delayUs, 0ll, 250000ll))), ((clampInt(lrDelayUs, 0ll, 404000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(lrDelayUs, 0ll, 404000ll))), ((clampInt(dampingMilli, 0ll, 990ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(dampingMilli, 0ll, 990ll))), ((clampInt(feedbackMilli, 0ll, 980ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(feedbackMilli, 0ll, 980ll))), clampInt(spreadMilli, (-1000ll), 1000ll), ((clampInt(gainMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 0ll, 1000ll)))};
+  return EchoIrFlat{((clampInt(delayUs, 0ll, 2000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(delayUs, 0ll, 2000000ll))), ((clampInt(lrDelayUs, 0ll, 2000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(lrDelayUs, 0ll, 2000000ll))), ((clampInt(dampingMilli, 0ll, 990ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(dampingMilli, 0ll, 990ll))), ((clampInt(feedbackMilli, 0ll, 980ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(feedbackMilli, 0ll, 980ll))), clampInt(spreadMilli, (-1000ll), 1000ll), ((clampInt(gainMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 0ll, 1000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeModIr
@@ -257,7 +287,7 @@ struct Xa2EchoIrFlat {
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeCompressorIr
 [[nodiscard]] inline constexpr CompressorIrFlat sanitizeCompressorIr(std::uint32_t onOff, std::int64_t attackUs, std::int64_t releaseUs, std::int64_t threshCentiDb, std::int64_t ratioCenti, std::int64_t makeupMilli) noexcept {
-  return CompressorIrFlat{((((static_cast<std::uint64_t>(onOff)) == (0ull))) ? (0ull) : (1ull)), ((clampInt(attackUs, 500ll, 500000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(attackUs, 500ll, 500000ll))), ((clampInt(releaseUs, 10000ll, 3000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(releaseUs, 10000ll, 3000000ll))), clampInt(threshCentiDb, (-6000ll), 0ll), ((clampInt(ratioCenti, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(ratioCenti, 100ll, 10000ll))), ((clampInt(makeupMilli, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(makeupMilli, 100ll, 10000ll)))};
+  return CompressorIrFlat{((((static_cast<std::uint64_t>(onOff)) == (0ull))) ? (0ull) : (1ull)), ((clampInt(attackUs, 500ll, 500000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(attackUs, 500ll, 500000ll))), ((clampInt(releaseUs, 1000ll, 3000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(releaseUs, 1000ll, 3000000ll))), clampInt(threshCentiDb, (-6000ll), 0ll), ((clampInt(ratioCenti, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(ratioCenti, 100ll, 10000ll))), ((clampInt(makeupMilli, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(makeupMilli, 100ll, 10000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeVocalMorphIr
@@ -968,15 +998,15 @@ struct Xa2EchoIrFlat {
 // @lean-extracted: DxcaCore.EaxLowering.lowerXa2FxEchoIr
 [[nodiscard]] inline constexpr Xa2EchoIrFlat lowerXa2FxEchoIr(std::int64_t delayUs, std::int64_t feedbackMilli, std::int64_t wetDryMilli) noexcept {
   const auto totalUs_0 = clampInt(delayUs, 1000ll, 2000000ll);
-  const auto firstUs_1 = ((totalUs_0) < (250000ll) ? (totalUs_0) : (250000ll));
-  const auto remUs_2 = clampInt(((totalUs_0) - (firstUs_1)), 0ll, 350000ll);
+  const auto firstUs_1 = ((totalUs_0) < (1000000ll) ? (totalUs_0) : (1000000ll));
+  const auto remUs_2 = ((totalUs_0) - (firstUs_1));
   return Xa2EchoIrFlat{sanitizeEchoIr(firstUs_1, remUs_2, 150ll, feedbackMilli, 150ll, 1000ll), ((clampInt(wetDryMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(wetDryMilli, 0ll, 1000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerXa2FxLimiterIr
 [[nodiscard]] inline constexpr CompressorIrFlat lowerXa2FxLimiterIr(std::uint32_t releaseMs, std::uint32_t loudness) noexcept {
   const auto relMs_0 = clampNat(static_cast<std::uint64_t>(releaseMs), 1ull, 20ull);
-  const auto relUs_1 = clampInt(static_cast<std::int64_t>(((relMs_0) * (1000ull))), 10000ll, 200000ll);
+  const auto relUs_1 = static_cast<std::int64_t>(((relMs_0) * (1000ull)));
   const auto loudC_2 = clampNat(static_cast<std::uint64_t>(loudness), 1ull, 1800ull);
   const auto threshMag_3 = clampInt(static_cast<std::int64_t>(((1800ull) == 0ull ? 0ull : ((((loudC_2) * (2400ull))) / (1800ull)))), 50ll, 2400ll);
   const auto makeupM_4 = clampInt(static_cast<std::int64_t>(((1000ull) + (((1800ull) == 0ull ? 0ull : ((((loudC_2) * (500ull))) / (1800ull)))))), 1000ll, 1500ll);
@@ -1282,6 +1312,81 @@ struct Xa2EchoIrFlat {
   const auto total_13 = ((leftSum_9) + (rightSum_10));
   const auto panM_14 = ((((total_13) == (0ull))) ? (0ll) : (((((rightSum_10) >= (leftSum_9))) ? (static_cast<std::int64_t>(((total_13) == 0ull ? 0ull : ((((((rightSum_10) > (leftSum_9) ? ((rightSum_10) - (leftSum_9)) : 0ull)) * (1000ull))) / (total_13))))) : ((-(static_cast<std::int64_t>(((total_13) == 0ull ? 0ull : ((((((leftSum_9) > (rightSum_10) ? ((leftSum_9) - (rightSum_10)) : 0ull)) * (1000ull))) / (total_13))))))))));
   return Eax50SpeakerMixFlat{gainM_12, clampInt(panM_14, (-1000ll), 1000ll)};
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lowerXa2FilterIr
+[[nodiscard]] inline constexpr Xa2FilterIrFlat lowerXa2FilterIr(std::uint32_t xaFilterType, std::int64_t freqMilli, std::int64_t oneOverQMilli) noexcept {
+  const auto w_0 = ((clampInt(freqMilli, 20ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(freqMilli, 20ll, 1000ll)));
+  const auto qInv_1 = ((clampInt(oneOverQMilli, 125ll, 1500ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(oneOverQMilli, 125ll, 1500ll)));
+  const auto damp_2 = ((clampInt(static_cast<std::int64_t>(((2ull) == 0ull ? 0ull : ((qInv_1) / (2ull)))), 62ll, 990ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(static_cast<std::int64_t>(((2ull) == 0ull ? 0ull : ((qInv_1) / (2ull)))), 62ll, 990ll)));
+  if ((static_cast<std::uint64_t>(xaFilterType)) == (0ull)) {
+    return Xa2FilterIrFlat{1ull, 1000ull, w_0, damp_2};
+  } else {
+    if ((static_cast<std::uint64_t>(xaFilterType)) == (1ull)) {
+      return Xa2FilterIrFlat{3ull, 1000ull, w_0, damp_2};
+    } else {
+      if ((static_cast<std::uint64_t>(xaFilterType)) == (2ull)) {
+        const auto hpCut_3 = ((clampInt(((1000ll) - (static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((w_0) * (900ull))) / (1000ull)))))), 20ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(((1000ll) - (static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((w_0) * (900ull))) / (1000ull)))))), 20ll, 1000ll)));
+        return Xa2FilterIrFlat{2ull, 1000ull, damp_2, hpCut_3};
+      } else {
+        if ((static_cast<std::uint64_t>(xaFilterType)) == (3ull)) {
+          return Xa2FilterIrFlat{4ull, 1000ull, w_0, damp_2};
+        } else {
+          if ((static_cast<std::uint64_t>(xaFilterType)) == (4ull)) {
+            return Xa2FilterIrFlat{5ull, 1000ull, w_0, 1000ull};
+          } else {
+            if ((static_cast<std::uint64_t>(xaFilterType)) == (5ull)) {
+              const auto hpCut_3 = ((clampInt(((1000ll) - (static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((w_0) * (900ull))) / (1000ull)))))), 20ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(((1000ll) - (static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((w_0) * (900ull))) / (1000ull)))))), 20ll, 1000ll)));
+              return Xa2FilterIrFlat{6ull, 1000ull, 1000ull, hpCut_3};
+            } else {
+              return Xa2FilterIrFlat{0ull, 1000ull, 1000ull, 1000ull};
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lowerXa2FxEqIr
+[[nodiscard]] inline constexpr EqualizerIrFlat lowerXa2FxEqIr(std::int64_t freq0Hz, std::int64_t gain0Milli, std::int64_t bw0Milli, std::int64_t freq1Hz, std::int64_t gain1Milli, std::int64_t bw1Milli, std::int64_t freq2Hz, std::int64_t gain2Milli, std::int64_t bw2Milli, std::int64_t freq3Hz, std::int64_t gain3Milli, std::int64_t bw3Milli) noexcept {
+  const auto bw0C_0 = ((clampInt(bw0Milli, 100ll, 2000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(bw0Milli, 100ll, 2000ll)));
+  const auto bw3C_1 = ((clampInt(bw3Milli, 100ll, 2000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(bw3Milli, 100ll, 2000ll)));
+  const auto lowCut_2 = clampInt(((freq0Hz) + (((20ll) == 0ll ? 0ll : ((((static_cast<std::int64_t>(bw0C_0)) - (1000ll))) / (20ll))))), 50ll, 800ll);
+  const auto highCut_3 = clampInt(((freq3Hz) + (((2ll) == 0ll ? 0ll : ((((1000ll) - (static_cast<std::int64_t>(bw3C_1)))) / (2ll))))), 4000ll, 16000ll);
+  return sanitizeEqualizerIr(gain0Milli, lowCut_2, gain1Milli, freq1Hz, bw1Milli, gain2Milli, freq2Hz, bw2Milli, gain3Milli, highCut_3);
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lowerXa2FxReverbIr
+[[nodiscard]] inline constexpr Xa2ReverbIrFlat lowerXa2FxReverbIr(std::int64_t diffusionMilli, std::int64_t roomSizeMilli) noexcept {
+  const auto diffC_0 = ((clampInt(diffusionMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(diffusionMilli, 0ll, 1000ll)));
+  const auto roomC_1 = ((clampInt(roomSizeMilli, 1ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(roomSizeMilli, 1ll, 1000ll)));
+  const auto diffN_2 = static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((((diffC_0) * (15ull))) + (500ull))) / (1000ull))));
+  const auto densPctMilli_3 = static_cast<std::int64_t>(((roomC_1) * (100ull)));
+  const auto decayMs_4 = static_cast<std::int64_t>(((300ull) + (((1000ull) == 0ull ? 0ull : ((((roomC_1) * (2700ull))) / (1000ull))))));
+  const auto wetDryMilli_5 = static_cast<std::int64_t>(((40000ull) + (((diffC_0) * (40ull)))));
+  return lowerXa2ReverbIr(wetDryMilli_5, densPctMilli_3, diffN_2, 8ll, 0ll, 0ll, 0ll, 0ll, 5ll, 5ll, decayMs_4, 5000ll, false);
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.convertI3dl2ToXa2Reverb
+[[nodiscard]] inline constexpr Xa2ReverbNativeParamsFlat convertI3dl2ToXa2Reverb(std::int64_t wetDryMixMilli, std::int32_t roomMb, std::int32_t roomHfMb, std::int64_t decayTimeMs, std::int64_t decayHfRatioMilli, std::int32_t reflectionsMb, std::int64_t reflectionsDelayUs, std::int32_t reverbMb, std::int64_t reverbDelayUs, std::int64_t diffusionPctMilli, std::int64_t densityPctMilli, std::int64_t hfRefHz, bool sevenDotOneReverb) noexcept {
+  const auto wetM_0 = ((clampInt(wetDryMixMilli, 0ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(wetDryMixMilli, 0ll, 100000ll)));
+  const auto reflDelayMs_1 = ((clampInt(((1000ll) == 0ll ? 0ll : ((reflectionsDelayUs) / (1000ll))), 0ll, 300ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(((1000ll) == 0ll ? 0ll : ((reflectionsDelayUs) / (1000ll))), 0ll, 300ll)));
+  const auto revDelayMs_2 = ((clampInt(((1000ll) == 0ll ? 0ll : ((reverbDelayUs) / (1000ll))), 0ll, 85ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(((1000ll) == 0ll ? 0ll : ((reverbDelayUs) / (1000ll))), 0ll, 85ll)));
+  const auto diffPct_3 = ((clampInt(diffusionPctMilli, 0ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(diffusionPctMilli, 0ll, 100000ll)));
+  const auto diffStep_4 = ((((100000ull) == 0ull ? 0ull : ((((((diffPct_3) * (15ull))) + (50000ull))) / (100000ull)))) < (15ull) ? (((100000ull) == 0ull ? 0ull : ((((((diffPct_3) * (15ull))) + (50000ull))) / (100000ull)))) : (15ull));
+  const auto decayMs_5 = ((clampInt(decayTimeMs, 100ll, 20000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(decayTimeMs, 100ll, 20000ll)));
+  const auto hfRatio_6 = ((clampInt(decayHfRatioMilli, 100ll, 2000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(decayHfRatioMilli, 100ll, 2000ll)));
+  const auto hiEqG_7 = ((((1000ull) == 0ull ? 0ull : ((((hfRatio_6) * (8ull))) / (1000ull)))) < (8ull) ? (((1000ull) == 0ull ? 0ull : ((((hfRatio_6) * (8ull))) / (1000ull)))) : (8ull));
+  const auto hiEqCut_8 = ((((hfRefHz) < (1500ll))) ? (0ull) : (((((hfRefHz) < (3000ll))) ? (3ull) : (((((hfRefHz) < (5000ll))) ? (6ull) : (((((hfRefHz) < (8000ll))) ? (9ull) : (12ull))))))));
+  const auto mainCenti_9 = clampInt(roomMb, (-10000ll), 0ll);
+  const auto hfCenti_10 = clampInt(roomHfMb, (-10000ll), 0ll);
+  const auto reflCenti_11 = clampInt(reflectionsMb, (-10000ll), 2000ll);
+  const auto revCenti_12 = clampInt(reverbMb, (-10000ll), 2000ll);
+  const auto densM_13 = ((clampInt(densityPctMilli, 0ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(densityPctMilli, 0ll, 100000ll)));
+  const auto rfHz_14 = ((clampInt(hfRefHz, 20ll, 20000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(hfRefHz, 20ll, 20000ll)));
+  const auto sideD_15 = ((sevenDotOneReverb) ? (5ull) : (0ull));
+  return Xa2ReverbNativeParamsFlat{wetM_0, reflDelayMs_1, revDelayMs_2, 5ull, sideD_15, diffStep_4, diffStep_4, 8ull, 4ull, hiEqG_7, hiEqCut_8, rfHz_14, mainCenti_9, hfCenti_10, reflCenti_11, revCenti_12, decayMs_5, densM_13, 100000ull, false};
 }
 
 }  // namespace dxca::generated::efx_schema

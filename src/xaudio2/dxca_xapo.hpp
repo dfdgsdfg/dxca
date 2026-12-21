@@ -97,7 +97,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
 
   DxcaXapoObject(Kind kind, const GUID& clsid) : kind_(kind), clsid_(clsid) {
     if (kind == Kind::Reverb) {
-      reverbParams_ = DxcaXAudio2FxReverbParams{};
+      reverbConvertI3dl2ToNative(DxcaXAudio2FxReverbI3dl2Params{}, reverbParams_);
     } else if (kind == Kind::FxReverb) {
       fxReverbParams_ = DxcaFxReverbSimpleParams{};
     } else if (kind == Kind::FxEq) {

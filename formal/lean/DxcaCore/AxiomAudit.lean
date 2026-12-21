@@ -380,8 +380,15 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.lowerXa2ReverbIr_disableLateField_zeros_late
 #print axioms DxcaCore.EaxLowering.lowerXa2ReverbIr_zero_wet_dry
 #print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_split_bounds
-#print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_conserves_delay_up_to_600ms
+#print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_conserves_delay_up_to_2000ms
 #print axioms DxcaCore.EaxLowering.lowerXa2FxLimiterIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerXa2FxLimiterIr_release_exact
+#print axioms DxcaCore.EaxLowering.lowerXa2FilterIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerXa2FilterIr_notch_active
+#print axioms DxcaCore.EaxLowering.lowerXa2FilterIr_onepole_distinct
+#print axioms DxcaCore.EaxLowering.lowerXa2FxEqIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerXa2FxReverbIr_bounds
+#print axioms DxcaCore.EaxLowering.convertI3dl2ToXa2Reverb_bounds
 #print axioms DxcaCore.EaxLowering.lookupEaxEnvPreset_bounds
 #print axioms DxcaCore.EaxLowering.lookupEaxEnvPreset_reverb_bounds
 #print axioms DxcaCore.EaxLowering.lowerEax10BufferMixMilli_bounds

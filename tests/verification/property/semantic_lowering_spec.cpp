@@ -1090,6 +1090,80 @@ bool testXAudio2PhaseX1QueueInfiniteLoopAndExitLoop() {
                  "XAudio2 ExitLoop must terminate queued infinite loop and increment buffersProcessed");
 }
 
+bool testXAudio2PhaseX3FiltersPcmOracle() {
+  // Verify MixerRt Notch, 1-pole LP, and 1-pole HP biquad filters actively shape audio.
+  auto renderFiltered = [](uint32_t filterType, float gainHf, float gainLf, float toneHz) -> float {
+    auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+    mixer->reset();
+    constexpr uint32_t kN = 1024u;
+    std::vector<float> pcm(kN);
+    for (uint32_t i = 0u; i < kN; ++i) {
+      pcm[i] = 0.5f * std::sin(2.0f * 3.14159265f * toneHz * static_cast<float>(i) / 48000.0f);
+    }
+    dxca::dsp::RtCommand cmd{};
+    cmd.op = dxca::dsp::RtOp::BindBuffer;
+    cmd.argU32 = 1u;
+    cmd.bufferView = {pcm.data(), kN, 1u, 48000u, kN * sizeof(float), sizeof(float), 1u};
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::SetEfxFilter;
+    cmd.efxFilter.filterId = DXCA_XAUDIO2_FILTER_BASE;
+    cmd.efxFilter.filterType = filterType;
+    cmd.efxFilter.gain = 1.0f;
+    cmd.efxFilter.gainHf = gainHf;
+    cmd.efxFilter.gainLf = gainLf;
+    mixer->tryPushCommand(cmd);
+
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceCreate;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    cmd.voiceId = 1u;
+    cmd.argU32 = 1u;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+    cmd.voiceId = 1u;
+    cmd.voiceParams.gain = 1.0f;
+    cmd.voiceParams.pitch = 1.0f;
+    cmd.voiceParams.looping = 1u;
+    cmd.voiceParams.sourceRelative = 1u;
+    cmd.voiceParams.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+    cmd.voiceId = 1u;
+    cmd.voiceEfx.directFilterId = DXCA_XAUDIO2_FILTER_BASE;
+    cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER;
+    mixer->tryPushCommand(cmd);
+    cmd = {};
+    cmd.op = dxca::dsp::RtOp::VoicePlay;
+    cmd.voiceId = 1u;
+    mixer->tryPushCommand(cmd);
+
+    std::vector<float> out(kN * 2u, 0.0f);
+    mixer->renderBlock(out.data(), kN, 48000u, nullptr, 0u);
+    return allFiniteAndBounded(out, 4.0f) ? computeRms(out) : -1.0f;
+  };
+
+  // Notch at fc = 250 + 14000 * 0.5^2 = 3750 Hz: attenuates 3750 Hz strongly while passing 250 Hz!
+  const float notchAtCenter = renderFiltered(DXCA_EFX_FILTER_NOTCH, 0.5f, 0.25f, 3750.0f);
+  const float notchOffCenter = renderFiltered(DXCA_EFX_FILTER_NOTCH, 0.5f, 0.25f, 250.0f);
+  // 1-pole LP attenuates 10 kHz relative to 200 Hz; 1-pole HP attenuates 150 Hz relative to 10 kHz.
+  const float lp1Hi = renderFiltered(DXCA_EFX_FILTER_LOWPASS_1P, 0.1f, 1.0f, 10000.0f);
+  const float lp1Lo = renderFiltered(DXCA_EFX_FILTER_LOWPASS_1P, 0.1f, 1.0f, 200.0f);
+  const float hp1Lo = renderFiltered(DXCA_EFX_FILTER_HIGHPASS_1P, 1.0f, 0.2f, 150.0f);
+  const float hp1Hi = renderFiltered(DXCA_EFX_FILTER_HIGHPASS_1P, 1.0f, 0.2f, 10000.0f);
+  return require(notchOffCenter > 0.2f && notchAtCenter >= 0.0f && notchAtCenter < notchOffCenter * 0.25f &&
+                     lp1Lo > 0.2f && lp1Hi < lp1Lo * 0.25f &&
+                     hp1Hi > 0.2f && hp1Lo < hp1Hi * 0.25f,
+                 "MixerRt Notch / LowPassOnePole / HighPassOnePole PCM oracle failed");
+}
+
 }  // namespace
 
 int main() {
@@ -1120,6 +1194,9 @@ int main() {
   if (!testXAudio2PhaseX1QueueInfiniteLoopAndExitLoop()) {
     return 1;
   }
-  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2 + XA2 X1)\n");
+  if (!testXAudio2PhaseX3FiltersPcmOracle()) {
+    return 1;
+  }
+  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2 + XA2 X1-X3)\n");
   return 0;
 }

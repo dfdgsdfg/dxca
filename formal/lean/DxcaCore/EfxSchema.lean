@@ -246,10 +246,10 @@ structure EchoIrFlat where
   gainMilli : Nat
   deriving Repr, DecidableEq
 
-/-- Sanitizes Echo IR into BIBO-stable delay/feedback/gain bounds (`feedback ≤ 0.98`, `gain ≤ 1.0`). -/
+/-- Sanitizes Echo IR into BIBO-stable delay/feedback/gain bounds (`delay ≤ 2000ms`, `feedback ≤ 0.98`, `gain ≤ 1.0`). -/
 def sanitizeEchoIr (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gainMilli : Int) : EchoIrFlat :=
-  { delayUs := (clampInt delayUs 0 250000).toNat
-    lrDelayUs := (clampInt lrDelayUs 0 404000).toNat
+  { delayUs := (clampInt delayUs 0 2000000).toNat
+    lrDelayUs := (clampInt lrDelayUs 0 2000000).toNat
     dampingMilli := (clampInt dampingMilli 0 990).toNat
     feedbackMilli := (clampInt feedbackMilli 0 980).toNat
     spreadMilli := clampInt spreadMilli (-1000) 1000
@@ -257,16 +257,16 @@ def sanitizeEchoIr (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gai
 
 theorem sanitizeEchoIr_stable (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gainMilli : Int) :
     let e := sanitizeEchoIr delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gainMilli
-    e.delayUs ≤ 250000 ∧
-    e.lrDelayUs ≤ 404000 ∧
+    e.delayUs ≤ 2000000 ∧
+    e.lrDelayUs ≤ 2000000 ∧
     e.dampingMilli ≤ 990 ∧
     e.feedbackMilli ≤ 980 ∧
     (-1000 : Int) ≤ e.spreadMilli ∧ e.spreadMilli ≤ 1000 ∧
     e.gainMilli ≤ 1000 := by
   unfold sanitizeEchoIr
   simp only
-  have h1 := clampInt_toNat_le delayUs 0 250000 (by omega)
-  have h2 := clampInt_toNat_le lrDelayUs 0 404000 (by omega)
+  have h1 := clampInt_toNat_le delayUs 0 2000000 (by omega)
+  have h2 := clampInt_toNat_le lrDelayUs 0 2000000 (by omega)
   have h3 := clampInt_toNat_le dampingMilli 0 990 (by omega)
   have h4 := clampInt_toNat_le feedbackMilli 0 980 (by omega)
   have h5 := clampInt_bounds spreadMilli (-1000) 1000 (by omega)
@@ -368,7 +368,7 @@ def sanitizeCompressorIr (onOff : Nat)
     (attackUs releaseUs threshCentiDb ratioCenti makeupMilli : Int) : CompressorIrFlat :=
   { onOff := if onOff == 0 then 0 else 1
     attackUs := (clampInt attackUs 500 500000).toNat
-    releaseUs := (clampInt releaseUs 10000 3000000).toNat
+    releaseUs := (clampInt releaseUs 1000 3000000).toNat
     threshCentiDb := clampInt threshCentiDb (-6000) 0
     ratioCenti := (clampInt ratioCenti 100 10000).toNat
     makeupMilli := (clampInt makeupMilli 100 10000).toNat }
@@ -378,7 +378,7 @@ theorem sanitizeCompressorIr_bounds (onOff : Nat)
     let c := sanitizeCompressorIr onOff attackUs releaseUs threshCentiDb ratioCenti makeupMilli
     c.onOff ≤ 1 ∧
     500 ≤ c.attackUs ∧ c.attackUs ≤ 500000 ∧
-    10000 ≤ c.releaseUs ∧ c.releaseUs ≤ 3000000 ∧
+    1000 ≤ c.releaseUs ∧ c.releaseUs ≤ 3000000 ∧
     (-6000 : Int) ≤ c.threshCentiDb ∧ c.threshCentiDb ≤ 0 ∧
     100 ≤ c.ratioCenti ∧ c.ratioCenti ≤ 10000 ∧
     100 ≤ c.makeupMilli ∧ c.makeupMilli ≤ 10000 := by
@@ -386,7 +386,7 @@ theorem sanitizeCompressorIr_bounds (onOff : Nat)
   simp only
   have h0 : (if (onOff == 0) = true then 0 else 1) ≤ 1 := by split <;> omega
   have h1 := clampInt_toNat_le attackUs 500 500000 (by omega)
-  have h2 := clampInt_toNat_le releaseUs 10000 3000000 (by omega)
+  have h2 := clampInt_toNat_le releaseUs 1000 3000000 (by omega)
   have h3 := clampInt_bounds threshCentiDb (-6000) 0 (by omega)
   have h4 := clampInt_toNat_le ratioCenti 100 10000 (by omega)
   have h5 := clampInt_toNat_le makeupMilli 100 10000 (by omega)

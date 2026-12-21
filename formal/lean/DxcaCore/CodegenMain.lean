@@ -912,6 +912,36 @@ private def renderEfxSchemaHeader : String :=
     "  std::uint64_t wetGainMilli = 500u;",
     "};",
     "",
+    "struct Xa2FilterIrFlat {",
+    "  std::uint64_t filterType = 0u;",
+    "  std::uint64_t gainMilli = 1000u;",
+    "  std::uint64_t gainHfMilli = 1000u;",
+    "  std::uint64_t gainLfMilli = 1000u;",
+    "};",
+    "",
+    "struct Xa2ReverbNativeParamsFlat {",
+    "  std::uint64_t wetDryMixMilli = 100000u;",
+    "  std::uint64_t reflectionsDelayMs = 5u;",
+    "  std::uint64_t reverbDelayMs = 5u;",
+    "  std::uint64_t rearDelayMs = 5u;",
+    "  std::uint64_t sideDelayMs = 0u;",
+    "  std::uint64_t earlyDiffusion = 8u;",
+    "  std::uint64_t lateDiffusion = 8u;",
+    "  std::uint64_t lowEqGain = 8u;",
+    "  std::uint64_t lowEqCutoff = 4u;",
+    "  std::uint64_t highEqGain = 8u;",
+    "  std::uint64_t highEqCutoff = 6u;",
+    "  std::uint64_t roomFilterFreqHz = 5000u;",
+    "  std::int64_t roomFilterMainCentiDb = 0;",
+    "  std::int64_t roomFilterHfCentiDb = 0;",
+    "  std::int64_t reflectionsGainCentiDb = 0;",
+    "  std::int64_t reverbGainCentiDb = 0;",
+    "  std::uint64_t decayTimeMs = 1000u;",
+    "  std::uint64_t densityPctMilli = 100000u;",
+    "  std::uint64_t roomSizeFeetMilli = 100000u;",
+    "  bool disableLateField = false;",
+    "};",
+    "",
     dxca_cpp_fn% DxcaCore.EfxSchema.clampNat
       as "clampNat" (v : "std::uint64_t", lo : "std::uint64_t", hi : "std::uint64_t") -> "std::uint64_t"
       wide64,
@@ -1319,6 +1349,43 @@ private def renderEfxSchemaHeader : String :=
       using (DxcaCore.EfxSchema.clampInt => "clampInt",
              DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
       structs (DxcaCore.EaxLowering.Eax50SpeakerMixFlat.mk => "Eax50SpeakerMixFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerXa2FilterIr
+      as "lowerXa2FilterIr"
+      (xaFilterType : "std::uint32_t", freqMilli : "std::int64_t",
+       oneOverQMilli : "std::int64_t") -> "Xa2FilterIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EaxLowering.Xa2FilterIrFlat.mk => "Xa2FilterIrFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerXa2FxEqIr
+      as "lowerXa2FxEqIr"
+      (freq0Hz : "std::int64_t", gain0Milli : "std::int64_t", bw0Milli : "std::int64_t",
+       freq1Hz : "std::int64_t", gain1Milli : "std::int64_t", bw1Milli : "std::int64_t",
+       freq2Hz : "std::int64_t", gain2Milli : "std::int64_t", bw2Milli : "std::int64_t",
+       freq3Hz : "std::int64_t", gain3Milli : "std::int64_t", bw3Milli : "std::int64_t") -> "EqualizerIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EfxSchema.sanitizeEqualizerIr => "sanitizeEqualizerIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerXa2FxReverbIr
+      as "lowerXa2FxReverbIr"
+      (diffusionMilli : "std::int64_t", roomSizeMilli : "std::int64_t") -> "Xa2ReverbIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.lowerXa2ReverbIr => "lowerXa2ReverbIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.convertI3dl2ToXa2Reverb
+      as "convertI3dl2ToXa2Reverb"
+      (wetDryMixMilli : "std::int64_t", roomMb : "std::int32_t", roomHfMb : "std::int32_t",
+       decayTimeMs : "std::int64_t", decayHfRatioMilli : "std::int64_t",
+       reflectionsMb : "std::int32_t", reflectionsDelayUs : "std::int64_t",
+       reverbMb : "std::int32_t", reverbDelayUs : "std::int64_t",
+       diffusionPctMilli : "std::int64_t", densityPctMilli : "std::int64_t",
+       hfRefHz : "std::int64_t", sevenDotOneReverb : "bool") -> "Xa2ReverbNativeParamsFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EaxLowering.Xa2ReverbNativeParamsFlat.mk => "Xa2ReverbNativeParamsFlat")
       wide64,
     "",
     "}  // namespace dxca::generated::efx_schema",
