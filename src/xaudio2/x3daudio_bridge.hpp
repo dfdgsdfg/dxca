@@ -95,14 +95,17 @@ inline void x3dAudioCalculateImpl(
     }
   };
 
-  std::vector<X3dDistancePoint> volCurve, lpfDirectCurve, lpfReverbCurve, reverbCurve;
+  std::vector<X3dDistancePoint> volCurve, lfeCurve, lpfDirectCurve, lpfReverbCurve, reverbCurve;
   copyCurve(pEmitter->pVolumeCurve, volCurve);
+  copyCurve(pEmitter->pLFECurve, lfeCurve);
   copyCurve(pEmitter->pLPFDirectCurve, lpfDirectCurve);
   copyCurve(pEmitter->pLPFReverbCurve, lpfReverbCurve);
   copyCurve(pEmitter->pReverbCurve, reverbCurve);
 
   eDesc.volumeCurve = volCurve.empty() ? nullptr : volCurve.data();
   eDesc.volumeCurveCount = static_cast<uint32_t>(volCurve.size());
+  eDesc.lfeCurve = lfeCurve.empty() ? nullptr : lfeCurve.data();
+  eDesc.lfeCurveCount = static_cast<uint32_t>(lfeCurve.size());
   eDesc.lpfDirectCurve = lpfDirectCurve.empty() ? nullptr : lpfDirectCurve.data();
   eDesc.lpfDirectCurveCount = static_cast<uint32_t>(lpfDirectCurve.size());
   eDesc.lpfReverbCurve = lpfReverbCurve.empty() ? nullptr : lpfReverbCurve.data();

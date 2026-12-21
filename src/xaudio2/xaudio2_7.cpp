@@ -441,12 +441,19 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
   }
 #if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
-      IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 o) override {
-    return SetFilterParameters(p, o);
+      IXAudio2Voice_27* dst, const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+    if (!p) return E_INVALIDARG;
+    core_.setOutputFilter(dst ? voiceRegistry27().find(dst) : nullptr, p->Type, p->Frequency,
+                          p->OneOverQ);
+    return S_OK;
   }
   void STDMETHODCALLTYPE GetOutputFilterParameters(
-      IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS* p) override {
-    GetFilterParameters(p);
+      IXAudio2Voice_27* dst, XAUDIO27_FILTER_PARAMETERS* p) override {
+    if (!p) return;
+    const XaFilterState f = core_.getOutputFilter(dst ? voiceRegistry27().find(dst) : nullptr);
+    p->Type = f.type;
+    p->Frequency = f.frequency;
+    p->OneOverQ = f.oneOverQ;
   }
 #endif
   HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
@@ -457,23 +464,25 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     if (v) *v = core_.getVolume();
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+    if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
     core_.setChannelVolumes(ch, v);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(
-      IXAudio2Voice_27*, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
-    core_.setOutputMatrix(sc, dc, m);
+      IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
+    if (!m || sc == 0u || dc == 0u) return E_INVALIDARG;
+    core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
     return S_OK;
   }
 #if DXCA_XAUDIO2_MINOR_VER == 0
-  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
-    core_.getOutputMatrix(sc, dc, m);
+  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
     return S_OK;
   }
 #else
-  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
-    core_.getOutputMatrix(sc, dc, m);
+  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
   }
 #endif
   void STDMETHODCALLTYPE DestroyVoice() override {
@@ -589,12 +598,19 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
   }
 #if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
-      IXAudio2Voice_27*, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 o) override {
-    return SetFilterParameters(p, o);
+      IXAudio2Voice_27* dst, const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+    if (!p) return E_INVALIDARG;
+    core_.setOutputFilter(dst ? voiceRegistry27().find(dst) : nullptr, p->Type, p->Frequency,
+                          p->OneOverQ);
+    return S_OK;
   }
   void STDMETHODCALLTYPE GetOutputFilterParameters(
-      IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS* p) override {
-    GetFilterParameters(p);
+      IXAudio2Voice_27* dst, XAUDIO27_FILTER_PARAMETERS* p) override {
+    if (!p) return;
+    const XaFilterState f = core_.getOutputFilter(dst ? voiceRegistry27().find(dst) : nullptr);
+    p->Type = f.type;
+    p->Frequency = f.frequency;
+    p->OneOverQ = f.oneOverQ;
   }
 #endif
   HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
@@ -605,23 +621,25 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     if (v) *v = core_.getVolume();
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+    if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
     core_.setChannelVolumes(ch, v);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(
-      IXAudio2Voice_27*, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
-    core_.setOutputMatrix(sc, dc, m);
+      IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
+    if (!m || sc == 0u || dc == 0u) return E_INVALIDARG;
+    core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
     return S_OK;
   }
 #if DXCA_XAUDIO2_MINOR_VER == 0
-  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
-    core_.getOutputMatrix(sc, dc, m);
+  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
     return S_OK;
   }
 #else
-  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
-    core_.getOutputMatrix(sc, dc, m);
+  void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
   }
 #endif
   void STDMETHODCALLTYPE DestroyVoice() override {
@@ -695,6 +713,7 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
     if (v) *v = core_.getVolume();
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+    if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
     core_.setChannelVolumes(ch, v);
     return S_OK;
   }
@@ -872,7 +891,12 @@ class Xa7Engine final : public IXAudio2_27 {
   void STDMETHODCALLTYPE GetPerformanceData(XAUDIO27_PERFORMANCE_DATA* pPerfData) override {
     if (!pPerfData) return;
     std::memset(pPerfData, 0, sizeof(*pPerfData));
-    pPerfData->CurrentLatencyInSamples = 480u;
+    uint32_t actSrc = 0u, totSrc = 0u, actSub = 0u, latSamp = 480u;
+    engine_.getPerformanceCounts(actSrc, totSrc, actSub, latSamp);
+    pPerfData->ActiveSourceVoiceCount = actSrc;
+    pPerfData->TotalSourceVoiceCount = totSrc;
+    pPerfData->ActiveSubmixVoiceCount = actSub;
+    pPerfData->CurrentLatencyInSamples = latSamp;
   }
   void STDMETHODCALLTYPE SetDebugConfiguration(const XAUDIO27_DEBUG_CONFIGURATION*, void*) override {}
 

@@ -211,9 +211,32 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
 
   HRESULT STDMETHODCALLTYPE Initialize(const void* data, UINT32 dataLen) override {
     if (data && dataLen > 0u) {
+      if (kind_ == Kind::FxEcho && dataLen == sizeof(float)) {
+        float maxDelay = 500.0f;
+        std::memcpy(&maxDelay, data, sizeof(float));
+        std::lock_guard<std::recursive_mutex> lock(mu_);
+        fxEchoMaxDelayMs_ = std::isfinite(maxDelay) ? std::clamp(maxDelay, 1.0f, 2000.0f) : 500.0f;
+        return S_OK;
+      }
       SetParameters(data, dataLen);
     }
     return S_OK;
+  }
+
+  void observeVolumeMeterSamples(const float* samples, size_t sampleCount) {
+    if (kind_ != Kind::VolumeMeter || !samples || sampleCount == 0u) {
+      return;
+    }
+    float peak = 0.0f;
+    double sumSq = 0.0;
+    for (size_t i = 0u; i < sampleCount; ++i) {
+      const float v = std::fabs(samples[i]);
+      if (v > peak) peak = v;
+      sumSq += static_cast<double>(v) * static_cast<double>(v);
+    }
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    lastPeak_ = peak;
+    lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(sampleCount)));
   }
 
   void STDMETHODCALLTYPE Reset() override {}
@@ -425,6 +448,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   DxcaFxReverbSimpleParams fxReverbParams_{};
   DxcaFxEqParams fxEqParams_{};
   DxcaFxEchoParams fxEchoParams_{};
+  float fxEchoMaxDelayMs_ = 500.0f;
   DxcaFxLimiterParams fxLimiterParams_{};
   float lastPeak_ = 0.0f;
   float lastRms_ = 0.0f;

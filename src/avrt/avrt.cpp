@@ -36,6 +36,10 @@ struct AvrtOrderGroup {
   uint64_t handleId = 0u;
   GUID groupGuid{};
   uint32_t memberCount = 1u;
+  int64_t periodHns = 100000;  // 10 ms default
+  int64_t qpcFreq = 0;
+  std::atomic<int64_t> nextTickQpc{0};
+  std::atomic<bool> deleted{false};
   HANDLE wakeEvent = nullptr;
 
   ~AvrtOrderGroup() {
@@ -285,7 +289,16 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExA(
     PLARGE_INTEGER Period,
     GUID* ThreadOrderingGuid,
     PLARGE_INTEGER Timeout,
-    LPCSTR) {
+    LPCSTR TaskName) {
+  if (TaskName) {
+    wchar_t wideBuf[128] = {};
+    const int n = MultiByteToWideChar(CP_ACP, 0, TaskName, -1, wideBuf, 128);
+    if (n <= 0) {
+      SetLastError(ERROR_INVALID_TASK_NAME);
+      return FALSE;
+    }
+    return AvRtCreateThreadOrderingGroupExW(Context, Period, ThreadOrderingGuid, Timeout, wideBuf);
+  }
   return AvRtCreateThreadOrderingGroupExW(Context, Period, ThreadOrderingGuid, Timeout, nullptr);
 }
 
@@ -294,24 +307,38 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(
     PLARGE_INTEGER Period,
     GUID* ThreadOrderingGuid,
     PLARGE_INTEGER,
-    LPCWSTR) {
-  if (!Context || !Period || Period->QuadPart <= 0) {
+    LPCWSTR TaskName) {
+  if (!Context || !Period || Period->QuadPart <= 0 || !ThreadOrderingGuid) {
     SetLastError(ERROR_INVALID_PARAMETER);
     return FALSE;
   }
+  if (TaskName) {
+    AvrtTaskProfile prof{};
+    if (!lookupAvrtTaskWide(TaskName, prof)) {
+      SetLastError(ERROR_INVALID_TASK_NAME);
+      return FALSE;
+    }
+  }
   auto g = std::make_shared<AvrtOrderGroup>();
   g->handleId = gNextGroupHandleId.fetch_add(1u, std::memory_order_relaxed);
-  g->wakeEvent = CreateEventW(nullptr, FALSE, TRUE, nullptr);
-  if (ThreadOrderingGuid) {
-    static std::atomic<uint32_t> gSeq{1u};
-    if (ThreadOrderingGuid->Data1 == 0u && ThreadOrderingGuid->Data2 == 0u &&
-        ThreadOrderingGuid->Data3 == 0u) {
-      ThreadOrderingGuid->Data1 = 0x44584300u + gSeq.fetch_add(1u, std::memory_order_relaxed);
-      ThreadOrderingGuid->Data2 = 0x4156u;
-      ThreadOrderingGuid->Data3 = 0x5254u;
+  g->periodHns = Period->QuadPart;
+  LARGE_INTEGER freq{}, now{};
+  if (QueryPerformanceFrequency(&freq) && freq.QuadPart > 0) {
+    g->qpcFreq = freq.QuadPart;
+    if (QueryPerformanceCounter(&now)) {
+      g->nextTickQpc.store(now.QuadPart, std::memory_order_relaxed);
     }
-    g->groupGuid = *ThreadOrderingGuid;
   }
+  // Manual-reset event signaled only upon group deletion to wake blocked waiters.
+  g->wakeEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  static std::atomic<uint32_t> gSeq{1u};
+  if (ThreadOrderingGuid->Data1 == 0u && ThreadOrderingGuid->Data2 == 0u &&
+      ThreadOrderingGuid->Data3 == 0u) {
+    ThreadOrderingGuid->Data1 = 0x44584300u + gSeq.fetch_add(1u, std::memory_order_relaxed);
+    ThreadOrderingGuid->Data2 = 0x4156u;
+    ThreadOrderingGuid->Data3 = 0x5254u;
+  }
+  g->groupGuid = *ThreadOrderingGuid;
   const HANDLE opaque = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(g->handleId));
   {
     std::lock_guard<std::mutex> lock(avrtMutex());
@@ -339,8 +366,10 @@ WINBOOL WINAPI AvRtDeleteThreadOrderingGroup(HANDLE Context) {
     SetLastError(ERROR_INVALID_HANDLE);
     return FALSE;
   }
-  // `removed` drops outside the lock; wakeEvent is closed when the last in-flight
-  // AvRtWaitOnThreadOrderingGroup reference releases.
+  removed->deleted.store(true, std::memory_order_release);
+  if (removed->wakeEvent) {
+    SetEvent(removed->wakeEvent);
+  }
   return TRUE;
 }
 
@@ -380,13 +409,34 @@ WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
     std::lock_guard<std::mutex> lock(avrtMutex());
     g = findGroupLocked(Context);
   }
-  if (!g) {
+  if (!g || g->deleted.load(std::memory_order_acquire)) {
     SetLastError(ERROR_INVALID_HANDLE);
     return FALSE;
   }
-  if (g->wakeEvent) {
-    SetEvent(g->wakeEvent);
-    WaitForSingleObject(g->wakeEvent, 0u);
+  if (g->qpcFreq > 0 && g->periodHns > 0) {
+    LARGE_INTEGER now{};
+    if (QueryPerformanceCounter(&now)) {
+      const int64_t periodTicks =
+          std::max<int64_t>(1, (g->periodHns * g->qpcFreq) / 10000000LL);
+      int64_t target = g->nextTickQpc.load(std::memory_order_relaxed);
+      if (target <= now.QuadPart) {
+        g->nextTickQpc.store(now.QuadPart + periodTicks, std::memory_order_relaxed);
+      } else {
+        const int64_t remTicks = target - now.QuadPart;
+        const DWORD waitMs = static_cast<DWORD>(
+            std::clamp<int64_t>((remTicks * 1000LL) / g->qpcFreq, 1LL, 1000LL));
+        if (g->wakeEvent) {
+          const DWORD wr = WaitForSingleObject(g->wakeEvent, waitMs);
+          if (wr == WAIT_OBJECT_0 || g->deleted.load(std::memory_order_acquire)) {
+            SetLastError(ERROR_INVALID_HANDLE);
+            return FALSE;
+          }
+        } else {
+          Sleep(waitMs);
+        }
+        g->nextTickQpc.store(target + periodTicks, std::memory_order_relaxed);
+      }
+    }
   }
   return TRUE;
 }

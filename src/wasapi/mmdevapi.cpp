@@ -173,6 +173,30 @@ ISpatialAudioMetadataClient : public IUnknown {
 
 #include <functiondiscoverykeys_devpkey.h>
 
+// ISpatialAudioClient2 (Windows 10 1903+) — not yet present in all mingw-w64 headers.
+DEFINE_GUID(kIidISpatialAudioClient2,
+            0xcaabe452, 0xa66a, 0x4bee, 0xa9, 0x3e, 0xe3, 0x20, 0x46, 0x3f, 0x6a, 0x53);
+MIDL_INTERFACE("caabe452-a66a-4bee-a93e-e320463f6a53")
+DxcaISpatialAudioClient2 : public ISpatialAudioClient {
+  virtual HRESULT STDMETHODCALLTYPE IsOffloadCapable(AUDIO_STREAM_CATEGORY category,
+                                                     WINBOOL* isOffloadCapable) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetMaxFrameCountForCategory(
+      AUDIO_STREAM_CATEGORY category,
+      WINBOOL offloadEnabled,
+      const WAVEFORMATEX* objectFormat,
+      UINT32* frameCountPerBuffer) = 0;
+};
+
+// DirectSound IIDs for IMMDevice::Activate delegation to dsound.dll.
+DEFINE_GUID(kIidDirectSound,
+            0x279afa83, 0x4981, 0x11ce, 0xa5, 0x21, 0x00, 0x20, 0xaf, 0x0b, 0xe5, 0x60);
+DEFINE_GUID(kIidDirectSound8,
+            0xc50a7e93, 0xf395, 0x4834, 0x9e, 0xf6, 0x7f, 0xa9, 0x9d, 0xe5, 0x09, 0x66);
+DEFINE_GUID(kIidDirectSoundCapture,
+            0xb0210781, 0x89cd, 0x11d0, 0xaf, 0x08, 0x00, 0xa0, 0xc9, 0x25, 0xcd, 0x16);
+DEFINE_GUID(kIidDirectSoundCapture8,
+            0x00990df4, 0x0dbb, 0x4872, 0x83, 0x3e, 0x6d, 0x30, 0x3e, 0x80, 0xae, 0xb6);
+
 #include "dxca/audio_c.h"
 #include "dxca/id_space.h"
 #include "wasapi_math.hpp"
@@ -302,6 +326,9 @@ bool parseClientWaveFormat(const WAVEFORMATEX* wfx,
   bool isFloat = (wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
   if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
     const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(wfx);
+    if (ext->Samples.wValidBitsPerSample > wfx->wBitsPerSample) {
+      return false;
+    }
     if (IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)) {
       isFloat = true;
     } else if (IsEqualGUID(ext->SubFormat, kSubformatPcm)) {
@@ -360,6 +387,7 @@ struct EndpointDesc {
 };
 
 class DxcaMMDevice;
+class DxcaAudioClient;
 
 struct WasapiGlobalState {
   CRITICAL_SECTION cs{};
@@ -369,6 +397,7 @@ struct WasapiGlobalState {
   std::array<bool, kWasapiBufferCount> buffersUsed{};
   std::vector<IMMNotificationClient*> notifyClients{};
   std::vector<DxcaMMDevice*> cachedDevices{};
+  std::vector<DxcaAudioClient*> activeClients{};
   struct EndpointVolumeState {
     float masterScalar = 1.0f;
     float channelScalar[2] = {1.0f, 1.0f};
@@ -376,8 +405,35 @@ struct WasapiGlobalState {
     std::vector<IAudioEndpointVolumeCallback*> callbacks{};
   };
   EndpointVolumeState endpointVol[2]{};
+  float sessionVolumeScalar = 1.0f;
+  bool sessionMuted = false;
   std::atomic<float> peakMeter[2]{};
   std::atomic<LONG> activeComObjects{0};
+
+  void registerClient(DxcaAudioClient* c) {
+    ensureInit();
+    EnterCriticalSection(&cs);
+    if (c && std::find(activeClients.begin(), activeClients.end(), c) == activeClients.end()) {
+      activeClients.push_back(c);
+    }
+    LeaveCriticalSection(&cs);
+  }
+  void unregisterClient(DxcaAudioClient* c) {
+    if (!csInitialized) return;
+    EnterCriticalSection(&cs);
+    activeClients.erase(std::remove(activeClients.begin(), activeClients.end(), c),
+                        activeClients.end());
+    LeaveCriticalSection(&cs);
+  }
+  float effectiveRenderScale() noexcept {
+    ensureInit();
+    EnterCriticalSection(&cs);
+    const float ep = endpointVol[0].muted ? 0.0f : endpointVol[0].masterScalar;
+    const float ses = sessionMuted ? 0.0f : sessionVolumeScalar;
+    LeaveCriticalSection(&cs);
+    return ep * ses;
+  }
+  void refreshAllRenderClients();
 
   void ensureInit() {
     if (!csInitialized) {
@@ -838,10 +894,12 @@ class DxcaAudioClient final : public IAudioClient3 {
     InitializeCriticalSection(&cs_);
     channelVolumes_.fill(1.0f);
     sessionOpen_ = gState.acquireSession();
+    gState.registerClient(this);
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
 
   ~DxcaAudioClient() {
+    gState.unregisterClient(this);
     cleanupResources();
     if (sessionControl_) {
       sessionControl_->Release();
@@ -888,6 +946,20 @@ class DxcaAudioClient final : public IAudioClient3 {
                                        REFERENCE_TIME hnsPeriodicity,
                                        const WAVEFORMATEX* pFormat,
                                        LPCGUID AudioSessionGuid) override {
+    if (ShareMode == AUDCLNT_SHAREMODE_SHARED && hnsPeriodicity != 0 &&
+        hnsPeriodicity != kDefaultPeriodHns) {
+      return AUDCLNT_E_INVALID_DEVICE_PERIOD;
+    }
+    return initializeInternal(ShareMode, StreamFlags, hnsBufferDuration, hnsPeriodicity, pFormat,
+                              AudioSessionGuid);
+  }
+
+  HRESULT initializeInternal(AUDCLNT_SHAREMODE ShareMode,
+                             DWORD StreamFlags,
+                             REFERENCE_TIME hnsBufferDuration,
+                             REFERENCE_TIME hnsPeriodicity,
+                             const WAVEFORMATEX* pFormat,
+                             LPCGUID AudioSessionGuid) {
     if (!pFormat) {
       return E_POINTER;
     }
@@ -1300,10 +1372,11 @@ class DxcaAudioClient final : public IAudioClient3 {
       return AUDCLNT_E_UNSUPPORTED_FORMAT;
     }
     const uint32_t sr = pFormat->nSamplesPerSec;
-    *pDefaultPeriodInFrames = dxca::wasapi::hnsToFrames(kDefaultPeriodHns, sr);
-    *pFundamentalPeriodInFrames = 64u;
-    *pMinPeriodInFrames = std::max<uint32_t>(dxca::wasapi::hnsToFrames(kMinimumPeriodHns, sr), 64u);
-    *pMaxPeriodInFrames = *pDefaultPeriodInFrames * 4u;
+    const uint32_t fundamental = std::max<uint32_t>(1u, sr / 1000u);  // 48 frames at 48 kHz
+    *pFundamentalPeriodInFrames = fundamental;
+    *pDefaultPeriodInFrames = fundamental * 10u;  // 480 frames (10 ms)
+    *pMinPeriodInFrames = fundamental * 2u;       // 96 frames (2 ms)
+    *pMaxPeriodInFrames = fundamental * 20u;      // 960 frames (20 ms)
     return S_OK;
   }
 
@@ -1338,8 +1411,8 @@ class DxcaAudioClient final : public IAudioClient3 {
     }
     const REFERENCE_TIME perHns =
         dxca::wasapi::framesToHns(PeriodInFrames, pFormat->nSamplesPerSec);
-    return Initialize(AUDCLNT_SHAREMODE_SHARED, StreamFlags, perHns * 2, perHns, pFormat,
-                      AudioSessionGuid);
+    return initializeInternal(AUDCLNT_SHAREMODE_SHARED, StreamFlags, perHns * 2, perHns, pFormat,
+                              AudioSessionGuid);
   }
 
   // Service methods called by nested tearoffs.
@@ -1973,11 +2046,18 @@ class DxcaAudioClient final : public IAudioClient3 {
     float pan = 0.0f;
     dxca::wasapi::computeStereoGainPan(channelVolumes_.data(), fmt_.Format.nChannels,
                                        masterVolume_, muted_, gain, pan);
+    gain *= gState.effectiveRenderScale();
     DxcaCmdVoiceParamsPayload vp{};
     vp.gain = gain;
     vp.pan = pan;
     vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+
+  void refreshExternalGain() {
+    EnterCriticalSection(&cs_);
+    pushGainPanLocked();
+    LeaveCriticalSection(&cs_);
   }
 
   void cleanupResources() {
@@ -2048,6 +2128,7 @@ class DxcaAudioClient final : public IAudioClient3 {
 
  private:
   friend HRESULT STDMETHODCALLTYPE DxcaGetServiceImpl(DxcaAudioClient*, REFIID, void**);
+  friend struct WasapiGlobalState;
 
   LONG refCount_ = 1;
   CRITICAL_SECTION cs_{};
@@ -2432,29 +2513,58 @@ class DxcaStandaloneSessionVolume final : public ISimpleAudioVolume {
   }
   HRESULT STDMETHODCALLTYPE SetMasterVolume(float fLevel, LPCGUID) override {
     if (!std::isfinite(fLevel) || fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
-    vol_ = fLevel;
+    gState.ensureInit();
+    EnterCriticalSection(&gState.cs);
+    gState.sessionVolumeScalar = fLevel;
+    LeaveCriticalSection(&gState.cs);
+    gState.refreshAllRenderClients();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetMasterVolume(float* pfLevel) override {
     if (!pfLevel) return E_POINTER;
-    *pfLevel = vol_;
+    gState.ensureInit();
+    EnterCriticalSection(&gState.cs);
+    *pfLevel = gState.sessionVolumeScalar;
+    LeaveCriticalSection(&gState.cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetMute(const WINBOOL bMute, LPCGUID) override {
-    muted_ = (bMute != FALSE);
+    gState.ensureInit();
+    EnterCriticalSection(&gState.cs);
+    gState.sessionMuted = (bMute != FALSE);
+    LeaveCriticalSection(&gState.cs);
+    gState.refreshAllRenderClients();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetMute(WINBOOL* pbMute) override {
     if (!pbMute) return E_POINTER;
-    *pbMute = muted_ ? TRUE : FALSE;
+    gState.ensureInit();
+    EnterCriticalSection(&gState.cs);
+    *pbMute = gState.sessionMuted ? TRUE : FALSE;
+    LeaveCriticalSection(&gState.cs);
     return S_OK;
   }
 
  private:
   LONG refCount_ = 1;
-  float vol_ = 1.0f;
-  bool muted_ = false;
 };
+
+void WasapiGlobalState::refreshAllRenderClients() {
+  if (!csInitialized) return;
+  std::vector<DxcaAudioClient*> snapshot;
+  EnterCriticalSection(&cs);
+  snapshot = activeClients;
+  for (auto* c : snapshot) {
+    if (c) c->AddRef();
+  }
+  LeaveCriticalSection(&cs);
+  for (auto* c : snapshot) {
+    if (c) {
+      c->refreshExternalGain();
+      c->Release();
+    }
+  }
+}
 
 class DxcaSessionEnumerator final : public IAudioSessionEnumerator {
  public:
@@ -2829,8 +2939,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     LeaveCriticalSection(&gState.cs);
 
     if (flow_ == eRender && openSess) {
-      // Only update the shared listener when no active 3D spatial frontend owns the pose.
       (void)effGain;
+      gState.refreshAllRenderClients();
     }
 
     for (auto* cb : cbs) {
@@ -3029,6 +3139,22 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
     return S_OK;
   }
   bool hasValidResources() const noexcept { return voiceId_ != 0u && bufferId_ != 0u; }
+  bool isActive() const noexcept { return active_ != FALSE; }
+  bool isDynamic() const noexcept { return type_ == AudioObjectType_Dynamic; }
+
+  void pauseVoice() {
+    if (voiceId_ != 0u && started_) {
+      started_ = false;
+      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 0, nullptr);
+    }
+  }
+
+  void resumeVoice() {
+    if (voiceId_ != 0u && active_ && !started_) {
+      started_ = true;
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 0, nullptr);
+    }
+  }
 
   void submitFrameIfActive(bool running) {
     if (!active_ || voiceId_ == 0u || bufferId_ == 0u) return;
@@ -3077,6 +3203,64 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
 
 class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRenderStream {
  public:
+  class SpatialClockTearoff final : public IAudioClock, public IAudioClock2 {
+   public:
+    explicit SpatialClockTearoff(DxcaSpatialAudioObjectRenderStream* owner) : owner_(owner) {
+      owner_->AddRef();
+      gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
+    }
+    ~SpatialClockTearoff() {
+      owner_->Release();
+      gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
+    }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+      if (!ppv) return E_POINTER;
+      if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IAudioClock)) {
+        *ppv = static_cast<IAudioClock*>(this);
+        AddRef();
+        return S_OK;
+      }
+      if (IsEqualGUID(riid, IID_IAudioClock2)) {
+        *ppv = static_cast<IAudioClock2*>(this);
+        AddRef();
+        return S_OK;
+      }
+      *ppv = nullptr;
+      return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override {
+      return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+    }
+    ULONG STDMETHODCALLTYPE Release() override {
+      const LONG next = InterlockedDecrement(&refCount_);
+      if (next == 0) delete this;
+      return static_cast<ULONG>(next);
+    }
+    HRESULT STDMETHODCALLTYPE GetFrequency(UINT64* freq) override {
+      if (!freq) return E_POINTER;
+      *freq = owner_->sampleRate_;
+      return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetPosition(UINT64* pos, UINT64* qpc) override {
+      if (!pos) return E_POINTER;
+      *pos = owner_->renderedFrames_.load(std::memory_order_acquire);
+      if (qpc) *qpc = queryQpcInHns();
+      return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetCharacteristics(DWORD* ch) override {
+      if (!ch) return E_POINTER;
+      *ch = AUDIOCLOCK_CHARACTERISTIC_FIXED_FREQ;
+      return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetDevicePosition(UINT64* pos, UINT64* qpc) override {
+      return GetPosition(pos, qpc);
+    }
+
+   private:
+    LONG refCount_ = 1;
+    DxcaSpatialAudioObjectRenderStream* owner_;
+  };
+
   DxcaSpatialAudioObjectRenderStream(uint32_t sampleRate,
                                      uint32_t periodFrames,
                                      uint32_t maxDynamic,
@@ -3085,14 +3269,19 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
         periodFrames_(periodFrames),
         maxDynamic_(maxDynamic),
         eventHandle_(eventHandle) {
+    InitializeCriticalSection(&cs_);
     sessionOpen_ = gState.acquireSession();
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
   ~DxcaSpatialAudioObjectRenderStream() {
+    Stop();
+    EnterCriticalSection(&cs_);
     for (auto* o : objects_) {
       if (o) o->Release();
     }
     objects_.clear();
+    LeaveCriticalSection(&cs_);
+    DeleteCriticalSection(&cs_);
     if (sessionOpen_) gState.releaseSession();
     gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
   }
@@ -3116,30 +3305,95 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
     return static_cast<ULONG>(next);
   }
 
+  uint32_t activeDynamicCountLocked() const noexcept {
+    uint32_t used = 0u;
+    for (const auto* o : objects_) {
+      if (o && o->isDynamic() && o->isActive()) {
+        ++used;
+      }
+    }
+    return used;
+  }
+
   HRESULT STDMETHODCALLTYPE GetAvailableDynamicObjectCount(UINT32* value) override {
     if (!value) return E_POINTER;
-    const uint32_t used = static_cast<uint32_t>(objects_.size());
+    EnterCriticalSection(&cs_);
+    const uint32_t used = activeDynamicCountLocked();
+    LeaveCriticalSection(&cs_);
     *value = (maxDynamic_ > used) ? (maxDynamic_ - used) : 0u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetService(REFIID, void** service) override {
-    if (service) *service = nullptr;
+  HRESULT STDMETHODCALLTYPE GetService(REFIID riid, void** service) override {
+    if (!service) return E_POINTER;
+    *service = nullptr;
+    if (IsEqualGUID(riid, IID_IAudioClock) || IsEqualGUID(riid, IID_IAudioClock2)) {
+      auto* clk = new (std::nothrow) SpatialClockTearoff(this);
+      if (!clk) return E_OUTOFMEMORY;
+      const HRESULT hr = clk->QueryInterface(riid, service);
+      clk->Release();
+      return hr;
+    }
     return E_NOINTERFACE;
   }
+  static DWORD WINAPI spatialPumpProc(LPVOID param) {
+    auto* self = static_cast<DxcaSpatialAudioObjectRenderStream*>(param);
+    const DWORD periodMs = std::clamp<DWORD>(
+        (self->sampleRate_ > 0u) ? ((self->periodFrames_ * 1000u) / self->sampleRate_) : 10u,
+        2u, 50u);
+    while (WaitForSingleObject(self->pumpStopEvent_, periodMs) == WAIT_TIMEOUT) {
+      if (self->eventHandle_) {
+        SetEvent(self->eventHandle_);
+      }
+    }
+    return 0u;
+  }
   HRESULT STDMETHODCALLTYPE Start() override {
+    EnterCriticalSection(&cs_);
     running_ = true;
-    if (eventHandle_) SetEvent(eventHandle_);
+    for (auto* o : objects_) {
+      if (o) o->resumeVoice();
+    }
+    if (eventHandle_) {
+      SetEvent(eventHandle_);
+      if (!pumpThread_) {
+        pumpStopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (pumpStopEvent_) {
+          pumpThread_ = CreateThread(nullptr, 0u, spatialPumpProc, this, 0u, nullptr);
+        }
+      }
+    }
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Stop() override {
+    HANDLE th = nullptr;
+    HANDLE ev = nullptr;
+    EnterCriticalSection(&cs_);
     running_ = false;
+    for (auto* o : objects_) {
+      if (o) o->pauseVoice();
+    }
+    th = pumpThread_;
+    ev = pumpStopEvent_;
+    pumpThread_ = nullptr;
+    pumpStopEvent_ = nullptr;
+    LeaveCriticalSection(&cs_);
+    if (ev) SetEvent(ev);
+    if (th) {
+      WaitForSingleObject(th, 1000u);
+      CloseHandle(th);
+    }
+    if (ev) CloseHandle(ev);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Reset() override {
+    EnterCriticalSection(&cs_);
     for (auto* o : objects_) {
       if (o) o->Release();
     }
     objects_.clear();
+    renderedFrames_.store(0u, std::memory_order_release);
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE BeginUpdatingAudioObjects(UINT32* availableDynamicObjectCount,
@@ -3153,32 +3407,55 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
   HRESULT STDMETHODCALLTYPE EndUpdatingAudioObjects() override {
     if (!updating_) return SPTLAUDCLNT_E_OUT_OF_ORDER;
     updating_ = false;
-    for (auto* o : objects_) {
-      if (o) o->submitFrameIfActive(running_);
+    EnterCriticalSection(&cs_);
+    for (auto it = objects_.begin(); it != objects_.end();) {
+      DxcaSpatialAudioObject* o = *it;
+      if (!o || !o->isActive()) {
+        if (o) {
+          o->pauseVoice();
+          o->Release();
+        }
+        it = objects_.erase(it);
+      } else {
+        o->submitFrameIfActive(running_);
+        ++it;
+      }
     }
+    if (running_) {
+      renderedFrames_.fetch_add(periodFrames_, std::memory_order_acq_rel);
+    }
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ActivateSpatialAudioObject(AudioObjectType type,
                                                        ISpatialAudioObject** object) override {
     if (!object) return E_POINTER;
     *object = nullptr;
-    if (type == AudioObjectType_Dynamic && objects_.size() >= maxDynamic_) {
+    EnterCriticalSection(&cs_);
+    if (type == AudioObjectType_Dynamic && activeDynamicCountLocked() >= maxDynamic_) {
+      LeaveCriticalSection(&cs_);
       return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
     }
     auto* obj = new (std::nothrow) DxcaSpatialAudioObject(type, sampleRate_, periodFrames_);
-    if (!obj) return E_OUTOFMEMORY;
+    if (!obj) {
+      LeaveCriticalSection(&cs_);
+      return E_OUTOFMEMORY;
+    }
     if (!obj->hasValidResources()) {
       obj->Release();
+      LeaveCriticalSection(&cs_);
       return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
     }
     obj->AddRef();
     objects_.push_back(obj);
+    LeaveCriticalSection(&cs_);
     *object = obj;
     return S_OK;
   }
 
  private:
   LONG refCount_ = 1;
+  CRITICAL_SECTION cs_{};
   bool sessionOpen_ = false;
   bool running_ = false;
   bool updating_ = false;
@@ -3186,6 +3463,9 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
   uint32_t periodFrames_ = 480u;
   uint32_t maxDynamic_ = 16u;
   HANDLE eventHandle_ = nullptr;
+  HANDLE pumpStopEvent_ = nullptr;
+  HANDLE pumpThread_ = nullptr;
+  std::atomic<uint64_t> renderedFrames_{0u};
   std::vector<DxcaSpatialAudioObject*> objects_{};
 };
 
@@ -3705,20 +3985,36 @@ class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
   LONG refCount_ = 1;
 };
 
-class DxcaSpatialAudioClient final : public ISpatialAudioClient {
+class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
  public:
   DxcaSpatialAudioClient() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaSpatialAudioClient() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_ISpatialAudioClient)) {
-      *ppv = static_cast<ISpatialAudioClient*>(this);
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_ISpatialAudioClient) ||
+        IsEqualGUID(riid, kIidISpatialAudioClient2)) {
+      *ppv = static_cast<DxcaISpatialAudioClient2*>(this);
       AddRef();
       return S_OK;
     }
     *ppv = nullptr;
     return E_NOINTERFACE;
+  }
+  HRESULT STDMETHODCALLTYPE IsOffloadCapable(AUDIO_STREAM_CATEGORY,
+                                             WINBOOL* isOffloadCapable) override {
+    if (!isOffloadCapable) return E_POINTER;
+    *isOffloadCapable = FALSE;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetMaxFrameCountForCategory(AUDIO_STREAM_CATEGORY,
+                                                        WINBOOL,
+                                                        const WAVEFORMATEX* objectFormat,
+                                                        UINT32* frameCountPerBuffer) override {
+    if (!objectFormat || !frameCountPerBuffer) return E_POINTER;
+    const uint32_t sr = objectFormat->nSamplesPerSec > 0u ? objectFormat->nSamplesPerSec : 48000u;
+    *frameCountPerBuffer = std::max<uint32_t>(sr / 100u, 64u);
+    return S_OK;
   }
   ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
   ULONG STDMETHODCALLTYPE Release() override {
@@ -3898,7 +4194,7 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       meter->Release();
       return hr;
     }
-    if (IsEqualGUID(iid, IID_ISpatialAudioClient)) {
+    if (IsEqualGUID(iid, IID_ISpatialAudioClient) || IsEqualGUID(iid, kIidISpatialAudioClient2)) {
       if (desc_.flow != eRender) {
         return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
       }
@@ -3909,6 +4205,23 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       const HRESULT hr = sp->QueryInterface(iid, ppv);
       sp->Release();
       return hr;
+    }
+    if (IsEqualGUID(iid, kIidDirectSound) || IsEqualGUID(iid, kIidDirectSound8) ||
+        IsEqualGUID(iid, kIidDirectSoundCapture) || IsEqualGUID(iid, kIidDirectSoundCapture8)) {
+      const bool wantCap =
+          IsEqualGUID(iid, kIidDirectSoundCapture) || IsEqualGUID(iid, kIidDirectSoundCapture8);
+      if (wantCap && desc_.flow != eCapture) return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
+      if (!wantCap && desc_.flow != eRender) return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
+      HMODULE dsMod = LoadLibraryW(L"dsound.dll");
+      if (!dsMod) return E_FAIL;
+      using FnDsCreate = HRESULT(WINAPI*)(LPCGUID, void**, IUnknown*);
+      const char* sym = IsEqualGUID(iid, kIidDirectSound)         ? "DirectSoundCreate"
+                        : IsEqualGUID(iid, kIidDirectSound8)      ? "DirectSoundCreate8"
+                        : IsEqualGUID(iid, kIidDirectSoundCapture) ? "DirectSoundCaptureCreate"
+                                                                   : "DirectSoundCaptureCreate8";
+      auto fn = reinterpret_cast<FnDsCreate>(GetProcAddress(dsMod, sym));
+      if (!fn) return E_NOINTERFACE;
+      return fn(nullptr, ppv, nullptr);
     }
     if (IsEqualGUID(iid, IID_ISpatialAudioMetadataClient)) {
       if (desc_.flow != eRender) {

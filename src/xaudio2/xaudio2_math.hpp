@@ -344,6 +344,8 @@ struct X3dEmitterDesc {
   const float* channelAzimuths = nullptr;
   const X3dDistancePoint* volumeCurve = nullptr;
   uint32_t volumeCurveCount = 0;
+  const X3dDistancePoint* lfeCurve = nullptr;
+  uint32_t lfeCurveCount = 0;
   const X3dDistancePoint* lpfDirectCurve = nullptr;
   uint32_t lpfDirectCurveCount = 0;
   const X3dDistancePoint* lpfReverbCurve = nullptr;
@@ -529,30 +531,61 @@ inline void x3dAudioCalculate(
     const float num = std::max(0.01f * c, c + out.listenerVelocityComponent * dScale);
     const float den = std::max(0.01f * c, c + out.emitterVelocityComponent * dScale);
     out.dopplerFactor = std::clamp(num / den, 0.125f, 8.0f);
-  } else {
-    out.dopplerFactor = 1.0f;
   }
 
   const uint32_t srcCh = std::max(1u, out.srcChannelCount);
   const uint32_t dstCh = std::max(1u, out.dstChannelCount);
 
   if ((flags & kX3dCalculateMatrix) != 0u && out.matrixCoefficients != nullptr) {
-    float pan = dist > 1e-6f ? std::clamp(dot3(toEmitter, right), -1.0f, 1.0f) : 0.0f;
-    float frontDot = dist > 1e-6f ? std::clamp(dot3(toEmitter, forward), -1.0f, 1.0f) : 1.0f;
+    constexpr uint32_t kX3dCalcRedirectToLfe = 0x00010000u;
+    const float lfeGain = std::clamp(
+        evalCurve(emitter.lfeCurve, emitter.lfeCurveCount, normDist, distGain), 0.0f, 1.0f);
+    const bool hasCenter = (state.speakerChannelMask & 0x04u) != 0u && dstCh >= 3u;
+    const bool hasLfe = (state.speakerChannelMask & 0x08u) != 0u && dstCh >= 4u;
+    const bool isQuad = (dstCh == 4u && !hasCenter && !hasLfe);
+    const float basePan = dist > 1e-6f ? std::clamp(dot3(toEmitter, right), -1.0f, 1.0f) : 0.0f;
+    const float baseFront = dist > 1e-6f ? std::clamp(dot3(toEmitter, forward), -1.0f, 1.0f) : 1.0f;
+    float innerSpread = 1.0f;
     if (emitter.innerRadius > 0.0f && dist < emitter.innerRadius) {
-      const float innerBlend = dist / emitter.innerRadius;
-      pan *= innerBlend;
+      innerSpread = std::clamp(dist / emitter.innerRadius, 0.0f, 1.0f);
+    } else if (emitter.innerRadiusAngle > 0.0f) {
+      innerSpread = std::clamp(1.0f - (emitter.innerRadiusAngle / 3.14159265358979323846f) * 0.5f,
+                               0.0f, 1.0f);
     }
 
     for (uint32_t s = 0; s < srcCh; ++s) {
       float* row = out.matrixCoefficients + static_cast<size_t>(s) * dstCh;
       std::fill(row, row + dstCh, 0.0f);
+      float pan = basePan * innerSpread;
+      float frontDot = baseFront;
+      if (srcCh > 1u && emitter.channelAzimuths != nullptr) {
+        const float az = emitter.channelAzimuths[s];
+        if (std::isfinite(az)) {
+          const float radWeight =
+              (emitter.channelRadius > 0.0f && dist > 1e-6f)
+                  ? std::clamp(emitter.channelRadius / (dist + emitter.channelRadius), 0.0f, 1.0f)
+                  : 0.35f;
+          pan = std::clamp(pan * (1.0f - radWeight) + std::sin(az) * radWeight, -1.0f, 1.0f);
+          frontDot =
+              std::clamp(frontDot * (1.0f - radWeight) + std::cos(az) * radWeight, -1.0f, 1.0f);
+        }
+      }
       if (dstCh == 1u) {
         row[0] = distGain;
       } else if (dstCh == 2u) {
         const float theta = (pan + 1.0f) * 0.25f * 3.14159265358979323846f;
         row[0] = std::cos(theta) * distGain;
         row[1] = std::sin(theta) * distGain;
+      } else if (isQuad) {
+        const float theta = (pan + 1.0f) * 0.25f * 3.14159265358979323846f;
+        const float frontWeight = std::clamp(0.5f + 0.5f * frontDot, 0.15f, 1.0f);
+        const float backWeight = std::clamp(0.5f - 0.5f * frontDot, 0.0f, 0.85f);
+        const float lBase = std::cos(theta) * distGain;
+        const float rBase = std::sin(theta) * distGain;
+        row[0] = lBase * frontWeight;
+        row[1] = rBase * frontWeight;
+        row[2] = lBase * backWeight;
+        row[3] = rBase * backWeight;
       } else {
         const float theta = (pan + 1.0f) * 0.25f * 3.14159265358979323846f;
         const float frontWeight = std::clamp(0.5f + 0.5f * frontDot, 0.15f, 1.0f);
@@ -564,9 +597,20 @@ inline void x3dAudioCalculate(
         if (dstCh > 2u && (flags & kX3dCalculateZeroCenter) == 0u) {
           row[2] = distGain * std::max(0.0f, frontDot) * (1.0f - std::abs(pan)) * 0.5f;
         }
+        if (dstCh > 3u && (hasLfe || (flags & kX3dCalcRedirectToLfe) != 0u ||
+                           emitter.lfeCurve != nullptr)) {
+          row[3] = ((flags & kX3dCalcRedirectToLfe) != 0u || emitter.lfeCurve != nullptr)
+                       ? lfeGain
+                       : 0.0f;
+        }
         if (dstCh > 5u) {
           row[4] = lBase * backWeight;
           row[5] = rBase * backWeight;
+        }
+        if (dstCh > 7u) {
+          const float sideWeight = std::clamp(1.0f - std::abs(frontDot), 0.0f, 1.0f) * 0.5f;
+          row[6] = lBase * sideWeight;
+          row[7] = rBase * sideWeight;
         }
       }
     }

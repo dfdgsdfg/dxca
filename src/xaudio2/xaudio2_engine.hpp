@@ -139,31 +139,24 @@ class VoiceCore {
   }
   bool hasReverb() const { return hasReverb_.load(std::memory_order_acquire); }
   bool hasFx() const { return hasFx_.load(std::memory_order_acquire); }
+  float selfBusGain() const noexcept { return selfBusGain_.load(std::memory_order_acquire); }
 
   bool routesToReverbLocked(uint32_t depth = 0u) const;
   bool routesToFxLocked(uint32_t depth = 0u) const;
   void collectCustomXapos(std::vector<IXAPO*>& out,
                           std::vector<const VoiceCore*>& visited,
                           uint32_t depth = 0u) const;
+  void collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
+                           std::vector<const VoiceCore*>& visited,
+                           uint32_t depth = 0u) const;
   void pushReverbToUnixLocked();
 
-  void setVolume(float vol) {
-    std::lock_guard<std::mutex> lock(mu_);
-    volume_ = std::isfinite(vol) ? std::clamp(vol, -16777216.0f, 16777216.0f) : 1.0f;
-    pushParamsLocked();
-  }
+  void setVolume(float vol);
   float getVolume() const {
     std::lock_guard<std::mutex> lock(mu_);
     return volume_;
   }
-  void setChannelVolumes(uint32_t channels, const float* vols) {
-    std::lock_guard<std::mutex> lock(mu_);
-    const uint32_t n = std::min<uint32_t>(channels, static_cast<uint32_t>(channelVolumes_.size()));
-    for (uint32_t i = 0u; i < n; ++i) {
-      channelVolumes_[i] = vols ? std::max(0.0f, vols[i]) : 1.0f;
-    }
-    pushParamsLocked();
-  }
+  void setChannelVolumes(uint32_t channels, const float* vols);
   void getChannelVolumes(uint32_t channels, float* vols) const {
     if (!vols) {
       return;
@@ -173,26 +166,45 @@ class VoiceCore {
       vols[i] = i < channelVolumes_.size() ? channelVolumes_[i] : 1.0f;
     }
   }
-  void setOutputMatrix(uint32_t srcCh, uint32_t dstCh, const float* mat) {
+  void setOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t dstCh, const float* mat) {
     std::lock_guard<std::mutex> lock(mu_);
-    matrixSrcCh_ = srcCh;
-    matrixDstCh_ = dstCh;
+    auto& entry = findOrCreateOutputRouteLocked(dst);
+    entry.srcCh = srcCh;
+    entry.dstCh = dstCh;
     if (mat && srcCh > 0u && dstCh > 0u) {
-      matrix_.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
+      entry.mat.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
     } else {
-      matrix_.clear();
+      entry.mat.clear();
+    }
+    if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
+      matrixSrcCh_ = entry.srcCh;
+      matrixDstCh_ = entry.dstCh;
+      matrix_ = entry.mat;
     }
     pushParamsLocked();
   }
-  void getOutputMatrix(uint32_t srcCh, uint32_t dstCh, float* mat) const {
+  void setOutputMatrix(uint32_t srcCh, uint32_t dstCh, const float* mat) {
+    setOutputMatrix(nullptr, srcCh, dstCh, mat);
+  }
+  void getOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t dstCh, float* mat) const {
     if (!mat) {
       return;
     }
     std::lock_guard<std::mutex> lock(mu_);
+    const std::vector<float>* srcVec = &matrix_;
+    for (const auto& r : outputRoutes_) {
+      if (r.dst == dst) {
+        srcVec = &r.mat;
+        break;
+      }
+    }
     const size_t total = static_cast<size_t>(srcCh) * dstCh;
     for (size_t i = 0u; i < total; ++i) {
-      mat[i] = i < matrix_.size() ? matrix_[i] : ((i / dstCh) == (i % dstCh) ? 1.0f : 0.0f);
+      mat[i] = i < srcVec->size() ? (*srcVec)[i] : ((i / dstCh) == (i % dstCh) ? 1.0f : 0.0f);
     }
+  }
+  void getOutputMatrix(uint32_t srcCh, uint32_t dstCh, float* mat) const {
+    getOutputMatrix(nullptr, srcCh, dstCh, mat);
   }
 
   void setFilter(uint32_t type, float freq, float oneOverQ) {
@@ -204,6 +216,25 @@ class VoiceCore {
   }
   XaFilterState getFilter() const {
     std::lock_guard<std::mutex> lock(mu_);
+    return filter_;
+  }
+  void setOutputFilter(const VoiceCore* dst, uint32_t type, float freq, float oneOverQ) {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto& entry = findOrCreateOutputRouteLocked(dst);
+    entry.hasFilter = true;
+    entry.filter = {type, freq, oneOverQ};
+    if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
+      filter_ = entry.filter;
+    }
+    pushFilterLocked();
+  }
+  XaFilterState getOutputFilter(const VoiceCore* dst) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& r : outputRoutes_) {
+      if (r.dst == dst && r.hasFilter) {
+        return r.filter;
+      }
+    }
     return filter_;
   }
 
@@ -263,6 +294,10 @@ class VoiceCore {
         std::remove_if(sends_.begin(), sends_.end(),
                        [dying](const XaVoiceSendTarget& s) { return s.targetCore == dying; }),
         sends_.end());
+    outputRoutes_.erase(
+        std::remove_if(outputRoutes_.begin(), outputRoutes_.end(),
+                       [dying](const OutputRouteEntry& r) { return r.dst == dying; }),
+        outputRoutes_.end());
     if (sends_.size() != before) {
       pushParamsLocked();
       pushFilterLocked();
@@ -272,6 +307,38 @@ class VoiceCore {
   void notifyMasterChanged();
 
  protected:
+  struct OutputRouteEntry {
+    const VoiceCore* dst = nullptr;
+    uint32_t srcCh = 0u;
+    uint32_t dstCh = 0u;
+    std::vector<float> mat{};
+    bool hasFilter = false;
+    XaFilterState filter{0u, 1.0f, 1.0f};
+  };
+
+  OutputRouteEntry& findOrCreateOutputRouteLocked(const VoiceCore* dst) {
+    for (auto& r : outputRoutes_) {
+      if (r.dst == dst) {
+        return r;
+      }
+    }
+    outputRoutes_.push_back(OutputRouteEntry{dst, 0u, 0u, {}, false, {0u, 1.0f, 1.0f}});
+    return outputRoutes_.back();
+  }
+
+  void updateSelfBusGainLocked() noexcept {
+    float chAvg = 1.0f;
+    if (!channelVolumes_.empty()) {
+      float sum = 0.0f;
+      for (float c : channelVolumes_) {
+        sum += c;
+      }
+      chAvg = sum / static_cast<float>(channelVolumes_.size());
+    }
+    selfBusGain_.store(std::clamp(std::fabs(volume_ * chAvg), 0.0f, 16.0f),
+                       std::memory_order_release);
+  }
+
   virtual void pushParamsLocked() {}
   virtual void pushFilterLocked() {}
   void pushEffectsChangedLocked();
@@ -301,10 +368,12 @@ class VoiceCore {
   uint32_t filterId_ = 0u;
   mutable std::mutex mu_;
   float volume_ = 1.0f;
+  std::atomic<float> selfBusGain_{1.0f};
   std::vector<float> channelVolumes_;
   std::vector<float> matrix_;
   uint32_t matrixSrcCh_ = 0u;
   uint32_t matrixDstCh_ = 0u;
+  std::vector<OutputRouteEntry> outputRoutes_;
   XaFilterState filter_{0u, 1.0f, 1.0f};
   std::vector<XaEffectSlot> effects_;
   std::vector<XaVoiceSendTarget> sends_;
@@ -356,7 +425,15 @@ class SourceVoiceCore : public VoiceCore {
   HRESULT setFrequencyRatio(float ratio);
   float getFrequencyRatio() const;
   HRESULT setSourceSampleRate(uint32_t newRate);
-  void pollCallbacks(std::vector<XaCallbackEvent>& eventsOut, CallbackSink*& sinkOut);
+  void pollCallbacks(std::vector<XaCallbackEvent>& eventsOut,
+                     CallbackSink*& sinkOut,
+                     uint32_t& bytesRequiredOut);
+  void pauseForEngineStop();
+  void resumeForEngineStart();
+  bool isPlaying() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    return playing_;
+  }
 
  protected:
   void pushParamsLocked() override;
@@ -423,6 +500,12 @@ class EngineCore final : public DxcaXapoHost {
 
   uint32_t masterChannels() const { return masterChannels_.load(std::memory_order_relaxed); }
   uint32_t masterSampleRate() const { return masterSampleRate_.load(std::memory_order_relaxed); }
+  float masterBusGain() const noexcept { return masterBusGain_.load(std::memory_order_acquire); }
+  void setMasterBusGain(float g) noexcept { masterBusGain_.store(g, std::memory_order_release); }
+  void getPerformanceCounts(uint32_t& activeSrc,
+                            uint32_t& totalSrc,
+                            uint32_t& activeSubmix,
+                            uint32_t& latencySamples) const;
   VoiceCore* masteringVoice() const {
     std::lock_guard<std::mutex> lock(mu_);
     return masteringVoice_;
@@ -459,6 +542,7 @@ class EngineCore final : public DxcaXapoHost {
   VoiceCore* masteringVoice_ = nullptr;
   std::atomic<bool> masterReverbActive_{false};
   std::atomic<bool> masterFxActive_{false};
+  std::atomic<float> masterBusGain_{1.0f};
   std::atomic<uint32_t> masterChannels_{2u};
   std::atomic<uint32_t> masterSampleRate_{48000u};
   std::vector<EngineCallbackSink*> engineCallbacks_;
@@ -571,6 +655,73 @@ inline void VoiceCore::collectCustomXapos(std::vector<IXAPO*>& out,
   if (depth == 0u) {
     if (VoiceCore* master = engine_.masteringVoice()) {
       master->collectCustomXapos(out, visited, depth + 1u);
+    }
+  }
+}
+
+inline void VoiceCore::setVolume(float vol) {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    volume_ = std::isfinite(vol) ? std::clamp(vol, -16777216.0f, 16777216.0f) : 1.0f;
+    updateSelfBusGainLocked();
+    if (kind_ == Kind::Mastering) {
+      engine_.setMasterBusGain(selfBusGain_.load(std::memory_order_relaxed));
+    }
+    pushParamsLocked();
+  }
+  if (kind_ != Kind::Source) {
+    engine_.refreshAllVoiceRouting();
+  }
+}
+
+inline void VoiceCore::setChannelVolumes(uint32_t channels, const float* vols) {
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    const uint32_t n = std::min<uint32_t>(channels, static_cast<uint32_t>(channelVolumes_.size()));
+    for (uint32_t i = 0u; i < n; ++i) {
+      channelVolumes_[i] = vols ? std::max(0.0f, vols[i]) : 1.0f;
+    }
+    updateSelfBusGainLocked();
+    if (kind_ == Kind::Mastering) {
+      engine_.setMasterBusGain(selfBusGain_.load(std::memory_order_relaxed));
+    }
+    pushParamsLocked();
+  }
+  if (kind_ != Kind::Source) {
+    engine_.refreshAllVoiceRouting();
+  }
+}
+
+inline void VoiceCore::collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
+                                           std::vector<const VoiceCore*>& visited,
+                                           uint32_t depth) const {
+  std::lock_guard<std::recursive_mutex> gLock(engine_.lifecycleMutex());
+  if (depth >= 4u || std::find(visited.begin(), visited.end(), this) != visited.end()) {
+    return;
+  }
+  visited.push_back(this);
+  std::vector<const VoiceCore*> downstream;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& ef : effects_) {
+      if (ef.enabled && ef.xapo && ef.xapo->kind() == DxcaXapoObject::Kind::VolumeMeter) {
+        ef.xapo->AddRef();
+        out.push_back(ef.xapo);
+      }
+    }
+    downstream.reserve(sends_.size());
+    for (const auto& s : sends_) {
+      if (s.targetCore) {
+        downstream.push_back(static_cast<const VoiceCore*>(s.targetCore));
+      }
+    }
+  }
+  for (const VoiceCore* next : downstream) {
+    next->collectVolumeMeters(out, visited, depth + 1u);
+  }
+  if (depth == 0u) {
+    if (VoiceCore* master = engine_.masteringVoice()) {
+      master->collectVolumeMeters(out, visited, depth + 1u);
     }
   }
 }
@@ -860,8 +1011,36 @@ inline void SourceVoiceCore::pushParamsLocked() {
     }
     chAvg = s / static_cast<float>(channelVolumes_.size());
   }
+  float busCascade = 1.0f;
+  if (sends_.empty()) {
+    busCascade = engine_.masterBusGain();
+  } else {
+    float sum = 0.0f;
+    uint32_t cnt = 0u;
+    bool hasSubmix = false;
+    for (const auto& s : sends_) {
+      const auto* tgt = static_cast<const VoiceCore*>(s.targetCore);
+      if (tgt) {
+        sum += tgt->selfBusGain();
+        ++cnt;
+        if (tgt->kind() == Kind::Submix) {
+          hasSubmix = true;
+        }
+      }
+    }
+    if (cnt > 0u) {
+      busCascade = sum / static_cast<float>(cnt);
+      if (hasSubmix) {
+        busCascade *= engine_.masterBusGain();
+      }
+    } else {
+      busCascade = engine_.masterBusGain();
+    }
+  }
   DxcaCmdVoiceParamsPayload vp{};
-  vp.gain = std::clamp(std::fabs(matGain * chAvg), 0.0f, 16.0f);
+  vp.gain = std::clamp(std::fabs(matGain * chAvg * busCascade), 0.0f, 16.0f);
+  vp.minGain = 0.0f;
+  vp.maxGain = 16.0f;
   vp.pitch = std::clamp(freqRatio_, 0.0625f, maxFreqRatio_);
   vp.refDist = 1.0f;
   vp.maxDist = 1.0e6f;
@@ -869,7 +1048,8 @@ inline void SourceVoiceCore::pushParamsLocked() {
   vp.sourceRelative = 1u;
   vp.pan = std::clamp(pan, -1.0f, 1.0f);
   vp.paramMask = kXaVParamGain | kXaVParamPitch | kXaVParamRefDist | kXaVParamMaxDist |
-                 kXaVParamRolloff | kXaVParamSourceRel | kXaVParamPan;
+                 kXaVParamRolloff | kXaVParamSourceRel | kXaVParamPan |
+                 DXCA_VPARAM_MIN_GAIN | DXCA_VPARAM_MAX_GAIN;
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
 }
 
@@ -905,8 +1085,24 @@ inline HRESULT SourceVoiceCore::start() {
     return kXaErrInvalidCall;
   }
   playing_ = true;
-  winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+  if (engine_.isRunning()) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+  }
   return S_OK;
+}
+
+inline void SourceVoiceCore::pauseForEngineStop() {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (voiceId_ != 0u && playing_) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
+  }
+}
+
+inline void SourceVoiceCore::resumeForEngineStart() {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (voiceId_ != 0u && playing_) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+  }
 }
 
 inline HRESULT SourceVoiceCore::stop(uint32_t) {
@@ -1062,23 +1258,82 @@ inline HRESULT SourceVoiceCore::submitBuffer(
       std::memcpy(&v, p + chIdx * 2u, sizeof(int16_t));
       return v;
     };
+    auto downmixToStereo = [](const float* src, uint32_t ch, float& outL, float& outR) noexcept {
+      // ITU-R BS.775 stereo fold-down preserving center (-3dB), LFE (-6dB), and surrounds (-3dB).
+      constexpr float kCenter = 0.70710678f;
+      constexpr float kSurround = 0.70710678f;
+      constexpr float kLfe = 0.5f;
+      float l = src[0];
+      float r = (ch >= 2u) ? src[1] : src[0];
+      if (ch == 3u) {
+        l += src[2] * kCenter;
+        r += src[2] * kCenter;
+      } else if (ch == 4u) {
+        l += src[2] * kSurround;
+        r += src[3] * kSurround;
+      } else if (ch >= 5u) {
+        l += src[2] * kCenter;
+        r += src[2] * kCenter;
+        if (ch >= 6u) {
+          l += src[3] * kLfe;
+          r += src[3] * kLfe;
+          l += src[4] * kSurround;
+          r += src[5] * kSurround;
+          if (ch >= 8u) {
+            l += src[6] * kSurround;
+            r += src[7] * kSurround;
+          }
+        } else {
+          l += src[3] * kSurround;
+          r += src[4] * kSurround;
+        }
+      }
+      outL = std::clamp(l, -1.0f, 1.0f);
+      outR = std::clamp(r, -1.0f, 1.0f);
+    };
+    std::array<float, 16u> chTmp{};
+    const uint32_t clampedSrcCh = std::min<uint32_t>(srcChannels, 16u);
     for (uint32_t f = 0u; f < effPlayFrames; ++f) {
       const uint8_t* frameSrc = pcmPtr + static_cast<size_t>(startFrame + f) * srcBytesPerFrame;
       if (decodedDxcaFormat_ == DXCA_FMT_STEREO_F32 || decodedDxcaFormat_ == DXCA_FMT_MONO_F32) {
         auto* dst = reinterpret_cast<float*>(uploadVec.data()) + f * dstCh;
         const auto* src = reinterpret_cast<const float*>(frameSrc);
-        for (uint16_t c = 0u; c < dstCh; ++c) {
-          dst[c] = src[c];
+        if (srcChannels > 2u && dstCh == 2u) {
+          downmixToStereo(src, clampedSrcCh, dst[0], dst[1]);
+        } else {
+          for (uint16_t c = 0u; c < dstCh; ++c) {
+            dst[c] = src[c];
+          }
         }
       } else if (decodedDxcaFormat_ == DXCA_FMT_STEREO8 || decodedDxcaFormat_ == DXCA_FMT_MONO8) {
         uint8_t* dst = uploadVec.data() + f * dstCh;
-        for (uint16_t c = 0u; c < dstCh; ++c) {
-          dst[c] = frameSrc[c];
+        if (srcChannels > 2u && dstCh == 2u) {
+          for (uint32_t c = 0u; c < clampedSrcCh; ++c) {
+            chTmp[c] = (static_cast<float>(frameSrc[c]) - 128.0f) / 128.0f;
+          }
+          float l = 0.0f, r = 0.0f;
+          downmixToStereo(chTmp.data(), clampedSrcCh, l, r);
+          dst[0] = static_cast<uint8_t>(std::clamp(std::lround(l * 127.0f) + 128l, 0l, 255l));
+          dst[1] = static_cast<uint8_t>(std::clamp(std::lround(r * 127.0f) + 128l, 0l, 255l));
+        } else {
+          for (uint16_t c = 0u; c < dstCh; ++c) {
+            dst[c] = frameSrc[c];
+          }
         }
       } else {
         auto* dst = reinterpret_cast<int16_t*>(uploadVec.data()) + f * dstCh;
-        for (uint16_t c = 0u; c < dstCh; ++c) {
-          dst[c] = readSampleS16(frameSrc, c);
+        if (srcChannels > 2u && dstCh == 2u) {
+          for (uint32_t c = 0u; c < clampedSrcCh; ++c) {
+            chTmp[c] = static_cast<float>(readSampleS16(frameSrc, c)) / 32768.0f;
+          }
+          float l = 0.0f, r = 0.0f;
+          downmixToStereo(chTmp.data(), clampedSrcCh, l, r);
+          dst[0] = static_cast<int16_t>(std::clamp(std::lround(l * 32767.0f), -32768l, 32767l));
+          dst[1] = static_cast<int16_t>(std::clamp(std::lround(r * 32767.0f), -32768l, 32767l));
+        } else {
+          for (uint16_t c = 0u; c < dstCh; ++c) {
+            dst[c] = readSampleS16(frameSrc, c);
+          }
         }
       }
     }
@@ -1108,14 +1363,18 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     }
   }
 
-  // Apply any enabled custom (non-built-in) IXAPO processors on the voice, submix, and master chain.
+  // Apply any enabled custom (non-built-in) IXAPO processors and VolumeMeter XAPOs on the chain.
   std::vector<IXAPO*> customChain;
+  std::vector<DxcaXapoObject*> volumeMeters;
   {
     std::vector<const VoiceCore*> visited;
     collectCustomXapos(customChain, visited);
+    visited.clear();
+    collectVolumeMeters(volumeMeters, visited);
   }
   std::vector<uint8_t> customProcessedVec;
-  if (!customChain.empty() && uploadBytes > 0u && decodedBytesPerFrame_ > 0u) {
+  if ((!customChain.empty() || !volumeMeters.empty()) && uploadBytes > 0u &&
+      decodedBytesPerFrame_ > 0u) {
     const uint32_t procCh =
         (decodedDxcaFormat_ == DXCA_FMT_MONO8 || decodedDxcaFormat_ == DXCA_FMT_MONO16 ||
          decodedDxcaFormat_ == DXCA_FMT_MONO_F32)
@@ -1138,62 +1397,71 @@ inline HRESULT SourceVoiceCore::submitBuffer(
         }
       }
 
-      WAVEFORMATEX wfxFloat{};
-      wfxFloat.wFormatTag = kWaveFormatIeeeFloat;
-      wfxFloat.nChannels = static_cast<WORD>(procCh);
-      wfxFloat.nSamplesPerSec = inputSampleRate_;
-      wfxFloat.wBitsPerSample = 32u;
-      wfxFloat.nBlockAlign = static_cast<WORD>(procCh * sizeof(float));
-      wfxFloat.nAvgBytesPerSec = inputSampleRate_ * wfxFloat.nBlockAlign;
+      if (!customChain.empty()) {
+        WAVEFORMATEX wfxFloat{};
+        wfxFloat.wFormatTag = kWaveFormatIeeeFloat;
+        wfxFloat.nChannels = static_cast<WORD>(procCh);
+        wfxFloat.nSamplesPerSec = inputSampleRate_;
+        wfxFloat.wBitsPerSample = 32u;
+        wfxFloat.nBlockAlign = static_cast<WORD>(procCh * sizeof(float));
+        wfxFloat.nAvgBytesPerSec = inputSampleRate_ * wfxFloat.nBlockAlign;
 
-      for (IXAPO* xapo : customChain) {
-        XAPO_REGISTRATION_PROPERTIES* regProps = nullptr;
-        bool inPlace = true;
-        if (SUCCEEDED(xapo->GetRegistrationProperties(&regProps)) && regProps) {
-          inPlace = (regProps->Flags & (XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED)) != 0u;
-          CoTaskMemFree(regProps);
-        }
-        XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS lp{&wfxFloat, procFrames};
-        if (SUCCEEDED(xapo->LockForProcess(1u, &lp, 1u, &lp))) {
-          std::vector<float> outScratch;
-          XAPO_PROCESS_BUFFER_PARAMETERS inP{fBuf.data(), XAPO_BUFFER_VALID, procFrames};
-          XAPO_PROCESS_BUFFER_PARAMETERS outP{};
-          if (inPlace) {
-            outP = {fBuf.data(), XAPO_BUFFER_VALID, procFrames};
-          } else {
-            outScratch = fBuf;
-            outP = {outScratch.data(), XAPO_BUFFER_VALID, procFrames};
+        for (IXAPO* xapo : customChain) {
+          XAPO_REGISTRATION_PROPERTIES* regProps = nullptr;
+          bool inPlace = true;
+          if (SUCCEEDED(xapo->GetRegistrationProperties(&regProps)) && regProps) {
+            inPlace = (regProps->Flags &
+                       (XAPO_FLAG_INPLACE_SUPPORTED | XAPO_FLAG_INPLACE_REQUIRED)) != 0u;
+            CoTaskMemFree(regProps);
           }
-          xapo->Process(1u, &inP, 1u, &outP, TRUE);
-          xapo->UnlockForProcess();
-          if (outP.BufferFlags == XAPO_BUFFER_SILENT) {
-            std::fill(fBuf.begin(), fBuf.end(), 0.0f);
-          } else if (!inPlace) {
-            fBuf.swap(outScratch);
+          XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS lp{&wfxFloat, procFrames};
+          if (SUCCEEDED(xapo->LockForProcess(1u, &lp, 1u, &lp))) {
+            std::vector<float> outScratch;
+            XAPO_PROCESS_BUFFER_PARAMETERS inP{fBuf.data(), XAPO_BUFFER_VALID, procFrames};
+            XAPO_PROCESS_BUFFER_PARAMETERS outP{};
+            if (inPlace) {
+              outP = {fBuf.data(), XAPO_BUFFER_VALID, procFrames};
+            } else {
+              outScratch = fBuf;
+              outP = {outScratch.data(), XAPO_BUFFER_VALID, procFrames};
+            }
+            xapo->Process(1u, &inP, 1u, &outP, TRUE);
+            xapo->UnlockForProcess();
+            if (outP.BufferFlags == XAPO_BUFFER_SILENT) {
+              std::fill(fBuf.begin(), fBuf.end(), 0.0f);
+            } else if (!inPlace) {
+              fBuf.swap(outScratch);
+            }
           }
         }
-      }
 
-      customProcessedVec.resize(uploadBytes);
-      if (decodedDxcaFormat_ == DXCA_FMT_MONO_F32 || decodedDxcaFormat_ == DXCA_FMT_STEREO_F32) {
-        std::memcpy(customProcessedVec.data(), fBuf.data(), totalSamp * sizeof(float));
-      } else if (decodedDxcaFormat_ == DXCA_FMT_MONO8 || decodedDxcaFormat_ == DXCA_FMT_STEREO8) {
-        for (size_t i = 0; i < totalSamp; ++i) {
-          const long v = std::lround(std::clamp(fBuf[i], -1.0f, 1.0f) * 127.0f) + 128l;
-          customProcessedVec[i] = static_cast<uint8_t>(std::clamp(v, 0l, 255l));
+        customProcessedVec.resize(uploadBytes);
+        if (decodedDxcaFormat_ == DXCA_FMT_MONO_F32 || decodedDxcaFormat_ == DXCA_FMT_STEREO_F32) {
+          std::memcpy(customProcessedVec.data(), fBuf.data(), totalSamp * sizeof(float));
+        } else if (decodedDxcaFormat_ == DXCA_FMT_MONO8 || decodedDxcaFormat_ == DXCA_FMT_STEREO8) {
+          for (size_t i = 0; i < totalSamp; ++i) {
+            const long v = std::lround(std::clamp(fBuf[i], -1.0f, 1.0f) * 127.0f) + 128l;
+            customProcessedVec[i] = static_cast<uint8_t>(std::clamp(v, 0l, 255l));
+          }
+        } else {
+          auto* d16 = reinterpret_cast<int16_t*>(customProcessedVec.data());
+          for (size_t i = 0; i < totalSamp; ++i) {
+            const long v = std::lround(std::clamp(fBuf[i], -1.0f, 1.0f) * 32767.0f);
+            d16[i] = static_cast<int16_t>(std::clamp(v, -32768l, 32767l));
+          }
         }
-      } else {
-        auto* d16 = reinterpret_cast<int16_t*>(customProcessedVec.data());
-        for (size_t i = 0; i < totalSamp; ++i) {
-          const long v = std::lround(std::clamp(fBuf[i], -1.0f, 1.0f) * 32767.0f);
-          d16[i] = static_cast<int16_t>(std::clamp(v, -32768l, 32767l));
-        }
+        uploadPtr = customProcessedVec.data();
       }
-      uploadPtr = customProcessedVec.data();
+      for (DxcaXapoObject* vm : volumeMeters) {
+        vm->observeVolumeMeterSamples(fBuf.data(), totalSamp);
+      }
     }
   }
   for (IXAPO* xapo : customChain) {
     xapo->Release();
+  }
+  for (DxcaXapoObject* vm : volumeMeters) {
+    vm->Release();
   }
 
   CallbackSink* sink = nullptr;
@@ -1374,11 +1642,18 @@ inline void SourceVoiceCore::getStateZeroSyscall(
   }
 }
 
-inline void SourceVoiceCore::pollCallbacks(std::vector<XaCallbackEvent>& eventsOut, CallbackSink*& sinkOut) {
+inline void SourceVoiceCore::pollCallbacks(std::vector<XaCallbackEvent>& eventsOut,
+                                           CallbackSink*& sinkOut,
+                                           uint32_t& bytesRequiredOut) {
   eventsOut.clear();
+  bytesRequiredOut = 0u;
   std::lock_guard<std::mutex> lock(mu_);
   advanceQueueLocked(eventsOut);
   drainPendingDeletesLocked();
+  if (playing_ && !discontinuity_ && queueShadow_.buffersQueued() <= 1u) {
+    const uint32_t quantumFrames = std::max<uint32_t>(inputSampleRate_ / 100u, 64u);
+    bytesRequiredOut = quantumFrames * std::max<uint32_t>(decodedBytesPerFrame_, 2u);
+  }
   sinkOut = callback_;
 }
 
@@ -1548,10 +1823,53 @@ inline void EngineCore::refreshAllVoiceRouting() {
 
 inline void EngineCore::startEngine() {
   running_.store(true, std::memory_order_release);
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<SourceVoiceCore*> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    snapshot = sourceVoices_;
+  }
+  for (SourceVoiceCore* v : snapshot) {
+    if (v) v->resumeForEngineStart();
+  }
 }
 
 inline void EngineCore::stopEngine() {
   running_.store(false, std::memory_order_release);
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<SourceVoiceCore*> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    snapshot = sourceVoices_;
+  }
+  for (SourceVoiceCore* v : snapshot) {
+    if (v) v->pauseForEngineStop();
+  }
+}
+
+inline void EngineCore::getPerformanceCounts(uint32_t& activeSrc,
+                                             uint32_t& totalSrc,
+                                             uint32_t& activeSubmix,
+                                             uint32_t& latencySamples) const {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<SourceVoiceCore*> srcs;
+  std::vector<VoiceCore*> all;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    srcs = sourceVoices_;
+    all = allVoices_;
+  }
+  totalSrc = static_cast<uint32_t>(srcs.size());
+  activeSrc = 0u;
+  for (SourceVoiceCore* v : srcs) {
+    if (v && v->isPlaying()) ++activeSrc;
+  }
+  activeSubmix = 0u;
+  for (VoiceCore* v : all) {
+    if (v && v->kind() == VoiceCore::Kind::Submix) ++activeSubmix;
+  }
+  const uint32_t sr = masterSampleRate_.load(std::memory_order_relaxed);
+  latencySamples = std::max<uint32_t>(sr / 100u, 64u);
 }
 
 inline DWORD WINAPI EngineCore::watcherThreadProc(LPVOID param) {
@@ -1585,7 +1903,7 @@ inline void EngineCore::runWatcherTick() {
         continue;
       }
       PendingBatch batch{};
-      v->pollCallbacks(batch.events, batch.sink);
+      v->pollCallbacks(batch.events, batch.sink, batch.bytesRequired);
       if (batch.sink) {
         batches.push_back(std::move(batch));
       }
