@@ -100,6 +100,7 @@ bound_sources = [
   "src/dxca/protocol/frontend_protocol_state.hpp",
   "src/dxca/protocol/com_lifecycle.hpp",
   "src/winedxca/pe/winedxca_bridge.cpp",
+  "src/winedxca/unix/winedxca_unix.cpp",
 ]
 lean_modules = ["ControlRing", "BridgeRoundTrip", "PoolAndQueue", "IdSpace"]
 tla_models = ["SharedControlRing", "ComLifecycleAndCallback", "LockHierarchy"]
@@ -113,6 +114,7 @@ bound_sources = [
   "src/dxca/protocol/efx_ir.hpp",
   "src/dxca/runtime/audio_session.cpp",
   "src/dxca/runtime/hrir_loader.hpp",
+  "src/dxca/dsp/hrtf_hrir.cpp",
   "src/dxca/dsp/mixer_rt.cpp",
   "src/dxca/coreaudio/auhal_output.cpp",
   "src/dxca/coreaudio/auhal_capture.cpp",

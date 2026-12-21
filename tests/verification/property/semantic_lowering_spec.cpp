@@ -305,29 +305,35 @@ bool testAllAuxEffectsStabilityAndSilence() {
 bool testSpatialDistanceDopplerAndAuhal() {
   namespace sp = dxca::generated::spatial_ca;
 
-  // 1. LH <-> RH Z-flip involution.
-  for (int64_t z : {-100000ll, -42ll, 0ll, 1ll, 999999ll}) {
-    if (!require(sp::flipZScalar(sp::flipZScalar(z)) == z, "flipZScalar must be involutive")) {
+  // 1. LH <-> RH Z-flip bit-exact involution.
+  for (uint32_t bits : {0x00000000u, 0x3F800000u, 0xBF800000u, 0x42C80000u, 0xFFFFFFFFu}) {
+    if (!require(sp::flipZFloat32Bits(sp::flipZFloat32Bits(bits)) == bits,
+                 "flipZFloat32Bits must be unconditionally involutive")) {
       return false;
     }
   }
 
-  // 2. Distance models: unity at NONE / rolloff=0, antitone for INVERSE_CLAMPED & LINEAR_CLAMPED.
+  // 2. Distance models: unity at NONE / rolloff=0, antitone for INVERSE_CLAMPED & LINEAR_CLAMPED,
+  //    and overflow-safe on UINT64_MAX inputs.
   for (uint32_t m = 0u; m <= 6u; ++m) {
-    if (!require(sp::computeDistanceGainMilli(m, 5000u, 1000u, 10000u, 0u) == 1000u,
+    if (!require(sp::computeDistanceGainMicro(m, 5000u, 1000u, 10000u, 0u) == 1000000u,
                  "zero rolloff must yield unity gain")) {
       return false;
     }
   }
-  if (!require(sp::computeDistanceGainMilli(DXCA_DIST_NONE, 99999u, 1000u, 10000u, 2000u) == 1000u,
-               "DXCA_DIST_NONE must always yield unity gain")) {
+  if (!require(sp::computeDistanceGainMicro(DXCA_DIST_NONE, 99999u, 1000u, 10000u, 2000u) == 1000000u &&
+                   sp::computeDistanceGainMicro(DXCA_DIST_INVERSE_CLAMPED,
+                                                std::numeric_limits<uint64_t>::max(), 1000u,
+                                                std::numeric_limits<uint64_t>::max(),
+                                                std::numeric_limits<uint64_t>::max()) <= 1000000u,
+               "DXCA_DIST_NONE unity & overflow-safe extreme distance bounds")) {
     return false;
   }
-  uint32_t prevInv = 1000u;
-  uint32_t prevLin = 1000u;
+  uint32_t prevInv = 1000000u;
+  uint32_t prevLin = 1000000u;
   for (uint64_t d = 500u; d <= 12000u; d += 500u) {
-    const uint32_t gInv = sp::computeDistanceGainMilli(DXCA_DIST_INVERSE_CLAMPED, d, 1000u, 10000u, 1000u);
-    const uint32_t gLin = sp::computeDistanceGainMilli(DXCA_DIST_LINEAR_CLAMPED, d, 1000u, 10000u, 1000u);
+    const uint32_t gInv = sp::computeDistanceGainMicro(DXCA_DIST_INVERSE_CLAMPED, d, 1000u, 10000u, 1000000u);
+    const uint32_t gLin = sp::computeDistanceGainMicro(DXCA_DIST_LINEAR_CLAMPED, d, 1000u, 10000u, 1000000u);
     if (!require(gInv <= prevInv && gLin <= prevLin,
                  "clamped distance models must be monotonically non-increasing")) {
       return false;
@@ -340,13 +346,14 @@ bool testSpatialDistanceDopplerAndAuhal() {
   }
 
   // 3. Doppler pitch bounds & zero-velocity unity.
-  if (!require(sp::computeDopplerPitchMilli(343300, 1000, 0, 0) == 1000u,
-               "Doppler at zero velocity must equal 1000 milli")) {
+  if (!require(sp::computeDopplerPitchNano(34330000, 1000000, 0, 0) == 1000000000ull,
+               "Doppler at zero velocity must equal 1000000000 nano")) {
     return false;
   }
-  for (int64_t v : {-500000ll, -340000ll, -50000ll, 0ll, 50000ll, 340000ll, 500000ll}) {
-    const uint32_t p = sp::computeDopplerPitchMilli(343300, 1000, v, -v);
-    if (!require(p >= 125u && p <= 4000u, "Doppler pitch must stay in [125, 4000] milli")) {
+  for (int64_t v : {-50000000ll, -34000000ll, -5000000ll, 0ll, 5000000ll, 34000000ll, 50000000ll}) {
+    const uint64_t p = sp::computeDopplerPitchNano(34330000, 1000000, v, -v);
+    if (!require(p >= 125000000ull && p <= 4000000000ull,
+                 "Doppler pitch must stay in [125000000, 4000000000] nano")) {
       return false;
     }
   }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.ControlRing, DxcaCore.BridgeRoundTrip | tla: SharedControlRing.tla
 #if defined(WINE_UNIX_LIB)
 
 #include "dxca/audio_c.h"

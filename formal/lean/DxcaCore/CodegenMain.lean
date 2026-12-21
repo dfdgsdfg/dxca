@@ -1032,8 +1032,9 @@ private def renderSpatialCaHeader : String :=
     "  std::int64_t panMilli = 0;",
     "};",
     "",
-    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.flipZScalar
-      as "flipZScalar" (z : "std::int64_t") -> "std::int64_t",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits
+      as "flipZFloat32Bits" (bits : "std::uint32_t") -> "std::uint32_t"
+      wide64,
     "",
     dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.clampDistForModel
       as "clampDistForModel"
@@ -1042,18 +1043,19 @@ private def renderSpatialCaHeader : String :=
       using (DxcaCore.EfxSchema.clampNat => "clampNat")
       wide64,
     "",
-    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.computeDistanceGainMilli
-      as "computeDistanceGainMilli"
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.computeDistanceGainMicro
+      as "computeDistanceGainMicro"
       (model : "std::uint32_t", distMm : "std::uint64_t",
        refMm : "std::uint64_t", maxMm : "std::uint64_t",
        rolloffMilli : "std::uint64_t") -> "std::uint32_t"
-      using (DxcaCore.SpatialAndCoreAudio.clampDistForModel => "clampDistForModel")
+      using (DxcaCore.EfxSchema.clampNat => "clampNat",
+             DxcaCore.SpatialAndCoreAudio.clampDistForModel => "clampDistForModel")
       wide64,
     "",
-    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.computeDopplerPitchMilli
-      as "computeDopplerPitchMilli"
-      (effSpeedMmS : "std::int64_t", dopplerFactorMilli : "std::int64_t",
-       vLMmS : "std::int64_t", vSMmS : "std::int64_t") -> "std::uint32_t"
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.computeDopplerPitchNano
+      as "computeDopplerPitchNano"
+      (effSpeedU : "std::int64_t", dopplerFactorMicro : "std::int64_t",
+       vLU : "std::int64_t", vSU : "std::int64_t") -> "std::uint64_t"
       using (DxcaCore.EfxSchema.clampInt => "clampInt",
              DxcaCore.EfxSchema.clampNat => "clampNat")
       wide64,
@@ -1139,7 +1141,8 @@ private def renderPeripheralSemHeader : String :=
       as "clampDlsSynthVolumeCenti"
       (winmmDbCenti : "std::int32_t", gainCentiDb : "std::int32_t") -> "std::int32_t"
       using (DxcaCore.EfxSchema.clampInt => "clampInt",
-             DxcaCore.PeripheralSemantics.clampDlsSynthGainCenti => "clampDlsSynthGainCenti"),
+             DxcaCore.PeripheralSemantics.clampDlsSynthGainCenti => "clampDlsSynthGainCenti")
+      wide64,
     "",
     dxca_cpp_fn% DxcaCore.PeripheralSemantics.clampDmusTempoMilli
       as "clampDmusTempoMilli" (scaleMilli : "std::int64_t") -> "std::uint32_t"
@@ -1176,8 +1179,8 @@ private def renderPeripheralSemHeader : String :=
       structs (DxcaCore.PeripheralSemantics.AsioLatenciesFlat.mk => "AsioLatenciesFlat")
       wide64,
     "",
-    dxca_cpp_fn% DxcaCore.PeripheralSemantics.asioScaleSampleMilliToInt32
-      as "asioScaleSampleMilliToInt32" (sampleMilli : "std::int32_t") -> "std::int32_t"
+    dxca_cpp_fn% DxcaCore.PeripheralSemantics.asioScaleSampleNanoToInt32
+      as "asioScaleSampleNanoToInt32" (sampleNano : "std::int64_t") -> "std::int32_t"
       using (DxcaCore.EfxSchema.clampInt => "clampInt")
       wide64,
     "",

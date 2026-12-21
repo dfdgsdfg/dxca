@@ -1099,20 +1099,32 @@ void DxcaDirectSound::ensureNotifyThread() {
   LeaveCriticalSection(&cs_);
 }
 
+inline float flipZFloat(float z) noexcept {
+  if (!std::isfinite(z) || z == 0.0f) {
+    return 0.0f;
+  }
+  uint32_t bits = 0u;
+  std::memcpy(&bits, &z, sizeof(bits));
+  const uint32_t flipped = dxca::generated::spatial_ca::flipZFloat32Bits(bits);
+  float out = 0.0f;
+  std::memcpy(&out, &flipped, sizeof(out));
+  return out;
+}
+
 void DxcaDirectSound::pushListenerToUnix() {
   DxcaCmdListenerPayload lp{};
   lp.pos[0] = listenerCommitted_.vPosition.x;
   lp.pos[1] = listenerCommitted_.vPosition.y;
-  lp.pos[2] = -listenerCommitted_.vPosition.z;
+  lp.pos[2] = flipZFloat(listenerCommitted_.vPosition.z);
   lp.vel[0] = listenerCommitted_.vVelocity.x;
   lp.vel[1] = listenerCommitted_.vVelocity.y;
-  lp.vel[2] = -listenerCommitted_.vVelocity.z;
+  lp.vel[2] = flipZFloat(listenerCommitted_.vVelocity.z);
   lp.at[0] = listenerCommitted_.vOrientFront.x;
   lp.at[1] = listenerCommitted_.vOrientFront.y;
-  lp.at[2] = -listenerCommitted_.vOrientFront.z;
+  lp.at[2] = flipZFloat(listenerCommitted_.vOrientFront.z);
   lp.up[0] = listenerCommitted_.vOrientTop.x;
   lp.up[1] = listenerCommitted_.vOrientTop.y;
-  lp.up[2] = -listenerCommitted_.vOrientTop.z;
+  lp.up[2] = flipZFloat(listenerCommitted_.vOrientTop.z);
   LONG primaryVolMb = 0;
   EnterCriticalSection(&cs_);
   if (primaryBuffer_) {
@@ -1811,16 +1823,15 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
 
   const bool use3D = (flags_ & DSBCAPS_CTRL3D) && (ds3dCommitted_.dwMode != DS3DMODE_DISABLE);
   if (use3D) {
-    const float zSign = static_cast<float>(dxca::generated::spatial_ca::flipZScalar(1));
     vp.refDist = std::max(0.01f, ds3dCommitted_.flMinDistance);
     vp.maxDist = std::max(vp.refDist, ds3dCommitted_.flMaxDistance);
     vp.rolloff = listenerRolloff;
     vp.pos[0] = ds3dCommitted_.vPosition.x;
     vp.pos[1] = ds3dCommitted_.vPosition.y;
-    vp.pos[2] = zSign * ds3dCommitted_.vPosition.z;
+    vp.pos[2] = flipZFloat(ds3dCommitted_.vPosition.z);
     vp.vel[0] = ds3dCommitted_.vVelocity.x;
     vp.vel[1] = ds3dCommitted_.vVelocity.y;
-    vp.vel[2] = zSign * ds3dCommitted_.vVelocity.z;
+    vp.vel[2] = flipZFloat(ds3dCommitted_.vVelocity.z);
     vp.sourceRelative = (ds3dCommitted_.dwMode == DS3DMODE_HEADRELATIVE) ? 1u : 0u;
   } else {
     vp.refDist = 1.0f;
@@ -1837,7 +1848,7 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     DxcaCmdVoiceEfxPayload vefx{};
     vefx.direction[0] = ds3dCommitted_.vConeOrientation.x;
     vefx.direction[1] = ds3dCommitted_.vConeOrientation.y;
-    vefx.direction[2] = -ds3dCommitted_.vConeOrientation.z;
+    vefx.direction[2] = flipZFloat(ds3dCommitted_.vConeOrientation.z);
     constexpr float kDegToRad = 3.14159265358979f / 180.0f;
     vefx.coneInnerCos =
         std::cos(static_cast<float>(ds3dCommitted_.dwInsideConeAngle) * 0.5f * kDegToRad);

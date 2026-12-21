@@ -33,9 +33,16 @@ TLA_DIR = REPO_ROOT / "formal" / "tla"
 # terminal runtime callers for #5b unless a real runtime file calls the wrapper.
 WRAPPER_FACADE_FILES = {
     "src/dxca/protocol/wire_validate.hpp",
+    "src/dxca/protocol/efx_ir.hpp",
+    "src/dxca/runtime/hrir_loader.hpp",
     "src/dsound/dsound_math.hpp",
     "src/wasapi/wasapi_math.hpp",
+    "src/xaudio2/xaudio2_math.hpp",
     "src/asio/asio_core.hpp",
+    "src/dmusic/dmusic_core.hpp",
+    "src/xact/xact_core.hpp",
+    "src/sapi/sapi_core.hpp",
+    "src/avrt/avrt_policy.hpp",
 }
 
 C_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
@@ -365,6 +372,27 @@ def main() -> int:
             errors.append(
                 f"domain '{name}' ({prefix}) is missing a bound semantic lowering obligation ({prefix}-2.*)"
             )
+
+    # 8. (#5e) Reject shadow/discarded generated Lean calls (`(void)res;` / `static_cast<void>(res);`)
+    # in non-generated runtime source files.
+    shadow_assign_re = re.compile(
+        r"\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*dxca::generated::[A-Za-z0-9_:]+\s*\([^;]*\);\s*"
+        r"(?:\(\s*void\s*\)|static_cast\s*<\s*void\s*>)\s*\(?\s*\1\s*\)?\s*;"
+    )
+    direct_void_re = re.compile(
+        r"(?:\(\s*void\s*\)|static_cast\s*<\s*void\s*>)\s*\(?\s*dxca::generated::[A-Za-z0-9_:]+\s*\("
+    )
+    for path in sorted(src_root.rglob("*")):
+        if not path.is_file() or path.suffix not in SOURCE_EXTS or "generated" in path.parts:
+            continue
+        rel = path.relative_to(REPO_ROOT).as_posix()
+        cleaned = strip_c_comments(path.read_text(encoding="utf-8", errors="ignore"))
+        for m in shadow_assign_re.finditer(cleaned):
+            errors.append(
+                f"{rel}: shadow/discarded dxca::generated:: result assigned to '{m.group(1)}' and cast to void"
+            )
+        for m in direct_void_re.finditer(cleaned):
+            errors.append(f"{rel}: direct void-discard of dxca::generated:: call")
 
     if errors:
         for e in errors:

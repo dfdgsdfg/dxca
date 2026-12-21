@@ -42,7 +42,9 @@ struct AsioLatenciesFlat {
 
 // @lean-extracted: DxcaCore.PeripheralSemantics.clampDlsSynthVolumeCenti
 [[nodiscard]] inline constexpr std::int32_t clampDlsSynthVolumeCenti(std::int32_t winmmDbCenti, std::int32_t gainCentiDb) noexcept {
-  return static_cast<std::int32_t>(clampInt(((winmmDbCenti) + (clampDlsSynthGainCenti(gainCentiDb))), (-12000ll), 1200ll));
+  const auto w_0 = clampInt(winmmDbCenti, (-120000ll), 120000ll);
+  const auto g_1 = clampDlsSynthGainCenti(gainCentiDb);
+  return static_cast<std::int32_t>(clampInt(((w_0) + (g_1)), (-12000ll), 1200ll));
 }
 
 // @lean-extracted: DxcaCore.PeripheralSemantics.clampDmusTempoMilli
@@ -63,8 +65,11 @@ struct AsioLatenciesFlat {
 
 // @lean-extracted: DxcaCore.PeripheralSemantics.dmusMusicTimeToMicros
 [[nodiscard]] inline constexpr std::uint64_t dmusMusicTimeToMicros(std::uint64_t mtTime, std::uint64_t bpmMilli) noexcept {
-  const auto effBpm_0 = clampNat(bpmMilli, 10000ull, 1000000ull);
-  return static_cast<std::uint64_t>(((effBpm_0) == 0ull ? 0ull : ((((mtTime) * (78125000ull))) / (effBpm_0))));
+  const auto mt_0 = ((mtTime) < (200000000000ull) ? (mtTime) : (200000000000ull));
+  const auto effBpm_1 = clampNat(bpmMilli, 10000ull, 1000000ull);
+  const auto q_2 = ((effBpm_1) == 0ull ? 0ull : ((mt_0) / (effBpm_1)));
+  const auto r_3 = ((effBpm_1) == 0ull ? (mt_0) : ((mt_0) % (effBpm_1)));
+  return static_cast<std::uint64_t>(((((q_2) * (78125000ull))) + (((effBpm_1) == 0ull ? 0ull : ((((r_3) * (78125000ull))) / (effBpm_1))))));
 }
 
 // @lean-extracted: DxcaCore.PeripheralSemantics.sanitizeSapiVoiceParams
@@ -90,13 +95,13 @@ struct AsioLatenciesFlat {
   return AsioLatenciesFlat{eff_0, ((eff_0) * (2ull))};
 }
 
-// @lean-extracted: DxcaCore.PeripheralSemantics.asioScaleSampleMilliToInt32
-[[nodiscard]] inline constexpr std::int32_t asioScaleSampleMilliToInt32(std::int32_t sampleMilli) noexcept {
-  const auto c_0 = clampInt(sampleMilli, (-1000ll), 1000ll);
+// @lean-extracted: DxcaCore.PeripheralSemantics.asioScaleSampleNanoToInt32
+[[nodiscard]] inline constexpr std::int32_t asioScaleSampleNanoToInt32(std::int64_t sampleNano) noexcept {
+  const auto c_0 = clampInt(sampleNano, (-1000000000ll), 1000000000ll);
   if ((c_0) >= (0ll)) {
-    return static_cast<std::int32_t>(static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((((c_0) < 0ll ? 0ull : static_cast<std::uint64_t>(c_0))) * (2147483647ull))) / (1000ull)))));
+    return static_cast<std::int32_t>(static_cast<std::int64_t>(((1000000000ull) == 0ull ? 0ull : ((((((c_0) < 0ll ? 0ull : static_cast<std::uint64_t>(c_0))) * (2147483647ull))) / (1000000000ull)))));
   } else {
-    return static_cast<std::int32_t>((-(static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((((((0ll) - (c_0))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (c_0))))) * (2147483647ull))) / (1000ull)))))));
+    return static_cast<std::int32_t>((-(static_cast<std::int64_t>(((1000000000ull) == 0ull ? 0ull : ((((((((0ll) - (c_0))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (c_0))))) * (2147483647ull))) / (1000000000ull)))))));
   }
 }
 

@@ -853,6 +853,140 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
         | _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
 
+    -- Area 14: Semantic Lowering SSOT (EfxSchema, EaxLowering, SpatialAndCoreAudio, PeripheralSemantics)
+    | "efx_sanitize_reverb" =>
+      if toks.size == 15 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]!, parseInt? toks[11]!, parseInt? toks[12]!,
+              parseInt? toks[13]!, parseNat? toks[14]! with
+        | some d, some df, some g, some gh, some gl, some dt, some dhf,
+          some rg, some rd, some lg, some ld, some aa, some rr, some lim =>
+          let r := EfxSchema.sanitizeReverbIr d df g gh gl dt dhf rg rd lg ld aa rr lim
+          (sess, some s!"{r.densityMilli} {r.diffusionMilli} {r.gainMilli} {r.gainHfMilli} {r.gainLfMilli} {r.decayTimeMs} {r.decayHfRatioMilli} {r.reflGainMilli} {r.reflDelayUs} {r.lateGainMilli} {r.lateDelayUs} {r.airAbsMilli} {r.roomRolloffMilli} {r.decayHfLimit}")
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "efx_sanitize_echo" =>
+      if toks.size == 6 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!, parseInt? toks[5]! with
+        | some dl, some lrd, some dmp, some fb, some spr =>
+          let r := EfxSchema.sanitizeEchoIr dl lrd dmp fb spr
+          (sess, some s!"{r.delayUs} {r.lrDelayUs} {r.dampingMilli} {r.feedbackMilli} {r.spreadMilli}")
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "efx_sanitize_mod" =>
+      if toks.size == 9 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]! with
+        | some isFl, some tri, some ph, some rt, some dp, some fb, some dl, some g =>
+          let r := EfxSchema.sanitizeModIr (isFl != 0) tri ph rt dp fb dl g
+          (sess, some s!"{r.triangleWave} {r.phaseDeg} {r.rateMilliHz} {r.depthMilli} {r.feedbackMilli} {r.delayUs} {r.gainMilli}")
+        | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "efx_sanitize_comp" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]! with
+        | some on, some att, some rel, some thr, some rat, some mk =>
+          let r := EfxSchema.sanitizeCompressorIr on att rel thr rat mk
+          (sess, some s!"{r.onOff} {r.attackUs} {r.releaseUs} {r.threshCentiDb} {r.ratioCenti} {r.makeupMilli}")
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_mb_gain" =>
+      if toks.size == 3 then
+        match parseInt? toks[1]!, parseNat? toks[2]! with
+        | some mb, some maxM => (sess, some s!"{EaxLowering.mbToGainMilli mb maxM}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_lower_reverb" =>
+      if toks.size == 17 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]!, parseInt? toks[11]!, parseInt? toks[12]!,
+              parseInt? toks[13]!, parseNat? toks[14]!, parseNat? toks[15]!, parseInt? toks[16]! with
+        | some lr, some lrh, some lrl, some lrf, some lrv, some aa, some es, some df,
+          some dt, some dhf, some rd, some ld, some rr, some fl, some ues, some dOv =>
+          let r := EaxLowering.lowerEaxReverbIr lr lrh lrl lrf lrv aa es df dt dhf rd ld rr fl (ues != 0) dOv
+          (sess, some s!"{r.densityMilli} {r.diffusionMilli} {r.gainMilli} {r.gainHfMilli} {r.gainLfMilli} {r.decayTimeMs} {r.decayHfRatioMilli} {r.reflGainMilli} {r.reflDelayUs} {r.lateGainMilli} {r.lateDelayUs} {r.airAbsMilli} {r.roomRolloffMilli} {r.decayHfLimit}")
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "xa2_reverb" =>
+      if toks.size == 14 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]!, parseInt? toks[11]!, parseInt? toks[12]!,
+              parseNat? toks[13]! with
+        | some wd, some dn, some ld, some heq, some rm, some rhf, some rfg, some rvg,
+          some rfd, some rvd, some dt, some rfq, some dlf =>
+          let x := EaxLowering.lowerXa2ReverbIr wd dn ld heq rm rhf rfg rvg rfd rvd dt rfq (dlf != 0)
+          (sess, some s!"{x.reverb.densityMilli} {x.reverb.diffusionMilli} {x.reverb.gainMilli} {x.reverb.gainHfMilli} {x.reverb.decayTimeMs} {x.reverb.decayHfRatioMilli} {x.reverb.reflGainMilli} {x.reverb.reflDelayUs} {x.reverb.lateGainMilli} {x.reverb.lateDelayUs} {x.hfRefHz} {x.wetGainMilli}")
+        | _, _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "sp_flip_z_bits" =>
+      match toks[1]? >>= parseNat? with
+      | some bits => (sess, some s!"{SpatialAndCoreAudio.flipZFloat32Bits bits}")
+      | none => (sess, some "error bad_args")
+    | "sp_dist_gain" =>
+      if toks.size == 6 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!, parseNat? toks[5]! with
+        | some m, some d, some r, some mx, some ro =>
+          (sess, some s!"{SpatialAndCoreAudio.computeDistanceGainMicro m d r mx ro}")
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "sp_doppler" =>
+      if toks.size == 5 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]! with
+        | some sp, some fac, some vl, some vs =>
+          (sess, some s!"{SpatialAndCoreAudio.computeDopplerPitchNano sp fac vl vs}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "sp_downmix" =>
+      match toks[1]? >>= parseNat? with
+      | some ch =>
+        let w := SpatialAndCoreAudio.lookupDownmixWeights ch
+        (sess, some s!"{w.frontNano} {w.centerNano} {w.lfeNano} {w.rearNano} {w.sideNano} {w.backCenterNano}")
+      | none => (sess, some "error bad_args")
+    | "sp_auhal_period" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some req, some guard, some bt =>
+          (sess, some s!"{SpatialAndCoreAudio.negotiateAuhalPeriodFrames req (guard != 0) (bt != 0)}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "sp_wasapi_gp" =>
+      if toks.size == 8 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]! with
+        | some m, some p, some l, some r, some hc, some sc, some mt =>
+          let gp := SpatialAndCoreAudio.computeWasapiGainPanMilli m p l r (hc != 0) (sc != 0) (mt != 0)
+          (sess, some s!"{gp.gainMilli} {gp.panMilli}")
+        | _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "periph_dls_vol" =>
+      if toks.size == 3 then
+        match parseInt? toks[1]!, parseInt? toks[2]! with
+        | some w, some g => (sess, some s!"{PeripheralSemantics.clampDlsSynthVolumeCenti w g}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "periph_dmus_time" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some mt, some bpm => (sess, some s!"{PeripheralSemantics.dmusMusicTimeToMicros mt bpm}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "periph_dmus_atten" =>
+      match toks[1]? >>= parseInt? with
+      | some mb => (sess, some s!"{PeripheralSemantics.dmusAttenMbToWinmmVol mb}")
+      | none => (sess, some "error bad_args")
+    | "periph_sapi_wpm" =>
+      match toks[1]? >>= parseInt? with
+      | some r => (sess, some s!"{PeripheralSemantics.sapiRateToSayWpm r}")
+      | none => (sess, some "error bad_args")
+    | "periph_asio_sample" =>
+      match toks[1]? >>= parseInt? with
+      | some s => (sess, some s!"{PeripheralSemantics.asioScaleSampleNanoToInt32 s}")
+      | none => (sess, some "error bad_args")
+
     | _ => (sess, some "error unknown_command")
 
 partial def loop (stdin stdout : IO.FS.Stream) (sess : Session) : IO Unit := do

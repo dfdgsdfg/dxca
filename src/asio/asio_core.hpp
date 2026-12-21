@@ -227,9 +227,9 @@ inline void interleaveOutputPlanarInt32ToFloat32(const int32_t* ch0,
 
 inline int32_t scaleFloatSampleToInt32Bounded(float sample) noexcept {
   if (!std::isfinite(sample)) return 0;
-  if (sample <= -1.0f) return dxca::generated::peripheral_sem::asioScaleSampleMilliToInt32(-1000);
-  if (sample >= 1.0f) return dxca::generated::peripheral_sem::asioScaleSampleMilliToInt32(1000);
-  return static_cast<int32_t>(std::llround(static_cast<double>(sample) * 2147483647.0));
+  const double clamped = std::clamp(static_cast<double>(sample), -1.0, 1.0);
+  const int64_t sampleNano = static_cast<int64_t>(std::llround(clamped * 1.0e9));
+  return dxca::generated::peripheral_sem::asioScaleSampleNanoToInt32(sampleNano);
 }
 
 inline void deinterleaveFloat32ToPlanarInt32(const float* inInterleaved,

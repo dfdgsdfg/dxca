@@ -49,9 +49,12 @@ theorem winmmVolWordToMilli_bounds (volWord : Nat) :
 def clampDlsSynthGainCenti (gainCentiDb : Int) : Int :=
   clampInt gainCentiDb (-4800) 1200
 
-/-- Clamps effective `DLSSynth` `kMusicDeviceParam_Volume` into `[-12000, 1200]` centi-dB. -/
+/-- Clamps effective `DLSSynth` `kMusicDeviceParam_Volume` into `[-12000, 1200]` centi-dB.
+    Pre-clamps `winmmDbCenti` into `[-120000, 120000]` so the sum never overflows 32-bit signed integers. -/
 def clampDlsSynthVolumeCenti (winmmDbCenti gainCentiDb : Int) : Int :=
-  clampInt (winmmDbCenti + clampDlsSynthGainCenti gainCentiDb) (-12000) 1200
+  let w := clampInt winmmDbCenti (-120000) 120000
+  let g := clampDlsSynthGainCenti gainCentiDb
+  clampInt (w + g) (-12000) 1200
 
 theorem clampDlsSynthGainCenti_bounds (gainCentiDb : Int) :
     (-4800 : Int) ≤ clampDlsSynthGainCenti gainCentiDb ∧
@@ -62,6 +65,15 @@ theorem clampDlsSynthVolumeCenti_bounds (winmmDbCenti gainCentiDb : Int) :
     (-12000 : Int) ≤ clampDlsSynthVolumeCenti winmmDbCenti gainCentiDb ∧
     clampDlsSynthVolumeCenti winmmDbCenti gainCentiDb ≤ 1200 :=
   clampInt_bounds _ (-12000) 1200 (by omega)
+
+theorem clampDlsSynthVolumeCenti_exact (winmmDbCenti gainCentiDb : Int) :
+    clampDlsSynthVolumeCenti winmmDbCenti gainCentiDb =
+    clampInt (winmmDbCenti + clampDlsSynthGainCenti gainCentiDb) (-12000) 1200 := by
+  unfold clampDlsSynthVolumeCenti
+  have hg := clampDlsSynthGainCenti_bounds gainCentiDb
+  dsimp only
+  unfold clampInt
+  repeat (first | split | omega)
 
 /-- Clamps DirectMusic `GUID_PerfMasterTempo` scale into `[250, 4000]` milli (`[0.25x, 4.0x]`). -/
 def clampDmusTempoMilli (scaleMilli : Int) : Nat :=
@@ -99,10 +111,26 @@ theorem dmusAttenMbToWinmmVol_unity :
   decide
 
 /-- Exact integer `MUSIC_TIME` (768 PPQ) -> microseconds conversion (`60,000,000,000 / 768 = 78,125,000`),
-    with BPM clamped into `[10, 1000]` BPM (`[10000, 1000000]` milli-BPM). -/
+    with BPM clamped into `[10, 1000]` BPM (`[10000, 1000000]` milli-BPM).
+    Uses quotient+remainder splitting and clamps `mtTime ≤ 200,000,000,000` ticks (~49 years at 10 BPM)
+    so no 64-bit unsigned intermediate can ever wrap. -/
 def dmusMusicTimeToMicros (mtTime bpmMilli : Nat) : Nat :=
+  let mt := min mtTime 200000000000
   let effBpm := clampNat bpmMilli 10000 1000000
-  (mtTime * 78125000) / effBpm
+  let q := mt / effBpm
+  let r := mt % effBpm
+  q * 78125000 + (r * 78125000) / effBpm
+
+private theorem dmus_qrem_eq (mt effBpm : Nat) (hPos : 0 < effBpm) :
+    (mt / effBpm) * 78125000 + ((mt % effBpm) * 78125000) / effBpm = (mt * 78125000) / effBpm := by
+  have hDivMod : effBpm * (mt / effBpm) + mt % effBpm = mt := Nat.div_add_mod mt effBpm
+  have hExpand : mt * 78125000 = (mt % effBpm) * 78125000 + effBpm * ((mt / effBpm) * 78125000) := by
+    calc mt * 78125000
+      _ = (effBpm * (mt / effBpm) + mt % effBpm) * 78125000 := by rw [hDivMod]
+      _ = effBpm * (mt / effBpm) * 78125000 + (mt % effBpm) * 78125000 := Nat.add_mul _ _ _
+      _ = effBpm * ((mt / effBpm) * 78125000) + (mt % effBpm) * 78125000 := by rw [Nat.mul_assoc]
+      _ = (mt % effBpm) * 78125000 + effBpm * ((mt / effBpm) * 78125000) := Nat.add_comm _ _
+  rw [hExpand, Nat.add_mul_div_left _ _ hPos, Nat.add_comm]
 
 theorem dmusMusicTimeToMicros_zero (bpmMilli : Nat) :
     dmusMusicTimeToMicros 0 bpmMilli = 0 := by
@@ -112,7 +140,12 @@ theorem dmusMusicTimeToMicros_zero (bpmMilli : Nat) :
 theorem dmusMusicTimeToMicros_mono (t1 t2 bpmMilli : Nat) (h : t1 ≤ t2) :
     dmusMusicTimeToMicros t1 bpmMilli ≤ dmusMusicTimeToMicros t2 bpmMilli := by
   unfold dmusMusicTimeToMicros
-  exact Nat.div_le_div_right (Nat.mul_le_mul_right 78125000 h)
+  dsimp only
+  have hBpmPos : 0 < clampNat bpmMilli 10000 1000000 := by
+    have hb := clampNat_bounds bpmMilli 10000 1000000 (by omega)
+    omega
+  rw [dmus_qrem_eq _ _ hBpmPos, dmus_qrem_eq _ _ hBpmPos]
+  exact Nat.div_le_div_right (Nat.mul_le_mul_right 78125000 (by omega))
 
 theorem dmusMusicTimeToMicros_quarter_120bpm :
     dmusMusicTimeToMicros 768 120000 = 500000 := by
@@ -124,6 +157,8 @@ theorem dmusMusicTimeToMicros_quarter_120bpm :
     simp [h1, h2]
   dsimp only
   rw [hClamp]
+  have hMin : min 768 200000000000 = 768 := by omega
+  rw [hMin]
 
 /-- Sanitized SAPI 5 voice parameters (`rate ∈ [-10, 10]`, `pitch ∈ [-10, 10]`, `volume ∈ [0, 100]`). -/
 structure SapiVoiceParamsFlat where
@@ -208,46 +243,55 @@ theorem asioLatencies_bounds (requestedFrames : Nat) :
   have h := clampBufferFrames_bounds requestedFrames
   exact ⟨h.1, h.2.1, trivial, h.2.2⟩
 
-/-- Clamps a signed normalized audio sample (in milli-units `[-1000, 1000]`) and scales
-    to symmetric `Int32LSB` range `[-2147483647, +2147483647]` (zero `INT32_MIN` overflow). -/
-def asioScaleSampleMilliToInt32 (sampleMilli : Int) : Int :=
-  let c := clampInt sampleMilli (-1000) 1000
+/-- Clamps a signed normalized audio sample (in nano-units `[-1000000000, 1000000000]`,
+    preserving full 24-bit float32 mantissa precision) and scales to symmetric `Int32LSB`
+    range `[-2147483647, +2147483647]` (zero `INT32_MIN` overflow, `10^9 * 2^31 < 2^62`). -/
+def asioScaleSampleNanoToInt32 (sampleNano : Int) : Int :=
+  let c := clampInt sampleNano (-1000000000) 1000000000
   if c ≥ 0 then
-    Int.ofNat ((c.toNat * 2147483647) / 1000)
+    Int.ofNat ((c.toNat * 2147483647) / 1000000000)
   else
-    -Int.ofNat (((0 - c).toNat * 2147483647) / 1000)
+    -Int.ofNat (((0 - c).toNat * 2147483647) / 1000000000)
 
-theorem asioScaleSampleMilliToInt32_zero :
-    asioScaleSampleMilliToInt32 0 = 0 := by
-  unfold asioScaleSampleMilliToInt32 clampInt
+theorem asioScaleSampleNanoToInt32_zero :
+    asioScaleSampleNanoToInt32 0 = 0 := by
+  unfold asioScaleSampleNanoToInt32 clampInt
   simp
 
-theorem asioScaleSampleMilliToInt32_bounds (sampleMilli : Int) :
-    (-2147483647 : Int) ≤ asioScaleSampleMilliToInt32 sampleMilli ∧
-    asioScaleSampleMilliToInt32 sampleMilli ≤ 2147483647 := by
-  unfold asioScaleSampleMilliToInt32
-  have hb := clampInt_bounds sampleMilli (-1000) 1000 (by omega)
-  by_cases hPos : clampInt sampleMilli (-1000) 1000 ≥ 0
+theorem asioScaleSampleNanoToInt32_bounds (sampleNano : Int) :
+    (-2147483647 : Int) ≤ asioScaleSampleNanoToInt32 sampleNano ∧
+    asioScaleSampleNanoToInt32 sampleNano ≤ 2147483647 := by
+  unfold asioScaleSampleNanoToInt32
+  have hb := clampInt_bounds sampleNano (-1000000000) 1000000000 (by omega)
+  by_cases hPos : clampInt sampleNano (-1000000000) 1000000000 ≥ 0
   · simp only [hPos, ↓reduceIte]
-    have hNat : (clampInt sampleMilli (-1000) 1000).toNat ≤ 1000 := by omega
-    have hMul : (clampInt sampleMilli (-1000) 1000).toNat * 2147483647 ≤ 1000 * 2147483647 :=
+    have hNat : (clampInt sampleNano (-1000000000) 1000000000).toNat ≤ 1000000000 := by omega
+    have hMul : (clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647 ≤
+                1000000000 * 2147483647 :=
       Nat.mul_le_mul_right 2147483647 hNat
-    have hDiv : ((clampInt sampleMilli (-1000) 1000).toNat * 2147483647) / 1000 ≤ 2147483647 := by
+    have hDiv : ((clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647) / 1000000000 ≤
+                2147483647 := by
       omega
-    have hI : Int.ofNat (((clampInt sampleMilli (-1000) 1000).toNat * 2147483647) / 1000) ≤ 2147483647 :=
+    have hI : Int.ofNat (((clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647) / 1000000000) ≤
+              2147483647 :=
       Int.ofNat_le.mpr hDiv
-    have hNn : (0 : Int) ≤ Int.ofNat (((clampInt sampleMilli (-1000) 1000).toNat * 2147483647) / 1000) :=
+    have hNn : (0 : Int) ≤
+               Int.ofNat (((clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647) / 1000000000) :=
       Int.natCast_nonneg _
     exact ⟨by omega, hI⟩
   · simp only [hPos, ↓reduceIte]
-    have hNat : (0 - clampInt sampleMilli (-1000) 1000).toNat ≤ 1000 := by omega
-    have hMul : (0 - clampInt sampleMilli (-1000) 1000).toNat * 2147483647 ≤ 1000 * 2147483647 :=
+    have hNat : (0 - clampInt sampleNano (-1000000000) 1000000000).toNat ≤ 1000000000 := by omega
+    have hMul : (0 - clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647 ≤
+                1000000000 * 2147483647 :=
       Nat.mul_le_mul_right 2147483647 hNat
-    have hDiv : ((0 - clampInt sampleMilli (-1000) 1000).toNat * 2147483647) / 1000 ≤ 2147483647 := by
+    have hDiv : ((0 - clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647) / 1000000000 ≤
+                2147483647 := by
       omega
-    have hI : Int.ofNat (((0 - clampInt sampleMilli (-1000) 1000).toNat * 2147483647) / 1000) ≤ 2147483647 :=
+    have hI : Int.ofNat (((0 - clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647) / 1000000000) ≤
+              2147483647 :=
       Int.ofNat_le.mpr hDiv
-    have hNn : (0 : Int) ≤ Int.ofNat (((0 - clampInt sampleMilli (-1000) 1000).toNat * 2147483647) / 1000) :=
+    have hNn : (0 : Int) ≤
+               Int.ofNat (((0 - clampInt sampleNano (-1000000000) 1000000000).toNat * 2147483647) / 1000000000) :=
       Int.natCast_nonneg _
     exact ⟨by omega, by omega⟩
 

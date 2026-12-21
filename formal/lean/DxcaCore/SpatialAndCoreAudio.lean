@@ -25,7 +25,17 @@ structure Vec3i where
   z : Int
   deriving Repr, DecidableEq
 
-/-- LH <-> RH Z-axis flip scalar primitive. -/
+/-- Bit-exact IEEE-754 float32 Z-axis sign-bit flip (`bits ^^^ 0x80000000`).
+    Unconditionally involutive on all 32-bit patterns with zero quantization error and zero UB. -/
+def flipZFloat32Bits (bits : Nat) : Nat :=
+  bits ^^^ 2147483648
+
+theorem flipZFloat32Bits_involutive (bits : Nat) :
+    flipZFloat32Bits (flipZFloat32Bits bits) = bits := by
+  unfold flipZFloat32Bits
+  rw [Nat.xor_assoc, Nat.xor_self, Nat.xor_zero]
+
+/-- LH <-> RH Z-axis flip scalar primitive (for integer geometry proofs). -/
 def flipZScalar (z : Int) : Int := -z
 
 /-- LH <-> RH 3D vector flip. -/
@@ -100,56 +110,62 @@ theorem clampDistForModel_mono (model d1 d2 refMm maxMm : Nat) (h : d1 ≤ d2) :
     · omega
     · split <;> omega
 
-/-- Fixed-point distance attenuation gain in milli-units (`1000 = 1.0x`) for
+/-- Fixed-point distance attenuation gain in micro-units (`1000000 = 1.0x`) for
     None(0), Inverse(1), InverseClamped(2), Linear(3), LinearClamped(4).
-    (Exponent models 5/6 use `clampDistForModel` + continuous `pow` in C++). -/
-def computeDistanceGainMilli (model distMm refMm maxMm rolloffMilli : Nat) : Nat :=
-  if model == 0 || rolloffMilli == 0 then
-    1000
+    Inputs `(distU, refU, maxU)` are scale-invariant distance units clamped to `≤ 10^6` and
+    `rolloffMicro` is in micro-units (`1000000 = 1.0`, clamped to `≤ 10^8`), so all
+    intermediate products stay strictly below `10^18 < UINT64_MAX` (zero fixed-width overflow)
+    with `1e-6` precision. (Exponent models 5/6 use `clampDistForModel` + `pow` in C++). -/
+def computeDistanceGainMicro (model distU refU maxU rolloffMicro : Nat) : Nat :=
+  if model == 0 || rolloffMicro == 0 then
+    1000000
   else
-    let refEff := max refMm 1
-    let maxEff := max maxMm refEff
-    let d := clampDistForModel model distMm refMm maxMm
+    let refEff := clampNat refU 1 1000000
+    let maxEff := clampNat maxU refEff 1000000
+    let dRaw := clampNat distU 0 1000000
+    let rEff := min rolloffMicro 100000000
+    let d := clampDistForModel model dRaw refEff maxEff
     if model == 1 || model == 2 then
       if d ≤ refEff then
-        let sub := (rolloffMilli * (refEff - d)) / 1000
-        if sub ≥ refEff then 1000
+        let sub := rEff * (refEff - d)
+        let refScaled := refEff * 1000000
+        if sub ≥ refScaled then 1000000
         else
-          let denom := refEff - sub
-          if denom == 0 then 1000 else min ((refEff * 1000) / denom) 16000
+          let denom := refScaled - sub
+          if denom == 0 then 1000000 else min ((refEff * 1000000000000) / denom) 16000000
       else
-        let denom := refEff * 1000 + rolloffMilli * (d - refEff)
-        (refEff * 1000000) / denom
+        let denom := refEff * 1000000 + rEff * (d - refEff)
+        (refEff * 1000000000000) / denom
     else if model == 3 || model == 4 then
       if maxEff ≤ refEff then
-        1000
+        1000000
       else if d ≤ refEff then
-        1000
+        1000000
       else
         let span := maxEff - refEff
-        let atten := (rolloffMilli * (d - refEff)) / span
-        if atten ≥ 1000 then 0 else 1000 - atten
+        let atten := (rEff * (d - refEff)) / span
+        if atten ≥ 1000000 then 0 else 1000000 - atten
     else
-      1000
+      1000000
 
-theorem distanceGain_none_unity (distMm refMm maxMm rolloffMilli : Nat) :
-    computeDistanceGainMilli 0 distMm refMm maxMm rolloffMilli = 1000 := by
-  unfold computeDistanceGainMilli
+theorem distanceGain_none_unity (distU refU maxU rolloffMicro : Nat) :
+    computeDistanceGainMicro 0 distU refU maxU rolloffMicro = 1000000 := by
+  unfold computeDistanceGainMicro
   simp
 
-theorem distanceGain_zero_rolloff_unity (model distMm refMm maxMm : Nat) :
-    computeDistanceGainMilli model distMm refMm maxMm 0 = 1000 := by
-  unfold computeDistanceGainMilli
+theorem distanceGain_zero_rolloff_unity (model distU refU maxU : Nat) :
+    computeDistanceGainMicro model distU refU maxU 0 = 1000000 := by
+  unfold computeDistanceGainMicro
   simp
 
-theorem distanceGain_linear_bounded (distMm refMm maxMm rolloffMilli : Nat) :
-    computeDistanceGainMilli 3 distMm refMm maxMm rolloffMilli ≤ 1000 ∧
-    computeDistanceGainMilli 4 distMm refMm maxMm rolloffMilli ≤ 1000 := by
+theorem distanceGain_linear_bounded (distU refU maxU rolloffMicro : Nat) :
+    computeDistanceGainMicro 3 distU refU maxU rolloffMicro ≤ 1000000 ∧
+    computeDistanceGainMicro 4 distU refU maxU rolloffMicro ≤ 1000000 := by
   constructor <;>
-  · unfold computeDistanceGainMilli
-    by_cases hr : rolloffMilli = 0
+  · unfold computeDistanceGainMicro
+    by_cases hr : rolloffMicro = 0
     · simp [hr]
-    · have hrb : (rolloffMilli == 0) = false := by simp [hr]
+    · have hrb : (rolloffMicro == 0) = false := by simp [hr]
       simp only [hrb, (by decide : (3 == 0 || false) = false),
                  (by decide : (4 == 0 || false) = false),
                  (by decide : (3 == 1 || 3 == 2) = false),
@@ -163,142 +179,210 @@ theorem distanceGain_linear_bounded (distMm refMm maxMm rolloffMilli : Nat) :
         · omega
         · split
           · omega
-          · exact Nat.sub_le 1000 _
+          · exact Nat.sub_le 1000000 _
 
-theorem distanceGain_linear_clamped_antitone (d1 d2 refMm maxMm rolloffMilli : Nat) (h : d1 ≤ d2) :
-    computeDistanceGainMilli 4 d2 refMm maxMm rolloffMilli ≤
-    computeDistanceGainMilli 4 d1 refMm maxMm rolloffMilli := by
-  unfold computeDistanceGainMilli
-  by_cases hr : rolloffMilli = 0
+theorem distanceGain_linear_clamped_antitone (d1 d2 refU maxU rolloffMicro : Nat) (h : d1 ≤ d2) :
+    computeDistanceGainMicro 4 d2 refU maxU rolloffMicro ≤
+    computeDistanceGainMicro 4 d1 refU maxU rolloffMicro := by
+  unfold computeDistanceGainMicro
+  by_cases hr : rolloffMicro = 0
   · simp [hr]
-  · have hrb : (rolloffMilli == 0) = false := by simp [hr]
+  · have hrb : (rolloffMicro == 0) = false := by simp [hr]
     simp only [hrb, (by decide : (4 == 0 || false) = false),
                (by decide : (4 == 1 || 4 == 2) = false),
                (by decide : (4 == 3 || 4 == 4) = true),
                Bool.false_eq_true, ↓reduceIte]
-    have hd : clampDistForModel 4 d1 refMm maxMm ≤ clampDistForModel 4 d2 refMm maxMm :=
-      clampDistForModel_mono 4 d1 d2 refMm maxMm h
-    by_cases hSpan : max maxMm (max refMm 1) ≤ max refMm 1
+    have hRaw : clampNat d1 0 1000000 ≤ clampNat d2 0 1000000 :=
+      clampNat_mono d1 d2 0 1000000 (by omega) h
+    have hd := clampDistForModel_mono 4 (clampNat d1 0 1000000) (clampNat d2 0 1000000)
+      (clampNat refU 1 1000000) (clampNat maxU (clampNat refU 1 1000000) 1000000) hRaw
+    by_cases hSpan : clampNat maxU (clampNat refU 1 1000000) 1000000 ≤ clampNat refU 1 1000000
     · simp [hSpan]
     · simp only [hSpan, ↓reduceIte]
-      by_cases h1 : clampDistForModel 4 d1 refMm maxMm ≤ max refMm 1
-      · by_cases h2 : clampDistForModel 4 d2 refMm maxMm ≤ max refMm 1
+      by_cases h1 : clampDistForModel 4 (clampNat d1 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                    clampNat refU 1 1000000
+      · by_cases h2 : clampDistForModel 4 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                        (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                      clampNat refU 1 1000000
         · simp [h1, h2]
         · simp only [h1, h2, ↓reduceIte]
           split
           · omega
-          · exact Nat.sub_le 1000 _
-      · have h2 : ¬ (clampDistForModel 4 d2 refMm maxMm ≤ max refMm 1) := by omega
+          · exact Nat.sub_le 1000000 _
+      · have h2 : ¬ (clampDistForModel 4 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                       (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                     clampNat refU 1 1000000) := by omega
         simp only [h1, h2, ↓reduceIte]
-        have hSub : clampDistForModel 4 d1 refMm maxMm - max refMm 1 ≤
-                    clampDistForModel 4 d2 refMm maxMm - max refMm 1 := by omega
-        have hMul := Nat.mul_le_mul_left rolloffMilli hSub
-        have hDiv := Nat.div_le_div_right (c := max maxMm (max refMm 1) - max refMm 1) hMul
+        have hSub : clampDistForModel 4 (clampNat d1 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) -
+                    clampNat refU 1 1000000 ≤
+                    clampDistForModel 4 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) -
+                    clampNat refU 1 1000000 := by omega
+        have hMul := Nat.mul_le_mul_left (min rolloffMicro 100000000) hSub
+        have hDiv := Nat.div_le_div_right
+          (c := clampNat maxU (clampNat refU 1 1000000) 1000000 - clampNat refU 1 1000000) hMul
         split <;> split <;> omega
 
-theorem distanceGain_inverse_clamped_le_unity (distMm refMm maxMm rolloffMilli : Nat) :
-    computeDistanceGainMilli 2 distMm refMm maxMm rolloffMilli ≤ 1000 := by
-  unfold computeDistanceGainMilli
-  by_cases hr : rolloffMilli = 0
+theorem distanceGain_inverse_clamped_le_unity (distU refU maxU rolloffMicro : Nat) :
+    computeDistanceGainMicro 2 distU refU maxU rolloffMicro ≤ 1000000 := by
+  unfold computeDistanceGainMicro
+  by_cases hr : rolloffMicro = 0
   · simp [hr]
-  · have hrb : (rolloffMilli == 0) = false := by simp [hr]
+  · have hrb : (rolloffMicro == 0) = false := by simp [hr]
     simp only [hrb, (by decide : (2 == 0 || false) = false),
                (by decide : (2 == 1 || 2 == 2) = true),
                Bool.false_eq_true, ↓reduceIte]
-    have hGe := (clampDistForModel_clamped_bounds 2 distMm refMm maxMm (Or.inl rfl)).1
-    by_cases hEq : clampDistForModel 2 distMm refMm maxMm ≤ max refMm 1
-    · have hSame : clampDistForModel 2 distMm refMm maxMm = max refMm 1 := by omega
-      have hNotGe : ¬ (0 ≥ max refMm 1) := by omega
-      have hNe0 : (max refMm 1 == 0) = false := by simp
-      simp only [hSame, Nat.le_refl, ↓reduceIte, Nat.sub_self, Nat.mul_zero, Nat.zero_div,
-                 hNotGe, Nat.sub_zero, hNe0, Bool.false_eq_true]
-      have hDiv : (max refMm 1 * 1000) / max refMm 1 = 1000 :=
-        Nat.mul_div_cancel_left 1000 (by omega)
+    have hRefGe1 : 1 ≤ clampNat refU 1 1000000 := (clampNat_bounds refU 1 1000000 (by omega)).1
+    have hGe := (clampDistForModel_clamped_bounds 2 (clampNat distU 0 1000000)
+      (clampNat refU 1 1000000) (clampNat maxU (clampNat refU 1 1000000) 1000000) (Or.inl rfl)).1
+    have hPos : 0 < clampNat refU 1 1000000 * 1000000 := by omega
+    have hExact : (clampNat refU 1 1000000 * 1000000000000) / (clampNat refU 1 1000000 * 1000000) = 1000000 := by
+      have hEq1 : clampNat refU 1 1000000 * 1000000000000 = (clampNat refU 1 1000000 * 1000000) * 1000000 := by omega
+      rw [hEq1]
+      exact Nat.mul_div_cancel_left 1000000 hPos
+    by_cases hEq : clampDistForModel 2 (clampNat distU 0 1000000) (clampNat refU 1 1000000)
+                     (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                   clampNat refU 1 1000000
+    · have hSame : clampDistForModel 2 (clampNat distU 0 1000000) (clampNat refU 1 1000000)
+                     (clampNat maxU (clampNat refU 1 1000000) 1000000) =
+                   clampNat refU 1 1000000 := by omega
+      have hNotGe : ¬ (0 ≥ clampNat refU 1 1000000 * 1000000) := by omega
+      have hNe0 : (clampNat refU 1 1000000 * 1000000 == 0) = false := by
+        cases h0 : (clampNat refU 1 1000000 * 1000000 == 0)
+        · rfl
+        · exfalso; have := beq_iff_eq.mp h0; omega
+      simp only [hSame, Nat.le_refl, ↓reduceIte, Nat.sub_self, Nat.mul_zero,
+                 hNotGe, Nat.sub_zero, hNe0, Bool.false_eq_true, hExact]
       omega
     · simp only [hEq, ↓reduceIte]
-      have hDen : max refMm 1 * 1000 ≤
-                  max refMm 1 * 1000 + rolloffMilli * (clampDistForModel 2 distMm refMm maxMm - max refMm 1) :=
+      have hDen : clampNat refU 1 1000000 * 1000000 ≤
+                  clampNat refU 1 1000000 * 1000000 +
+                  min rolloffMicro 100000000 *
+                    (clampDistForModel 2 (clampNat distU 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) - clampNat refU 1 1000000) :=
         Nat.le_add_right _ _
-      have hPos : 0 < max refMm 1 * 1000 := by omega
-      have hDiv := Nat.div_le_div_left (a := max refMm 1 * 1000000) hDen hPos
-      have hExact : (max refMm 1 * 1000000) / (max refMm 1 * 1000) = 1000 := by
-        have hEq1 : max refMm 1 * 1000000 = (max refMm 1 * 1000) * 1000 := by omega
-        rw [hEq1]
-        exact Nat.mul_div_cancel_left 1000 hPos
+      have hDiv := Nat.div_le_div_left (a := clampNat refU 1 1000000 * 1000000000000) hDen hPos
       omega
 
-theorem distanceGain_inverse_clamped_antitone (d1 d2 refMm maxMm rolloffMilli : Nat) (h : d1 ≤ d2) :
-    computeDistanceGainMilli 2 d2 refMm maxMm rolloffMilli ≤
-    computeDistanceGainMilli 2 d1 refMm maxMm rolloffMilli := by
-  unfold computeDistanceGainMilli
-  by_cases hr : rolloffMilli = 0
+theorem distanceGain_inverse_clamped_antitone (d1 d2 refU maxU rolloffMicro : Nat) (h : d1 ≤ d2) :
+    computeDistanceGainMicro 2 d2 refU maxU rolloffMicro ≤
+    computeDistanceGainMicro 2 d1 refU maxU rolloffMicro := by
+  unfold computeDistanceGainMicro
+  by_cases hr : rolloffMicro = 0
   · simp [hr]
-  · have hrb : (rolloffMilli == 0) = false := by simp [hr]
+  · have hrb : (rolloffMicro == 0) = false := by simp [hr]
     simp only [hrb, (by decide : (2 == 0 || false) = false),
                (by decide : (2 == 1 || 2 == 2) = true),
                Bool.false_eq_true, ↓reduceIte]
-    have hd := clampDistForModel_mono 2 d1 d2 refMm maxMm h
-    have hGe1 := (clampDistForModel_clamped_bounds 2 d1 refMm maxMm (Or.inl rfl)).1
-    have hGe2 := (clampDistForModel_clamped_bounds 2 d2 refMm maxMm (Or.inl rfl)).1
-    have hPos : 0 < max refMm 1 * 1000 := by omega
-    by_cases h1 : clampDistForModel 2 d1 refMm maxMm ≤ max refMm 1
-    · have hSame1 : clampDistForModel 2 d1 refMm maxMm = max refMm 1 := by omega
-      have hNotGe : ¬ (0 ≥ max refMm 1) := by omega
-      have hNe0 : (max refMm 1 == 0) = false := by simp
-      have hDiv1 : (max refMm 1 * 1000) / max refMm 1 = 1000 :=
-        Nat.mul_div_cancel_left 1000 (by omega)
-      simp only [hSame1, Nat.le_refl, ↓reduceIte, Nat.sub_self, Nat.mul_zero, Nat.zero_div,
-                 hNotGe, Nat.sub_zero, hNe0, Bool.false_eq_true, hDiv1]
-      by_cases h2 : clampDistForModel 2 d2 refMm maxMm ≤ max refMm 1
-      · have hSame2 : clampDistForModel 2 d2 refMm maxMm = max refMm 1 := by omega
-        simp only [hSame2, Nat.le_refl, ↓reduceIte, Nat.sub_self, Nat.mul_zero, Nat.zero_div,
-                   hNotGe, Nat.sub_zero, hNe0, Bool.false_eq_true, hDiv1]
+    have hRefGe1 : 1 ≤ clampNat refU 1 1000000 := (clampNat_bounds refU 1 1000000 (by omega)).1
+    have hRaw := clampNat_mono d1 d2 0 1000000 (by omega) h
+    have hd := clampDistForModel_mono 2 (clampNat d1 0 1000000) (clampNat d2 0 1000000)
+      (clampNat refU 1 1000000) (clampNat maxU (clampNat refU 1 1000000) 1000000) hRaw
+    have hGe1 := (clampDistForModel_clamped_bounds 2 (clampNat d1 0 1000000)
+      (clampNat refU 1 1000000) (clampNat maxU (clampNat refU 1 1000000) 1000000) (Or.inl rfl)).1
+    have hGe2 := (clampDistForModel_clamped_bounds 2 (clampNat d2 0 1000000)
+      (clampNat refU 1 1000000) (clampNat maxU (clampNat refU 1 1000000) 1000000) (Or.inl rfl)).1
+    have hPos : 0 < clampNat refU 1 1000000 * 1000000 := by omega
+    have hExact : (clampNat refU 1 1000000 * 1000000000000) / (clampNat refU 1 1000000 * 1000000) = 1000000 := by
+      have hEq1 : clampNat refU 1 1000000 * 1000000000000 = (clampNat refU 1 1000000 * 1000000) * 1000000 := by omega
+      rw [hEq1]
+      exact Nat.mul_div_cancel_left 1000000 hPos
+    by_cases h1 : clampDistForModel 2 (clampNat d1 0 1000000) (clampNat refU 1 1000000)
+                    (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                  clampNat refU 1 1000000
+    · have hSame1 : clampDistForModel 2 (clampNat d1 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) =
+                    clampNat refU 1 1000000 := by omega
+      have hNotGe : ¬ (0 ≥ clampNat refU 1 1000000 * 1000000) := by omega
+      have hNe0 : (clampNat refU 1 1000000 * 1000000 == 0) = false := by
+        cases h0 : (clampNat refU 1 1000000 * 1000000 == 0)
+        · rfl
+        · exfalso; have := beq_iff_eq.mp h0; omega
+      simp only [hSame1, Nat.le_refl, ↓reduceIte, Nat.sub_self, Nat.mul_zero,
+                 hNotGe, Nat.sub_zero, hNe0, Bool.false_eq_true, hExact]
+      by_cases h2 : clampDistForModel 2 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                    clampNat refU 1 1000000
+      · have hSame2 : clampDistForModel 2 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                        (clampNat maxU (clampNat refU 1 1000000) 1000000) =
+                      clampNat refU 1 1000000 := by omega
+        simp only [hSame2, Nat.le_refl, ↓reduceIte, Nat.sub_self, Nat.mul_zero,
+                   hNotGe, Nat.sub_zero, hNe0, Bool.false_eq_true, hExact]
       · simp only [h2, ↓reduceIte]
-        have hDen : max refMm 1 * 1000 ≤
-                    max refMm 1 * 1000 + rolloffMilli * (clampDistForModel 2 d2 refMm maxMm - max refMm 1) :=
+        have hDen : clampNat refU 1 1000000 * 1000000 ≤
+                    clampNat refU 1 1000000 * 1000000 +
+                    min rolloffMicro 100000000 *
+                      (clampDistForModel 2 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                        (clampNat maxU (clampNat refU 1 1000000) 1000000) - clampNat refU 1 1000000) :=
           Nat.le_add_right _ _
-        have hDiv := Nat.div_le_div_left (a := max refMm 1 * 1000000) hDen hPos
-        have hExact : (max refMm 1 * 1000000) / (max refMm 1 * 1000) = 1000 := by
-          have hEq1 : max refMm 1 * 1000000 = (max refMm 1 * 1000) * 1000 := by omega
-          rw [hEq1]
-          exact Nat.mul_div_cancel_left 1000 hPos
+        have hDiv := Nat.div_le_div_left (a := clampNat refU 1 1000000 * 1000000000000) hDen hPos
         omega
-    · have h2 : ¬ (clampDistForModel 2 d2 refMm maxMm ≤ max refMm 1) := by omega
+    · have h2 : ¬ (clampDistForModel 2 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                     (clampNat maxU (clampNat refU 1 1000000) 1000000) ≤
+                   clampNat refU 1 1000000) := by omega
       simp only [h1, h2, ↓reduceIte]
-      have hSub : clampDistForModel 2 d1 refMm maxMm - max refMm 1 ≤
-                  clampDistForModel 2 d2 refMm maxMm - max refMm 1 := by omega
-      have hMul := Nat.mul_le_mul_left rolloffMilli hSub
-      have hDen : max refMm 1 * 1000 + rolloffMilli * (clampDistForModel 2 d1 refMm maxMm - max refMm 1) ≤
-                  max refMm 1 * 1000 + rolloffMilli * (clampDistForModel 2 d2 refMm maxMm - max refMm 1) := by omega
-      exact Nat.div_le_div_left (a := max refMm 1 * 1000000) hDen (Nat.lt_of_lt_of_le hPos (Nat.le_add_right _ _))
+      have hSub : clampDistForModel 2 (clampNat d1 0 1000000) (clampNat refU 1 1000000)
+                    (clampNat maxU (clampNat refU 1 1000000) 1000000) -
+                  clampNat refU 1 1000000 ≤
+                  clampDistForModel 2 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                    (clampNat maxU (clampNat refU 1 1000000) 1000000) -
+                  clampNat refU 1 1000000 := by omega
+      have hMul := Nat.mul_le_mul_left (min rolloffMicro 100000000) hSub
+      have hDen : clampNat refU 1 1000000 * 1000000 +
+                  min rolloffMicro 100000000 *
+                    (clampDistForModel 2 (clampNat d1 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) - clampNat refU 1 1000000) ≤
+                  clampNat refU 1 1000000 * 1000000 +
+                  min rolloffMicro 100000000 *
+                    (clampDistForModel 2 (clampNat d2 0 1000000) (clampNat refU 1 1000000)
+                      (clampNat maxU (clampNat refU 1 1000000) 1000000) - clampNat refU 1 1000000) := by omega
+      exact Nat.div_le_div_left (a := clampNat refU 1 1000000 * 1000000000000) hDen
+        (Nat.lt_of_lt_of_le hPos (Nat.le_add_right _ _))
 
-/-- Clamped Doppler pitch ratio in milli-units (`[125, 4000]`, i.e., `[0.125x, 4.0x]`).
-    Velocities `vLMmS`, `vSMmS` and `effSpeedMmS` are in mm/s; `dopplerFactorMilli` in 1/1000. -/
-def computeDopplerPitchMilli (effSpeedMmS dopplerFactorMilli vLMmS vSMmS : Int) : Nat :=
-  if dopplerFactorMilli ≤ 0 || effSpeedMmS ≤ 1000 then
-    1000
+/-- Clamped Doppler pitch ratio in nano-units (`[125000000, 4000000000]`, i.e., `[0.125x, 4.0x]`).
+    Scale-invariant velocities `(effSpeedU, vLU, vSU)` are clamped (`effSpeedU ≤ 10^8`, 8-digit
+    float32-exact resolution) and `dopplerFactorMicro` is in micro-units (`1000000 = 1.0`,
+    clamped to `≤ 10^8`). Uses 3-step base-1000 long division so all 64-bit intermediates stay
+    below `2 * 10^17 < UINT64_MAX` (zero overflow, `< 1e-9` IEEE-754 float-exact ratio). -/
+def computeDopplerPitchNano (effSpeedU dopplerFactorMicro vLU vSU : Int) : Nat :=
+  if dopplerFactorMicro ≤ 0 || effSpeedU ≤ 1000 then
+    1000000000
   else
-    let speedN : Nat := effSpeedMmS.toNat
-    let factorN : Nat := dopplerFactorMilli.toNat
-    let effFactor : Nat := max factorN 10
-    let maxV : Int := Int.ofNat ((speedN * 950) / effFactor)
-    let cL : Int := clampInt vLMmS (-maxV) maxV
-    let cS : Int := clampInt vSMmS (-maxV) maxV
-    let speedMilli : Int := Int.ofNat speedN * 1000
-    let numI : Int := speedMilli - Int.ofNat factorN * cL
-    let denI : Int := speedMilli - Int.ofNat factorN * cS
-    if denI ≤ 1000 then
-      4000
+    let speedN : Nat := min effSpeedU.toNat 100000000
+    let factorN : Nat := min dopplerFactorMicro.toNat 100000000
+    let effFactor : Nat := max factorN 10000
+    let maxV : Int := Int.ofNat ((speedN * 950000) / effFactor)
+    let cL : Int := clampInt vLU (-maxV) maxV
+    let cS : Int := clampInt vSU (-maxV) maxV
+    let speedScaled : Int := Int.ofNat speedN * 1000000
+    let numI : Int := speedScaled - Int.ofNat factorN * cL
+    let denI : Int := speedScaled - Int.ofNat factorN * cS
+    if denI ≤ 1000000 then
+      4000000000
     else if numI ≤ 0 then
-      125
+      125000000
     else
-      let ratio : Nat := (numI.toNat * 1000) / denI.toNat
-      clampNat ratio 125 4000
+      let numN : Nat := numI.toNat
+      let denN : Nat := denI.toNat
+      let q0 : Nat := numN / denN
+      if q0 ≥ 4 then
+        4000000000
+      else
+        let r0 : Nat := numN % denN
+        let q1 : Nat := (r0 * 1000) / denN
+        let r1 : Nat := (r0 * 1000) % denN
+        let q2 : Nat := (r1 * 1000) / denN
+        let r2 : Nat := (r1 * 1000) % denN
+        let q3 : Nat := (r2 * 1000) / denN
+        let ratio : Nat := q0 * 1000000000 + q1 * 1000000 + q2 * 1000 + q3
+        clampNat ratio 125000000 4000000000
 
-theorem dopplerPitch_bounds (effSpeedMmS dopplerFactorMilli vLMmS vSMmS : Int) :
-    125 ≤ computeDopplerPitchMilli effSpeedMmS dopplerFactorMilli vLMmS vSMmS ∧
-    computeDopplerPitchMilli effSpeedMmS dopplerFactorMilli vLMmS vSMmS ≤ 4000 := by
-  unfold computeDopplerPitchMilli
+theorem dopplerPitch_bounds (effSpeedU dopplerFactorMicro vLU vSU : Int) :
+    125000000 ≤ computeDopplerPitchNano effSpeedU dopplerFactorMicro vLU vSU ∧
+    computeDopplerPitchNano effSpeedU dopplerFactorMicro vLU vSU ≤ 4000000000 := by
+  unfold computeDopplerPitchNano
   split
   · omega
   · dsimp only
@@ -306,20 +390,22 @@ theorem dopplerPitch_bounds (effSpeedMmS dopplerFactorMilli vLMmS vSMmS : Int) :
     · omega
     · split
       · omega
-      · exact clampNat_bounds _ 125 4000 (by omega)
+      · split
+        · omega
+        · exact clampNat_bounds _ 125000000 4000000000 (by omega)
 
-theorem dopplerPitch_zero_factor_unity (effSpeedMmS vLMmS vSMmS : Int)
-    (hZero : dopplerFactorMilli ≤ 0) :
-    computeDopplerPitchMilli effSpeedMmS dopplerFactorMilli vLMmS vSMmS = 1000 := by
-  unfold computeDopplerPitchMilli
+theorem dopplerPitch_zero_factor_unity (effSpeedU vLU vSU : Int)
+    (hZero : dopplerFactorMicro ≤ 0) :
+    computeDopplerPitchNano effSpeedU dopplerFactorMicro vLU vSU = 1000000000 := by
+  unfold computeDopplerPitchNano
   simp [hZero]
 
-theorem dopplerPitch_zero_vel_unity (effSpeedMmS dopplerFactorMilli : Int) :
-    computeDopplerPitchMilli effSpeedMmS dopplerFactorMilli 0 0 = 1000 := by
-  unfold computeDopplerPitchMilli
-  by_cases h1 : dopplerFactorMilli ≤ 0
+theorem dopplerPitch_zero_vel_unity (effSpeedU dopplerFactorMicro : Int) :
+    computeDopplerPitchNano effSpeedU dopplerFactorMicro 0 0 = 1000000000 := by
+  unfold computeDopplerPitchNano
+  by_cases h1 : dopplerFactorMicro ≤ 0
   · simp [h1]
-  · by_cases h2 : effSpeedMmS ≤ 1000
+  · by_cases h2 : effSpeedU ≤ 1000
     · simp [h1, h2]
     · simp only [h1, h2, Bool.false_or, decide_false, Bool.false_eq_true, ↓reduceIte]
       have hClamp0 : ∀ (n : Nat), clampInt 0 (-Int.ofNat n) (Int.ofNat n) = 0 := by
@@ -329,19 +415,24 @@ theorem dopplerPitch_zero_vel_unity (effSpeedMmS dopplerFactorMilli : Int) :
         simp only [ha, hb, ↓reduceIte]
       rw [hClamp0]
       simp only [Int.mul_zero, Int.sub_zero]
-      have hDenPos : ¬ (Int.ofNat effSpeedMmS.toNat * 1000 ≤ 1000) := by
+      have hSpeedGe : 1001 ≤ min effSpeedU.toNat 100000000 := by omega
+      have hDenPos : ¬ (Int.ofNat (min effSpeedU.toNat 100000000) * 1000000 ≤ 1000000) := by
         simp only [Int.ofNat_eq_natCast]; omega
-      have hNumPos : ¬ (Int.ofNat effSpeedMmS.toNat * 1000 ≤ 0) := by
+      have hNumPos : ¬ (Int.ofNat (min effSpeedU.toNat 100000000) * 1000000 ≤ 0) := by
         simp only [Int.ofNat_eq_natCast]; omega
       simp only [hDenPos, hNumPos, ↓reduceIte]
-      have hToNat : (Int.ofNat effSpeedMmS.toNat * 1000).toNat = effSpeedMmS.toNat * 1000 := by
+      have hToNat : (Int.ofNat (min effSpeedU.toNat 100000000) * 1000000).toNat =
+                    min effSpeedU.toNat 100000000 * 1000000 := by
         simp only [Int.ofNat_eq_natCast]; omega
       rw [hToNat]
-      have hPos : 0 < effSpeedMmS.toNat * 1000 := by omega
-      have hDiv : (effSpeedMmS.toNat * 1000 * 1000) / (effSpeedMmS.toNat * 1000) = 1000 :=
-        Nat.mul_div_cancel_left 1000 hPos
-      rw [hDiv]
-      decide
+      have hPos : 0 < min effSpeedU.toNat 100000000 * 1000000 := by omega
+      rw [Nat.div_self hPos, Nat.mod_self]
+      have hNotGe4 : ¬ (1 ≥ 4) := by omega
+      simp only [hNotGe4, ↓reduceIte, Nat.zero_mul, Nat.zero_div, Nat.zero_mod, Nat.add_zero, Nat.one_mul]
+      unfold clampNat
+      have ha : ¬ (1000000000 < 125000000) := by omega
+      have hb : ¬ (1000000000 > 4000000000) := by omega
+      simp [ha, hb]
 
 /-- Peak-normalized ITU-R BS.775 multichannel -> stereo downmix weights in nano-units (`1e-9`).
     Sum of all active weights per output channel is guaranteed `≤ 1000000000` (zero clipping)

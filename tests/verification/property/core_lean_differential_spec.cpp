@@ -7,8 +7,11 @@
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/control_ring_state.hpp"
+#include "dxca/protocol/efx_ir.hpp"
 #include "dxca/protocol/frontend_protocol_state.hpp"
 #include "dxca/protocol/wire_validate.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/runtime/hrir_loader.hpp"
 #include "dxca/tracing.hpp"
 #include "sapi/sapi_core.hpp"
@@ -2264,6 +2267,172 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
+  namespace efx = dxca::generated::efx_schema;
+  namespace sp = dxca::generated::spatial_ca;
+  namespace ps = dxca::generated::peripheral_sem;
+
+  // 1. EfxSchema & EaxLowering differential checks (randomized + extreme boundaries).
+  const int32_t mbCases[] = {std::numeric_limits<int32_t>::min(), -10000, -9600, -6000, -2000,
+                             -600, -100, 0, 600, 2000, 10000, std::numeric_limits<int32_t>::max()};
+  for (int32_t mb : mbCases) {
+    const uint32_t g = efx::mbToGainMilli(mb, 10000u);
+    std::ostringstream q;
+    q << "eax_mb_gain " << mb << " 10000";
+    if (!expectEq("eax_mb_gain", std::to_string(g), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 40; ++i) {
+    const int64_t d = static_cast<int64_t>(rng.range(0u, 2000u)) - 200;
+    const int64_t df = static_cast<int64_t>(rng.range(0u, 2000u)) - 200;
+    const int64_t g = static_cast<int64_t>(rng.range(0u, 2000u)) - 200;
+    const int64_t dt = static_cast<int64_t>(rng.range(0u, 30000u)) - 500;
+    const int64_t rd = static_cast<int64_t>(rng.range(0u, 500000u)) - 5000;
+    const int64_t ld = static_cast<int64_t>(rng.range(0u, 200000u)) - 5000;
+    const auto ir = efx::sanitizeReverbIr(d, df, g, 890, 1000, dt, 830, 50, rd, 1260, ld, 994, 0, i & 3u);
+    std::ostringstream cpp, q;
+    cpp << ir.densityMilli << ' ' << ir.diffusionMilli << ' ' << ir.gainMilli << ' '
+        << ir.gainHfMilli << ' ' << ir.gainLfMilli << ' ' << ir.decayTimeMs << ' '
+        << ir.decayHfRatioMilli << ' ' << ir.reflGainMilli << ' ' << ir.reflDelayUs << ' '
+        << ir.lateGainMilli << ' ' << ir.lateDelayUs << ' ' << ir.airAbsMilli << ' '
+        << ir.roomRolloffMilli << ' ' << ir.decayHfLimit;
+    q << "efx_sanitize_reverb " << d << ' ' << df << ' ' << g << " 890 1000 " << dt
+      << " 830 50 " << rd << " 1260 " << ld << " 994 0 " << (i & 3u);
+    if (!expectEq("efx_sanitize_reverb", cpp.str(), oracle.query(q.str()))) return false;
+
+    const auto ec = efx::sanitizeEchoIr(rd, ld, df, g, d - 1000);
+    std::ostringstream ecCpp, ecQ;
+    ecCpp << ec.delayUs << ' ' << ec.lrDelayUs << ' ' << ec.dampingMilli << ' ' << ec.feedbackMilli << ' ' << ec.spreadMilli;
+    ecQ << "efx_sanitize_echo " << rd << ' ' << ld << ' ' << df << ' ' << g << ' ' << (d - 1000);
+    if (!expectEq("efx_sanitize_echo", ecCpp.str(), oracle.query(ecQ.str()))) return false;
+
+    const auto md = efx::sanitizeModIr((i & 1) != 0, i & 3u, d - 500, dt, df, g - 1000, rd, g);
+    std::ostringstream mdCpp, mdQ;
+    mdCpp << md.triangleWave << ' ' << md.phaseDeg << ' ' << md.rateMilliHz << ' '
+          << md.depthMilli << ' ' << md.feedbackMilli << ' ' << md.delayUs << ' ' << md.gainMilli;
+    mdQ << "efx_sanitize_mod " << (i & 1) << ' ' << (i & 3u) << ' ' << (d - 500) << ' ' << dt
+        << ' ' << df << ' ' << (g - 1000) << ' ' << rd << ' ' << g;
+    if (!expectEq("efx_sanitize_mod", mdCpp.str(), oracle.query(mdQ.str()))) return false;
+
+    const int64_t rawThr = -static_cast<int64_t>(rng.range(0u, 8000u));
+    const int64_t rawRat = static_cast<int64_t>(rng.range(0u, 4000u));
+    const auto cp2 = efx::sanitizeCompressorIr(i & 3u, rd, ld, rawThr, rawRat, g);
+    std::ostringstream cpCpp, cpQ;
+    cpCpp << cp2.onOff << ' ' << cp2.attackUs << ' ' << cp2.releaseUs << ' '
+          << cp2.threshCentiDb << ' ' << cp2.ratioCenti << ' ' << cp2.makeupMilli;
+    cpQ << "efx_sanitize_comp " << (i & 3u) << ' ' << rd << ' ' << ld << ' ' << rawThr
+        << ' ' << rawRat << ' ' << g;
+    if (!expectEq("efx_sanitize_comp", cpCpp.str(), oracle.query(cpQ.str()))) return false;
+
+    const int32_t lRoom = -static_cast<int32_t>(rng.range(0u, 11000u));
+    const auto er = efx::lowerEaxReverbIr(lRoom, -400, 0, -1000, -200, -5, 5000, 850, 2000, 800, 7000, 11000, 0, 0x20u, (i & 1) != 0, 900);
+    std::ostringstream erCpp, erQ;
+    erCpp << er.densityMilli << ' ' << er.diffusionMilli << ' ' << er.gainMilli << ' '
+          << er.gainHfMilli << ' ' << er.gainLfMilli << ' ' << er.decayTimeMs << ' '
+          << er.decayHfRatioMilli << ' ' << er.reflGainMilli << ' ' << er.reflDelayUs << ' '
+          << er.lateGainMilli << ' ' << er.lateDelayUs << ' ' << er.airAbsMilli << ' '
+          << er.roomRolloffMilli << ' ' << er.decayHfLimit;
+    erQ << "eax_lower_reverb " << lRoom << " -400 0 -1000 -200 -5 5000 850 2000 800 7000 11000 0 32 "
+        << (i & 1) << " 900";
+    if (!expectEq("eax_lower_reverb", erCpp.str(), oracle.query(erQ.str()))) return false;
+
+    const int64_t wdRaw = static_cast<int64_t>(rng.range(0u, 120000u));
+    const auto xr2 = efx::lowerXa2ReverbIr(wdRaw, 80000, 10, 8, lRoom, -300, -500, 0, 10, 20, 2000, 5000, (i & 1) != 0);
+    std::ostringstream xrCpp, xrQ;
+    xrCpp << xr2.reverb.densityMilli << ' ' << xr2.reverb.diffusionMilli << ' '
+          << xr2.reverb.gainMilli << ' ' << xr2.reverb.gainHfMilli << ' ' << xr2.reverb.decayTimeMs << ' '
+          << xr2.reverb.decayHfRatioMilli << ' ' << xr2.reverb.reflGainMilli << ' '
+          << xr2.reverb.reflDelayUs << ' ' << xr2.reverb.lateGainMilli << ' '
+          << xr2.reverb.lateDelayUs << ' ' << xr2.hfRefHz << ' ' << xr2.wetGainMilli;
+    xrQ << "xa2_reverb " << wdRaw << " 80000 10 8 " << lRoom << " -300 -500 0 10 20 2000 5000 " << (i & 1);
+    if (!expectEq("xa2_reverb", xrCpp.str(), oracle.query(xrQ.str()))) return false;
+  }
+
+  // 2. SpatialAndCoreAudio differential checks (including UINT64_MAX / INT64_MIN overflow edges).
+  for (uint32_t bits : {0u, 0x3F800000u, 0xBF800000u, 0x7F7FFFFFu, 0xFFFFFFFFu}) {
+    if (!expectEq("sp_flip_z_bits", std::to_string(sp::flipZFloat32Bits(bits)),
+                  oracle.query("sp_flip_z_bits " + std::to_string(bits)))) {
+      return false;
+    }
+  }
+  const uint64_t extremeDists[] = {0u, 500u, 1000u, 5000u, 1000000u, std::numeric_limits<uint64_t>::max()};
+  for (uint32_t m = 0u; m <= 6u; ++m) {
+    for (uint64_t d : extremeDists) {
+      const uint64_t r = (d == std::numeric_limits<uint64_t>::max()) ? std::numeric_limits<uint64_t>::max() : 1000000u;
+      const uint32_t g = sp::computeDistanceGainMicro(m, d, 1000u, 10000u, r);
+      std::ostringstream q;
+      q << "sp_dist_gain " << m << ' ' << d << " 1000 10000 " << r;
+      if (!expectEq("sp_dist_gain", std::to_string(g), oracle.query(q.str()))) return false;
+    }
+  }
+  const int64_t dopplerVels[] = {std::numeric_limits<int64_t>::min() + 1, -50000000, -5000000, 0, 5000000, 50000000, std::numeric_limits<int64_t>::max()};
+  for (int64_t vl : dopplerVels) {
+    const int64_t vs = (vl == std::numeric_limits<int64_t>::max()) ? -50000000 : -vl;
+    const uint64_t p = sp::computeDopplerPitchNano(34330000, 1000000, vl, vs);
+    std::ostringstream q;
+    q << "sp_doppler 34330000 1000000 " << vl << ' ' << vs;
+    if (!expectEq("sp_doppler", std::to_string(p), oracle.query(q.str()))) return false;
+  }
+  for (uint32_t ch : {1u, 2u, 4u, 6u, 7u, 8u}) {
+    const auto w = sp::lookupDownmixWeights(ch);
+    std::ostringstream cpp;
+    cpp << w.frontNano << ' ' << w.centerNano << ' ' << w.lfeNano << ' '
+        << w.rearNano << ' ' << w.sideNano << ' ' << w.backCenterNano;
+    if (!expectEq("sp_downmix", cpp.str(), oracle.query("sp_downmix " + std::to_string(ch)))) return false;
+  }
+  for (int i = 0; i < 30; ++i) {
+    const uint32_t m = rng.range(0u, 1500u);
+    const uint32_t p = rng.range(0u, 1500u);
+    const uint32_t l = rng.range(0u, 1500u);
+    const uint32_t r = rng.range(0u, 1500u);
+    const auto gp = sp::computeWasapiGainPanMilli(m, p, l, r, (i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
+    std::ostringstream cpp, q;
+    cpp << gp.gainMilli << ' ' << gp.panMilli;
+    q << "sp_wasapi_gp " << m << ' ' << p << ' ' << l << ' ' << r << ' '
+      << ((i & 1) != 0 ? 1 : 0) << ' ' << ((i & 2) != 0 ? 1 : 0) << ' ' << ((i & 4) != 0 ? 1 : 0);
+    if (!expectEq("sp_wasapi_gp", cpp.str(), oracle.query(q.str()))) return false;
+  }
+
+  // 3. PeripheralSemantics differential checks (including INT32_MIN/MAX & UINT64_MAX overflow edges).
+  const int32_t dlsEdges[] = {std::numeric_limits<int32_t>::min(), -12000, -1000, 0, 1200, std::numeric_limits<int32_t>::max()};
+  for (int32_t w : dlsEdges) {
+    for (int32_t g : dlsEdges) {
+      const int32_t v = ps::clampDlsSynthVolumeCenti(w, g);
+      std::ostringstream q;
+      q << "periph_dls_vol " << w << ' ' << g;
+      if (!expectEq("periph_dls_vol", std::to_string(v), oracle.query(q.str()))) return false;
+    }
+  }
+  const uint64_t mtEdges[] = {0u, 768u, 1000000u, 200000000000ull, std::numeric_limits<uint64_t>::max()};
+  for (uint64_t mt : mtEdges) {
+    const uint64_t us = ps::dmusMusicTimeToMicros(mt, 120000u);
+    std::ostringstream q;
+    q << "periph_dmus_time " << mt << " 120000";
+    if (!expectEq("periph_dmus_time", std::to_string(us), oracle.query(q.str()))) return false;
+  }
+  for (int32_t mb : {-12000, -9600, -6000, -2000, -600, 0, 1000}) {
+    const uint32_t vw = ps::dmusAttenMbToWinmmVol(mb);
+    if (!expectEq("periph_dmus_atten", std::to_string(vw), oracle.query("periph_dmus_atten " + std::to_string(mb)))) {
+      return false;
+    }
+  }
+  for (int32_t r : {-100, -10, 0, 5, 10, 100}) {
+    if (!expectEq("periph_sapi_wpm", std::to_string(ps::sapiRateToSayWpm(r)),
+                  oracle.query("periph_sapi_wpm " + std::to_string(r)))) {
+      return false;
+    }
+  }
+  const int64_t asioEdges[] = {std::numeric_limits<int64_t>::min() + 1, -2000000000ll, -1000000000ll,
+                               -500000000ll, 0ll, 500000000ll, 1000000000ll, 2000000000ll,
+                               std::numeric_limits<int64_t>::max()};
+  for (int64_t s : asioEdges) {
+    if (!expectEq("periph_asio_sample", std::to_string(ps::asioScaleSampleNanoToInt32(s)),
+                  oracle.query("periph_asio_sample " + std::to_string(s)))) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2313,14 +2482,16 @@ int main(int argc, char** argv) {
   if (!checkGraphAndHrir(oracle, rng)) return 1;
   if (!checkOpenAlAndDspBounds(oracle, rng)) return 1;
   if (!checkProductionBinaryMutations(oracle, rng)) return 1;
+  if (!checkSemanticLoweringOracle(oracle, rng)) return 1;
 
   std::printf(
-      "dxca-core-lean-differential-spec: PASS (16 suites, %llu Lean oracle queries: ControlRing, "
+      "dxca-core-lean-differential-spec: PASS (17 suites, %llu Lean oracle queries: ControlRing, "
       "DrainStep, DirectSound Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, "
       "WireValidate, XAudio2Graph/DAG/QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, "
       "AssetCodecs, SharedPcmPool, RtRings/LiveMixerQueue, BridgeRoundTrip/LiveByteRing, "
       "UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir, OpenAlAndDspBounds, "
-      "BinaryParserMutations[WBND/SDBK/XGSF/SMF/DXHRv1/DXH2v2])\n",
+      "BinaryParserMutations[WBND/SDBK/XGSF/SMF/DXHRv1/DXH2v2], "
+      "SemanticLowering[EfxSchema/EaxLowering/SpatialAndCoreAudio/PeripheralSemantics])\n",
       static_cast<unsigned long long>(oracle.queryCount()));
   return 0;
 }

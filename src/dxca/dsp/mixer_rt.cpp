@@ -1471,59 +1471,42 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
 float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept {
   if (distanceModel_ == DXCA_DIST_NONE || voice.rolloff <= 0.0f) {
     return static_cast<float>(
-               dxca::generated::spatial_ca::computeDistanceGainMilli(distanceModel_, 0u, 1000u, 1000u, 0u)) *
-           0.001f;
+               dxca::generated::spatial_ca::computeDistanceGainMicro(distanceModel_, 0u, 1000u, 1000u, 0u)) *
+           1.0e-6f;
   }
   const float ref = voice.refDist > 0.0f ? voice.refDist : 1.0e-4f;
   const float maxD = voice.maxDist >= ref ? voice.maxDist : ref;
 
-  // Query Lean-proven discrete distance model envelope (unit-safe bounds & model dispatch).
-  const uint64_t distMm = static_cast<uint64_t>(
-      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(dist, 1000.0, 0)));
-  const uint64_t refMm = static_cast<uint64_t>(
-      std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(ref, 1000.0, 1000)));
-  const uint64_t maxMm = static_cast<uint64_t>(
-      std::max<int64_t>(static_cast<int64_t>(refMm),
-                        dxca::efx_ir::quantizeFiniteI64(maxD, 1000.0, 1000000000)));
-  const uint64_t rolloffMilli = static_cast<uint64_t>(
-      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(voice.rolloff, 1000.0, 0)));
-  const uint64_t clampedDistMm =
-      dxca::generated::spatial_ca::clampDistForModel(distanceModel_, distMm, refMm, maxMm);
-  const uint32_t leanGainMilli = dxca::generated::spatial_ca::computeDistanceGainMilli(
-      distanceModel_, clampedDistMm, refMm, maxMm, rolloffMilli);
-  (void)leanGainMilli;
+  // Distance attenuation is scale-invariant in (dist, ref, max): normalize so the largest
+  // coordinate lands near 900,000 units (~1e-6 relative precision across all world scales).
+  const float maxCoord = std::max({dist, ref, maxD, 1.0e-3f});
+  const double distScale = std::isfinite(maxCoord) ? (900000.0 / static_cast<double>(maxCoord)) : 1000.0;
+  const uint64_t distUnits = static_cast<uint64_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(dist, distScale, 0)));
+  const uint64_t refUnits = static_cast<uint64_t>(
+      std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(ref, distScale, 1000)));
+  const uint64_t maxUnits = static_cast<uint64_t>(
+      std::max<int64_t>(static_cast<int64_t>(refUnits),
+                        dxca::efx_ir::quantizeFiniteI64(maxD, distScale, 900000)));
+  const uint64_t rolloffMicro = static_cast<uint64_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(voice.rolloff, 1.0e6, 0)));
 
   switch (distanceModel_) {
-    case DXCA_DIST_INVERSE: {
-      const float denom = ref + voice.rolloff * (dist - ref);
-      return denom > 1.0e-6f ? (ref / denom) : 1.0f;
-    }
-    case DXCA_DIST_INVERSE_CLAMPED: {
-      const float d = clampFloat(dist, ref, maxD);
-      const float denom = ref + voice.rolloff * (d - ref);
-      return denom > 1.0e-6f ? clampFloat(ref / denom, 0.0f, 1.0f) : 1.0f;
-    }
-    case DXCA_DIST_LINEAR: {
-      if (maxD <= ref) {
-        return 1.0f;
-      }
-      const float d = dist < maxD ? dist : maxD;
-      return clampFloat(1.0f - voice.rolloff * (d - ref) / (maxD - ref), 0.0f, 1.0f);
-    }
+    case DXCA_DIST_INVERSE:
+    case DXCA_DIST_INVERSE_CLAMPED:
+    case DXCA_DIST_LINEAR:
     case DXCA_DIST_LINEAR_CLAMPED: {
-      if (maxD <= ref) {
-        return 1.0f;
-      }
-      const float d = clampFloat(dist, ref, maxD);
-      return clampFloat(1.0f - voice.rolloff * (d - ref) / (maxD - ref), 0.0f, 1.0f);
+      const uint32_t gainMicro = dxca::generated::spatial_ca::computeDistanceGainMicro(
+          distanceModel_, distUnits, refUnits, maxUnits, rolloffMicro);
+      return static_cast<float>(gainMicro) * 1.0e-6f;
     }
-    case DXCA_DIST_EXPONENT: {
-      const float d = dist > 1.0e-4f ? dist : 1.0e-4f;
-      return std::pow(d / ref, -voice.rolloff);
-    }
+    case DXCA_DIST_EXPONENT:
     case DXCA_DIST_EXPONENT_CLAMPED: {
-      const float d = clampFloat(dist, ref, maxD);
-      return std::pow(d / ref, -voice.rolloff);
+      const uint64_t clampedDistUnits =
+          dxca::generated::spatial_ca::clampDistForModel(distanceModel_, distUnits, refUnits, maxUnits);
+      const float d = std::max(1.0e-4f, static_cast<float>(clampedDistUnits) / static_cast<float>(distScale));
+      const float g = std::pow(d / ref, -voice.rolloff);
+      return std::isfinite(g) ? clampFloat(g, 0.0f, 16.0f) : 1.0f;
     }
     default:
       return 1.0f;
@@ -1556,21 +1539,13 @@ float MixerRt::computeDopplerPitch(const VoiceSlot& voice) const noexcept {
                    ny * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[1]) +
                    nz * (voice.sourceRelative != 0u ? 0.0f : listener_.vel[2]);
   const float vS = nx * voice.vel[0] + ny * voice.vel[1] + nz * voice.vel[2];
-  if (std::fabs(vL) <= 1.0e-6f && std::fabs(vS) <= 1.0e-6f) {
-    return static_cast<float>(dxca::generated::spatial_ca::computeDopplerPitchMilli(
-               dxca::efx_ir::quantizeFiniteI64(effSpeed, 1000.0, 343300),
-               dxca::efx_ir::quantizeFiniteI64(dopplerFactor_, 1000.0, 1000), 0, 0)) *
-           0.001f;
-  }
-  const float maxV = (effSpeed / (dopplerFactor_ > 0.01f ? dopplerFactor_ : 0.01f)) * 0.95f;
-  const float clampedL = clampFloat(vL, -maxV, maxV);
-  const float clampedS = clampFloat(vS, -maxV, maxV);
-  const float num = effSpeed - dopplerFactor_ * clampedL;
-  const float den = effSpeed - dopplerFactor_ * clampedS;
-  if (den <= 1.0e-3f) {
-    return 4.0f;
-  }
-  return clampFloat(num / den, 0.125f, 4.0f);
+  const double velScale = 100000000.0 / static_cast<double>(effSpeed);
+  const uint64_t pitchNano = dxca::generated::spatial_ca::computeDopplerPitchNano(
+      dxca::efx_ir::quantizeFiniteI64(effSpeed, velScale, 100000000),
+      dxca::efx_ir::quantizeFiniteI64(dopplerFactor_, 1.0e6, 1000000),
+      dxca::efx_ir::quantizeFiniteI64(vL, velScale, 0),
+      dxca::efx_ir::quantizeFiniteI64(vS, velScale, 0));
+  return static_cast<float>(static_cast<double>(pitchNano) * 1.0e-9);
 }
 
 void MixerRt::sampleVoice(const RtBufferView* buf,

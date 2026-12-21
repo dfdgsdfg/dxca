@@ -350,6 +350,7 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.lowerXa2FxLimiterIr_bounds
 
 -- Area 17: Phase S2 Spatial 3D, Multichannel Downmix, CoreAudio AUHAL, WASAPI & XACT Semantics
+#print axioms DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits_involutive
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZ_involutive
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZ_preserves_dot
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZ_preserves_distSq
@@ -384,6 +385,7 @@ import DxcaCore
 #print axioms DxcaCore.PeripheralSemantics.winmmVolWordToMilli_bounds
 #print axioms DxcaCore.PeripheralSemantics.clampDlsSynthGainCenti_bounds
 #print axioms DxcaCore.PeripheralSemantics.clampDlsSynthVolumeCenti_bounds
+#print axioms DxcaCore.PeripheralSemantics.clampDlsSynthVolumeCenti_exact
 #print axioms DxcaCore.PeripheralSemantics.dmusTempoMilli_bounds
 #print axioms DxcaCore.PeripheralSemantics.dmusAttenMbToWinmmVol_mute
 #print axioms DxcaCore.PeripheralSemantics.dmusAttenMbToWinmmVol_unity
@@ -397,5 +399,5 @@ import DxcaCore
 #print axioms DxcaCore.PeripheralSemantics.sapiVolumeToGainMilli_zero
 #print axioms DxcaCore.PeripheralSemantics.sapiVolumeToGainMilli_mono
 #print axioms DxcaCore.PeripheralSemantics.asioLatencies_bounds
-#print axioms DxcaCore.PeripheralSemantics.asioScaleSampleMilliToInt32_zero
-#print axioms DxcaCore.PeripheralSemantics.asioScaleSampleMilliToInt32_bounds
+#print axioms DxcaCore.PeripheralSemantics.asioScaleSampleNanoToInt32_zero
+#print axioms DxcaCore.PeripheralSemantics.asioScaleSampleNanoToInt32_bounds

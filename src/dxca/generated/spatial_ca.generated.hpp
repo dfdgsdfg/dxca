@@ -27,9 +27,9 @@ struct WasapiGainPanFlat {
   std::int64_t panMilli = 0;
 };
 
-// @lean-extracted: DxcaCore.SpatialAndCoreAudio.flipZScalar
-[[nodiscard]] inline constexpr std::int64_t flipZScalar(std::int64_t z) noexcept {
-  return static_cast<std::int64_t>((-(z)));
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits
+[[nodiscard]] inline constexpr std::uint32_t flipZFloat32Bits(std::uint32_t bits) noexcept {
+  return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(bits)) ^ (2147483648ull)));
 }
 
 // @lean-extracted: DxcaCore.SpatialAndCoreAudio.clampDistForModel
@@ -51,77 +51,93 @@ struct WasapiGainPanFlat {
   }
 }
 
-// @lean-extracted: DxcaCore.SpatialAndCoreAudio.computeDistanceGainMilli
-[[nodiscard]] inline constexpr std::uint32_t computeDistanceGainMilli(std::uint32_t model, std::uint64_t distMm, std::uint64_t refMm, std::uint64_t maxMm, std::uint64_t rolloffMilli) noexcept {
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.computeDistanceGainMicro
+[[nodiscard]] inline constexpr std::uint32_t computeDistanceGainMicro(std::uint32_t model, std::uint64_t distMm, std::uint64_t refMm, std::uint64_t maxMm, std::uint64_t rolloffMilli) noexcept {
   if ((((static_cast<std::uint64_t>(model)) == (0ull))) || (((rolloffMilli) == (0ull)))) {
-    return static_cast<std::uint32_t>(1000ull);
+    return static_cast<std::uint32_t>(1000000ull);
   } else {
-    const auto refEff_0 = ((refMm) > (1ull) ? (refMm) : (1ull));
-    const auto maxEff_1 = ((maxMm) > (refEff_0) ? (maxMm) : (refEff_0));
-    const auto d_2 = clampDistForModel(static_cast<std::uint64_t>(model), distMm, refMm, maxMm);
+    const auto refEff_0 = clampNat(refMm, 1ull, 1000000ull);
+    const auto maxEff_1 = clampNat(maxMm, refEff_0, 1000000ull);
+    const auto dRaw_2 = clampNat(distMm, 0ull, 1000000ull);
+    const auto rEff_3 = ((rolloffMilli) < (100000000ull) ? (rolloffMilli) : (100000000ull));
+    const auto d_4 = clampDistForModel(static_cast<std::uint64_t>(model), dRaw_2, refEff_0, maxEff_1);
     if ((((static_cast<std::uint64_t>(model)) == (1ull))) || (((static_cast<std::uint64_t>(model)) == (2ull)))) {
-      if ((d_2) <= (refEff_0)) {
-        const auto sub_3 = ((1000ull) == 0ull ? 0ull : ((((rolloffMilli) * (((refEff_0) > (d_2) ? ((refEff_0) - (d_2)) : 0ull)))) / (1000ull)));
-        if ((sub_3) >= (refEff_0)) {
-          return static_cast<std::uint32_t>(1000ull);
+      if ((d_4) <= (refEff_0)) {
+        const auto sub_5 = ((rEff_3) * (((refEff_0) > (d_4) ? ((refEff_0) - (d_4)) : 0ull)));
+        const auto refScaled_6 = ((refEff_0) * (1000000ull));
+        if ((sub_5) >= (refScaled_6)) {
+          return static_cast<std::uint32_t>(1000000ull);
         } else {
-          const auto denom_4 = ((refEff_0) > (sub_3) ? ((refEff_0) - (sub_3)) : 0ull);
-          if ((denom_4) == (0ull)) {
-            return static_cast<std::uint32_t>(1000ull);
+          const auto denom_7 = ((refScaled_6) > (sub_5) ? ((refScaled_6) - (sub_5)) : 0ull);
+          if ((denom_7) == (0ull)) {
+            return static_cast<std::uint32_t>(1000000ull);
           } else {
-            return static_cast<std::uint32_t>(((((denom_4) == 0ull ? 0ull : ((((refEff_0) * (1000ull))) / (denom_4)))) < (16000ull) ? (((denom_4) == 0ull ? 0ull : ((((refEff_0) * (1000ull))) / (denom_4)))) : (16000ull)));
+            return static_cast<std::uint32_t>(((((denom_7) == 0ull ? 0ull : ((((refEff_0) * (1000000000000ull))) / (denom_7)))) < (16000000ull) ? (((denom_7) == 0ull ? 0ull : ((((refEff_0) * (1000000000000ull))) / (denom_7)))) : (16000000ull)));
           }
         }
       } else {
-        const auto denom_3 = ((((refEff_0) * (1000ull))) + (((rolloffMilli) * (((d_2) > (refEff_0) ? ((d_2) - (refEff_0)) : 0ull)))));
-        return static_cast<std::uint32_t>(((denom_3) == 0ull ? 0ull : ((((refEff_0) * (1000000ull))) / (denom_3))));
+        const auto denom_5 = ((((refEff_0) * (1000000ull))) + (((rEff_3) * (((d_4) > (refEff_0) ? ((d_4) - (refEff_0)) : 0ull)))));
+        return static_cast<std::uint32_t>(((denom_5) == 0ull ? 0ull : ((((refEff_0) * (1000000000000ull))) / (denom_5))));
       }
     } else {
       if ((((static_cast<std::uint64_t>(model)) == (3ull))) || (((static_cast<std::uint64_t>(model)) == (4ull)))) {
         if ((maxEff_1) <= (refEff_0)) {
-          return static_cast<std::uint32_t>(1000ull);
+          return static_cast<std::uint32_t>(1000000ull);
         } else {
-          if ((d_2) <= (refEff_0)) {
-            return static_cast<std::uint32_t>(1000ull);
+          if ((d_4) <= (refEff_0)) {
+            return static_cast<std::uint32_t>(1000000ull);
           } else {
-            const auto span_3 = ((maxEff_1) > (refEff_0) ? ((maxEff_1) - (refEff_0)) : 0ull);
-            const auto atten_4 = ((span_3) == 0ull ? 0ull : ((((rolloffMilli) * (((d_2) > (refEff_0) ? ((d_2) - (refEff_0)) : 0ull)))) / (span_3)));
-            if ((atten_4) >= (1000ull)) {
+            const auto span_5 = ((maxEff_1) > (refEff_0) ? ((maxEff_1) - (refEff_0)) : 0ull);
+            const auto atten_6 = ((span_5) == 0ull ? 0ull : ((((rEff_3) * (((d_4) > (refEff_0) ? ((d_4) - (refEff_0)) : 0ull)))) / (span_5)));
+            if ((atten_6) >= (1000000ull)) {
               return static_cast<std::uint32_t>(0ull);
             } else {
-              return static_cast<std::uint32_t>(((1000ull) > (atten_4) ? ((1000ull) - (atten_4)) : 0ull));
+              return static_cast<std::uint32_t>(((1000000ull) > (atten_6) ? ((1000000ull) - (atten_6)) : 0ull));
             }
           }
         }
       } else {
-        return static_cast<std::uint32_t>(1000ull);
+        return static_cast<std::uint32_t>(1000000ull);
       }
     }
   }
 }
 
-// @lean-extracted: DxcaCore.SpatialAndCoreAudio.computeDopplerPitchMilli
-[[nodiscard]] inline constexpr std::uint32_t computeDopplerPitchMilli(std::int64_t effSpeedMmS, std::int64_t dopplerFactorMilli, std::int64_t vLMmS, std::int64_t vSMmS) noexcept {
-  if ((((dopplerFactorMilli) <= (0ll))) || (((effSpeedMmS) <= (1000ll)))) {
-    return static_cast<std::uint32_t>(1000ull);
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.computeDopplerPitchNano
+[[nodiscard]] inline constexpr std::uint64_t computeDopplerPitchNano(std::int64_t effSpeedU, std::int64_t dopplerFactorMicro, std::int64_t vLU, std::int64_t vSU) noexcept {
+  if ((((dopplerFactorMicro) <= (0ll))) || (((effSpeedU) <= (1000ll)))) {
+    return static_cast<std::uint64_t>(1000000000ull);
   } else {
-    const auto speedN_0 = ((effSpeedMmS) < 0ll ? 0ull : static_cast<std::uint64_t>(effSpeedMmS));
-    const auto factorN_1 = ((dopplerFactorMilli) < 0ll ? 0ull : static_cast<std::uint64_t>(dopplerFactorMilli));
-    const auto effFactor_2 = ((factorN_1) > (10ull) ? (factorN_1) : (10ull));
-    const auto maxV_3 = static_cast<std::int64_t>(((effFactor_2) == 0ull ? 0ull : ((((speedN_0) * (950ull))) / (effFactor_2))));
-    const auto cL_4 = clampInt(vLMmS, (-(maxV_3)), maxV_3);
-    const auto cS_5 = clampInt(vSMmS, (-(maxV_3)), maxV_3);
-    const auto speedMilli_6 = ((static_cast<std::int64_t>(speedN_0)) * (1000ll));
-    const auto numI_7 = ((speedMilli_6) - (((static_cast<std::int64_t>(factorN_1)) * (cL_4))));
-    const auto denI_8 = ((speedMilli_6) - (((static_cast<std::int64_t>(factorN_1)) * (cS_5))));
-    if ((denI_8) <= (1000ll)) {
-      return static_cast<std::uint32_t>(4000ull);
+    const auto speedN_0 = ((((effSpeedU) < 0ll ? 0ull : static_cast<std::uint64_t>(effSpeedU))) < (100000000ull) ? (((effSpeedU) < 0ll ? 0ull : static_cast<std::uint64_t>(effSpeedU))) : (100000000ull));
+    const auto factorN_1 = ((((dopplerFactorMicro) < 0ll ? 0ull : static_cast<std::uint64_t>(dopplerFactorMicro))) < (100000000ull) ? (((dopplerFactorMicro) < 0ll ? 0ull : static_cast<std::uint64_t>(dopplerFactorMicro))) : (100000000ull));
+    const auto effFactor_2 = ((factorN_1) > (10000ull) ? (factorN_1) : (10000ull));
+    const auto maxV_3 = static_cast<std::int64_t>(((effFactor_2) == 0ull ? 0ull : ((((speedN_0) * (950000ull))) / (effFactor_2))));
+    const auto cL_4 = clampInt(vLU, (-(maxV_3)), maxV_3);
+    const auto cS_5 = clampInt(vSU, (-(maxV_3)), maxV_3);
+    const auto speedScaled_6 = ((static_cast<std::int64_t>(speedN_0)) * (1000000ll));
+    const auto numI_7 = ((speedScaled_6) - (((static_cast<std::int64_t>(factorN_1)) * (cL_4))));
+    const auto denI_8 = ((speedScaled_6) - (((static_cast<std::int64_t>(factorN_1)) * (cS_5))));
+    if ((denI_8) <= (1000000ll)) {
+      return static_cast<std::uint64_t>(4000000000ull);
     } else {
       if ((numI_7) <= (0ll)) {
-        return static_cast<std::uint32_t>(125ull);
+        return static_cast<std::uint64_t>(125000000ull);
       } else {
-        const auto ratio_9 = ((((denI_8) < 0ll ? 0ull : static_cast<std::uint64_t>(denI_8))) == 0ull ? 0ull : ((((((numI_7) < 0ll ? 0ull : static_cast<std::uint64_t>(numI_7))) * (1000ull))) / (((denI_8) < 0ll ? 0ull : static_cast<std::uint64_t>(denI_8)))));
-        return static_cast<std::uint32_t>(clampNat(ratio_9, 125ull, 4000ull));
+        const auto numN_9 = ((numI_7) < 0ll ? 0ull : static_cast<std::uint64_t>(numI_7));
+        const auto denN_10 = ((denI_8) < 0ll ? 0ull : static_cast<std::uint64_t>(denI_8));
+        const auto q0_11 = ((denN_10) == 0ull ? 0ull : ((numN_9) / (denN_10)));
+        if ((q0_11) >= (4ull)) {
+          return static_cast<std::uint64_t>(4000000000ull);
+        } else {
+          const auto r0_12 = ((denN_10) == 0ull ? (numN_9) : ((numN_9) % (denN_10)));
+          const auto q1_13 = ((denN_10) == 0ull ? 0ull : ((((r0_12) * (1000ull))) / (denN_10)));
+          const auto r1_14 = ((denN_10) == 0ull ? (((r0_12) * (1000ull))) : ((((r0_12) * (1000ull))) % (denN_10)));
+          const auto q2_15 = ((denN_10) == 0ull ? 0ull : ((((r1_14) * (1000ull))) / (denN_10)));
+          const auto r2_16 = ((denN_10) == 0ull ? (((r1_14) * (1000ull))) : ((((r1_14) * (1000ull))) % (denN_10)));
+          const auto q3_17 = ((denN_10) == 0ull ? 0ull : ((((r2_16) * (1000ull))) / (denN_10)));
+          const auto ratio_18 = ((((((((q0_11) * (1000000000ull))) + (((q1_13) * (1000000ull))))) + (((q2_15) * (1000ull))))) + (q3_17));
+          return static_cast<std::uint64_t>(clampNat(ratio_18, 125000000ull, 4000000000ull));
+        }
       }
     }
   }

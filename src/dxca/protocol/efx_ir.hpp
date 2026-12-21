@@ -33,10 +33,6 @@ inline int32_t quantizeFiniteMb(float db, int32_t fallbackMb) noexcept {
   return static_cast<int32_t>(std::llround(mb));
 }
 
-inline float mbToGainFloat(int32_t mb, uint32_t maxMilli) noexcept {
-  return static_cast<float>(mbToGainMilli(mb, maxMilli)) * 0.001f;
-}
-
 inline DxcaCmdEfxEffectPayload packReverbPayload(uint32_t effectId,
                                                  uint32_t effectType,
                                                  const ReverbIrFlat& ir) noexcept {

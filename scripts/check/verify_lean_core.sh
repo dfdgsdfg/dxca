@@ -142,13 +142,23 @@ lake build dxca-core-lean-oracle
 audit_output="$(lake env lean DxcaCore/AxiomAudit.lean 2>&1)"
 popd >/dev/null
 
-"$repo_root/scripts/run_python.sh" - "$audit_output" "$lean_dir" <<'PY'
+"$repo_root/scripts/run_python.sh" - "$audit_output" "$lean_dir" "$repo_root/formal/MANIFEST.toml" <<'PY'
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 text = sys.argv[1]
 lean_dir = Path(sys.argv[2])
+manifest_path = Path(sys.argv[3])
+manifest = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+lean_cfg = manifest.get("lean", {})
+min_theorems = int(lean_cfg.get("min_theorems", 350))
+proof_mods = list(lean_cfg.get("modules", []))
+if not proof_mods:
+    print("verify_lean_core: [lean].modules missing in formal/MANIFEST.toml", file=sys.stderr)
+    sys.exit(1)
+
 allowed = {"propext", "Classical.choice", "Quot.sound"}
 
 collapsed = re.sub(r",\n\s+", ", ", text)
@@ -175,16 +185,11 @@ for ln in lines:
     audited_theorems.add(thm)
     theorem_count += 1
 
-if theorem_count < 190:
-    print(f"verify_lean_core: expected >= 190 audited theorems, found {theorem_count}", file=sys.stderr)
+if theorem_count < min_theorems:
+    print(f"verify_lean_core: expected >= {min_theorems} audited theorems (MANIFEST.toml), found {theorem_count}", file=sys.stderr)
     sys.exit(1)
 
-# Dynamic 100% public theorem coverage check across all proof modules.
-proof_mods = [
-    "ControlRing", "CircularCursor", "EpochLifetime", "WireValidate", "VoiceAndSwitch",
-    "FrontendProtocols", "AssetCodecs", "PoolAndQueue", "RtRings", "BridgeRoundTrip",
-    "UpperStateMachines", "IdSpace", "RtPeripherals", "GraphAndHrir", "OpenAlAndDspBounds",
-]
+# Dynamic 100% public theorem coverage check across ALL manifest-registered proof modules.
 thm_re = re.compile(
     r"^\s*(?!private\s+)(?:protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)\b",
     re.MULTILINE,
