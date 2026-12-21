@@ -39,6 +39,8 @@ normal_models=(
   AsioDoubleBufferPump
   MidiInFifo
   XAudio2VoiceGraph
+  ComLifecycleAndCallback
+  LockHierarchy
 )
 
 progress_configs=(
@@ -59,11 +61,14 @@ counterexample_models=(
   "AsioDoubleBufferPump|.switch-race.counterexample|Invariant NoUseDuringDispose is violated"
   "MidiInFifo|.fifo-overflow.counterexample|Invariant QueueBounded is violated"
   "XAudio2VoiceGraph|.dag-violation.counterexample|Invariant NoDanglingSendTarget is violated"
+  "ComLifecycleAndCallback|.resurrection.counterexample|Invariant NoResurrection is violated"
+  "ComLifecycleAndCallback|.lock-callback.counterexample|Invariant NoLockHeldCallback is violated"
+  "LockHierarchy|.abba.counterexample|Invariant NoAbbaDeadlock is violated"
 )
 
-expected_normal_count=9
+expected_normal_count=11
 expected_progress_count=3
-expected_counterexample_count=11
+expected_counterexample_count=14
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||

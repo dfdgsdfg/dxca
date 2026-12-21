@@ -58,13 +58,15 @@ safety_models = [
   "AsioDoubleBufferPump",
   "MidiInFifo",
   "XAudio2VoiceGraph",
+  "ComLifecycleAndCallback",
+  "LockHierarchy",
 ]
 progress_configs = [
   "SharedControlRing.progress",
   "AudioEpochLifetime.progress",
   "WasapiEventRing.progress",
 ]
-counterexample_count = 11
+counterexample_count = 14
 transition_table_spec = "formal/specs/control_ring_table.toml"
 transition_table_generator = "formal/generator/gen_control_ring_table.py"
 transition_table_inc = "src/dxca/protocol/control_ring_table.inc"
@@ -89,10 +91,11 @@ bound_sources = [
   "src/dxca/protocol/wire_validate.hpp",
   "src/dxca/protocol/control_ring_state.hpp",
   "src/dxca/protocol/frontend_protocol_state.hpp",
+  "src/dxca/protocol/com_lifecycle.hpp",
   "src/winedxca/pe/winedxca_bridge.cpp",
 ]
 lean_modules = ["ControlRing", "BridgeRoundTrip", "PoolAndQueue", "IdSpace"]
-tla_models = ["SharedControlRing"]
+tla_models = ["SharedControlRing", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
 name = "backend"
@@ -142,7 +145,7 @@ bound_sources = [
   "src/wasapi/wasapi_math.hpp",
 ]
 lean_modules = ["FrontendProtocols", "IdSpace"]
-tla_models = ["WasapiEventRing"]
+tla_models = ["WasapiEventRing", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
 name = "xaudio2"
@@ -155,7 +158,7 @@ bound_sources = [
   "src/xaudio2/xaudio2_math.hpp",
 ]
 lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace"]
-tla_models = ["XAudio2VoiceGraph"]
+tla_models = ["XAudio2VoiceGraph", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
 name = "winmm"
