@@ -639,6 +639,130 @@ bool testPeripheralSemanticsMidiDmusSapiAsio() {
                  "ASIO planar float32 -> Int32LSB clamping/NaN bounds mismatch");
 }
 
+bool testCompleteEax10To50AndI3dl2Suite() {
+  namespace efx = dxca::efx_ir;
+
+  // 1. All 30 canonical EAX 1/2/3/4/5 + I3DL2 acoustic environment presets produce valid FDN reverb tails
+  //    and distinct acoustic rooms (PaddedCell vs Hangar tail energy!).
+  constexpr size_t kFrames = 24000u;
+  const auto burst = makeImpulseBurst(kFrames, 128u);
+  auto tailRmsForPreset = [&](uint32_t env) -> float {
+    const auto p = efx::lookupEaxEnvPreset(env);
+    const auto ir = efx::lowerEaxReverbIr(
+        static_cast<int32_t>(p.roomMb), static_cast<int32_t>(p.roomHfMb), 0,
+        static_cast<int32_t>(p.reflMb), static_cast<int32_t>(p.reverbMb),
+        static_cast<int32_t>(p.airAbsMb), static_cast<int64_t>(p.envSizeMilli),
+        static_cast<int64_t>(p.diffusionMilli), static_cast<int64_t>(p.decayTimeMs),
+        static_cast<int64_t>(p.decayHfRatioMilli), static_cast<int64_t>(p.reflDelayUs),
+        static_cast<int64_t>(p.reverbDelayUs), 0, 0x20u, true, static_cast<int64_t>(p.densityMilli));
+    const auto payload = efx::packReverbPayload(1u, DXCA_EFX_EFFECT_EAXREVERB, ir);
+    dxca::dsp::FdnReverbState fdn{};
+    std::vector<float> out(kFrames * 2u, 0.0f);
+    fdn.processBlock(burst.data(), out.data(), kFrames, 48000u, payload, 1.0f);
+    if (!allFiniteAndBounded(out, 16.0f)) {
+      return -1.0f;
+    }
+    // Measure late tail RMS in second half [12000..24000) frames
+    double sumSq = 0.0;
+    for (size_t i = 24000u; i < out.size(); ++i) {
+      sumSq += static_cast<double>(out[i]) * static_cast<double>(out[i]);
+    }
+    return static_cast<float>(std::sqrt(sumSq / static_cast<double>(out.size() - 24000u)));
+  };
+  for (uint32_t env = 0u; env < 30u; ++env) {
+    const float tail = tailRmsForPreset(env);
+    if (!require(tail >= 0.0f && std::isfinite(tail), "EAX/I3DL2 preset must render finite bounded reverb")) {
+      return false;
+    }
+  }
+  const float paddedTail = tailRmsForPreset(1u);   // PaddedCell (decay 0.17s)
+  const float hangarTail = tailRmsForPreset(10u);  // Hangar (decay 10.05s)
+  if (!require(hangarTail > paddedTail * 5.0f && hangarTail > 1e-4f,
+               "EAX Hangar preset must have substantially longer late tail than PaddedCell")) {
+    return false;
+  }
+
+  // 2. EAX 1.0 buffer mix semantics (< 0 auto -> 1000, 0 -> dry, 500 -> half).
+  if (!require(efx::lowerEax10BufferMixMilli(-1000) == 1000u &&
+                   efx::lowerEax10BufferMixMilli(0) == 0u &&
+                   efx::lowerEax10BufferMixMilli(500) == 500u &&
+                   efx::lowerEax10BufferMixMilli(5000) == 1000u,
+               "EAX 1.0 buffer mix lowering mismatch")) {
+    return false;
+  }
+
+  // 3. Unified EAX 2.0/3.0/4.0/5.0 source lowering (occlusion direct/room ratio, exclusion, outsideVolHF).
+  const auto unitySrc = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, 0, 0, 1000, 1500, 0, 1000, 0);
+  const auto exclSrc = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, 0, -10000, 1000, 1500, -1200, 2500, 3000);
+  const auto occDirZero = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, -4000, 0, 0, 1500, 0, 1000, 0);
+  const auto occDirFull = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, -4000, 0, 1000, 1500, 0, 1000, 0);
+  if (!require(unitySrc.directGainMicro == 1000000u && unitySrc.roomSendGainMilli == 1000u &&
+                   unitySrc.coneOuterGainHfMilli == 1000u &&
+                   exclSrc.directGainMicro == 1000000u && exclSrc.roomSendGainMilli == 0u &&
+                   exclSrc.coneOuterGainHfMilli < 300u && exclSrc.airAbsMilli == 2500u &&
+                   exclSrc.roomRolloffMilli == 3000u &&
+                   occDirZero.directGainMicro == 1000000u &&
+                   occDirFull.directGainMicro < 20000u,
+               "EAX 2-5 source occlusion/exclusion/coneHF/airAbs lowering mismatch")) {
+    return false;
+  }
+
+  // 4. EAX 4.0 vs EAX 5.0 session, slot gain, and per-slot send gain contracts.
+  const auto s4 = efx::sanitizeEax45Session(4, 4, 1500);
+  const auto s5 = efx::sanitizeEax45Session(5, 4, 750);
+  const auto sBad = efx::sanitizeEax45Session(3, 2, 0);
+  if (!require(s4.valid && s4.version == 4u && s4.maxActiveSends == 2u && s4.macroFxMilli == 1000u &&
+                   s5.valid && s5.version == 5u && s5.maxActiveSends == 4u && s5.macroFxMilli == 750u &&
+                   !sBad.valid &&
+                   efx::computeEax45SlotGainMilli(0, 0) == 1000u &&
+                   efx::computeEax45SlotGainMilli(-10000, 0) == 0u &&
+                   efx::computeEax45SlotGainMilli(0, -10000) == 0u &&
+                   efx::computeEax45SendGainMilli(0, 0, 0) == 1000u &&
+                   efx::computeEax45SendGainMilli(-10000, 0, 0) == 0u &&
+                   efx::computeEax45SendGainMilli(0, -10000, 0) == 0u &&
+                   efx::computeEax45SendGainMilli(0, 0, -10000) == 0u,
+               "EAX 4.0/5.0 session, slot gain, or per-slot send gain invariant failed")) {
+    return false;
+  }
+
+  // 5. EAX 4.0/5.0 Equalizer, AutoWah, RingMod, FreqShifter lowering + AuxEffectState PCM oracle.
+  uint64_t prevRes = 0u;
+  for (int32_t resMb = 200; resMb <= 6000; resMb += 400) {
+    const auto w = efx::lowerEaxAutoWahIr(60000, 60000, resMb, 2000);
+    if (!require(w.resonanceCenti >= prevRes && w.resonanceCenti >= 200u && w.resonanceCenti <= 100000u,
+                 "EAX AutoWah resonance must be monotonic and bounded in [200, 100000] centi-Q")) {
+      return false;
+    }
+    prevRes = w.resonanceCenti;
+  }
+  const auto eqFlat = efx::packEqualizerPayload(1u, efx::lowerEaxEqualizerIr(0, 200, 0, 500, 1000, 0, 3000, 1000, 0, 6000));
+  const auto eqBoost = efx::packEqualizerPayload(2u, efx::lowerEaxEqualizerIr(1200, 400, 1200, 1000, 1000, 1200, 3000, 1000, 1200, 4000));
+  const auto wahEff = efx::packAutoWahPayload(3u, efx::lowerEaxAutoWahIr(20000, 50000, 4000, 1200));
+  const auto rmEff = efx::packRingModPayload(4u, efx::lowerEaxRingModIr(220000, 100, 0u));
+  const auto fsEff = efx::packFreqShifterPayload(5u, efx::lowerEaxFreqShifterIr(150000, 1u, 0u));
+  constexpr size_t kEffF = 2048u;
+  std::vector<float> sine(kEffF * 2u, 0.0f);
+  for (size_t i = 0u; i < kEffF; ++i) {
+    const float s = 0.2f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+    sine[i * 2u] = s;
+    sine[i * 2u + 1u] = s;
+  }
+  auto runEff = [&](const DxcaCmdEfxEffectPayload& eff) -> float {
+    dxca::dsp::AuxEffectState st{};
+    std::vector<float> out(kEffF * 2u, 0.0f);
+    st.processBlock(sine.data(), out.data(), kEffF, 48000u, eff, 1.0f);
+    return allFiniteAndBounded(out, 16.0f) ? computeRms(out) : -1.0f;
+  };
+  const float rmsFlat = runEff(eqFlat);
+  const float rmsBoost = runEff(eqBoost);
+  const float rmsWah = runEff(wahEff);
+  const float rmsRm = runEff(rmEff);
+  const float rmsFs = runEff(fsEff);
+  return require(rmsFlat > 0.05f && rmsBoost > rmsFlat * 1.5f &&
+                     rmsWah > 0.001f && rmsRm > 0.05f && rmsFs > 0.05f,
+                 "EAX 4/5 Equalizer/AutoWah/RingMod/FreqShifter PCM oracle failed");
+}
+
 }  // namespace
 
 int main() {
@@ -663,6 +787,9 @@ int main() {
   if (!testPeripheralSemanticsMidiDmusSapiAsio()) {
     return 1;
   }
-  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 full per-API semantic & PCM oracles)\n");
+  if (!testCompleteEax10To50AndI3dl2Suite()) {
+    return 1;
+  }
+  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2)\n");
   return 0;
 }

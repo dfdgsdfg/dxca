@@ -646,11 +646,15 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
   DxcaCmdVoiceParamsPayload p{};
   float eaxScale = 1.0f;
   if (gEaxActive) {
-    const int64_t sumMb = static_cast<int64_t>(s.eaxCommitted.lDirect) +
-                          static_cast<int64_t>(s.eaxCommitted.lOcclusion) +
-                          static_cast<int64_t>(s.eaxCommitted.lObstruction);
-    const int32_t clampedMb = static_cast<int32_t>(std::clamp<int64_t>(sumMb, -10000, 1000));
-    eaxScale = dxca::efx_ir::mbToGainFloat(clampedMb, 3162278u);
+    const auto eaxLowered = dxca::efx_ir::lowerEaxSourceParams(
+        s.eaxCommitted.lDirect, s.eaxCommitted.lDirectHF,
+        s.eaxCommitted.lRoom, s.eaxCommitted.lRoomHF,
+        s.eaxCommitted.lObstruction, s.eaxCommitted.lOcclusion, 0,
+        1000, dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionRoomRatio, 1000.0, 1500),
+        s.eaxCommitted.lOutsideVolumeHF,
+        dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flAirAbsorptionFactor, 1000.0, 1000),
+        dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flRoomRolloffFactor, 1000.0, 0));
+    eaxScale = static_cast<float>(eaxLowered.directGainMicro) * 1.0e-6f;
   }
   p.gain = s.gain * eaxScale;
   p.pitch = s.pitch;
@@ -772,45 +776,52 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
       p = dxca::efx_ir::packDistortionPayload(eid, ir);
       break;
     }
-    case AL_EFFECT_EQUALIZER:
-      p.effectType = DXCA_EFX_EFFECT_EQUALIZER;
-      p.gainLf = e.eqLowGain;
-      p.reflectionsDelay = e.eqLowCutoff;
-      p.gain = e.eqMid1Gain;
-      p.decayTime = e.eqMid1Center;
-      p.density = e.eqMid1Width;
-      p.lateReverbGain = e.eqMid2Gain;
-      p.lateReverbDelay = e.eqMid2Center;
-      p.diffusion = e.eqMid2Width;
-      p.gainHf = e.eqHighGain;
-      p.airAbsorptionGainHf = e.eqHighCutoff;
+    case AL_EFFECT_EQUALIZER: {
+      const auto ir = dxca::efx_ir::sanitizeEqualizerIr(
+          dxca::efx_ir::quantizeFiniteI64(e.eqLowGain, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqLowCutoff, 1.0, 200),
+          dxca::efx_ir::quantizeFiniteI64(e.eqMid1Gain, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqMid1Center, 1.0, 500),
+          dxca::efx_ir::quantizeFiniteI64(e.eqMid1Width, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqMid2Gain, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqMid2Center, 1.0, 3000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqMid2Width, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqHighGain, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.eqHighCutoff, 1.0, 6000));
+      p = dxca::efx_ir::packEqualizerPayload(eid, ir);
       break;
+    }
     case AL_EFFECT_COMPRESSOR: {
       const auto ir = dxca::efx_ir::sanitizeCompressorIr(
           e.compressorOnOff ? 1u : 0u, 10000, 200000, -1200, 300, 1000);
       p = dxca::efx_ir::packCompressorPayload(eid, ir);
       break;
     }
-    case AL_EFFECT_AUTOWAH:
-      p.effectType = DXCA_EFX_EFFECT_AUTOWAH;
-      p.reflectionsDelay = e.autowahAttack;
-      p.lateReverbDelay = e.autowahRelease;
-      p.density = e.autowahResonance;
-      p.gain = e.autowahPeakGain;
+    case AL_EFFECT_AUTOWAH: {
+      const auto ir = dxca::efx_ir::sanitizeAutoWahIr(
+          dxca::efx_ir::quantizeFiniteI64(e.autowahAttack, 1.0e6, 60000),
+          dxca::efx_ir::quantizeFiniteI64(e.autowahRelease, 1.0e6, 60000),
+          dxca::efx_ir::quantizeFiniteI64(e.autowahResonance, 100.0, 100000),
+          dxca::efx_ir::quantizeFiniteI64(e.autowahPeakGain, 1.0e6, 11220000));
+      p = dxca::efx_ir::packAutoWahPayload(eid, ir);
       break;
-    case AL_EFFECT_RING_MODULATOR:
-      p.effectType = DXCA_EFX_EFFECT_RING_MODULATOR;
-      p.decayTime = e.ringModFreq;
-      p.gainHf = e.ringModHighpassCutoff;
-      p.decayHfLimit = static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.ringModWaveform)));
+    }
+    case AL_EFFECT_RING_MODULATOR: {
+      const auto ir = dxca::efx_ir::sanitizeRingModIr(
+          dxca::efx_ir::quantizeFiniteI64(e.ringModFreq, 1000.0, 440000),
+          dxca::efx_ir::quantizeFiniteI64(e.ringModHighpassCutoff, 1.0, 800),
+          static_cast<uint32_t>(std::max<ALint>(0, e.ringModWaveform)), 0u);
+      p = dxca::efx_ir::packRingModPayload(eid, ir);
       break;
-    case AL_EFFECT_FREQUENCY_SHIFTER:
-      p.effectType = DXCA_EFX_EFFECT_FREQUENCY_SHIFTER;
-      p.decayTime = e.freqShifterFreq;
-      p.decayHfLimit = dxca::efx_ir::packFreqShifterDirs(
+    }
+    case AL_EFFECT_FREQUENCY_SHIFTER: {
+      const auto ir = dxca::efx_ir::sanitizeFreqShifterIr(
+          dxca::efx_ir::quantizeFiniteI64(e.freqShifterFreq, 1000.0, 0),
           static_cast<uint32_t>(std::max<ALint>(0, e.freqShifterLeftDir)),
           static_cast<uint32_t>(std::max<ALint>(0, e.freqShifterRightDir)));
+      p = dxca::efx_ir::packFreqShifterPayload(eid, ir);
       break;
+    }
     case AL_EFFECT_VOCAL_MORPHER:
       p.effectType = DXCA_EFX_EFFECT_VOCAL_MORPHER;
       p.density = static_cast<float>(e.vocalMorpherPhonemeA);
@@ -922,19 +933,22 @@ void commitEax20ListenerLocked() {
 }
 
 void applyEax20SourceLocked(ALuint sid, SourceMeta& s) {
-  const float rr = std::isfinite(s.eaxCommitted.flRoomRolloffFactor)
-                       ? s.eaxCommitted.flRoomRolloffFactor
-                       : 0.0f;
-  const float aa = std::isfinite(s.eaxCommitted.flAirAbsorptionFactor)
-                       ? s.eaxCommitted.flAirAbsorptionFactor
-                       : 1.0f;
-  s.roomRolloffFactor = std::clamp(rr, 0.0f, 10.0f);
-  s.airAbsorptionFactor = std::clamp(aa, 0.0f, 10.0f);
-  if (gEaxActive && s.auxSlotId[0] == 0u) {
+  const auto eaxLowered = dxca::efx_ir::lowerEaxSourceParams(
+      s.eaxCommitted.lDirect, s.eaxCommitted.lDirectHF,
+      s.eaxCommitted.lRoom, s.eaxCommitted.lRoomHF,
+      s.eaxCommitted.lObstruction, s.eaxCommitted.lOcclusion, 0,
+      1000, dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionRoomRatio, 1000.0, 1500),
+      s.eaxCommitted.lOutsideVolumeHF,
+      dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flAirAbsorptionFactor, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flRoomRolloffFactor, 1000.0, 0));
+  s.roomRolloffFactor = static_cast<float>(eaxLowered.roomRolloffMilli) * 0.001f;
+  s.airAbsorptionFactor = static_cast<float>(eaxLowered.airAbsMilli) * 0.001f;
+  s.coneOuterGainHf = static_cast<float>(eaxLowered.coneOuterGainHfMilli) * 0.001f;
+  if (gEaxActive && s.auxSlotId[0] == 0u && eaxLowered.roomSendGainMilli > 0u) {
     s.auxSlotId[0] = kEax20SlotId;
   }
   pushSourceParams(sid, s, DXCA_VPARAM_GAIN | DXCA_VPARAM_MAX_GAIN);
-  pushSourceEfxLocked(sid, s, DXCA_VEFX_AIR_ROOM | DXCA_VEFX_AUX_SEND);
+  pushSourceEfxLocked(sid, s, DXCA_VEFX_CONE | DXCA_VEFX_AIR_ROOM | DXCA_VEFX_AUX_SEND);
 }
 
 template <typename T>
@@ -999,10 +1013,18 @@ ALenum handleEaxListenerPropSet(ALuint baseProp, bool deferred, const ALvoid* va
     case 11u:
       ok = readVal(value, size, &dst.dwEnvironment);
       if (ok) {
-        dst.lRoom = -1000;
-        dst.lRoomHF = (dst.dwEnvironment == 0u) ? -100 : -300;
-        dst.flDecayTime =
-            static_cast<float>(dxca::efx_ir::eax10PresetDecayMs(dst.dwEnvironment)) * 0.001f;
+        const auto p = dxca::efx_ir::lookupEaxEnvPreset(dst.dwEnvironment);
+        dst.lRoom = static_cast<int32_t>(p.roomMb);
+        dst.lRoomHF = static_cast<int32_t>(p.roomHfMb);
+        dst.flDecayTime = static_cast<float>(p.decayTimeMs) * 0.001f;
+        dst.flDecayHFRatio = static_cast<float>(p.decayHfRatioMilli) * 0.001f;
+        dst.lReflections = static_cast<int32_t>(p.reflMb);
+        dst.flReflectionsDelay = static_cast<float>(p.reflDelayUs) * 1.0e-6f;
+        dst.lReverb = static_cast<int32_t>(p.reverbMb);
+        dst.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
+        dst.flEnvironmentSize = static_cast<float>(p.envSizeMilli) * 0.001f;
+        dst.flEnvironmentDiffusion = static_cast<float>(p.diffusionMilli) * 0.001f;
+        dst.flAirAbsorptionHF = static_cast<float>(p.airAbsMb);
       }
       break;
     case 12u:

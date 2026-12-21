@@ -925,4 +925,560 @@ theorem lowerXa2FxLimiterIr_bounds (releaseMs loudness : Nat) :
   rw [hRelEq, hThEq, hMkEq]
   refine ⟨by decide, by decide, by omega, by omega, by omega, by omega, by decide, by omega, by omega⟩
 
+-- =============================================================================
+-- Complete EAX 1.0 - 5.0 & I3DL2 Formal Semantics
+-- =============================================================================
+
+/-- Canonical EAX 2.0 / EAX 3.0 / EAX 4.0-5.0 / I3DL2 acoustic environment preset (0..29).
+    Shared across `dsound.dll` (EAX 2/3/4/5 + I3DL2), `dsdmo.dll` (I3DL2 DMO), and `openal32.dll` (EAX 2.0). -/
+structure EaxEnvPresetFlat where
+  roomMb : Int
+  roomHfMb : Int
+  envSizeMilli : Nat
+  diffusionMilli : Nat
+  decayTimeMs : Nat
+  decayHfRatioMilli : Nat
+  reflMb : Int
+  reflDelayUs : Nat
+  reverbMb : Int
+  reverbDelayUs : Nat
+  airAbsMb : Int
+  densityMilli : Nat
+  deriving Repr, DecidableEq
+
+/-- Canonical 30-environment acoustic preset table (0..25 EAX 1/2/3/I3DL2 + 26..29 I3DL2 room/hall/plate). -/
+def lookupEaxEnvPreset (env : Nat) : EaxEnvPresetFlat :=
+  match env with
+  | 0  => ⟨-1000,  -100,   7500, 1000,  1490,  830, -2602,   7000,   200, 11000, -5, 1000⟩ -- Generic
+  | 1  => ⟨-1000, -6000,   1400, 1000,   170,  100, -1204,   1000,   207,  2000, -5, 1000⟩ -- PaddedCell
+  | 2  => ⟨-1000,  -454,   1900, 1000,   400,  830, -1646,   2000,    53,  3000, -5, 1000⟩ -- Room
+  | 3  => ⟨-1000, -1200,   1400, 1000,  1490,  540,  -370,   7000,  1030, 11000, -5, 1000⟩ -- Bathroom
+  | 4  => ⟨-1000, -6000,   2500, 1000,   500,  100, -1376,   3000, -1104,  4000, -5, 1000⟩ -- LivingRoom
+  | 5  => ⟨-1000,  -300,  11600, 1000,  2310,  640,  -711,  12000,    83, 17000, -5, 1000⟩ -- StoneRoom
+  | 6  => ⟨-1000,  -476,  21600, 1000,  4320,  590,  -789,  20000,  -289, 30000, -5, 1000⟩ -- Auditorium
+  | 7  => ⟨-1000,  -500,  19600, 1000,  3920,  700, -1230,  20000,    -2, 29000, -5, 1000⟩ -- ConcertHall
+  | 8  => ⟨-1000,     0,  14600, 1000,  2910, 1300,  -602,  15000,  -302, 22000, -5, 1000⟩ -- Cave
+  | 9  => ⟨-1000,  -698,  36200, 1000,  7240,  330, -1166,  20000,    16, 30000, -5, 1000⟩ -- Arena
+  | 10 => ⟨-1000, -1000,  50300, 1000, 10050,  230,  -602,  20000,   198, 30000, -5, 1000⟩ -- Hangar
+  | 11 => ⟨-1000, -4000,   1900, 1000,   300,  100, -1831,   2000, -1630, 30000, -5, 1000⟩ -- CarpetedHallway
+  | 12 => ⟨-1000,  -300,   1800, 1000,  1490,  590, -1219,   7000,   441, 11000, -5, 1000⟩ -- Hallway
+  | 13 => ⟨-1000,  -237,  13500, 1000,  2700,  790, -1214,  13000,   395, 20000, -5, 1000⟩ -- StoneCorridor
+  | 14 => ⟨-1000,  -270,   7500, 1000,  1490,  860, -1204,   7000,    -4, 11000, -5, 1000⟩ -- Alley
+  | 15 => ⟨-1000, -3300,  38000,  300,  1490,  540, -2560, 162000,  -229, 88000, -5,  790⟩ -- Forest
+  | 16 => ⟨-1000,  -800,   7500,  500,  1490,  670, -2273,   7000, -1691, 11000, -5, 1000⟩ -- City
+  | 17 => ⟨-1000, -2500, 100000,  270,  1490,  210, -2780, 300000, -1434, 100000, -5, 1000⟩ -- Mountains
+  | 18 => ⟨-1000, -1000,  17500, 1000,  1490,  830, -10000, 61000,   500, 25000, -5, 1000⟩ -- Quarry
+  | 19 => ⟨-1000, -2000,  42500,  210,  1490,  500, -2466, 179000, -1926, 100000, -5, 1000⟩ -- Plain
+  | 20 => ⟨-1000,     0,   8300, 1000,  1650, 1500, -1363,   8000, -1153, 12000, -5, 1000⟩ -- ParkingLot
+  | 21 => ⟨-1000, -1000,   1700,  800,  2810,  140,   429,  14000,  1023, 21000, -5,  600⟩ -- SewerPipe
+  | 22 => ⟨-1000, -4000,   1800, 1000,  1490,  100,  -449,   7000,  1700, 11000, -5, 1000⟩ -- Underwater
+  | 23 => ⟨-1000,     0,   1900,  500,  8390, 1390,  -115,   2000,   985, 30000, -5, 1000⟩ -- Drugged
+  | 24 => ⟨-1000,  -400,   1800,  600, 17230,  560, -1713,  20000,  -613, 30000, -5, 1000⟩ -- Dizzy
+  | 25 => ⟨-1000,  -151,   1000,  500,  7560,  910,  -626,  20000,   774, 30000, -5, 1000⟩ -- Psychotic
+  | 26 => ⟨-1000,  -600,   2200, 1000,  1100,  830,  -400,   5000,   500, 10000, -5, 1000⟩ -- I3DL2 SmallRoom
+  | 27 => ⟨-1000,  -600,   4000, 1000,  1300,  830, -1000,  10000,  -200, 20000, -5, 1000⟩ -- I3DL2 MediumRoom
+  | 28 => ⟨-1000,  -600,   7500, 1000,  1500,  830, -1600,  20000, -1000, 40000, -5, 1000⟩ -- I3DL2 LargeRoom
+  | 29 => ⟨-1000,  -200,   6000, 1000,  1300,  900,     0,   2000,     0, 10000, -5,  750⟩ -- I3DL2 Plate
+  | _  => ⟨-1000,  -100,   7500, 1000,  1490,  830, -2602,   7000,   200, 11000, -5, 1000⟩
+
+def EaxEnvPresetBounds (p : EaxEnvPresetFlat) : Prop :=
+  (-10000 : Int) ≤ p.roomMb ∧ p.roomMb ≤ 0 ∧
+  (-10000 : Int) ≤ p.roomHfMb ∧ p.roomHfMb ≤ 0 ∧
+  1000 ≤ p.envSizeMilli ∧ p.envSizeMilli ≤ 100000 ∧
+  p.diffusionMilli ≤ 1000 ∧
+  100 ≤ p.decayTimeMs ∧ p.decayTimeMs ≤ 20000 ∧
+  100 ≤ p.decayHfRatioMilli ∧ p.decayHfRatioMilli ≤ 2000 ∧
+  (-10000 : Int) ≤ p.reflMb ∧ p.reflMb ≤ 1000 ∧
+  p.reflDelayUs ≤ 300000 ∧
+  (-10000 : Int) ≤ p.reverbMb ∧ p.reverbMb ≤ 2000 ∧
+  p.reverbDelayUs ≤ 100000 ∧
+  (-100 : Int) ≤ p.airAbsMb ∧ p.airAbsMb ≤ 0 ∧
+  p.densityMilli ≤ 1000
+
+private theorem clampInt_eq_lo_of_le (x lo hi : Int) (hLH : lo ≤ hi) (hLo : x ≤ lo) :
+    clampInt x lo hi = lo := by
+  unfold clampInt
+  by_cases h1 : x < lo
+  · simp [h1]
+  · have hEq : x = lo := by omega
+    subst hEq
+    have h2 : ¬ (x > hi) := by omega
+    simp [h1, h2]
+
+theorem lookupEaxEnvPreset_bounds (env : Nat) :
+    EaxEnvPresetBounds (lookupEaxEnvPreset env) := by
+  unfold EaxEnvPresetBounds
+  match env with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+  | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19
+  | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 => decide
+  | _ + 30 =>
+    simp only [lookupEaxEnvPreset]
+    decide
+
+theorem lookupEaxEnvPreset_reverb_bounds (env : Nat) :
+    let p := lookupEaxEnvPreset env
+    ReverbIrBounds
+      (lowerEaxReverbIr p.roomMb p.roomHfMb 0 p.reflMb p.reverbMb p.airAbsMb
+        (Int.ofNat p.envSizeMilli) (Int.ofNat p.diffusionMilli)
+        (Int.ofNat p.decayTimeMs) (Int.ofNat p.decayHfRatioMilli)
+        (Int.ofNat p.reflDelayUs) (Int.ofNat p.reverbDelayUs) 0 32 true (Int.ofNat p.densityMilli)) := by
+  exact lowerEaxReverbIr_bounds _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+/-- EAX 1.0 buffer reverb mix (`< 0` = `EAX_REVERBMIX_USEDISTANCE` auto full send `1000`,
+    `0` = dry/silent, `(0..1000]` = explicit wet send). -/
+def lowerEax10BufferMixMilli (mixMilli : Int) : Nat :=
+  if mixMilli < 0 then 1000
+  else (clampInt mixMilli 0 1000).toNat
+
+theorem lowerEax10BufferMixMilli_bounds (mixMilli : Int) :
+    lowerEax10BufferMixMilli mixMilli ≤ 1000 := by
+  unfold lowerEax10BufferMixMilli
+  split
+  · omega
+  · have hb := clampInt_bounds mixMilli 0 1000 (by omega)
+    omega
+
+theorem lowerEax10BufferMixMilli_auto_negative (mixMilli : Int) (hNeg : mixMilli < 0) :
+    lowerEax10BufferMixMilli mixMilli = 1000 := by
+  unfold lowerEax10BufferMixMilli
+  simp [hNeg]
+
+theorem lowerEax10BufferMixMilli_zero_dry :
+    lowerEax10BufferMixMilli 0 = 0 := by
+  decide
+
+/-- Unified EAX 2.0 / 3.0 / 4.0 / 5.0 per-source lowering output (shared by `dsound.dll` and `openal32.dll`). -/
+structure EaxSourceLoweringFlat where
+  directGainMicro : Nat
+  roomSendGainMilli : Nat
+  directHfGainMilli : Nat
+  roomHfGainMilli : Nat
+  coneOuterGainHfMilli : Nat
+  airAbsMilli : Nat
+  roomRolloffMilli : Nat
+  deriving Repr, DecidableEq
+
+/-- Canonical EAX 2.0/3.0/4.0/5.0 source direct/HF/room/occlusion/obstruction/exclusion/cone/air lowering. -/
+def lowerEaxSourceParams
+    (lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion : Int)
+    (occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli : Int) :
+    EaxSourceLoweringFlat :=
+  let obsC : Int := clampInt lObstruction (-10000) 0
+  let exclC : Int := clampInt lExclusion (-10000) 0
+  let occNeg : Nat := if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0
+  let occDirRat : Nat := (clampInt occDirectRatioMilli 0 10000).toNat
+  let occRoomRat : Nat := (clampInt occRoomRatioMilli 0 10000).toNat
+  let occDirAtten : Int := -(Int.ofNat ((occNeg * occDirRat) / 1000))
+  let occRoomAtten : Int := -(Int.ofNat ((occNeg * occRoomRat) / 1000))
+  let directSumMb : Int := clampInt (lDirect + obsC + occDirAtten) (-10000) 1000
+  let roomSumMb : Int := clampInt (lRoom + occRoomAtten + exclC) (-10000) 1000
+  { directGainMicro := mbToGainMicro directSumMb 3162278
+    roomSendGainMilli := mbToGainMilli roomSumMb 1000
+    directHfGainMilli := mbToGainMilli (clampInt lDirectHf (-10000) 0) 1000
+    roomHfGainMilli := mbToGainMilli (clampInt lRoomHf (-10000) 0) 1000
+    coneOuterGainHfMilli := mbToGainMilli (clampInt lOutsideVolumeHf (-10000) 0) 1000
+    airAbsMilli := (clampInt airAbsFactorMilli 0 10000).toNat
+    roomRolloffMilli := (clampInt roomRolloffMilli 0 10000).toNat }
+
+theorem lowerEaxSourceParams_bounds
+    (lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion
+     occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli : Int) :
+    let r := lowerEaxSourceParams lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion
+               occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli
+    r.directGainMicro ≤ 3162278 ∧
+    r.roomSendGainMilli ≤ 1000 ∧
+    r.directHfGainMilli ≤ 1000 ∧
+    r.roomHfGainMilli ≤ 1000 ∧
+    r.coneOuterGainHfMilli ≤ 1000 ∧
+    r.airAbsMilli ≤ 10000 ∧
+    r.roomRolloffMilli ≤ 10000 := by
+  unfold lowerEaxSourceParams
+  simp only
+  have h1 := mbToGainMicro_le_max
+    (clampInt (lDirect + clampInt lObstruction (-10000) 0 +
+      -(Int.ofNat ((if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0) *
+        (clampInt occDirectRatioMilli 0 10000).toNat / 1000))) (-10000) 1000) 3162278
+  have h2 := mbToGainMilli_le_max
+    (clampInt (lRoom +
+      -(Int.ofNat ((if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0) *
+        (clampInt occRoomRatioMilli 0 10000).toNat / 1000)) +
+      clampInt lExclusion (-10000) 0) (-10000) 1000) 1000
+  have h3 := mbToGainMilli_le_max (clampInt lDirectHf (-10000) 0) 1000
+  have h4 := mbToGainMilli_le_max (clampInt lRoomHf (-10000) 0) 1000
+  have h5 := mbToGainMilli_le_max (clampInt lOutsideVolumeHf (-10000) 0) 1000
+  have h6 := clampInt_bounds airAbsFactorMilli 0 10000 (by omega)
+  have h7 := clampInt_bounds roomRolloffMilli 0 10000 (by omega)
+  exact ⟨h1, h2, h3, h4, h5, by omega, by omega⟩
+
+theorem lowerEaxSourceParams_unity_defaults :
+    let r := lowerEaxSourceParams 0 0 0 0 0 0 0 1000 1500 0 1000 0
+    r.directGainMicro = 1000000 ∧
+    r.roomSendGainMilli = 1000 ∧
+    r.coneOuterGainHfMilli = 1000 ∧
+    r.airAbsMilli = 1000 ∧
+    r.roomRolloffMilli = 0 := by
+  decide
+
+theorem lowerEaxSourceParams_muted_direct
+    (lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion
+     occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli : Int)
+    (hMute : lDirect ≤ -10000) :
+    (lowerEaxSourceParams lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion
+      occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli).directGainMicro = 0 := by
+  unfold lowerEaxSourceParams
+  simp only
+  have hObs := clampInt_bounds lObstruction (-10000) 0 (by omega)
+  have hNonNeg : (0 : Int) ≤
+      Int.ofNat ((if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0) *
+        (clampInt occDirectRatioMilli 0 10000).toNat / 1000) := Int.natCast_nonneg _
+  have hClamped := clampInt_eq_lo_of_le
+    (lDirect + clampInt lObstruction (-10000) 0 +
+      -(Int.ofNat ((if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0) *
+        (clampInt occDirectRatioMilli 0 10000).toNat / 1000)))
+    (-10000) 1000 (by omega) (by omega)
+  rw [hClamped]
+  exact mbToGainMicro_mute (-10000) 3162278 (by omega)
+
+theorem lowerEaxSourceParams_muted_room
+    (lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion
+     occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli : Int)
+    (hMute : lRoom ≤ -10000) :
+    (lowerEaxSourceParams lDirect lDirectHf lRoom lRoomHf lObstruction lOcclusion lExclusion
+      occDirectRatioMilli occRoomRatioMilli lOutsideVolumeHf airAbsFactorMilli roomRolloffMilli).roomSendGainMilli = 0 := by
+  unfold lowerEaxSourceParams
+  simp only
+  have hExcl := clampInt_bounds lExclusion (-10000) 0 (by omega)
+  have hNonNeg : (0 : Int) ≤
+      Int.ofNat ((if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0) *
+        (clampInt occRoomRatioMilli 0 10000).toNat / 1000) := Int.natCast_nonneg _
+  have hClamped := clampInt_eq_lo_of_le
+    (lRoom +
+      -(Int.ofNat ((if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0) *
+        (clampInt occRoomRatioMilli 0 10000).toNat / 1000)) +
+      clampInt lExclusion (-10000) 0)
+    (-10000) 1000 (by omega) (by omega)
+  rw [hClamped]
+  exact mbToGainMilli_mute (-10000) 1000 (by omega)
+
+/-- EAX 4.0 / 5.0 session validation & send-limit contract (`EAXCONTEXT_EAXSESSION`). -/
+structure Eax45SessionConfigFlat where
+  valid : Bool
+  version : Nat
+  maxActiveSends : Nat
+  macroFxMilli : Nat
+  deriving Repr, DecidableEq
+
+/-- Validates EAX 4.0/5.0 session version (`4` caps active sends to `1..2`, `5` allows `1..4`)
+    and clamps EAX 5.0 `flMacroFXFactor` into `[0, 1000]`. -/
+def sanitizeEax45Session (ver maxSends macroFxMilli : Int) : Eax45SessionConfigFlat :=
+  let ok : Bool := ver == 4 || ver == 5
+  let normVer : Nat := if ver == 4 then 4 else 5
+  let maxCap : Int := if ver == 4 then 2 else 4
+  let sends : Nat := (clampInt maxSends 1 maxCap).toNat
+  let macroM : Nat := (clampInt macroFxMilli 0 1000).toNat
+  { valid := ok, version := normVer, maxActiveSends := sends, macroFxMilli := macroM }
+
+theorem sanitizeEax45Session_bounds (ver maxSends macroFxMilli : Int) :
+    let s := sanitizeEax45Session ver maxSends macroFxMilli
+    (s.version = 4 ∨ s.version = 5) ∧
+    1 ≤ s.maxActiveSends ∧ s.maxActiveSends ≤ 4 ∧
+    s.macroFxMilli ≤ 1000 := by
+  unfold sanitizeEax45Session
+  simp only
+  have hMac := clampInt_bounds macroFxMilli 0 1000 (by omega)
+  by_cases h4 : (ver == 4) = true
+  · simp only [h4, ↓reduceIte]
+    have hs := clampInt_bounds maxSends 1 2 (by omega)
+    exact ⟨Or.inl trivial, by omega, by omega, by omega⟩
+  · have h4f : (ver == 4) = false := Bool.eq_false_iff.mpr h4
+    simp only [h4f, Bool.false_eq_true, ↓reduceIte]
+    have hs := clampInt_bounds maxSends 1 4 (by omega)
+    exact ⟨Or.inr trivial, by omega, by omega, by omega⟩
+
+theorem sanitizeEax45Session_eax4_max_two (maxSends macroFxMilli : Int) :
+    let s := sanitizeEax45Session 4 maxSends macroFxMilli
+    s.valid = true ∧ s.version = 4 ∧ 1 ≤ s.maxActiveSends ∧ s.maxActiveSends ≤ 2 := by
+  unfold sanitizeEax45Session
+  have h44 : ((4 : Int) == 4) = true := by decide
+  simp only [h44, Bool.true_or, ↓reduceIte]
+  have hs := clampInt_bounds maxSends 1 2 (by omega)
+  refine ⟨trivial, trivial, by omega, by omega⟩
+
+theorem sanitizeEax45Session_eax5_max_four (maxSends macroFxMilli : Int) :
+    let s := sanitizeEax45Session 5 maxSends macroFxMilli
+    s.valid = true ∧ s.version = 5 ∧ 1 ≤ s.maxActiveSends ∧ s.maxActiveSends ≤ 4 := by
+  unfold sanitizeEax45Session
+  have h54 : ((5 : Int) == 4) = false := by decide
+  have h55 : ((5 : Int) == 5) = true := by decide
+  simp only [h54, h55, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+  have hs := clampInt_bounds maxSends 1 4 (by omega)
+  refine ⟨trivial, trivial, by omega, by omega⟩
+
+theorem sanitizeEax45Session_invalid_version (ver maxSends macroFxMilli : Int)
+    (hNe4 : ver ≠ 4) (hNe5 : ver ≠ 5) :
+    (sanitizeEax45Session ver maxSends macroFxMilli).valid = false := by
+  unfold sanitizeEax45Session
+  have h1 : (ver == 4) = false := by simp [hNe4]
+  have h2 : (ver == 5) = false := by simp [hNe5]
+  simp [h1, h2]
+
+/-- EAX 4.0 / 5.0 FX slot wet gain combining slot `lVolume` and `lOcclusion` (`≤ 1000`). -/
+def computeEax45SlotGainMilli (lVolume lOcclusion : Int) : Nat :=
+  let v := mbToGainMilli (clampInt lVolume (-10000) 0) 1000
+  let o := mbToGainMilli (clampInt lOcclusion (-10000) 0) 1000
+  (v * o) / 1000
+
+theorem computeEax45SlotGainMilli_bounds (lVolume lOcclusion : Int) :
+    computeEax45SlotGainMilli lVolume lOcclusion ≤ 1000 := by
+  unfold computeEax45SlotGainMilli
+  have hv := mbToGainMilli_le_max (clampInt lVolume (-10000) 0) 1000
+  have ho := mbToGainMilli_le_max (clampInt lOcclusion (-10000) 0) 1000
+  have hm : mbToGainMilli (clampInt lVolume (-10000) 0) 1000 *
+      mbToGainMilli (clampInt lOcclusion (-10000) 0) 1000 ≤ 1000 * 1000 := Nat.mul_le_mul hv ho
+  have hd := Nat.div_le_div_right (c := 1000) hm
+  omega
+
+theorem computeEax45SlotGainMilli_muted_vol (lVolume lOcclusion : Int) (h : lVolume ≤ -10000) :
+    computeEax45SlotGainMilli lVolume lOcclusion = 0 := by
+  unfold computeEax45SlotGainMilli
+  rw [clampInt_eq_lo_of_le lVolume (-10000) 0 (by omega) h]
+  rw [mbToGainMilli_mute (-10000) 1000 (by omega)]
+  simp
+
+theorem computeEax45SlotGainMilli_muted_occ (lVolume lOcclusion : Int) (h : lOcclusion ≤ -10000) :
+    computeEax45SlotGainMilli lVolume lOcclusion = 0 := by
+  unfold computeEax45SlotGainMilli
+  rw [clampInt_eq_lo_of_le lOcclusion (-10000) 0 (by omega) h]
+  rw [mbToGainMilli_mute (-10000) 1000 (by omega)]
+  simp
+
+theorem computeEax45SlotGainMilli_unity :
+    computeEax45SlotGainMilli 0 0 = 1000 := by
+  decide
+
+/-- EAX 4.0 / 5.0 per-slot voice send gain combining `lSend`, `lSendOcclusion`, and `lSendExclusion`. -/
+def computeEax45SendGainMilli (lSend lSendOcclusion lSendExclusion : Int) : Nat :=
+  let s := clampInt lSend (-10000) 1000
+  let o := clampInt lSendOcclusion (-10000) 0
+  let e := clampInt lSendExclusion (-10000) 0
+  let total := clampInt (s + o + e) (-10000) 0
+  mbToGainMilli total 1000
+
+theorem computeEax45SendGainMilli_bounds (lSend lSendOcclusion lSendExclusion : Int) :
+    computeEax45SendGainMilli lSend lSendOcclusion lSendExclusion ≤ 1000 := by
+  unfold computeEax45SendGainMilli
+  exact mbToGainMilli_le_max _ 1000
+
+theorem computeEax45SendGainMilli_muted_send (lSend lSendOcclusion lSendExclusion : Int)
+    (h : lSend ≤ -10000) :
+    computeEax45SendGainMilli lSend lSendOcclusion lSendExclusion = 0 := by
+  unfold computeEax45SendGainMilli
+  have hs := clampInt_eq_lo_of_le lSend (-10000) 1000 (by omega) h
+  have ho := clampInt_bounds lSendOcclusion (-10000) 0 (by omega)
+  have he := clampInt_bounds lSendExclusion (-10000) 0 (by omega)
+  dsimp only
+  rw [hs]
+  rw [clampInt_eq_lo_of_le (-10000 + clampInt lSendOcclusion (-10000) 0 + clampInt lSendExclusion (-10000) 0) (-10000) 0 (by omega) (by omega)]
+  exact mbToGainMilli_mute (-10000) 1000 (by omega)
+
+theorem computeEax45SendGainMilli_muted_occ (lSend lSendOcclusion lSendExclusion : Int)
+    (hSend : lSend ≤ 0) (hOcc : lSendOcclusion ≤ -10000) :
+    computeEax45SendGainMilli lSend lSendOcclusion lSendExclusion = 0 := by
+  unfold computeEax45SendGainMilli
+  have hsLe0 : clampInt lSend (-10000) 1000 ≤ 0 := by
+    unfold clampInt
+    by_cases h1 : lSend < -10000
+    · simp [h1]
+    · by_cases h2 : lSend > 1000 <;> simp [h1, h2] <;> omega
+  have ho := clampInt_eq_lo_of_le lSendOcclusion (-10000) 0 (by omega) hOcc
+  have he := clampInt_bounds lSendExclusion (-10000) 0 (by omega)
+  dsimp only
+  rw [ho]
+  rw [clampInt_eq_lo_of_le (clampInt lSend (-10000) 1000 + -10000 + clampInt lSendExclusion (-10000) 0) (-10000) 0 (by omega) (by omega)]
+  exact mbToGainMilli_mute (-10000) 1000 (by omega)
+
+theorem computeEax45SendGainMilli_muted_excl (lSend lSendOcclusion lSendExclusion : Int)
+    (hSend : lSend ≤ 0) (hExcl : lSendExclusion ≤ -10000) :
+    computeEax45SendGainMilli lSend lSendOcclusion lSendExclusion = 0 := by
+  unfold computeEax45SendGainMilli
+  have hsLe0 : clampInt lSend (-10000) 1000 ≤ 0 := by
+    unfold clampInt
+    by_cases h1 : lSend < -10000
+    · simp [h1]
+    · by_cases h2 : lSend > 1000 <;> simp [h1, h2] <;> omega
+  have ho := clampInt_bounds lSendOcclusion (-10000) 0 (by omega)
+  have he := clampInt_eq_lo_of_le lSendExclusion (-10000) 0 (by omega) hExcl
+  dsimp only
+  rw [he]
+  rw [clampInt_eq_lo_of_le (clampInt lSend (-10000) 1000 + clampInt lSendOcclusion (-10000) 0 + -10000) (-10000) 0 (by omega) (by omega)]
+  exact mbToGainMilli_mute (-10000) 1000 (by omega)
+
+theorem computeEax45SendGainMilli_unity :
+    computeEax45SendGainMilli 0 0 0 = 1000 := by
+  decide
+
+/-- Canonical EAX 4.0/5.0 Equalizer lowering (`l*Gain` in mB `[-1800, +1800]`, exact EAX/EFX frequency bounds). -/
+def lowerEaxEqualizerIr
+    (lowGainMb lowCutHz mid1GainMb mid1CenterHz mid1WidthMilli
+     mid2GainMb mid2CenterHz mid2WidthMilli highGainMb highCutHz : Int) : EqualizerIrFlat :=
+  let gLow : Int := Int.ofNat (mbToGainMilli (clampInt lowGainMb (-1800) 1800) 7943)
+  let gMid1 : Int := Int.ofNat (mbToGainMilli (clampInt mid1GainMb (-1800) 1800) 7943)
+  let gMid2 : Int := Int.ofNat (mbToGainMilli (clampInt mid2GainMb (-1800) 1800) 7943)
+  let gHigh : Int := Int.ofNat (mbToGainMilli (clampInt highGainMb (-1800) 1800) 7943)
+  let m1c : Int := clampInt mid1CenterHz 200 3000
+  let m1w : Int := clampInt mid1WidthMilli 10 1000
+  sanitizeEqualizerIr gLow lowCutHz gMid1 m1c m1w gMid2 mid2CenterHz mid2WidthMilli gHigh highCutHz
+
+theorem lowerEaxEqualizerIr_bounds
+    (lowGainMb lowCutHz mid1GainMb mid1CenterHz mid1WidthMilli
+     mid2GainMb mid2CenterHz mid2WidthMilli highGainMb highCutHz : Int) :
+    EqualizerIrBounds
+      (lowerEaxEqualizerIr lowGainMb lowCutHz mid1GainMb mid1CenterHz mid1WidthMilli
+        mid2GainMb mid2CenterHz mid2WidthMilli highGainMb highCutHz) := by
+  unfold lowerEaxEqualizerIr
+  exact sanitizeEqualizerIr_bounds _ _ _ _ _ _ _ _ _ _
+
+theorem lowerEaxEqualizerIr_flat_unity :
+    let e := lowerEaxEqualizerIr 0 200 0 500 1000 0 3000 1000 0 6000
+    e.lowGainMilli = 1000 ∧ e.mid1GainMilli = 1000 ∧
+    e.mid2GainMilli = 1000 ∧ e.highGainMilli = 1000 := by
+  decide
+
+/-- Canonical EAX 4.0/5.0 AutoWah lowering (`resonanceMb ∈ [200, 6000]` -> `resonanceCenti ∈ [200, 100000]`,
+    `peakLevelMb` -> `peakGainMicro ∈ [30, 32000000]`). Zero `pow`, exact multi-decade transfer. -/
+def lowerEaxAutoWahIr (attackUs releaseUs resonanceMb peakLevelMb : Int) : AutoWahIrFlat :=
+  let r : Nat := (clampInt resonanceMb 200 6000).toNat
+  let rDec := r / 2000
+  let rRem := r % 2000
+  let rBase := posBoostToGainMilli rRem
+  let resCenti : Int :=
+    if rDec == 0 then Int.ofNat (rBase / 10)
+    else if rDec == 1 then Int.ofNat rBase
+    else if rDec == 2 then Int.ofNat (rBase * 10)
+    else 100000
+  let peakMicro : Int :=
+    if peakLevelMb ≤ 0 then
+      Int.ofNat (mbToGainMicro peakLevelMb 1000000)
+    else
+      let p : Nat := (clampInt peakLevelMb 0 3200).toNat
+      let pDec := p / 2000
+      let pRem := p % 2000
+      let pBase := posBoostToGainMicro pRem
+      if pDec == 0 then Int.ofNat pBase
+      else if pDec == 1 then Int.ofNat (pBase * 10)
+      else 32000000
+  sanitizeAutoWahIr attackUs releaseUs resCenti peakMicro
+
+theorem lowerEaxAutoWahIr_bounds (attackUs releaseUs resonanceMb peakLevelMb : Int) :
+    AutoWahIrBounds (lowerEaxAutoWahIr attackUs releaseUs resonanceMb peakLevelMb) := by
+  unfold lowerEaxAutoWahIr
+  exact sanitizeAutoWahIr_bounds _ _ _ _
+
+private theorem posBoostToGainMilli_le_10000 (boost : Nat) :
+    posBoostToGainMilli boost ≤ 10000 := by
+  have h2 : posBoostToGainMilli 2000 = 10000 := by decide
+  have hm : posBoostToGainMilli boost = posBoostToGainMilli (min boost 2000) := by
+    unfold posBoostToGainMilli
+    have hmin : min (min boost 2000) 2000 = min boost 2000 := by omega
+    rw [hmin]
+  rw [hm]
+  have h3 := posBoostToGainMilli_mono (min boost 2000) 2000 (by omega)
+  omega
+
+private theorem resCenti_mono (n1 n2 : Nat) (h : n1 ≤ n2) :
+    (if (n1 / 2000 == 0) = true then Int.ofNat (posBoostToGainMilli (n1 % 2000) / 10)
+     else if (n1 / 2000 == 1) = true then Int.ofNat (posBoostToGainMilli (n1 % 2000))
+     else if (n1 / 2000 == 2) = true then Int.ofNat (posBoostToGainMilli (n1 % 2000) * 10)
+     else (100000 : Int)) ≤
+    (if (n2 / 2000 == 0) = true then Int.ofNat (posBoostToGainMilli (n2 % 2000) / 10)
+     else if (n2 / 2000 == 1) = true then Int.ofNat (posBoostToGainMilli (n2 % 2000))
+     else if (n2 / 2000 == 2) = true then Int.ofNat (posBoostToGainMilli (n2 % 2000) * 10)
+     else (100000 : Int)) := by
+  have hB1Lo := posBoostToGainMilli_ge_1000 (n1 % 2000)
+  have hB1Hi := posBoostToGainMilli_le_10000 (n1 % 2000)
+  have hB2Lo := posBoostToGainMilli_ge_1000 (n2 % 2000)
+  have hB2Hi := posBoostToGainMilli_le_10000 (n2 % 2000)
+  by_cases hDec : n1 / 2000 = n2 / 2000
+  · rw [hDec]
+    have hRem : n1 % 2000 ≤ n2 % 2000 := by omega
+    have hBM := posBoostToGainMilli_mono _ _ hRem
+    have hDiv := Nat.div_le_div_right (c := 10) hBM
+    have hMul := Nat.mul_le_mul_right 10 hBM
+    split
+    · exact Int.ofNat_le.mpr hDiv
+    · split
+      · exact Int.ofNat_le.mpr hBM
+      · split
+        · exact Int.ofNat_le.mpr hMul
+        · omega
+  · have hDecLt : n1 / 2000 < n2 / 2000 := by omega
+    have hDiv1 : posBoostToGainMilli (n1 % 2000) / 10 ≤ 1000 := by omega
+    have hMul2Lo : 10000 ≤ posBoostToGainMilli (n2 % 2000) * 10 := by omega
+    have hMul1Hi : posBoostToGainMilli (n1 % 2000) * 10 ≤ 100000 := by omega
+    simp only [beq_iff_eq]
+    by_cases ha0 : n1 / 2000 = 0
+    · simp only [ha0, ↓reduceIte]
+      have hb0 : ¬ (n2 / 2000 = 0) := by omega
+      simp only [hb0, ↓reduceIte]
+      split
+      · exact Int.ofNat_le.mpr (by omega)
+      · split
+        · exact Int.ofNat_le.mpr (by omega)
+        · exact Int.ofNat_le.mpr (show posBoostToGainMilli (n1 % 2000) / 10 ≤ 100000 by omega)
+    · simp only [ha0, ↓reduceIte]
+      have hb0 : ¬ (n2 / 2000 = 0) := by omega
+      simp only [hb0, ↓reduceIte]
+      by_cases ha1 : n1 / 2000 = 1
+      · simp only [ha1, ↓reduceIte]
+        have hb1 : ¬ (n2 / 2000 = 1) := by omega
+        simp only [hb1, ↓reduceIte]
+        split
+        · exact Int.ofNat_le.mpr (by omega)
+        · exact Int.ofNat_le.mpr (show posBoostToGainMilli (n1 % 2000) ≤ 100000 by omega)
+      · simp only [ha1, ↓reduceIte]
+        have hb1 : ¬ (n2 / 2000 = 1) := by omega
+        simp only [hb1, ↓reduceIte]
+        by_cases ha2 : n1 / 2000 = 2
+        · simp only [ha2, ↓reduceIte]
+          have hb2 : ¬ (n2 / 2000 = 2) := by omega
+          simp only [hb2, ↓reduceIte]
+          exact Int.ofNat_le.mpr (show posBoostToGainMilli (n1 % 2000) * 10 ≤ 100000 by omega)
+        · simp only [ha2, ↓reduceIte]
+          have hb2 : ¬ (n2 / 2000 = 2) := by omega
+          simp only [hb2, ↓reduceIte]
+          omega
+
+theorem lowerEaxAutoWahIr_resonance_mono (attackUs releaseUs r1 r2 peakLevelMb : Int) (h : r1 ≤ r2) :
+    (lowerEaxAutoWahIr attackUs releaseUs r1 peakLevelMb).resonanceCenti ≤
+    (lowerEaxAutoWahIr attackUs releaseUs r2 peakLevelMb).resonanceCenti := by
+  unfold lowerEaxAutoWahIr sanitizeAutoWahIr
+  simp only
+  have hc := clampInt_mono r1 r2 200 6000 (by omega) h
+  have hb1 := clampInt_bounds r1 200 6000 (by omega)
+  have hb2 := clampInt_bounds r2 200 6000 (by omega)
+  have hNat : (clampInt r1 200 6000).toNat ≤ (clampInt r2 200 6000).toNat := by omega
+  have hStep := resCenti_mono (clampInt r1 200 6000).toNat (clampInt r2 200 6000).toNat hNat
+  have hCl := clampInt_mono _ _ 200 100000 (by omega) hStep
+  exact Int.toNat_le_toNat hCl
+
+/-- Canonical EAX 4.0/5.0 Ring Modulator lowering (bipolar ring modulation). -/
+def lowerEaxRingModIr (freqMilliHz hpCutHz : Int) (waveform : Nat) : RingModIrFlat :=
+  sanitizeRingModIr freqMilliHz hpCutHz waveform 0
+
+theorem lowerEaxRingModIr_bounds (freqMilliHz hpCutHz : Int) (waveform : Nat) :
+    RingModIrBounds (lowerEaxRingModIr freqMilliHz hpCutHz waveform) ∧
+    (lowerEaxRingModIr freqMilliHz hpCutHz waveform).unipolarAm = 0 := by
+  unfold lowerEaxRingModIr
+  refine ⟨sanitizeRingModIr_bounds _ _ _ _, rfl⟩
+
+/-- Canonical EAX 4.0/5.0 Frequency Shifter lowering. -/
+def lowerEaxFreqShifterIr (freqMilliHz : Int) (dirL dirR : Nat) : FreqShifterIrFlat :=
+  sanitizeFreqShifterIr freqMilliHz dirL dirR
+
+theorem lowerEaxFreqShifterIr_bounds (freqMilliHz : Int) (dirL dirR : Nat) :
+    FreqShifterIrBounds (lowerEaxFreqShifterIr freqMilliHz dirL dirR) := by
+  unfold lowerEaxFreqShifterIr
+  exact sanitizeFreqShifterIr_bounds _ _ _
+
 end DxcaCore.EaxLowering

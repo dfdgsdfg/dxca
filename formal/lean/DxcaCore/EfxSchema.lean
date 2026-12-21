@@ -458,4 +458,151 @@ theorem unpackFreqShifterDirs_bounded (packed : Nat) :
   unfold unpackFreqShifterDirL unpackFreqShifterDirR
   omega
 
+/-- Flat fixed-point 4-band Equalizer IR payload (shared by EFX Equalizer, EAX 4/5 EQ, and DSFXParamEq). -/
+structure EqualizerIrFlat where
+  lowGainMilli : Nat
+  lowCutHz : Nat
+  mid1GainMilli : Nat
+  mid1CenterHz : Nat
+  mid1WidthMilli : Nat
+  mid2GainMilli : Nat
+  mid2CenterHz : Nat
+  mid2WidthMilli : Nat
+  highGainMilli : Nat
+  highCutHz : Nat
+  deriving Repr, DecidableEq
+
+/-- Canonical DSP bounds predicate for `EqualizerIrFlat`. -/
+def EqualizerIrBounds (e : EqualizerIrFlat) : Prop :=
+  126 ≤ e.lowGainMilli ∧ e.lowGainMilli ≤ 7943 ∧
+  50 ≤ e.lowCutHz ∧ e.lowCutHz ≤ 800 ∧
+  126 ≤ e.mid1GainMilli ∧ e.mid1GainMilli ≤ 7943 ∧
+  80 ≤ e.mid1CenterHz ∧ e.mid1CenterHz ≤ 16000 ∧
+  10 ≤ e.mid1WidthMilli ∧ e.mid1WidthMilli ≤ 3000 ∧
+  126 ≤ e.mid2GainMilli ∧ e.mid2GainMilli ≤ 7943 ∧
+  1000 ≤ e.mid2CenterHz ∧ e.mid2CenterHz ≤ 8000 ∧
+  10 ≤ e.mid2WidthMilli ∧ e.mid2WidthMilli ≤ 1000 ∧
+  126 ≤ e.highGainMilli ∧ e.highGainMilli ≤ 7943 ∧
+  4000 ≤ e.highCutHz ∧ e.highCutHz ≤ 16000
+
+/-- Sanitizes raw 4-band Equalizer IR parameters into biquad/shelf-safe bounds. -/
+def sanitizeEqualizerIr
+    (lowGainMilli lowCutHz mid1GainMilli mid1CenterHz mid1WidthMilli
+     mid2GainMilli mid2CenterHz mid2WidthMilli highGainMilli highCutHz : Int) : EqualizerIrFlat :=
+  { lowGainMilli := (clampInt lowGainMilli 126 7943).toNat
+    lowCutHz := (clampInt lowCutHz 50 800).toNat
+    mid1GainMilli := (clampInt mid1GainMilli 126 7943).toNat
+    mid1CenterHz := (clampInt mid1CenterHz 80 16000).toNat
+    mid1WidthMilli := (clampInt mid1WidthMilli 10 3000).toNat
+    mid2GainMilli := (clampInt mid2GainMilli 126 7943).toNat
+    mid2CenterHz := (clampInt mid2CenterHz 1000 8000).toNat
+    mid2WidthMilli := (clampInt mid2WidthMilli 10 1000).toNat
+    highGainMilli := (clampInt highGainMilli 126 7943).toNat
+    highCutHz := (clampInt highCutHz 4000 16000).toNat }
+
+theorem sanitizeEqualizerIr_bounds
+    (lowGainMilli lowCutHz mid1GainMilli mid1CenterHz mid1WidthMilli
+     mid2GainMilli mid2CenterHz mid2WidthMilli highGainMilli highCutHz : Int) :
+    EqualizerIrBounds
+      (sanitizeEqualizerIr lowGainMilli lowCutHz mid1GainMilli mid1CenterHz mid1WidthMilli
+        mid2GainMilli mid2CenterHz mid2WidthMilli highGainMilli highCutHz) := by
+  unfold EqualizerIrBounds sanitizeEqualizerIr
+  simp only
+  have h1 := clampInt_toNat_le lowGainMilli 126 7943 (by omega)
+  have h2 := clampInt_toNat_le lowCutHz 50 800 (by omega)
+  have h3 := clampInt_toNat_le mid1GainMilli 126 7943 (by omega)
+  have h4 := clampInt_toNat_le mid1CenterHz 80 16000 (by omega)
+  have h5 := clampInt_toNat_le mid1WidthMilli 10 3000 (by omega)
+  have h6 := clampInt_toNat_le mid2GainMilli 126 7943 (by omega)
+  have h7 := clampInt_toNat_le mid2CenterHz 1000 8000 (by omega)
+  have h8 := clampInt_toNat_le mid2WidthMilli 10 1000 (by omega)
+  have h9 := clampInt_toNat_le highGainMilli 126 7943 (by omega)
+  have h10 := clampInt_toNat_le highCutHz 4000 16000 (by omega)
+  exact ⟨h1.1, h1.2, h2.1, h2.2, h3.1, h3.2, h4.1, h4.2, h5.1, h5.2,
+         h6.1, h6.2, h7.1, h7.2, h8.1, h8.2, h9.1, h9.2, h10.1, h10.2⟩
+
+/-- Flat fixed-point AutoWah IR payload (`resonanceCenti` in `[200, 100000]` = `[2.0, 1000.0]`,
+    `peakGainMicro` in `[30, 32000000]` = `[0.00003, 32.0]`). -/
+structure AutoWahIrFlat where
+  attackUs : Nat
+  releaseUs : Nat
+  resonanceCenti : Nat
+  peakGainMicro : Nat
+  deriving Repr, DecidableEq
+
+def AutoWahIrBounds (w : AutoWahIrFlat) : Prop :=
+  100 ≤ w.attackUs ∧ w.attackUs ≤ 1000000 ∧
+  100 ≤ w.releaseUs ∧ w.releaseUs ≤ 1000000 ∧
+  200 ≤ w.resonanceCenti ∧ w.resonanceCenti ≤ 100000 ∧
+  30 ≤ w.peakGainMicro ∧ w.peakGainMicro ≤ 32000000
+
+def sanitizeAutoWahIr (attackUs releaseUs resonanceCenti peakGainMicro : Int) : AutoWahIrFlat :=
+  { attackUs := (clampInt attackUs 100 1000000).toNat
+    releaseUs := (clampInt releaseUs 100 1000000).toNat
+    resonanceCenti := (clampInt resonanceCenti 200 100000).toNat
+    peakGainMicro := (clampInt peakGainMicro 30 32000000).toNat }
+
+theorem sanitizeAutoWahIr_bounds (attackUs releaseUs resonanceCenti peakGainMicro : Int) :
+    AutoWahIrBounds (sanitizeAutoWahIr attackUs releaseUs resonanceCenti peakGainMicro) := by
+  unfold AutoWahIrBounds sanitizeAutoWahIr
+  simp only
+  have h1 := clampInt_toNat_le attackUs 100 1000000 (by omega)
+  have h2 := clampInt_toNat_le releaseUs 100 1000000 (by omega)
+  have h3 := clampInt_toNat_le resonanceCenti 200 100000 (by omega)
+  have h4 := clampInt_toNat_le peakGainMicro 30 32000000 (by omega)
+  exact ⟨h1.1, h1.2, h2.1, h2.2, h3.1, h3.2, h4.1, h4.2⟩
+
+/-- Flat fixed-point Ring Modulator IR payload (shared by EFX RingMod, EAX 4/5 RingMod, and DSFX Gargle). -/
+structure RingModIrFlat where
+  freqMilliHz : Nat
+  hpCutHz : Nat
+  waveform : Nat
+  unipolarAm : Nat
+  deriving Repr, DecidableEq
+
+def RingModIrBounds (r : RingModIrFlat) : Prop :=
+  r.freqMilliHz ≤ 8000000 ∧
+  r.hpCutHz ≤ 24000 ∧
+  r.waveform ≤ 2 ∧
+  r.unipolarAm ≤ 1
+
+def sanitizeRingModIr (freqMilliHz hpCutHz : Int) (waveform unipolarAm : Nat) : RingModIrFlat :=
+  { freqMilliHz := (clampInt freqMilliHz 0 8000000).toNat
+    hpCutHz := (clampInt hpCutHz 0 24000).toNat
+    waveform := min waveform 2
+    unipolarAm := if unipolarAm == 0 then 0 else 1 }
+
+theorem sanitizeRingModIr_bounds (freqMilliHz hpCutHz : Int) (waveform unipolarAm : Nat) :
+    RingModIrBounds (sanitizeRingModIr freqMilliHz hpCutHz waveform unipolarAm) := by
+  unfold RingModIrBounds sanitizeRingModIr
+  simp only
+  have h1 := clampInt_toNat_le freqMilliHz 0 8000000 (by omega)
+  have h2 := clampInt_toNat_le hpCutHz 0 24000 (by omega)
+  have h3 : min waveform 2 ≤ 2 := by omega
+  have h4 : (if (unipolarAm == 0) = true then 0 else 1) ≤ 1 := by split <;> omega
+  exact ⟨h1.2, h2.2, h3, h4⟩
+
+/-- Flat fixed-point Frequency Shifter IR payload (`freqMilliHz ∈ [0, 24000000]`, packed L/R dirs `≤ 2`). -/
+structure FreqShifterIrFlat where
+  freqMilliHz : Nat
+  packedDirs : Nat
+  deriving Repr, DecidableEq
+
+def FreqShifterIrBounds (f : FreqShifterIrFlat) : Prop :=
+  f.freqMilliHz ≤ 24000000 ∧
+  unpackFreqShifterDirL f.packedDirs ≤ 2 ∧
+  unpackFreqShifterDirR f.packedDirs ≤ 2
+
+def sanitizeFreqShifterIr (freqMilliHz : Int) (dirL dirR : Nat) : FreqShifterIrFlat :=
+  { freqMilliHz := (clampInt freqMilliHz 0 24000000).toNat
+    packedDirs := packFreqShifterDirs dirL dirR }
+
+theorem sanitizeFreqShifterIr_bounds (freqMilliHz : Int) (dirL dirR : Nat) :
+    FreqShifterIrBounds (sanitizeFreqShifterIr freqMilliHz dirL dirR) := by
+  unfold FreqShifterIrBounds sanitizeFreqShifterIr
+  simp only
+  have h1 := clampInt_toNat_le freqMilliHz 0 24000000 (by omega)
+  have h2 := unpackFreqShifterDirs_bounded (packFreqShifterDirs dirL dirR)
+  exact ⟨h1.2, h2.1, h2.2⟩
+
 end DxcaCore.EfxSchema

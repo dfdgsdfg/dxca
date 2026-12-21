@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-DS-2.1 | lean: DxcaCore.EaxLowering
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 
@@ -8,6 +9,8 @@
 #include <ksmedia.h>
 #include <mediaobj.h>
 #include <dsound.h>
+
+#include "dxca/generated/efx_schema.generated.hpp"
 
 #include <algorithm>
 #include <array>
@@ -919,12 +922,18 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
   HRESULT STDMETHODCALLTYPE SetPreset(DWORD preset) override {
     if (preset > 29u) return DSERR_INVALIDPARAM;
     preset_ = preset;
-    static constexpr float kDecays[30] = {
-        1.49f, 1.49f, 2.31f, 0.43f, 0.38f, 1.22f, 1.49f, 2.39f, 4.31f, 3.92f,
-        2.71f, 4.18f, 2.86f, 2.39f, 1.49f, 2.91f, 7.24f, 1.54f, 1.69f, 1.99f,
-        1.38f, 1.72f, 1.49f, 1.80f, 1.65f, 1.50f, 2.32f, 3.12f, 1.20f, 1.49f};
-    params_.flDecayTime = kDecays[preset];
-    params_.lRoom = (preset == 0u) ? -1000 : -1000;
+    const auto p = dxca::generated::efx_schema::lookupEaxEnvPreset(preset);
+    params_.lRoom = static_cast<LONG>(p.roomMb);
+    params_.lRoomHF = static_cast<LONG>(p.roomHfMb);
+    params_.flRoomRolloffFactor = 0.0f;
+    params_.flDecayTime = static_cast<float>(p.decayTimeMs) * 0.001f;
+    params_.flDecayHFRatio = static_cast<float>(p.decayHfRatioMilli) * 0.001f;
+    params_.lReflections = static_cast<LONG>(p.reflMb);
+    params_.flReflectionsDelay = static_cast<float>(p.reflDelayUs) * 1.0e-6f;
+    params_.lReverb = static_cast<LONG>(p.reverbMb);
+    params_.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
+    params_.flDiffusion = static_cast<float>(p.diffusionMilli) * 0.1f;
+    params_.flDensity = static_cast<float>(p.densityMilli) * 0.1f;
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE GetPreset(LPDWORD preset) override {

@@ -273,24 +273,17 @@ inline DxcaCmdEfxEffectPayload lowerDsfxParamEq(uint32_t effectId,
                                                 float centerHz,
                                                 float bwSemitones,
                                                 float gainDb) noexcept {
-  const float safeCenter = std::isfinite(centerHz) ? centerHz : 8000.0f;
-  const float safeBw = std::isfinite(bwSemitones) ? bwSemitones : 12.0f;
-  const float safeGain = std::isfinite(gainDb) ? gainDb : 0.0f;
-  DxcaCmdEfxEffectPayload eff{};
-  eff.effectId = effectId;
-  eff.effectType = DXCA_EFX_EFFECT_EQUALIZER;
-  eff.gainLf = 1.0f;
-  eff.reflectionsDelay = 100.0f;
-  eff.decayTime = std::clamp(safeCenter, 80.0f, 16000.0f);
+  const uint32_t mid1GainM =
+      dxca::efx_ir::mbToGainMilli(dxca::efx_ir::quantizeFiniteMb(gainDb, 0), 7943u);
   // DSFXParamEq fBandwidth is in semitones (1..36); EFX Equalizer width is in octaves (semitones / 12).
-  eff.density = std::clamp(safeBw / 12.0f, 0.01f, 3.0f);
-  eff.gain = std::clamp(dsfxDbToGain(safeGain), 0.125f, 8.0f);
-  eff.lateReverbDelay = 3000.0f;
-  eff.diffusion = 1.0f;
-  eff.lateReverbGain = 1.0f;
-  eff.airAbsorptionGainHf = 12000.0f;
-  eff.gainHf = 1.0f;
-  return eff;
+  const auto ir = dxca::efx_ir::sanitizeEqualizerIr(
+      1000, 100,
+      static_cast<int64_t>(mid1GainM),
+      dxca::efx_ir::quantizeFiniteI64(centerHz, 1.0, 8000),
+      dxca::efx_ir::quantizeFiniteI64(bwSemitones / 12.0f, 1000.0, 1000),
+      1000, 3000, 1000,
+      1000, 12000);
+  return dxca::efx_ir::packEqualizerPayload(effectId, ir);
 }
 
 inline DxcaCmdEfxEffectPayload lowerDsfxCompressor(uint32_t effectId,
@@ -314,15 +307,10 @@ inline DxcaCmdEfxEffectPayload lowerDsfxCompressor(uint32_t effectId,
 inline DxcaCmdEfxEffectPayload lowerDsfxGargle(uint32_t effectId,
                                                uint32_t rateHz,
                                                uint32_t waveShape) noexcept {
-  const auto ir = dxca::efx_ir::lowerDsfxGargleIr(rateHz, waveShape);
-  DxcaCmdEfxEffectPayload eff{};
-  eff.effectId = effectId;
-  eff.effectType = DXCA_EFX_EFFECT_RING_MODULATOR;
-  eff.decayTime = static_cast<float>(ir.rateHz);
-  eff.decayHfLimit = static_cast<uint32_t>(ir.waveform);
-  eff.diffusion = 1.0f;
-  eff.gainHf = 0.0f;
-  return eff;
+  const auto g = dxca::efx_ir::lowerDsfxGargleIr(rateHz, waveShape);
+  const auto ir = dxca::efx_ir::sanitizeRingModIr(
+      static_cast<int64_t>(g.rateHz) * 1000, 0, static_cast<uint32_t>(g.waveform), 1u);
+  return dxca::efx_ir::packRingModPayload(effectId, ir);
 }
 
 inline float eax10PresetDecaySeconds(uint32_t env) noexcept {

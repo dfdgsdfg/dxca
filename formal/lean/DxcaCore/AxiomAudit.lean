@@ -321,6 +321,10 @@ import DxcaCore
 #print axioms DxcaCore.EfxSchema.sanitizePitchShiftIr_bounds
 #print axioms DxcaCore.EfxSchema.freqShifterDirs_roundtrip
 #print axioms DxcaCore.EfxSchema.unpackFreqShifterDirs_bounded
+#print axioms DxcaCore.EfxSchema.sanitizeEqualizerIr_bounds
+#print axioms DxcaCore.EfxSchema.sanitizeAutoWahIr_bounds
+#print axioms DxcaCore.EfxSchema.sanitizeRingModIr_bounds
+#print axioms DxcaCore.EfxSchema.sanitizeFreqShifterIr_bounds
 #print axioms DxcaCore.EaxLowering.mbToGainMicro_mute
 #print axioms DxcaCore.EaxLowering.mbToGainMicro_zero
 #print axioms DxcaCore.EaxLowering.mbToGainMicro_le_max
@@ -357,6 +361,34 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_split_bounds
 #print axioms DxcaCore.EaxLowering.lowerXa2FxEchoIr_conserves_delay_up_to_600ms
 #print axioms DxcaCore.EaxLowering.lowerXa2FxLimiterIr_bounds
+#print axioms DxcaCore.EaxLowering.lookupEaxEnvPreset_bounds
+#print axioms DxcaCore.EaxLowering.lookupEaxEnvPreset_reverb_bounds
+#print axioms DxcaCore.EaxLowering.lowerEax10BufferMixMilli_bounds
+#print axioms DxcaCore.EaxLowering.lowerEax10BufferMixMilli_auto_negative
+#print axioms DxcaCore.EaxLowering.lowerEax10BufferMixMilli_zero_dry
+#print axioms DxcaCore.EaxLowering.lowerEaxSourceParams_bounds
+#print axioms DxcaCore.EaxLowering.lowerEaxSourceParams_unity_defaults
+#print axioms DxcaCore.EaxLowering.lowerEaxSourceParams_muted_direct
+#print axioms DxcaCore.EaxLowering.lowerEaxSourceParams_muted_room
+#print axioms DxcaCore.EaxLowering.sanitizeEax45Session_bounds
+#print axioms DxcaCore.EaxLowering.sanitizeEax45Session_eax4_max_two
+#print axioms DxcaCore.EaxLowering.sanitizeEax45Session_eax5_max_four
+#print axioms DxcaCore.EaxLowering.sanitizeEax45Session_invalid_version
+#print axioms DxcaCore.EaxLowering.computeEax45SlotGainMilli_bounds
+#print axioms DxcaCore.EaxLowering.computeEax45SlotGainMilli_muted_vol
+#print axioms DxcaCore.EaxLowering.computeEax45SlotGainMilli_muted_occ
+#print axioms DxcaCore.EaxLowering.computeEax45SlotGainMilli_unity
+#print axioms DxcaCore.EaxLowering.computeEax45SendGainMilli_bounds
+#print axioms DxcaCore.EaxLowering.computeEax45SendGainMilli_muted_send
+#print axioms DxcaCore.EaxLowering.computeEax45SendGainMilli_muted_occ
+#print axioms DxcaCore.EaxLowering.computeEax45SendGainMilli_muted_excl
+#print axioms DxcaCore.EaxLowering.computeEax45SendGainMilli_unity
+#print axioms DxcaCore.EaxLowering.lowerEaxEqualizerIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerEaxEqualizerIr_flat_unity
+#print axioms DxcaCore.EaxLowering.lowerEaxAutoWahIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerEaxAutoWahIr_resonance_mono
+#print axioms DxcaCore.EaxLowering.lowerEaxRingModIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerEaxFreqShifterIr_bounds
 
 -- Area 17: Phase S2 Spatial 3D, Multichannel Downmix, CoreAudio AUHAL, WASAPI & XACT Semantics
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits_involutive

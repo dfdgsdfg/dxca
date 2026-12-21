@@ -711,16 +711,22 @@ void AuxEffectState::processBlock(const float* inStereo,
 
     case DXCA_EFX_EFFECT_EQUALIZER: {
       // Exact octave-bandwidth to Q conversion: Q = 1 / (2 * sinh(ln(2)/2 * octaves)).
+      const auto ir = dxca::efx_ir::unpackEqualizerPayload(effect);
       auto octaveToQ = [](float octaves) noexcept -> float {
         const float w = clampFloat(octaves, 0.01f, 4.0f);
         const float s = std::sinh(0.34657359f * w);
         return s > 1.0e-4f ? clampFloat(0.5f / s, 0.25f, 18.0f) : 18.0f;
       };
-      configureShelfEq(eqLow, false, effect.reflectionsDelay, effect.gainLf, sr);
-      configurePeakEq(eqMid1, effect.decayTime, octaveToQ(effect.density), effect.gain, sr);
-      configurePeakEq(eqMid2, effect.lateReverbDelay, octaveToQ(effect.diffusion),
-                      effect.lateReverbGain, sr);
-      configureShelfEq(eqHigh, true, effect.airAbsorptionGainHf, effect.gainHf, sr);
+      configureShelfEq(eqLow, false, static_cast<float>(ir.lowCutHz),
+                       static_cast<float>(ir.lowGainMilli) * 0.001f, sr);
+      configurePeakEq(eqMid1, static_cast<float>(ir.mid1CenterHz),
+                      octaveToQ(static_cast<float>(ir.mid1WidthMilli) * 0.001f),
+                      static_cast<float>(ir.mid1GainMilli) * 0.001f, sr);
+      configurePeakEq(eqMid2, static_cast<float>(ir.mid2CenterHz),
+                      octaveToQ(static_cast<float>(ir.mid2WidthMilli) * 0.001f),
+                      static_cast<float>(ir.mid2GainMilli) * 0.001f, sr);
+      configureShelfEq(eqHigh, true, static_cast<float>(ir.highCutHz),
+                       static_cast<float>(ir.highGainMilli) * 0.001f, sr);
       for (uint32_t i = 0u; i < frameCount; ++i) {
         float xL = inStereo[i * 2u];
         float xR = inStereo[i * 2u + 1u];
@@ -770,10 +776,11 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_AUTOWAH: {
-      const float attackS = clampFloat(effect.reflectionsDelay, 0.0001f, 1.0f);
-      const float releaseS = clampFloat(effect.lateReverbDelay, 0.0001f, 1.0f);
-      const float resonance = clampFloat(effect.density, 2.0f, 1000.0f);
-      const float peakGain = clampFloat(effect.gain, 0.00003f, 32.0f) * sGain;
+      const auto ir = dxca::efx_ir::unpackAutoWahPayload(effect);
+      const float attackS = static_cast<float>(ir.attackUs) * 1.0e-6f;
+      const float releaseS = static_cast<float>(ir.releaseUs) * 1.0e-6f;
+      const float resonance = static_cast<float>(ir.resonanceCenti) * 0.01f;
+      const float peakGain = static_cast<float>(ir.peakGainMicro) * 1.0e-6f * sGain;
       const float attCoeff = std::exp(-1.0f / (attackS * sr));
       const float relCoeff = std::exp(-1.0f / (releaseS * sr));
       const float damp = clampFloat(1.0f / (1.0f + 0.05f * resonance), 0.08f, 0.7f);
@@ -798,10 +805,11 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_RING_MODULATOR: {
-      const float freqHz = clampFloat(effect.decayTime, 0.0f, 8000.0f);
-      const float hpCut = clampFloat(effect.gainHf, 0.0f, sr * 0.45f);
-      const uint32_t wave = effect.decayHfLimit;
-      const bool unipolarAm = (effect.diffusion > 0.5f);
+      const auto ir = dxca::efx_ir::unpackRingModPayload(effect);
+      const float freqHz = static_cast<float>(ir.freqMilliHz) * 0.001f;
+      const float hpCut = clampFloat(static_cast<float>(ir.hpCutHz), 0.0f, sr * 0.45f);
+      const uint32_t wave = static_cast<uint32_t>(ir.waveform);
+      const bool unipolarAm = (ir.unipolarAm != 0u);
       const float phaseInc = freqHz / sr;
       const float hpAlpha = (hpCut > 1.0f) ? std::exp((-2.0f * kPi * hpCut) / sr) : 0.0f;
       for (uint32_t i = 0u; i < frameCount; ++i) {
@@ -834,10 +842,11 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER: {
-      const float freqHz = clampFloat(effect.decayTime, 0.0f, 24000.0f);
+      const auto ir = dxca::efx_ir::unpackFreqShifterPayload(effect);
+      const float freqHz = static_cast<float>(ir.freqMilliHz) * 0.001f;
       const float phaseInc = freqHz / sr;
-      const uint32_t dirL = dxca::efx_ir::unpackFreqShifterDirL(effect.decayHfLimit);
-      const uint32_t dirR = dxca::efx_ir::unpackFreqShifterDirR(effect.decayHfLimit);
+      const uint32_t dirL = dxca::efx_ir::unpackFreqShifterDirL(static_cast<uint32_t>(ir.packedDirs));
+      const uint32_t dirR = dxca::efx_ir::unpackFreqShifterDirR(static_cast<uint32_t>(ir.packedDirs));
       auto shiftSample = [](float in, float cosC, float sinC, uint32_t dir,
                             float& s0, float& s1) noexcept -> float {
         if (dir == 2u) {

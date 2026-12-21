@@ -140,18 +140,19 @@ struct Eax20ListenerProps {
 static_assert(sizeof(Eax20ListenerProps) == 56u);
 
 void applyEax20EnvironmentPreset(Eax20ListenerProps& dst, uint32_t env) noexcept {
+  const auto p = dxca::efx_ir::lookupEaxEnvPreset(env);
   dst.dwEnvironment = env;
-  dst.lRoom = (env == 0u) ? -1000 : -1000;
-  dst.lRoomHF = (env == 0u) ? -100 : -300;
-  dst.flDecayTime = dxca::dsound::eax10PresetDecaySeconds(env);
-  dst.flDecayHFRatio = 0.83f;
-  dst.lReflections = -2602;
-  dst.flReflectionsDelay = 0.007f;
-  dst.lReverb = 200;
-  dst.flReverbDelay = 0.011f;
-  dst.flEnvironmentSize = 7.5f;
-  dst.flEnvironmentDiffusion = 1.0f;
-  dst.flAirAbsorptionHF = -5.0f;
+  dst.lRoom = static_cast<int32_t>(p.roomMb);
+  dst.lRoomHF = static_cast<int32_t>(p.roomHfMb);
+  dst.flDecayTime = static_cast<float>(p.decayTimeMs) * 0.001f;
+  dst.flDecayHFRatio = static_cast<float>(p.decayHfRatioMilli) * 0.001f;
+  dst.lReflections = static_cast<int32_t>(p.reflMb);
+  dst.flReflectionsDelay = static_cast<float>(p.reflDelayUs) * 1.0e-6f;
+  dst.lReverb = static_cast<int32_t>(p.reverbMb);
+  dst.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
+  dst.flEnvironmentSize = static_cast<float>(p.envSizeMilli) * 0.001f;
+  dst.flEnvironmentDiffusion = static_cast<float>(p.diffusionMilli) * 0.001f;
+  dst.flAirAbsorptionHF = static_cast<float>(p.airAbsMb);
 }
 
 struct Eax30ListenerProps {
@@ -341,14 +342,23 @@ struct Eax45Source2dWire {
 };
 static_assert(sizeof(Eax45Source2dWire) == 20u);
 
-uint32_t matchEax45SlotGuid(REFGUID g) noexcept {
+uint32_t resolvePrimaryFxSlotIdx(REFGUID primaryGuid) noexcept {
+  for (uint32_t i = 0u; i < 4u; ++i) {
+    if (IsEqualGUID(primaryGuid, kEax40SlotGuids[i]) || IsEqualGUID(primaryGuid, kEax50SlotGuids[i])) {
+      return i;
+    }
+  }
+  return 0u;
+}
+
+uint32_t matchEax45SlotGuid(REFGUID g, uint32_t primarySlotIdx = 0u) noexcept {
   for (uint32_t i = 0u; i < 4u; ++i) {
     if (IsEqualGUID(g, kEax40SlotGuids[i]) || IsEqualGUID(g, kEax50SlotGuids[i])) {
       return i;
     }
   }
   if (IsEqualGUID(g, kEaxPrimaryFxSlotGuid)) {
-    return 0u;
+    return (primarySlotIdx < 4u) ? primarySlotIdx : 0u;
   }
   return UINT32_MAX;
 }
@@ -368,10 +378,6 @@ uint32_t mapEaxEffectGuid(REFGUID g) noexcept {
   if (IsEqualGUID(g, kEaxEffectVocalMorpher)) return DXCA_EFX_EFFECT_VOCAL_MORPHER;
   if (IsEqualGUID(g, kEaxEffectPitchShifter)) return DXCA_EFX_EFFECT_PITCH_SHIFTER;
   return DXCA_EFX_EFFECT_EAXREVERB;
-}
-
-float eaxMbToGain(int32_t mb) noexcept {
-  return dxca::efx_ir::mbToGainFloat(mb, 10000000u);
 }
 
 void initEax45EffectDefaults(Eax45SlotProps& sl) noexcept {
@@ -1343,20 +1349,18 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
       case DXCA_EFX_EFFECT_EQUALIZER: {
         // EAX Equalizer: [0]=lLowGain(mB), [1]=flLowCutOff, [2]=lMid1Gain(mB), [3]=flMid1Center,
         //   [4]=flMid1Width, [5]=lMid2Gain(mB), [6]=flMid2Center, [7]=flMid2Width, [8]=lHighGain(mB), [9]=flHighCutOff
-        auto eqBandGain = [](int32_t mb) noexcept -> float {
-          return std::clamp(dxca::efx_ir::mbToGainFloat(std::clamp(mb, -1800, 1800), 7943282u),
-                            0.126f, 7.943f);
-        };
-        eff.gainLf = eqBandGain(readFxI32(0u));
-        eff.reflectionsDelay = std::clamp(readFxF32(1u, 200.0f), 50.0f, 800.0f);
-        eff.gain = eqBandGain(readFxI32(2u));
-        eff.decayTime = std::clamp(readFxF32(3u, 500.0f), 200.0f, 3000.0f);
-        eff.density = std::clamp(readFxF32(4u, 1.0f), 0.01f, 1.0f);
-        eff.lateReverbGain = eqBandGain(readFxI32(5u));
-        eff.lateReverbDelay = std::clamp(readFxF32(6u, 3000.0f), 1000.0f, 8000.0f);
-        eff.diffusion = std::clamp(readFxF32(7u, 1.0f), 0.01f, 1.0f);
-        eff.gainHf = eqBandGain(readFxI32(8u));
-        eff.airAbsorptionGainHf = std::clamp(readFxF32(9u, 6000.0f), 4000.0f, 16000.0f);
+        const auto ir = dxca::efx_ir::lowerEaxEqualizerIr(
+            readFxI32(0u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 200.0f), 1.0, 200),
+            readFxI32(2u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(3u, 500.0f), 1.0, 500),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, 1.0f), 1000.0, 1000),
+            readFxI32(5u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(6u, 3000.0f), 1.0, 3000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(7u, 1.0f), 1000.0, 1000),
+            readFxI32(8u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(9u, 6000.0f), 1.0, 6000));
+        eff = dxca::efx_ir::packEqualizerPayload(effId, ir);
         break;
       }
       case DXCA_EFX_EFFECT_COMPRESSOR: {
@@ -1367,24 +1371,29 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
       }
       case DXCA_EFX_EFFECT_AUTOWAH: {
         // EAX AutoWah: [0]=flAttackTime, [1]=flReleaseTime, [2]=lResonance(mB in [200, 6000]), [3]=lPeakLevel(mB)
-        eff.reflectionsDelay = std::clamp(readFxF32(0u, 0.06f), 0.0001f, 1.0f);
-        eff.lateReverbDelay = std::clamp(readFxF32(1u, 0.06f), 0.0001f, 1.0f);
-        const int32_t resMb = std::clamp(readFxI32(2u), 200, 6000);
-        eff.density = std::clamp(std::pow(10.0f, static_cast<float>(resMb) / 2000.0f), 2.0f, 1000.0f);
-        const int32_t peakMb = std::clamp(readFxI32(3u), -9000, 9000);
-        eff.gain = std::clamp(std::pow(10.0f, static_cast<float>(peakMb) / 2000.0f), 0.00003f, 31621.0f);
+        const auto ir = dxca::efx_ir::lowerEaxAutoWahIr(
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.06f), 1.0e6, 60000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 0.06f), 1.0e6, 60000),
+            readFxI32(2u), readFxI32(3u));
+        eff = dxca::efx_ir::packAutoWahPayload(effId, ir);
         break;
       }
-      case DXCA_EFX_EFFECT_RING_MODULATOR:
+      case DXCA_EFX_EFFECT_RING_MODULATOR: {
         // EAX RingMod: [0]=flFrequency, [1]=flHighPassCutOff, [2]=ulWaveform(u32)
-        eff.decayTime = std::clamp(readFxF32(0u, 440.0f), 0.0f, 8000.0f);
-        eff.gainHf = std::clamp(readFxF32(1u, 800.0f), 0.0f, 24000.0f);
-        eff.decayHfLimit = std::min<uint32_t>(readFxU32(2u), 2u);
+        const auto ir = dxca::efx_ir::lowerEaxRingModIr(
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 440.0f), 1000.0, 440000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 800.0f), 1.0, 800),
+            readFxU32(2u));
+        eff = dxca::efx_ir::packRingModPayload(effId, ir);
         break;
-      case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER:
-        eff.decayTime = std::clamp(readFxF32(0u, 0.0f), 0.0f, 24000.0f);
-        eff.decayHfLimit = dxca::efx_ir::packFreqShifterDirs(readFxU32(1u), readFxU32(2u));
+      }
+      case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER: {
+        const auto ir = dxca::efx_ir::lowerEaxFreqShifterIr(
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.0f), 1000.0, 0),
+            readFxU32(1u), readFxU32(2u));
+        eff = dxca::efx_ir::packFreqShifterPayload(effId, ir);
         break;
+      }
       case DXCA_EFX_EFFECT_VOCAL_MORPHER: {
         const auto ir = dxca::efx_ir::sanitizeVocalMorphIr(
             readFxU32(0u), readFxU32(2u), readFxU32(4u),
@@ -1411,7 +1420,8 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
   DxcaCmdEfxSlotPayload slot{};
   slot.slotId = auxSlot;
   slot.effectId = (effType == DXCA_EFX_EFFECT_NULL) ? 0u : effId;
-  slot.gain = std::clamp(eaxMbToGain(st.lVolume) * eaxMbToGain(st.lOcclusion), 0.0f, 1.0f);
+  slot.gain =
+      static_cast<float>(dxca::efx_ir::computeEax45SlotGainMilli(st.lVolume, st.lOcclusion)) * 0.001f;
   slot.auxSendAuto = (st.ulFlags & 1u) ? 1u : 0u;
   winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
 }
@@ -1853,12 +1863,16 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   // Lock hierarchy: acquire device_->cs_ before buf->cs_ (never nest device_->cs_ inside cs_).
   LONG primaryPanMb = 0;
   float listenerRolloff = 1.0f;
+  uint32_t eax45MaxSends = 4u;
+  uint32_t primaryFxSlotIdx = 0u;
   if (device_) {
     EnterCriticalSection(&device_->cs_);
     if (device_->primaryBuffer_) {
       primaryPanMb = device_->primaryBuffer_->panMb_;
     }
     listenerRolloff = device_->listenerCommitted_.flRolloffFactor;
+    eax45MaxSends = std::clamp<uint32_t>(device_->eax45Context_.ulMaxActiveSends, 1u, 4u);
+    primaryFxSlotIdx = resolvePrimaryFxSlotIdx(device_->eax45Context_.guidPrimaryFXSlotID);
     LeaveCriticalSection(&device_->cs_);
   }
   EnterCriticalSection(&cs_);
@@ -1868,10 +1882,51 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
       eaxBufCommitted_.lDirect, eaxBufCommitted_.lOcclusion, eaxBufCommitted_.lObstruction,
       eax30BufCommitted_.lDirect, eax30BufCommitted_.lOcclusion, eax30BufCommitted_.lObstruction,
       eax45Source_.base.lDirect, eax45Source_.base.lOcclusion, eax45Source_.base.lObstruction);
-  const float eaxScale =
-      eaxMbToGain(static_cast<int32_t>(eaxSrcMb.directMb)) *
-      eaxMbToGain(static_cast<int32_t>(eaxSrcMb.occlusionMb)) *
-      eaxMbToGain(static_cast<int32_t>(eaxSrcMb.obstructionMb));
+  int32_t srcDirectHf = 0;
+  int32_t srcRoom = 0;
+  int32_t srcRoomHf = 0;
+  int32_t srcExclusion = 0;
+  int64_t srcOccDirRatio = 1000;
+  int64_t srcOccRoomRatio = 1500;
+  int32_t srcOutsideVolHf = 0;
+  int64_t srcAirAbs = 1000;
+  int64_t srcRoomRolloff = 0;
+  if (activeEaxVersion_ == 4u) {
+    srcDirectHf = eax45Source_.base.lDirectHF;
+    srcRoom = eax45Source_.base.lRoom;
+    srcRoomHf = eax45Source_.base.lRoomHF;
+    srcExclusion = eax45Source_.base.lExclusion;
+    srcOccDirRatio = dxca::efx_ir::quantizeFiniteI64(eax45Source_.base.flOcclusionDirectRatio, 1000.0, 1000);
+    srcOccRoomRatio = dxca::efx_ir::quantizeFiniteI64(eax45Source_.base.flOcclusionRoomRatio, 1000.0, 1500);
+    srcOutsideVolHf = eax45Source_.base.lOutsideVolumeHF;
+    srcAirAbs = dxca::efx_ir::quantizeFiniteI64(eax45Source_.base.flAirAbsorptionFactor, 1000.0, 1000);
+    srcRoomRolloff = dxca::efx_ir::quantizeFiniteI64(eax45Source_.base.flRoomRolloffFactor, 1000.0, 0);
+  } else if (activeEaxVersion_ == 3u) {
+    srcDirectHf = eax30BufCommitted_.lDirectHF;
+    srcRoom = eax30BufCommitted_.lRoom;
+    srcRoomHf = eax30BufCommitted_.lRoomHF;
+    srcExclusion = eax30BufCommitted_.lExclusion;
+    srcOccDirRatio = dxca::efx_ir::quantizeFiniteI64(eax30BufCommitted_.flOcclusionDirectRatio, 1000.0, 1000);
+    srcOccRoomRatio = dxca::efx_ir::quantizeFiniteI64(eax30BufCommitted_.flOcclusionRoomRatio, 1000.0, 1500);
+    srcOutsideVolHf = eax30BufCommitted_.lOutsideVolumeHF;
+    srcAirAbs = dxca::efx_ir::quantizeFiniteI64(eax30BufCommitted_.flAirAbsorptionFactor, 1000.0, 1000);
+    srcRoomRolloff = dxca::efx_ir::quantizeFiniteI64(eax30BufCommitted_.flRoomRolloffFactor, 1000.0, 0);
+  } else if (activeEaxVersion_ == 2u) {
+    srcDirectHf = eaxBufCommitted_.lDirectHF;
+    srcRoom = eaxBufCommitted_.lRoom;
+    srcRoomHf = eaxBufCommitted_.lRoomHF;
+    srcOccRoomRatio = dxca::efx_ir::quantizeFiniteI64(eaxBufCommitted_.flOcclusionRoomRatio, 1000.0, 1500);
+    srcOutsideVolHf = eaxBufCommitted_.lOutsideVolumeHF;
+    srcAirAbs = dxca::efx_ir::quantizeFiniteI64(eaxBufCommitted_.flAirAbsorptionFactor, 1000.0, 1000);
+    srcRoomRolloff = dxca::efx_ir::quantizeFiniteI64(eaxBufCommitted_.flRoomRolloffFactor, 1000.0, 0);
+  }
+  const auto eaxLowered = dxca::efx_ir::lowerEaxSourceParams(
+      static_cast<int32_t>(eaxSrcMb.directMb), srcDirectHf, srcRoom, srcRoomHf,
+      static_cast<int32_t>(eaxSrcMb.obstructionMb), static_cast<int32_t>(eaxSrcMb.occlusionMb),
+      srcExclusion, srcOccDirRatio, srcOccRoomRatio, srcOutsideVolHf, srcAirAbs, srcRoomRolloff);
+  const uint32_t eax10MixMilli = dxca::efx_ir::lowerEax10BufferMixMilli(
+      dxca::efx_ir::quantizeFiniteI64(eax10ReverbMix_, 1000.0, 0));
+  const float eaxScale = static_cast<float>(eaxLowered.directGainMicro) * 1.0e-6f;
   vp.gain = dxca::dsound::dsoundVolumeMbToGain(volumeMb_) * eaxScale;
   const uint32_t baseRate = slab_->fmt.Format.nSamplesPerSec;
   vp.pitch = baseRate > 0u ? (static_cast<float>(frequency_) / static_cast<float>(baseRate)) : 1.0f;
@@ -1918,26 +1973,29 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     vefx.coneOuterCos =
         std::cos(static_cast<float>(ds3dCommitted_.dwOutsideConeAngle) * 0.5f * kDegToRad);
     vefx.coneOuterGain = dxca::dsound::dsoundVolumeMbToGain(ds3dCommitted_.lConeOutsideVolume);
-    vefx.coneOuterGainHf = 1.0f;
+    vefx.coneOuterGainHf = static_cast<float>(eaxLowered.coneOuterGainHfMilli) * 0.001f;
     uint32_t sendIdx = 0u;
     for (DxcaFxNode* node : fxChain_) {
       if (node && node->auxSlot() >= 1u && node->auxSlot() <= 4u && sendIdx < 4u) {
         vefx.auxSlotId[sendIdx++] = node->auxSlot();
       }
     }
-    if (sendIdx == 0u) {
-      for (uint32_t s = 0u; s < 4u && sendIdx < 4u; ++s) {
-        const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s]);
-        if (matched < 4u && eax45Source_.sendGain[matched] > -10000) {
+    if (sendIdx == 0u && activeEaxVersion_ == 4u) {
+      for (uint32_t s = 0u; s < 4u && sendIdx < eax45MaxSends; ++s) {
+        const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s], primaryFxSlotIdx);
+        if (matched < 4u &&
+            dxca::efx_ir::computeEax45SendGainMilli(eax45Source_.sendGain[matched],
+                                                    eax45Source_.sendOcclusion[matched],
+                                                    eax45Source_.sendExclusion[matched]) > 0u) {
           vefx.auxSlotId[sendIdx++] = kEaxAuxSlotId + matched;
         }
       }
     }
-    if (sendIdx == 0u) {
+    if (sendIdx == 0u && (eaxLowered.roomSendGainMilli > 0u || eax10MixMilli > 0u)) {
       vefx.auxSlotId[0] = kEaxAuxSlotId;
     }
-    vefx.airAbsorptionFactor = std::clamp(eaxBufCommitted_.flAirAbsorptionFactor, 0.0f, 10.0f);
-    vefx.roomRolloffFactor = std::clamp(eaxBufCommitted_.flRoomRolloffFactor, 0.0f, 10.0f);
+    vefx.airAbsorptionFactor = static_cast<float>(eaxLowered.airAbsMilli) * 0.001f;
+    vefx.roomRolloffFactor = static_cast<float>(eaxLowered.roomRolloffMilli) * 0.001f;
     vefx.updateMask =
         DXCA_VEFX_DIRECTION | DXCA_VEFX_CONE | DXCA_VEFX_AUX_SEND | DXCA_VEFX_AIR_ROOM;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
@@ -1949,17 +2007,18 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
         vefx.auxSlotId[sendIdx++] = node->auxSlot();
       }
     }
-    if (sendIdx == 0u) {
-      for (uint32_t s = 0u; s < 4u && sendIdx < 4u; ++s) {
-        const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s]);
-        if (matched < 4u && eax45Source_.sendGain[matched] > -10000) {
+    if (sendIdx == 0u && activeEaxVersion_ == 4u) {
+      for (uint32_t s = 0u; s < 4u && sendIdx < eax45MaxSends; ++s) {
+        const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s], primaryFxSlotIdx);
+        if (matched < 4u &&
+            dxca::efx_ir::computeEax45SendGainMilli(eax45Source_.sendGain[matched],
+                                                    eax45Source_.sendOcclusion[matched],
+                                                    eax45Source_.sendExclusion[matched]) > 0u) {
           vefx.auxSlotId[sendIdx++] = kEaxAuxSlotId + matched;
         }
       }
     }
-    if (sendIdx == 0u &&
-        (eaxBufCommitted_.lRoom > -10000 || eax30BufCommitted_.lRoom > -10000 ||
-         eax10ReverbMix_ > 0.0f)) {
+    if (sendIdx == 0u && (eaxLowered.roomSendGainMilli > 0u || eax10MixMilli > 0u)) {
       vefx.auxSlotId[0] = kEaxAuxSlotId;
     }
     vefx.updateMask = DXCA_VEFX_AUX_SEND;
@@ -2968,7 +3027,18 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
   HRESULT WINAPI SetPreset(DWORD dwPreset) override {
     if (dwPreset > 29u) return DSERR_INVALIDPARAM;
     preset_ = dwPreset;
-    params_.flDecayTime = dxca::dsound::eax10PresetDecaySeconds(dwPreset);
+    const auto p = dxca::efx_ir::lookupEaxEnvPreset(dwPreset);
+    params_.lRoom = static_cast<LONG>(p.roomMb);
+    params_.lRoomHF = static_cast<LONG>(p.roomHfMb);
+    params_.flRoomRolloffFactor = 0.0f;
+    params_.flDecayTime = static_cast<float>(p.decayTimeMs) * 0.001f;
+    params_.flDecayHFRatio = static_cast<float>(p.decayHfRatioMilli) * 0.001f;
+    params_.lReflections = static_cast<LONG>(p.reflMb);
+    params_.flReflectionsDelay = static_cast<float>(p.reflDelayUs) * 1.0e-6f;
+    params_.lReverb = static_cast<LONG>(p.reverbMb);
+    params_.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
+    params_.flDiffusion = static_cast<float>(p.diffusionMilli) * 0.1f;
+    params_.flDensity = static_cast<float>(p.densityMilli) * 0.1f;
     pushToUnix();
     return DS_OK;
   }
@@ -3895,12 +3965,23 @@ HRESULT writeEax30ListenerProp(Eax30ListenerProps& dst,
       if (cbPropData < sizeof(dst)) return DSERR_INVALIDPARAM;
       std::memcpy(&dst, pPropData, sizeof(dst));
       return DS_OK;
-    case 2u:
+    case 2u: {
       if (cbPropData < 4u) return DSERR_INVALIDPARAM;
       std::memcpy(&dst.ulEnvironment, pPropData, 4u);
-      dst.lRoom = (dst.ulEnvironment == 0u) ? -10000 : -1000;
-      dst.flDecayTime = dxca::dsound::eax10PresetDecaySeconds(dst.ulEnvironment);
+      const auto p = dxca::efx_ir::lookupEaxEnvPreset(dst.ulEnvironment);
+      dst.flEnvironmentSize = static_cast<float>(p.envSizeMilli) * 0.001f;
+      dst.flEnvironmentDiffusion = static_cast<float>(p.diffusionMilli) * 0.001f;
+      dst.lRoom = static_cast<int32_t>(p.roomMb);
+      dst.lRoomHF = static_cast<int32_t>(p.roomHfMb);
+      dst.flDecayTime = static_cast<float>(p.decayTimeMs) * 0.001f;
+      dst.flDecayHFRatio = static_cast<float>(p.decayHfRatioMilli) * 0.001f;
+      dst.lReflections = static_cast<int32_t>(p.reflMb);
+      dst.flReflectionsDelay = static_cast<float>(p.reflDelayUs) * 1.0e-6f;
+      dst.lReverb = static_cast<int32_t>(p.reverbMb);
+      dst.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
+      dst.flAirAbsorptionHF = static_cast<float>(p.airAbsMb);
       return DS_OK;
+    }
     case 3u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&dst.flEnvironmentSize, pPropData, 4u); return DS_OK;
     case 4u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&dst.flEnvironmentDiffusion, pPropData, 4u); return DS_OK;
     case 5u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&dst.lRoom, pPropData, 4u); return DS_OK;
@@ -4494,12 +4575,27 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         if (cbPropData < sizeof(EaxSessionWire)) return DSERR_INVALIDPARAM;
         EaxSessionWire sess{};
         std::memcpy(&sess, pPropData, sizeof(sess));
-        if (sess.ulEAXVersion < 4u || sess.ulEAXVersion > 5u) return DSERR_INVALIDPARAM;
-        ctx.ulEAXVersion = sess.ulEAXVersion;
-        ctx.ulMaxActiveSends = std::clamp<uint32_t>(sess.ulMaxActiveSends, 1u, 4u);
+        const auto cfgSess = dxca::efx_ir::sanitizeEax45Session(
+            static_cast<int64_t>(sess.ulEAXVersion),
+            static_cast<int64_t>(sess.ulMaxActiveSends),
+            dxca::efx_ir::quantizeFiniteI64(ctx.flMacroFXFactor, 1000.0, 0));
+        if (!cfgSess.valid) return DSERR_INVALIDPARAM;
+        ctx.ulEAXVersion = static_cast<uint32_t>(cfgSess.version);
+        ctx.ulMaxActiveSends = static_cast<uint32_t>(cfgSess.maxActiveSends);
+        ctx.flMacroFXFactor = static_cast<float>(cfgSess.macroFxMilli) * 0.001f;
         break;
       }
-      case 9u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&ctx.flMacroFXFactor, pPropData, 4u); break;
+      case 9u: {
+        if (cbPropData < 4u) return DSERR_INVALIDPARAM;
+        float rawMacro = 0.0f;
+        std::memcpy(&rawMacro, pPropData, 4u);
+        const auto cfgSess = dxca::efx_ir::sanitizeEax45Session(
+            static_cast<int64_t>(ctx.ulEAXVersion),
+            static_cast<int64_t>(ctx.ulMaxActiveSends),
+            dxca::efx_ir::quantizeFiniteI64(rawMacro, 1000.0, 0));
+        ctx.flMacroFXFactor = static_cast<float>(cfgSess.macroFxMilli) * 0.001f;
+        break;
+      }
       default: return DSERR_UNSUPPORTED;
     }
     return DS_OK;
@@ -4607,10 +4703,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
             cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceSendWire)), 4u);
         if (nSends == 0u) return DSERR_INVALIDPARAM;
+        const uint32_t priIdx = owner_->device_
+            ? resolvePrimaryFxSlotIdx(owner_->device_->eax45Context_.guidPrimaryFXSlotID)
+            : 0u;
         for (uint32_t i = 0u; i < nSends; ++i) {
           Eax45SourceSendWire es{};
           std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
-          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID, priIdx);
           if (slotIdxMatched < 4u) {
             src.sendGain[slotIdxMatched] = es.lSend;
             src.sendHf[slotIdxMatched] = es.lSendHF;
@@ -4622,10 +4721,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
             cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceAllSendWire)), 4u);
         if (nSends == 0u) return DSERR_INVALIDPARAM;
+        const uint32_t priIdx = owner_->device_
+            ? resolvePrimaryFxSlotIdx(owner_->device_->eax45Context_.guidPrimaryFXSlotID)
+            : 0u;
         for (uint32_t i = 0u; i < nSends; ++i) {
           Eax45SourceAllSendWire es{};
           std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
-          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID, priIdx);
           if (slotIdxMatched < 4u) {
             src.sendGain[slotIdxMatched] = es.lSend;
             src.sendHf[slotIdxMatched] = es.lSendHF;
@@ -4643,10 +4745,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
             cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceOcclusionSendWire)), 4u);
         if (nSends == 0u) return DSERR_INVALIDPARAM;
+        const uint32_t priIdx = owner_->device_
+            ? resolvePrimaryFxSlotIdx(owner_->device_->eax45Context_.guidPrimaryFXSlotID)
+            : 0u;
         for (uint32_t i = 0u; i < nSends; ++i) {
           Eax45SourceOcclusionSendWire es{};
           std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
-          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID, priIdx);
           if (slotIdxMatched < 4u) {
             src.sendOcclusion[slotIdxMatched] = es.lOcclusion;
             src.sendOcclusionLfRatio[slotIdxMatched] = es.flOcclusionLFRatio;
@@ -4660,10 +4765,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         const uint32_t nSends = dxca::dsound::eax4SendArrayCount(
             cbPropData, static_cast<uint32_t>(sizeof(Eax45SourceExclusionSendWire)), 4u);
         if (nSends == 0u) return DSERR_INVALIDPARAM;
+        const uint32_t priIdx = owner_->device_
+            ? resolvePrimaryFxSlotIdx(owner_->device_->eax45Context_.guidPrimaryFXSlotID)
+            : 0u;
         for (uint32_t i = 0u; i < nSends; ++i) {
           Eax45SourceExclusionSendWire es{};
           std::memcpy(&es, static_cast<const uint8_t*>(pPropData) + i * sizeof(es), sizeof(es));
-          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID);
+          const uint32_t slotIdxMatched = matchEax45SlotGuid(es.guidReceivingFXSlotID, priIdx);
           if (slotIdxMatched < 4u) {
             src.sendExclusion[slotIdxMatched] = es.lExclusion;
             src.sendExclusionLfRatio[slotIdxMatched] = es.flExclusionLFRatio;

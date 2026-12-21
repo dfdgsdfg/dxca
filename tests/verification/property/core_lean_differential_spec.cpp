@@ -2462,6 +2462,117 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       return false;
     }
   }
+
+  // 4. Complete EAX 1.0-5.0 & I3DL2 differential checks against Lean oracle.
+  for (uint32_t env = 0u; env <= 32u; ++env) {
+    const auto p = efx::lookupEaxEnvPreset(env);
+    std::ostringstream cpp;
+    cpp << p.roomMb << ' ' << p.roomHfMb << ' ' << p.envSizeMilli << ' ' << p.diffusionMilli << ' '
+        << p.decayTimeMs << ' ' << p.decayHfRatioMilli << ' ' << p.reflMb << ' ' << p.reflDelayUs
+        << ' ' << p.reverbMb << ' ' << p.reverbDelayUs << ' ' << p.airAbsMb << ' ' << p.densityMilli;
+    if (!expectEq("eax_env_preset", cpp.str(),
+                  oracle.query("eax_env_preset " + std::to_string(env)))) {
+      return false;
+    }
+  }
+  for (int64_t mix : {-2000ll, -1000ll, -1ll, 0ll, 250ll, 500ll, 1000ll, 2500ll}) {
+    if (!expectEq("eax10_buf_mix", std::to_string(efx::lowerEax10BufferMixMilli(mix)),
+                  oracle.query("eax10_buf_mix " + std::to_string(mix)))) {
+      return false;
+    }
+  }
+  for (int i = 0; i < 40; ++i) {
+    const int32_t ld = (i == 0) ? 0 : (i == 1 ? -10000 : static_cast<int32_t>(rng.range(0u, 14000u)) - 12000);
+    const int32_t ldh = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int32_t lr = (i == 2) ? -10000 : static_cast<int32_t>(rng.range(0u, 14000u)) - 12000;
+    const int32_t lrh = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int32_t lob = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int32_t loc = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int32_t lex = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int64_t odr = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+    const int64_t orr = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+    const int32_t ovh = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int64_t aa = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+    const int64_t rr = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+    const auto r = efx::lowerEaxSourceParams(ld, ldh, lr, lrh, lob, loc, lex, odr, orr, ovh, aa, rr);
+    std::ostringstream cpp, q;
+    cpp << r.directGainMicro << ' ' << r.roomSendGainMilli << ' ' << r.directHfGainMilli << ' '
+        << r.roomHfGainMilli << ' ' << r.coneOuterGainHfMilli << ' ' << r.airAbsMilli << ' '
+        << r.roomRolloffMilli;
+    q << "eax_source_lower " << ld << ' ' << ldh << ' ' << lr << ' ' << lrh << ' ' << lob << ' '
+      << loc << ' ' << lex << ' ' << odr << ' ' << orr << ' ' << ovh << ' ' << aa << ' ' << rr;
+    if (!expectEq("eax_source_lower", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int64_t v : {0ll, 3ll, 4ll, 5ll, 6ll}) {
+    for (int64_t ms : {-1ll, 0ll, 1ll, 2ll, 3ll, 4ll, 8ll}) {
+      const auto s = efx::sanitizeEax45Session(v, ms, ms * 300ll);
+      std::ostringstream cpp, q;
+      cpp << (s.valid ? 1 : 0) << ' ' << s.version << ' ' << s.maxActiveSends << ' ' << s.macroFxMilli;
+      q << "eax45_session " << v << ' ' << ms << ' ' << (ms * 300ll);
+      if (!expectEq("eax45_session", cpp.str(), oracle.query(q.str()))) return false;
+    }
+  }
+  for (int32_t lv : {-12000, -10000, -3000, -600, 0, 500}) {
+    for (int32_t lo : {-12000, -10000, -1200, 0, 200}) {
+      std::ostringstream q;
+      q << "eax45_slot_gain " << lv << ' ' << lo;
+      if (!expectEq("eax45_slot_gain", std::to_string(efx::computeEax45SlotGainMilli(lv, lo)),
+                    oracle.query(q.str()))) {
+        return false;
+      }
+      for (int32_t le : {-10000, -600, 0}) {
+        std::ostringstream qs;
+        qs << "eax45_send_gain " << lv << ' ' << lo << ' ' << le;
+        if (!expectEq("eax45_send_gain",
+                      std::to_string(efx::computeEax45SendGainMilli(lv, lo, le)),
+                      oracle.query(qs.str()))) {
+          return false;
+        }
+      }
+    }
+  }
+  for (int i = 0; i < 20; ++i) {
+    const int32_t lg = static_cast<int32_t>(rng.range(0u, 5000u)) - 2500;
+    const int64_t lc = static_cast<int64_t>(rng.range(0u, 1000u));
+    const int32_t m1g = static_cast<int32_t>(rng.range(0u, 5000u)) - 2500;
+    const int64_t m1c = static_cast<int64_t>(rng.range(0u, 4000u));
+    const int64_t m1w = static_cast<int64_t>(rng.range(0u, 1500u));
+    const int32_t m2g = static_cast<int32_t>(rng.range(0u, 5000u)) - 2500;
+    const int64_t m2c = static_cast<int64_t>(rng.range(0u, 10000u));
+    const int64_t m2w = static_cast<int64_t>(rng.range(0u, 1500u));
+    const int32_t hg = static_cast<int32_t>(rng.range(0u, 5000u)) - 2500;
+    const int64_t hc = static_cast<int64_t>(rng.range(0u, 20000u));
+    const auto r = efx::lowerEaxEqualizerIr(lg, lc, m1g, m1c, m1w, m2g, m2c, m2w, hg, hc);
+    std::ostringstream cpp, q;
+    cpp << r.lowGainMilli << ' ' << r.lowCutHz << ' ' << r.mid1GainMilli << ' ' << r.mid1CenterHz
+        << ' ' << r.mid1WidthMilli << ' ' << r.mid2GainMilli << ' ' << r.mid2CenterHz << ' '
+        << r.mid2WidthMilli << ' ' << r.highGainMilli << ' ' << r.highCutHz;
+    q << "eax_lower_eq " << lg << ' ' << lc << ' ' << m1g << ' ' << m1c << ' ' << m1w << ' '
+      << m2g << ' ' << m2c << ' ' << m2w << ' ' << hg << ' ' << hc;
+    if (!expectEq("eax_lower_eq", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int32_t res : {-500, 200, 600, 1999, 2000, 3500, 4000, 5999, 6000, 9000}) {
+    for (int32_t pk : {-10000, -9000, -1200, 0, 1000, 2000, 3010, 6000}) {
+      const auto w = efx::lowerEaxAutoWahIr(60000, 60000, res, pk);
+      std::ostringstream cpp, q;
+      cpp << w.attackUs << ' ' << w.releaseUs << ' ' << w.resonanceCenti << ' ' << w.peakGainMicro;
+      q << "eax_lower_autowah 60000 60000 " << res << ' ' << pk;
+      if (!expectEq("eax_lower_autowah", cpp.str(), oracle.query(q.str()))) return false;
+    }
+  }
+  for (uint32_t wv = 0u; wv <= 4u; ++wv) {
+    const auto rm = efx::lowerEaxRingModIr(440000ll * static_cast<int64_t>(wv + 1u), 800ll, wv);
+    std::ostringstream cpp, q;
+    cpp << rm.freqMilliHz << ' ' << rm.hpCutHz << ' ' << rm.waveform << ' ' << rm.unipolarAm;
+    q << "eax_lower_ringmod " << (440000ll * static_cast<int64_t>(wv + 1u)) << " 800 " << wv;
+    if (!expectEq("eax_lower_ringmod", cpp.str(), oracle.query(q.str()))) return false;
+
+    const auto fs = efx::lowerEaxFreqShifterIr(100000ll * static_cast<int64_t>(wv), wv, 4u - wv);
+    std::ostringstream cppF, qF;
+    cppF << fs.freqMilliHz << ' ' << fs.packedDirs;
+    qF << "eax_lower_fshift " << (100000ll * static_cast<int64_t>(wv)) << ' ' << wv << ' ' << (4u - wv);
+    if (!expectEq("eax_lower_fshift", cppF.str(), oracle.query(qF.str()))) return false;
+  }
   return true;
 }
 

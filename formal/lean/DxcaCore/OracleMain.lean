@@ -917,6 +917,81 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{r.densityMilli} {r.diffusionMilli} {r.gainMilli} {r.gainHfMilli} {r.gainLfMilli} {r.decayTimeMs} {r.decayHfRatioMilli} {r.reflGainMilli} {r.reflDelayUs} {r.lateGainMilli} {r.lateDelayUs} {r.airAbsMilli} {r.roomRolloffMilli} {r.decayHfLimit}")
         | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "eax_env_preset" =>
+      match toks[1]? >>= parseNat? with
+      | some env =>
+        let p := EaxLowering.lookupEaxEnvPreset env
+        (sess, some s!"{p.roomMb} {p.roomHfMb} {p.envSizeMilli} {p.diffusionMilli} {p.decayTimeMs} {p.decayHfRatioMilli} {p.reflMb} {p.reflDelayUs} {p.reverbMb} {p.reverbDelayUs} {p.airAbsMb} {p.densityMilli}")
+      | none => (sess, some "error bad_args")
+    | "eax10_buf_mix" =>
+      match toks[1]? >>= parseInt? with
+      | some m => (sess, some s!"{EaxLowering.lowerEax10BufferMixMilli m}")
+      | none => (sess, some "error bad_args")
+    | "eax_source_lower" =>
+      if toks.size == 13 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]!, parseInt? toks[11]!, parseInt? toks[12]! with
+        | some ld, some ldh, some lr, some lrh, some lob, some loc, some lex,
+          some odr, some orr, some ovh, some aa, some rr =>
+          let r := EaxLowering.lowerEaxSourceParams ld ldh lr lrh lob loc lex odr orr ovh aa rr
+          (sess, some s!"{r.directGainMicro} {r.roomSendGainMilli} {r.directHfGainMilli} {r.roomHfGainMilli} {r.coneOuterGainHfMilli} {r.airAbsMilli} {r.roomRolloffMilli}")
+        | _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax45_session" =>
+      if toks.size == 4 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]! with
+        | some v, some ms, some mf =>
+          let s := EaxLowering.sanitizeEax45Session v ms mf
+          (sess, some s!"{boolTo01 s.valid} {s.version} {s.maxActiveSends} {s.macroFxMilli}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax45_slot_gain" =>
+      if toks.size == 3 then
+        match parseInt? toks[1]!, parseInt? toks[2]! with
+        | some lv, some lo => (sess, some s!"{EaxLowering.computeEax45SlotGainMilli lv lo}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax45_send_gain" =>
+      if toks.size == 4 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]! with
+        | some ls, some lo, some le => (sess, some s!"{EaxLowering.computeEax45SendGainMilli ls lo le}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_lower_eq" =>
+      if toks.size == 11 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]! with
+        | some lg, some lc, some m1g, some m1c, some m1w, some m2g, some m2c, some m2w, some hg, some hc =>
+          let r := EaxLowering.lowerEaxEqualizerIr lg lc m1g m1c m1w m2g m2c m2w hg hc
+          (sess, some s!"{r.lowGainMilli} {r.lowCutHz} {r.mid1GainMilli} {r.mid1CenterHz} {r.mid1WidthMilli} {r.mid2GainMilli} {r.mid2CenterHz} {r.mid2WidthMilli} {r.highGainMilli} {r.highCutHz}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_lower_autowah" =>
+      if toks.size == 5 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]! with
+        | some att, some rel, some res, some pk =>
+          let r := EaxLowering.lowerEaxAutoWahIr att rel res pk
+          (sess, some s!"{r.attackUs} {r.releaseUs} {r.resonanceCenti} {r.peakGainMicro}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_lower_ringmod" =>
+      if toks.size == 4 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseNat? toks[3]! with
+        | some fr, some hp, some wv =>
+          let r := EaxLowering.lowerEaxRingModIr fr hp wv
+          (sess, some s!"{r.freqMilliHz} {r.hpCutHz} {r.waveform} {r.unipolarAm}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_lower_fshift" =>
+      if toks.size == 4 then
+        match parseInt? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some fr, some dl, some dr =>
+          let r := EaxLowering.lowerEaxFreqShifterIr fr dl dr
+          (sess, some s!"{r.freqMilliHz} {r.packedDirs}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
     | "xa2_reverb" =>
       if toks.size == 14 then
         match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,

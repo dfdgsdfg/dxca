@@ -767,6 +767,70 @@ private def renderEfxSchemaHeader : String :=
     "  std::int64_t fineCents = 0;",
     "};",
     "",
+    "struct EqualizerIrFlat {",
+    "  std::uint64_t lowGainMilli = 1000u;",
+    "  std::uint64_t lowCutHz = 200u;",
+    "  std::uint64_t mid1GainMilli = 1000u;",
+    "  std::uint64_t mid1CenterHz = 500u;",
+    "  std::uint64_t mid1WidthMilli = 1000u;",
+    "  std::uint64_t mid2GainMilli = 1000u;",
+    "  std::uint64_t mid2CenterHz = 3000u;",
+    "  std::uint64_t mid2WidthMilli = 1000u;",
+    "  std::uint64_t highGainMilli = 1000u;",
+    "  std::uint64_t highCutHz = 6000u;",
+    "};",
+    "",
+    "struct AutoWahIrFlat {",
+    "  std::uint64_t attackUs = 60000u;",
+    "  std::uint64_t releaseUs = 60000u;",
+    "  std::uint64_t resonanceCenti = 100000u;",
+    "  std::uint64_t peakGainMicro = 11220000u;",
+    "};",
+    "",
+    "struct RingModIrFlat {",
+    "  std::uint64_t freqMilliHz = 440000u;",
+    "  std::uint64_t hpCutHz = 800u;",
+    "  std::uint64_t waveform = 0u;",
+    "  std::uint64_t unipolarAm = 0u;",
+    "};",
+    "",
+    "struct FreqShifterIrFlat {",
+    "  std::uint64_t freqMilliHz = 0u;",
+    "  std::uint64_t packedDirs = 0u;",
+    "};",
+    "",
+    "struct EaxEnvPresetFlat {",
+    "  std::int64_t roomMb = -1000;",
+    "  std::int64_t roomHfMb = -100;",
+    "  std::uint64_t envSizeMilli = 7500u;",
+    "  std::uint64_t diffusionMilli = 1000u;",
+    "  std::uint64_t decayTimeMs = 1490u;",
+    "  std::uint64_t decayHfRatioMilli = 830u;",
+    "  std::int64_t reflMb = -2602;",
+    "  std::uint64_t reflDelayUs = 7000u;",
+    "  std::int64_t reverbMb = 200;",
+    "  std::uint64_t reverbDelayUs = 11000u;",
+    "  std::int64_t airAbsMb = -5;",
+    "  std::uint64_t densityMilli = 1000u;",
+    "};",
+    "",
+    "struct EaxSourceLoweringFlat {",
+    "  std::uint64_t directGainMicro = 1000000u;",
+    "  std::uint64_t roomSendGainMilli = 1000u;",
+    "  std::uint64_t directHfGainMilli = 1000u;",
+    "  std::uint64_t roomHfGainMilli = 1000u;",
+    "  std::uint64_t coneOuterGainHfMilli = 1000u;",
+    "  std::uint64_t airAbsMilli = 1000u;",
+    "  std::uint64_t roomRolloffMilli = 0u;",
+    "};",
+    "",
+    "struct Eax45SessionConfigFlat {",
+    "  bool valid = true;",
+    "  std::uint64_t version = 5u;",
+    "  std::uint64_t maxActiveSends = 4u;",
+    "  std::uint64_t macroFxMilli = 0u;",
+    "};",
+    "",
     "struct EaxSourceMbFlat {",
     "  std::int64_t directMb = 0;",
     "  std::int64_t occlusionMb = 0;",
@@ -884,6 +948,40 @@ private def renderEfxSchemaHeader : String :=
     "",
     dxca_cpp_fn% DxcaCore.EfxSchema.unpackFreqShifterDirR
       as "unpackFreqShifterDirR" (packed : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.EfxSchema.sanitizeEqualizerIr
+      as "sanitizeEqualizerIr"
+      (lowGainMilli : "std::int64_t", lowCutHz : "std::int64_t",
+       mid1GainMilli : "std::int64_t", mid1CenterHz : "std::int64_t", mid1WidthMilli : "std::int64_t",
+       mid2GainMilli : "std::int64_t", mid2CenterHz : "std::int64_t", mid2WidthMilli : "std::int64_t",
+       highGainMilli : "std::int64_t", highCutHz : "std::int64_t") -> "EqualizerIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EfxSchema.EqualizerIrFlat.mk => "EqualizerIrFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EfxSchema.sanitizeAutoWahIr
+      as "sanitizeAutoWahIr"
+      (attackUs : "std::int64_t", releaseUs : "std::int64_t",
+       resonanceCenti : "std::int64_t", peakGainMicro : "std::int64_t") -> "AutoWahIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EfxSchema.AutoWahIrFlat.mk => "AutoWahIrFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EfxSchema.sanitizeRingModIr
+      as "sanitizeRingModIr"
+      (freqMilliHz : "std::int64_t", hpCutHz : "std::int64_t",
+       waveform : "std::uint32_t", unipolarAm : "std::uint32_t") -> "RingModIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EfxSchema.RingModIrFlat.mk => "RingModIrFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EfxSchema.sanitizeFreqShifterIr
+      as "sanitizeFreqShifterIr"
+      (freqMilliHz : "std::int64_t", dirL : "std::uint32_t", dirR : "std::uint32_t") -> "FreqShifterIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EfxSchema.packFreqShifterDirs => "packFreqShifterDirs")
+      structs (DxcaCore.EfxSchema.FreqShifterIrFlat.mk => "FreqShifterIrFlat")
+      wide64,
     "",
     dxca_cpp_fn% DxcaCore.EaxLowering.negDecadeGainMilli
       as "negDecadeGainMilli" (d : "std::uint64_t") -> "std::uint64_t"
@@ -1020,6 +1118,89 @@ private def renderEfxSchemaHeader : String :=
       using (DxcaCore.EfxSchema.clampNat => "clampNat",
              DxcaCore.EfxSchema.clampInt => "clampInt",
              DxcaCore.EfxSchema.sanitizeCompressorIr => "sanitizeCompressorIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lookupEaxEnvPreset
+      as "lookupEaxEnvPreset" (env : "std::uint32_t") -> "EaxEnvPresetFlat"
+      structs (DxcaCore.EaxLowering.EaxEnvPresetFlat.mk => "EaxEnvPresetFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEax10BufferMixMilli
+      as "lowerEax10BufferMixMilli" (mixMilli : "std::int64_t") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEaxSourceParams
+      as "lowerEaxSourceParams"
+      (lDirect : "std::int32_t", lDirectHf : "std::int32_t",
+       lRoom : "std::int32_t", lRoomHf : "std::int32_t",
+       lObstruction : "std::int32_t", lOcclusion : "std::int32_t", lExclusion : "std::int32_t",
+       occDirectRatioMilli : "std::int64_t", occRoomRatioMilli : "std::int64_t",
+       lOutsideVolumeHf : "std::int32_t", airAbsFactorMilli : "std::int64_t",
+       roomRolloffMilli : "std::int64_t") -> "EaxSourceLoweringFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMicro => "mbToGainMicro",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      structs (DxcaCore.EaxLowering.EaxSourceLoweringFlat.mk => "EaxSourceLoweringFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.sanitizeEax45Session
+      as "sanitizeEax45Session"
+      (ver : "std::int64_t", maxSends : "std::int64_t",
+       macroFxMilli : "std::int64_t") -> "Eax45SessionConfigFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EaxLowering.Eax45SessionConfigFlat.mk => "Eax45SessionConfigFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.computeEax45SlotGainMilli
+      as "computeEax45SlotGainMilli"
+      (lVolume : "std::int32_t", lOcclusion : "std::int32_t") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.computeEax45SendGainMilli
+      as "computeEax45SendGainMilli"
+      (lSend : "std::int32_t", lSendOcclusion : "std::int32_t",
+       lSendExclusion : "std::int32_t") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEaxEqualizerIr
+      as "lowerEaxEqualizerIr"
+      (lowGainMb : "std::int32_t", lowCutHz : "std::int64_t",
+       mid1GainMb : "std::int32_t", mid1CenterHz : "std::int64_t", mid1WidthMilli : "std::int64_t",
+       mid2GainMb : "std::int32_t", mid2CenterHz : "std::int64_t", mid2WidthMilli : "std::int64_t",
+       highGainMb : "std::int32_t", highCutHz : "std::int64_t") -> "EqualizerIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli",
+             DxcaCore.EfxSchema.sanitizeEqualizerIr => "sanitizeEqualizerIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEaxAutoWahIr
+      as "lowerEaxAutoWahIr"
+      (attackUs : "std::int64_t", releaseUs : "std::int64_t",
+       resonanceMb : "std::int32_t", peakLevelMb : "std::int32_t") -> "AutoWahIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.posBoostToGainMilli => "posBoostToGainMilli",
+             DxcaCore.EaxLowering.posBoostToGainMicro => "posBoostToGainMicro",
+             DxcaCore.EaxLowering.mbToGainMicro => "mbToGainMicro",
+             DxcaCore.EfxSchema.sanitizeAutoWahIr => "sanitizeAutoWahIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEaxRingModIr
+      as "lowerEaxRingModIr"
+      (freqMilliHz : "std::int64_t", hpCutHz : "std::int64_t",
+       waveform : "std::uint32_t") -> "RingModIrFlat"
+      using (DxcaCore.EfxSchema.sanitizeRingModIr => "sanitizeRingModIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEaxFreqShifterIr
+      as "lowerEaxFreqShifterIr"
+      (freqMilliHz : "std::int64_t", dirL : "std::uint32_t",
+       dirR : "std::uint32_t") -> "FreqShifterIrFlat"
+      using (DxcaCore.EfxSchema.sanitizeFreqShifterIr => "sanitizeFreqShifterIr")
       wide64,
     "",
     "}  // namespace dxca::generated::efx_schema",
