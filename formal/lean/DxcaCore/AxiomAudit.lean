@@ -641,3 +641,34 @@ import DxcaCore
 #print axioms DxcaCore.CircularCursor.stepDmoLock_no_underflow
 #print axioms DxcaCore.EaxLowering.eaxPropMinPayloadBytes_commit_zero
 #print axioms DxcaCore.EaxLowering.validateEaxPropPayloadSize_rejects_short
+
+-- Area 20: OpenAL 1.1 / EFX / ALC / Capture / Loopback Complete Formalization
+#print axioms DxcaCore.OpenAlAndDspBounds.oalLoopbackRewind_resets
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalObjectId_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalGenCount_rejects_neg_and_oom
+#print axioms DxcaCore.OpenAlAndDspBounds.stepOalAttachRef_roundtrip
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalDeleteBuffer_in_use_rejected
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalDeleteResource_in_use_rejected
+#print axioms DxcaCore.OpenAlAndDspBounds.latchOalError_preserves_first
+#print axioms DxcaCore.OpenAlAndDspBounds.stepOalDeviceOpen_no_double_open
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalCaptureOpen_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.stepOalCaptureSamples_in_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.oalLoopbackChannelCount_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalAdpcmBlockAlign_u16_safe
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalBufferDataArgs_align
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalLoopPoints_strict_order
+#print axioms DxcaCore.OpenAlAndDspBounds.oalMapDistanceModel_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.oalMapVoiceState_valid_enum
+#print axioms DxcaCore.OpenAlAndDspBounds.stepOalSourceState_valid_enum
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalSourceBufferBind_rejects_playing
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalQueueBuffers_rejects_static_and_overflow
+#print axioms DxcaCore.OpenAlAndDspBounds.computeOalProcessedCount_le_fifo
+#print axioms DxcaCore.OpenAlAndDspBounds.resolveOalSourceState_loopback_uses_expected
+#print axioms DxcaCore.OpenAlAndDspBounds.resolveOalLoopbackLoopSpan_in_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.stepOalLoopbackReadIndices_in_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalSourceScalarMilli_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalListenerScalarMilli_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalEffectType_allowlist
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalEffectIntParam_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalFilterParam_null_rejected
+#print axioms DxcaCore.OpenAlAndDspBounds.validateOalAuxSlotGainMilli_bounds

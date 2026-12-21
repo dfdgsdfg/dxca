@@ -1512,6 +1512,61 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{boolTo01 acq.ok} {acq.nextRefs} {boolTo01 acq.resetPools} {rel.nextRefs} {boolTo01 rel.callClose} {pt} {ce} {pa} {pp.nextAccumMs} {pp.nextStartMs} {si} {ti} {ct} {boolTo01 lk.shouldEnter} {boolTo01 lk.shouldLeave} {lk.nextDepth} {em} {ev}")
         | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "oal_b1_core" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseInt? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some bm, some id, some nVal, some w, some r, some cap, some bpf, some req, some chE =>
+          let oid := boolTo01 (OpenAlAndDspBounds.validateOalObjectId id 1 64)
+          let gc := OpenAlAndDspBounds.validateOalGenCount nVal 16 ((bm &&& 1) != 0)
+          let ar := OpenAlAndDspBounds.stepOalAttachRef id ((bm &&& 2) != 0)
+          let db := OpenAlAndDspBounds.validateOalDeleteBuffer id 1 64 (req % 4) ((bm &&& 1) != 0)
+          let dr := OpenAlAndDspBounds.validateOalDeleteResource id 1 64 ((bm &&& 1) != 0) ((bm &&& 4) != 0)
+          let le := OpenAlAndDspBounds.latchOalError (id % 3) (0xA001 + (req % 5))
+          let dopen := OpenAlAndDspBounds.stepOalDeviceOpen ((bm &&& 1) != 0) ((bm &&& 2) != 0)
+          let cop := boolTo01 (OpenAlAndDspBounds.validateOalCaptureOpen (nVal * 1000) (Int.ofNat req) ((bm &&& 1) != 0) ((bm &&& 2) != 0))
+          let cav := OpenAlAndDspBounds.computeOalCaptureAvailableSamples w r cap bpf
+          let crd := OpenAlAndDspBounds.stepOalCaptureSamples w r cap bpf req
+          let lbOk := boolTo01 (OpenAlAndDspBounds.validateOalLoopbackFormat (nVal * 1000) chE (0x1400 + (id % 9)))
+          let adp := OpenAlAndDspBounds.validateOalAdpcmBlockAlign ((bm &&& 8) != 0) (id % 4) req
+          (sess, some s!"{oid} {gc} {ar} {db} {dr} {le} {boolTo01 dopen.ok} {boolTo01 dopen.callSessionOpen} {cop} {cav} {boolTo01 crd.ok} {crd.alignedReadOff} {crd.firstLen} {crd.secondLen} {crd.nextReadOff} {lbOk} {boolTo01 adp.valid} {adp.samplesPerBlock} {adp.blockAlign}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "oal_b2_state" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]! with
+        | some bm, some st, some op, some fc, some qi, some ds, some ls, some v1, some v2 =>
+          let bda := OpenAlAndDspBounds.validateOalBufferDataArgs v1 v2 ((bm &&& 1) != 0) ((bm &&& 2) != 0) (op % 8)
+          let lp := OpenAlAndDspBounds.validateOalLoopPoints (ds % 3) v1 v2 fc
+          let dm := OpenAlAndDspBounds.oalMapDistanceModel (if op == 0 then 0 else 0xD000 + op)
+          let ss := OpenAlAndDspBounds.stepOalSourceState (0x1011 + (st % 4)) (op % 6) ((bm &&& 4) != 0)
+          let sbb := OpenAlAndDspBounds.validateOalSourceBufferBind (0x1011 + (st % 4)) qi 1 64 ((bm &&& 1) != 0)
+          let qb := OpenAlAndDspBounds.validateOalQueueBuffers ((bm &&& 8) != 0) (ds % 3) fc qi 128
+          let pr := OpenAlAndDspBounds.computeOalProcessedCount ((bm &&& 16) != 0) qi fc ds ls (ds + qi) ((bm &&& 4) != 0) (ds + 2) ls
+          let rs := OpenAlAndDspBounds.resolveOalSourceState ((bm &&& 16) != 0) (0x1011 + (st % 4)) ds ls (op % 5)
+          let sp := OpenAlAndDspBounds.resolveOalLoopbackLoopSpan ((bm &&& 8) != 0) qi ds fc
+          let rp := OpenAlAndDspBounds.stepOalLoopbackReadIndices qi fc
+          let lb := OpenAlAndDspBounds.oalLoopbackStep fc qi ds ((bm &&& 1) != 0) (op % 6) ls
+          (sess, some s!"{bda} {lp} {boolTo01 dm.valid} {dm.dxcaModel} {ss} {sbb} {qb} {pr} {rs} {sp.startPos} {sp.endPos} {sp.span} {rp.idx0} {rp.idx1} {lb.fifoCount} {lb.queueIdx} {lb.framePos} {boolTo01 lb.seekPending}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "oal_b3_efx" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]! with
+        | some kind, some effT, some param, some fltT, some valI, some valM =>
+          let ss := boolTo01 (OpenAlAndDspBounds.validateOalSourceScalarMilli kind valM)
+          let ls := boolTo01 (OpenAlAndDspBounds.validateOalListenerScalarMilli (kind % 3) valM)
+          let et := boolTo01 (OpenAlAndDspBounds.validateOalEffectType effT)
+          let ei := OpenAlAndDspBounds.validateOalEffectIntParam effT param valI
+          let fp := OpenAlAndDspBounds.validateOalFilterParam fltT param valM
+          let ag := boolTo01 (OpenAlAndDspBounds.validateOalAuxSlotGainMilli valM)
+          (sess, some s!"{ss} {ls} {et} {ei.code} {ei.clampedVal} {fp} {ag}")
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

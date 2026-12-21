@@ -17,6 +17,19 @@ evidence = ["tests/native/dsound/dsound_core_spec.cpp"]
 next = ["Add Phase 2 Wine dlls/dsound/tests conformance manifest."]
 
 [[harness]]
+id = "native-openal"
+name = "Native OpenAL 1.1, EFX, capture, and loopback Lean-extracted protocol PBT"
+path = "tests/native/openal"
+kind = "native-unit"
+status = "implemented"
+cost_class = "compile-time-test-only"
+release_default = "not-linked"
+requirements = ["R-OAL-1.1", "R-OAL-2.1", "R-OAL-3.1"]
+meson_targets = ["dxca-openal-core-spec"]
+evidence = ["tests/native/openal/openal_core_spec.cpp"]
+next = ["Expand OpenAL SOFT conformance checks as additional extensions are introduced."]
+
+[[harness]]
 id = "native-wasapi"
 name = "Native WASAPI REFERENCE_TIME conversion, ring tracker, and gain/pan PBT"
 path = "tests/native/wasapi"

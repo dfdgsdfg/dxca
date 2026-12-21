@@ -243,6 +243,22 @@ test(
   suite: ['dsound', 'cpu'],
 )
 
+openal_core_exe = executable(
+  'dxca-openal-core-spec',
+  files('openal/openal_core_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+)
+
+test(
+  'dxca-openal-core-spec',
+  openal_core_exe,
+  suite: ['openal', 'cpu'],
+)
+
 wasapi_core_exe = executable(
   'dxca-wasapi-core-spec',
   files('wasapi/wasapi_core_spec.cpp'),

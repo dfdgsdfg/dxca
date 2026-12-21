@@ -148,6 +148,49 @@ struct DmoLockStepFlat {
   std::uint64_t nextDepth = 0u;
 };
 
+struct OalDeviceOpenFlat {
+  bool ok = false;
+  bool callSessionOpen = false;
+  bool nextOpen = false;
+};
+
+struct OalCaptureReadFlat {
+  bool ok = false;
+  std::uint64_t alignedReadOff = 0u;
+  std::uint64_t needBytes = 0u;
+  std::uint64_t pos = 0u;
+  std::uint64_t firstLen = 0u;
+  std::uint64_t secondLen = 0u;
+  std::uint64_t nextReadOff = 0u;
+};
+
+struct OalAdpcmFrameFlat {
+  bool valid = false;
+  std::uint64_t samplesPerBlock = 0u;
+  std::uint64_t blockAlign = 0u;
+};
+
+struct OalDistModelFlat {
+  bool valid = false;
+  std::uint64_t dxcaModel = 2u;
+};
+
+struct OalLoopSpanFlat {
+  std::uint64_t startPos = 0u;
+  std::uint64_t endPos = 0u;
+  std::uint64_t span = 0u;
+};
+
+struct OalReadPairFlat {
+  std::uint64_t idx0 = 0u;
+  std::uint64_t idx1 = 0u;
+};
+
+struct OalEffectIntStepFlat {
+  std::uint64_t code = 1u;
+  std::int64_t clampedVal = 0;
+};
+
 struct Xa2LoopPlanFlat {
   bool hasLoop = false;
   bool infinite = false;
@@ -1518,7 +1561,11 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
             const auto nb_1 = ((((arg) <= (safeIdx_0))) ? (arg) : (0ull));
             return OalLoopbackStepFlat{((static_cast<std::uint64_t>(fifoCount)) > (nb_1) ? ((static_cast<std::uint64_t>(fifoCount)) - (nb_1)) : 0ull), ((safeIdx_0) > (nb_1) ? ((safeIdx_0) - (nb_1)) : 0ull), framePos, seekPending};
           } else {
-            return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), safeIdx_0, framePos, seekPending};
+            if ((static_cast<std::uint64_t>(op)) == (5ull)) {
+              return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), 0ull, 0ull, false};
+            } else {
+              return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), safeIdx_0, framePos, seekPending};
+            }
           }
         }
       }
@@ -1637,6 +1684,612 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
     } else {
       return DmoLockStepFlat{false, false, 0ull};
     }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalObjectId
+[[nodiscard]] inline constexpr bool validateOalObjectId(std::uint32_t id, std::uint32_t base, std::uint32_t count) noexcept {
+  if ((((static_cast<std::uint64_t>(id)) >= (static_cast<std::uint64_t>(base)))) && (((static_cast<std::uint64_t>(id)) < (((static_cast<std::uint64_t>(base)) + (static_cast<std::uint64_t>(count))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalGenCount
+[[nodiscard]] inline constexpr std::uint32_t validateOalGenCount(std::int32_t n, std::int32_t avail, bool hasPtr) noexcept {
+  if ((((n) < (0ll))) || (((((n) > (0ll))) && ((!(hasPtr)))))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((n) > (avail)) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalAttachRef
+[[nodiscard]] inline constexpr std::uint32_t stepOalAttachRef(std::uint32_t attachedCount, bool isAttach) noexcept {
+  if (isAttach) {
+    return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(attachedCount)) + (1ull)));
+  } else {
+    if ((static_cast<std::uint64_t>(attachedCount)) > (0ull)) {
+      return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(attachedCount)) > (1ull) ? ((static_cast<std::uint64_t>(attachedCount)) - (1ull)) : 0ull));
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalDeleteBuffer
+[[nodiscard]] inline constexpr std::uint32_t validateOalDeleteBuffer(std::uint32_t bid, std::uint32_t base, std::uint32_t count, std::uint32_t attachedCount, bool allocated) noexcept {
+  if ((static_cast<std::uint64_t>(bid)) == (0ull)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (((!(validateOalObjectId(static_cast<std::uint64_t>(bid), static_cast<std::uint64_t>(base), static_cast<std::uint64_t>(count))))) || ((!(allocated)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      if ((static_cast<std::uint64_t>(attachedCount)) > (0ull)) {
+        return static_cast<std::uint32_t>(3ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalDeleteResource
+[[nodiscard]] inline constexpr std::uint32_t validateOalDeleteResource(std::uint32_t id, std::uint32_t base, std::uint32_t count, bool allocated, bool inUse) noexcept {
+  if (((!(validateOalObjectId(static_cast<std::uint64_t>(id), static_cast<std::uint64_t>(base), static_cast<std::uint64_t>(count))))) || ((!(allocated)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (inUse) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.latchOalError
+[[nodiscard]] inline constexpr std::uint32_t latchOalError(std::uint32_t currentErr, std::uint32_t newErr) noexcept {
+  if ((currentErr) == (0u)) {
+    return static_cast<std::uint32_t>(newErr);
+  } else {
+    return static_cast<std::uint32_t>(currentErr);
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalDeviceOpen
+[[nodiscard]] inline constexpr OalDeviceOpenFlat stepOalDeviceOpen(bool alreadyOpen, bool openOk) noexcept {
+  if (alreadyOpen) {
+    return OalDeviceOpenFlat{true, false, true};
+  } else {
+    if (openOk) {
+      return OalDeviceOpenFlat{true, true, true};
+    } else {
+      return OalDeviceOpenFlat{false, false, false};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalCaptureOpen
+[[nodiscard]] inline constexpr bool validateOalCaptureOpen(std::int32_t freq, std::int32_t bufferSize, bool formatValid, bool nameValid) noexcept {
+  if ((((freq) >= (8000ll))) && (((((freq) <= (192000ll))) && (((((bufferSize) > (0ll))) && (((formatValid) && (nameValid)))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.computeOalCaptureAvailableSamples
+[[nodiscard]] inline constexpr std::uint32_t computeOalCaptureAvailableSamples(std::uint64_t writeOff, std::uint64_t readOff, std::uint32_t ringCap, std::uint32_t bpf) noexcept {
+  if ((((((static_cast<std::uint64_t>(ringCap)) == (0ull))) || (((static_cast<std::uint64_t>(bpf)) == (0ull))))) || (((writeOff) <= (readOff)))) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    const auto delta_0 = ((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull);
+    const auto alignedRead_1 = ((((delta_0) > (static_cast<std::uint64_t>(ringCap)))) ? (([&]() constexpr noexcept { const auto drop_1 = ((delta_0) > (static_cast<std::uint64_t>(ringCap)) ? ((delta_0) - (static_cast<std::uint64_t>(ringCap))) : 0ull); return ([&]() constexpr noexcept { const auto alignedDrop_2 = ((((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((((((drop_1) + (static_cast<std::uint64_t>(bpf)))) > (1ull) ? ((((drop_1) + (static_cast<std::uint64_t>(bpf)))) - (1ull)) : 0ull)) / (static_cast<std::uint64_t>(bpf))))) * (static_cast<std::uint64_t>(bpf))); return ((((((readOff) + (alignedDrop_2))) <= (writeOff))) ? (((readOff) + (alignedDrop_2))) : (writeOff)); }()); }())) : (readOff));
+    return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((((writeOff) > (alignedRead_1) ? ((writeOff) - (alignedRead_1)) : 0ull)) / (static_cast<std::uint64_t>(bpf)))));
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalCaptureSamples
+[[nodiscard]] inline constexpr OalCaptureReadFlat stepOalCaptureSamples(std::uint64_t writeOff, std::uint64_t readOff, std::uint32_t ringCap, std::uint32_t bpf, std::uint32_t reqSamples) noexcept {
+  if ((((((((static_cast<std::uint64_t>(ringCap)) == (0ull))) || (((static_cast<std::uint64_t>(bpf)) == (0ull))))) || (((static_cast<std::uint64_t>(reqSamples)) == (0ull))))) || (((writeOff) <= (readOff)))) {
+    return OalCaptureReadFlat{false, readOff, 0ull, 0ull, 0ull, 0ull, readOff};
+  } else {
+    const auto delta_0 = ((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull);
+    const auto alignedRead_1 = ((((delta_0) > (static_cast<std::uint64_t>(ringCap)))) ? (([&]() constexpr noexcept { const auto drop_1 = ((delta_0) > (static_cast<std::uint64_t>(ringCap)) ? ((delta_0) - (static_cast<std::uint64_t>(ringCap))) : 0ull); return ([&]() constexpr noexcept { const auto alignedDrop_2 = ((((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((((((drop_1) + (static_cast<std::uint64_t>(bpf)))) > (1ull) ? ((((drop_1) + (static_cast<std::uint64_t>(bpf)))) - (1ull)) : 0ull)) / (static_cast<std::uint64_t>(bpf))))) * (static_cast<std::uint64_t>(bpf))); return ((((((readOff) + (alignedDrop_2))) <= (writeOff))) ? (((readOff) + (alignedDrop_2))) : (writeOff)); }()); }())) : (readOff));
+    const auto availBytes_2 = ((writeOff) > (alignedRead_1) ? ((writeOff) - (alignedRead_1)) : 0ull);
+    const auto needBytes_3 = ((static_cast<std::uint64_t>(reqSamples)) * (static_cast<std::uint64_t>(bpf)));
+    if ((((availBytes_2) < (needBytes_3))) || (((needBytes_3) > (static_cast<std::uint64_t>(ringCap))))) {
+      return OalCaptureReadFlat{false, alignedRead_1, needBytes_3, 0ull, 0ull, 0ull, alignedRead_1};
+    } else {
+      const auto pos_4 = ((static_cast<std::uint64_t>(ringCap)) == 0ull ? (alignedRead_1) : ((alignedRead_1) % (static_cast<std::uint64_t>(ringCap))));
+      const auto first_5 = ((needBytes_3) < (((static_cast<std::uint64_t>(ringCap)) > (pos_4) ? ((static_cast<std::uint64_t>(ringCap)) - (pos_4)) : 0ull)) ? (needBytes_3) : (((static_cast<std::uint64_t>(ringCap)) > (pos_4) ? ((static_cast<std::uint64_t>(ringCap)) - (pos_4)) : 0ull)));
+      const auto second_6 = ((needBytes_3) > (first_5) ? ((needBytes_3) - (first_5)) : 0ull);
+      return OalCaptureReadFlat{true, alignedRead_1, needBytes_3, pos_4, first_5, second_6, ((alignedRead_1) + (needBytes_3))};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.oalLoopbackChannelCount
+[[nodiscard]] inline constexpr std::uint32_t oalLoopbackChannelCount(std::uint32_t chEnum) noexcept {
+  if ((chEnum) == (5376u)) {
+    return static_cast<std::uint32_t>(1u);
+  } else {
+    if ((chEnum) == (5377u)) {
+      return static_cast<std::uint32_t>(2u);
+    } else {
+      if ((chEnum) == (5379u)) {
+        return static_cast<std::uint32_t>(4u);
+      } else {
+        if ((chEnum) == (5380u)) {
+          return static_cast<std::uint32_t>(6u);
+        } else {
+          if ((chEnum) == (5381u)) {
+            return static_cast<std::uint32_t>(7u);
+          } else {
+            if ((chEnum) == (5382u)) {
+              return static_cast<std::uint32_t>(8u);
+            } else {
+              return static_cast<std::uint32_t>(0u);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.isValidOalLoopbackType
+[[nodiscard]] inline constexpr bool isValidOalLoopbackType(std::uint32_t typeEnum) noexcept {
+  if ((((typeEnum) >= (5120u))) && (((typeEnum) <= (5126u)))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalLoopbackFormat
+[[nodiscard]] inline constexpr bool validateOalLoopbackFormat(std::int32_t freq, std::uint32_t chEnum, std::uint32_t typeEnum) noexcept {
+  if ((((freq) > (0ll))) && (((((oalLoopbackChannelCount(static_cast<std::uint64_t>(chEnum))) > (0ull))) && (isValidOalLoopbackType(static_cast<std::uint64_t>(typeEnum)))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalAdpcmBlockAlign
+[[nodiscard]] inline constexpr OalAdpcmFrameFlat validateOalAdpcmBlockAlign(bool isMsAdpcm, std::uint32_t channels, std::uint32_t unpackAlign) noexcept {
+  if ((((static_cast<std::uint64_t>(channels)) != (1ull))) && (((static_cast<std::uint64_t>(channels)) != (2ull)))) {
+    return OalAdpcmFrameFlat{false, 0ull, 0ull};
+  } else {
+    const auto spb_0 = ((((static_cast<std::uint64_t>(unpackAlign)) >= (2ull))) ? (static_cast<std::uint64_t>(unpackAlign)) : (((isMsAdpcm) ? (64ull) : (65ull))));
+    const auto ba_1 = ((isMsAdpcm) ? (((static_cast<std::uint64_t>(channels)) * (((7ull) + (((2ull) == 0ull ? 0ull : ((((spb_0) > (2ull) ? ((spb_0) - (2ull)) : 0ull)) / (2ull)))))))) : (((static_cast<std::uint64_t>(channels)) * (((4ull) + (((2ull) == 0ull ? 0ull : ((((spb_0) > (1ull) ? ((spb_0) - (1ull)) : 0ull)) / (2ull)))))))));
+    if ((((ba_1) == (0ull))) || (((ba_1) > (65535ull)))) {
+      return OalAdpcmFrameFlat{false, 0ull, 0ull};
+    } else {
+      return OalAdpcmFrameFlat{true, spb_0, ba_1};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalBufferDataArgs
+[[nodiscard]] inline constexpr std::uint32_t validateOalBufferDataArgs(std::int32_t size, std::int32_t freq, bool hasData, bool formatValid, std::uint32_t bpf) noexcept {
+  if ((((((size) < (0ll))) || (((freq) <= (0ll))))) || (((((size) > (0ll))) && ((!(hasData)))))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (!(formatValid)) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      if ((((static_cast<std::uint64_t>(bpf)) > (0ull))) && (((((static_cast<std::uint64_t>(bpf)) == 0ull ? (((size) < 0ll ? 0ull : static_cast<std::uint64_t>(size))) : ((((size) < 0ll ? 0ull : static_cast<std::uint64_t>(size))) % (static_cast<std::uint64_t>(bpf))))) != (0ull)))) {
+        return static_cast<std::uint32_t>(1ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalLoopPoints
+[[nodiscard]] inline constexpr std::uint32_t validateOalLoopPoints(std::uint32_t attachedCount, std::int32_t loopStart, std::int32_t loopEnd, std::uint32_t frameCount) noexcept {
+  if ((static_cast<std::uint64_t>(attachedCount)) > (0ull)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((((loopStart) < (0ll))) || (((loopEnd) <= (loopStart))))) || (((loopEnd) > (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.oalMapDistanceModel
+[[nodiscard]] inline constexpr OalDistModelFlat oalMapDistanceModel(std::uint32_t alModel) noexcept {
+  if ((alModel) == (0u)) {
+    return OalDistModelFlat{true, 0u};
+  } else {
+    if ((alModel) == (53249u)) {
+      return OalDistModelFlat{true, 1u};
+    } else {
+      if ((alModel) == (53250u)) {
+        return OalDistModelFlat{true, 2u};
+      } else {
+        if ((alModel) == (53251u)) {
+          return OalDistModelFlat{true, 3u};
+        } else {
+          if ((alModel) == (53252u)) {
+            return OalDistModelFlat{true, 4u};
+          } else {
+            if ((alModel) == (53253u)) {
+              return OalDistModelFlat{true, 5u};
+            } else {
+              if ((alModel) == (53254u)) {
+                return OalDistModelFlat{true, 6u};
+              } else {
+                return OalDistModelFlat{false, 2u};
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.oalMapVoiceState
+[[nodiscard]] inline constexpr std::uint32_t oalMapVoiceState(std::uint32_t dxcaState) noexcept {
+  if ((dxcaState) == (1u)) {
+    return static_cast<std::uint32_t>(4114u);
+  } else {
+    if ((dxcaState) == (2u)) {
+      return static_cast<std::uint32_t>(4115u);
+    } else {
+      if ((dxcaState) == (3u)) {
+        return static_cast<std::uint32_t>(4116u);
+      } else {
+        return static_cast<std::uint32_t>(4113u);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalSourceState
+[[nodiscard]] inline constexpr std::uint32_t stepOalSourceState(std::uint32_t curState, std::uint32_t op, bool hasAudio) noexcept {
+  if ((op) == (0u)) {
+    if (hasAudio) {
+      return static_cast<std::uint32_t>(4114u);
+    } else {
+      return static_cast<std::uint32_t>(4116u);
+    }
+  } else {
+    if ((op) == (1u)) {
+      return static_cast<std::uint32_t>(4116u);
+    } else {
+      if ((op) == (2u)) {
+        if ((curState) == (4114u)) {
+          return static_cast<std::uint32_t>(4115u);
+        } else {
+          return static_cast<std::uint32_t>(curState);
+        }
+      } else {
+        if ((op) == (3u)) {
+          return static_cast<std::uint32_t>(4113u);
+        } else {
+          if ((op) == (4u)) {
+            return static_cast<std::uint32_t>(4113u);
+          } else {
+            return static_cast<std::uint32_t>(curState);
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalSourceBufferBind
+[[nodiscard]] inline constexpr std::uint32_t validateOalSourceBufferBind(std::uint32_t curState, std::uint32_t bid, std::uint32_t base, std::uint32_t count, bool allocated) noexcept {
+  if ((((static_cast<std::uint64_t>(bid)) != (0ull))) && ((((!(validateOalObjectId(static_cast<std::uint64_t>(bid), static_cast<std::uint64_t>(base), static_cast<std::uint64_t>(count))))) || ((!(allocated)))))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((static_cast<std::uint64_t>(curState)) == (4114ull))) || (((static_cast<std::uint64_t>(curState)) == (4115ull)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalQueueBuffers
+[[nodiscard]] inline constexpr std::uint32_t validateOalQueueBuffers(bool queueMode, std::uint32_t staticBid, std::uint32_t fifoCount, std::uint32_t nb, std::uint32_t cap) noexcept {
+  if (((!(queueMode))) && (((static_cast<std::uint64_t>(staticBid)) != (0ull)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((static_cast<std::uint64_t>(fifoCount)) + (static_cast<std::uint64_t>(nb)))) > (static_cast<std::uint64_t>(cap))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.computeOalProcessedCount
+[[nodiscard]] inline constexpr std::uint32_t computeOalProcessedCount(bool isLoopback, std::uint32_t loopbackQueueIdx, std::uint32_t fifoCount, std::uint32_t doneSeq, std::uint32_t lastSeq, std::uint32_t rtProcessed, bool optimisticStop, std::uint32_t optStopSeq, std::uint32_t unqueuedTotal) noexcept {
+  if (isLoopback) {
+    return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(loopbackQueueIdx)) < (static_cast<std::uint64_t>(fifoCount)) ? (static_cast<std::uint64_t>(loopbackQueueIdx)) : (static_cast<std::uint64_t>(fifoCount))));
+  } else {
+    const auto baseSeq_0 = ((((static_cast<std::uint64_t>(doneSeq)) >= (static_cast<std::uint64_t>(lastSeq)))) ? (static_cast<std::uint64_t>(rtProcessed)) : (0ull));
+    const auto rtSeq_1 = ((((optimisticStop) && (((static_cast<std::uint64_t>(optStopSeq)) > (baseSeq_0))))) ? (static_cast<std::uint64_t>(optStopSeq)) : (baseSeq_0));
+    if ((rtSeq_1) <= (static_cast<std::uint64_t>(unqueuedTotal))) {
+      return static_cast<std::uint32_t>(0ull);
+    } else {
+      return static_cast<std::uint32_t>(((((rtSeq_1) > (static_cast<std::uint64_t>(unqueuedTotal)) ? ((rtSeq_1) - (static_cast<std::uint64_t>(unqueuedTotal))) : 0ull)) < (static_cast<std::uint64_t>(fifoCount)) ? (((rtSeq_1) > (static_cast<std::uint64_t>(unqueuedTotal)) ? ((rtSeq_1) - (static_cast<std::uint64_t>(unqueuedTotal))) : 0ull)) : (static_cast<std::uint64_t>(fifoCount))));
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.resolveOalSourceState
+[[nodiscard]] inline constexpr std::uint32_t resolveOalSourceState(bool isLoopback, std::uint32_t expectedState, std::uint32_t doneSeq, std::uint32_t lastSeq, std::uint32_t rtVoiceState) noexcept {
+  if (isLoopback) {
+    return static_cast<std::uint32_t>(static_cast<std::uint64_t>(expectedState));
+  } else {
+    if ((static_cast<std::uint64_t>(doneSeq)) < (static_cast<std::uint64_t>(lastSeq))) {
+      return static_cast<std::uint32_t>(static_cast<std::uint64_t>(expectedState));
+    } else {
+      return static_cast<std::uint32_t>(oalMapVoiceState(static_cast<std::uint64_t>(rtVoiceState)));
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.resolveOalLoopbackLoopSpan
+[[nodiscard]] inline constexpr OalLoopSpanFlat resolveOalLoopbackLoopSpan(bool queueMode, std::uint32_t loopStart, std::uint32_t loopEnd, std::uint32_t frameCount) noexcept {
+  if ((static_cast<std::uint64_t>(frameCount)) == (0ull)) {
+    return OalLoopSpanFlat{0ull, 0ull, 0ull};
+  } else {
+    if (((((!(queueMode))) && (((static_cast<std::uint64_t>(loopEnd)) > (static_cast<std::uint64_t>(loopStart)))))) && (((static_cast<std::uint64_t>(loopEnd)) <= (static_cast<std::uint64_t>(frameCount))))) {
+      return OalLoopSpanFlat{static_cast<std::uint64_t>(loopStart), static_cast<std::uint64_t>(loopEnd), ((static_cast<std::uint64_t>(loopEnd)) > (static_cast<std::uint64_t>(loopStart)) ? ((static_cast<std::uint64_t>(loopEnd)) - (static_cast<std::uint64_t>(loopStart))) : 0ull)};
+    } else {
+      return OalLoopSpanFlat{0ull, static_cast<std::uint64_t>(frameCount), static_cast<std::uint64_t>(frameCount)};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.stepOalLoopbackReadIndices
+[[nodiscard]] inline constexpr OalReadPairFlat stepOalLoopbackReadIndices(std::uint32_t framePos, std::uint32_t frameCount) noexcept {
+  if ((static_cast<std::uint64_t>(frameCount)) == (0ull)) {
+    return OalReadPairFlat{0ull, 0ull};
+  } else {
+    const auto i0_0 = ((((static_cast<std::uint64_t>(framePos)) < (static_cast<std::uint64_t>(frameCount)))) ? (static_cast<std::uint64_t>(framePos)) : (((static_cast<std::uint64_t>(frameCount)) > (1ull) ? ((static_cast<std::uint64_t>(frameCount)) - (1ull)) : 0ull)));
+    const auto i1_1 = ((((((i0_0) + (1ull))) < (static_cast<std::uint64_t>(frameCount)))) ? (((i0_0) + (1ull))) : (i0_0));
+    return OalReadPairFlat{i0_0, i1_1};
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalSourceScalarMilli
+[[nodiscard]] inline constexpr bool validateOalSourceScalarMilli(std::uint32_t kind, std::int64_t valMilli) noexcept {
+  if ((static_cast<std::uint64_t>(kind)) == (0ull)) {
+    if ((valMilli) >= (0ll)) {
+      return true;
+    } else {
+      return false;
+    }
+  } else {
+    if ((static_cast<std::uint64_t>(kind)) == (1ull)) {
+      if ((valMilli) > (0ll)) {
+        return true;
+      } else {
+        return false;
+      }
+    } else {
+      if ((static_cast<std::uint64_t>(kind)) == (2ull)) {
+        if ((((valMilli) >= (0ll))) && (((valMilli) <= (1000ll)))) {
+          return true;
+        } else {
+          return false;
+        }
+      } else {
+        if ((static_cast<std::uint64_t>(kind)) == (3ull)) {
+          if ((((valMilli) >= (0ll))) && (((valMilli) <= (360000ll)))) {
+            return true;
+          } else {
+            return false;
+          }
+        } else {
+          if ((static_cast<std::uint64_t>(kind)) == (4ull)) {
+            if ((((valMilli) >= (0ll))) && (((valMilli) <= (10000ll)))) {
+              return true;
+            } else {
+              return false;
+            }
+          } else {
+            if ((static_cast<std::uint64_t>(kind)) == (5ull)) {
+              if ((((valMilli) >= (0ll))) && (((valMilli) <= (2ll)))) {
+                return true;
+              } else {
+                return false;
+              }
+            } else {
+              if ((static_cast<std::uint64_t>(kind)) == (6ull)) {
+                if ((((valMilli) >= (0ll))) && (((valMilli) <= (2ll)))) {
+                  return true;
+                } else {
+                  return false;
+                }
+              } else {
+                return false;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalListenerScalarMilli
+[[nodiscard]] inline constexpr bool validateOalListenerScalarMilli(std::uint32_t kind, std::int64_t valMilli) noexcept {
+  if ((static_cast<std::uint64_t>(kind)) == (0ull)) {
+    if ((valMilli) >= (0ll)) {
+      return true;
+    } else {
+      return false;
+    }
+  } else {
+    if ((static_cast<std::uint64_t>(kind)) == (1ull)) {
+      if ((valMilli) > (0ll)) {
+        return true;
+      } else {
+        return false;
+      }
+    } else {
+      return false;
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalEffectType
+[[nodiscard]] inline constexpr bool validateOalEffectType(std::uint32_t alType) noexcept {
+  if ((((((((alType) <= (12u))) || (((alType) == (32768u))))) || (((alType) == (36864u))))) || (((alType) == (36865u)))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalEffectIntParam
+[[nodiscard]] inline constexpr OalEffectIntStepFlat validateOalEffectIntParam(std::uint32_t effType, std::uint32_t param, std::int32_t val) noexcept {
+  if ((((((static_cast<std::uint64_t>(effType)) == (1ull))) && (((static_cast<std::uint64_t>(param)) == (13ull))))) || (((((static_cast<std::uint64_t>(effType)) == (32768ull))) && (((static_cast<std::uint64_t>(param)) == (23ull)))))) {
+    if ((((val) == (0ll))) || (((val) == (1ll)))) {
+      return OalEffectIntStepFlat{0ull, val};
+    } else {
+      return OalEffectIntStepFlat{2ull, 0ll};
+    }
+  } else {
+    if ((((((static_cast<std::uint64_t>(effType)) == (2ull))) || (((static_cast<std::uint64_t>(effType)) == (5ull))))) && (((static_cast<std::uint64_t>(param)) == (1ull)))) {
+      if ((((val) == (0ll))) || (((val) == (1ll)))) {
+        return OalEffectIntStepFlat{0ull, val};
+      } else {
+        return OalEffectIntStepFlat{2ull, 0ll};
+      }
+    } else {
+      if ((((((static_cast<std::uint64_t>(effType)) == (2ull))) || (((static_cast<std::uint64_t>(effType)) == (5ull))))) && (((static_cast<std::uint64_t>(param)) == (2ull)))) {
+        if (((((-180ll)) <= (val))) && (((val) <= (180ll)))) {
+          return OalEffectIntStepFlat{0ull, val};
+        } else {
+          return OalEffectIntStepFlat{2ull, 0ll};
+        }
+      } else {
+        if ((((static_cast<std::uint64_t>(effType)) == (9ull))) && (((static_cast<std::uint64_t>(param)) == (3ull)))) {
+          if ((((0ll) <= (val))) && (((val) <= (2ll)))) {
+            return OalEffectIntStepFlat{0ull, val};
+          } else {
+            return OalEffectIntStepFlat{2ull, 0ll};
+          }
+        } else {
+          if ((((static_cast<std::uint64_t>(effType)) == (11ull))) && (((static_cast<std::uint64_t>(param)) == (1ull)))) {
+            if ((((val) == (0ll))) || (((val) == (1ll)))) {
+              return OalEffectIntStepFlat{0ull, val};
+            } else {
+              return OalEffectIntStepFlat{2ull, 0ll};
+            }
+          } else {
+            if ((((static_cast<std::uint64_t>(effType)) == (6ull))) && (((((static_cast<std::uint64_t>(param)) == (2ull))) || (((static_cast<std::uint64_t>(param)) == (3ull)))))) {
+              if ((((0ll) <= (val))) && (((val) <= (2ll)))) {
+                return OalEffectIntStepFlat{0ull, val};
+              } else {
+                return OalEffectIntStepFlat{2ull, 0ll};
+              }
+            } else {
+              if ((((static_cast<std::uint64_t>(effType)) == (7ull))) && (((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (3ull)))))) {
+                if ((((0ll) <= (val))) && (((val) <= (29ll)))) {
+                  return OalEffectIntStepFlat{0ull, val};
+                } else {
+                  return OalEffectIntStepFlat{2ull, 0ll};
+                }
+              } else {
+                if ((((static_cast<std::uint64_t>(effType)) == (7ull))) && (((((static_cast<std::uint64_t>(param)) == (2ull))) || (((static_cast<std::uint64_t>(param)) == (4ull)))))) {
+                  if (((((-24ll)) <= (val))) && (((val) <= (24ll)))) {
+                    return OalEffectIntStepFlat{0ull, val};
+                  } else {
+                    return OalEffectIntStepFlat{2ull, 0ll};
+                  }
+                } else {
+                  if ((((static_cast<std::uint64_t>(effType)) == (7ull))) && (((static_cast<std::uint64_t>(param)) == (5ull)))) {
+                    if ((((0ll) <= (val))) && (((val) <= (2ll)))) {
+                      return OalEffectIntStepFlat{0ull, val};
+                    } else {
+                      return OalEffectIntStepFlat{2ull, 0ll};
+                    }
+                  } else {
+                    if ((((static_cast<std::uint64_t>(effType)) == (8ull))) && (((static_cast<std::uint64_t>(param)) == (1ull)))) {
+                      if (((((-12ll)) <= (val))) && (((val) <= (12ll)))) {
+                        return OalEffectIntStepFlat{0ull, val};
+                      } else {
+                        return OalEffectIntStepFlat{2ull, 0ll};
+                      }
+                    } else {
+                      if ((((static_cast<std::uint64_t>(effType)) == (8ull))) && (((static_cast<std::uint64_t>(param)) == (2ull)))) {
+                        if (((((-50ll)) <= (val))) && (((val) <= (50ll)))) {
+                          return OalEffectIntStepFlat{0ull, val};
+                        } else {
+                          return OalEffectIntStepFlat{2ull, 0ll};
+                        }
+                      } else {
+                        return OalEffectIntStepFlat{1ull, 0ll};
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalFilterParam
+[[nodiscard]] inline constexpr std::uint32_t validateOalFilterParam(std::uint32_t filterType, std::uint32_t param, std::int64_t valMilli) noexcept {
+  if ((((valMilli) < (0ll))) || (((valMilli) > (1000ll)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((static_cast<std::uint64_t>(filterType)) == (1ull)) {
+      if ((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull)))) {
+        return static_cast<std::uint32_t>(0ull);
+      } else {
+        return static_cast<std::uint32_t>(2ull);
+      }
+    } else {
+      if ((static_cast<std::uint64_t>(filterType)) == (2ull)) {
+        if ((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull)))) {
+          return static_cast<std::uint32_t>(0ull);
+        } else {
+          return static_cast<std::uint32_t>(2ull);
+        }
+      } else {
+        if ((static_cast<std::uint64_t>(filterType)) == (3ull)) {
+          if ((((((static_cast<std::uint64_t>(param)) == (1ull))) || (((static_cast<std::uint64_t>(param)) == (2ull))))) || (((static_cast<std::uint64_t>(param)) == (3ull)))) {
+            return static_cast<std::uint32_t>(0ull);
+          } else {
+            return static_cast<std::uint32_t>(2ull);
+          }
+        } else {
+          return static_cast<std::uint32_t>(2ull);
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateOalAuxSlotGainMilli
+[[nodiscard]] inline constexpr bool validateOalAuxSlotGainMilli(std::int64_t valMilli) noexcept {
+  if ((((0ll) <= (valMilli))) && (((valMilli) <= (1000ll)))) {
+    return true;
+  } else {
+    return false;
   }
 }
 

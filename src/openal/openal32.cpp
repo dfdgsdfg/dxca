@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-OAL-1.1, F-OAL-2.1 | lean: DxcaCore.OpenAlAndDspBounds, DxcaCore.IdSpace, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: EaxDeferredCommit.tla
+// @formal-binding: F-OAL-1.1, F-OAL-2.1 | lean: DxcaCore.OpenAlAndDspBounds, DxcaCore.IdSpace, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.CircularCursor | tla: EaxDeferredCommit.tla, LockHierarchy.tla
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -7,8 +7,10 @@
 #include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/id_space.h"
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "dxca/protocol/efx_ir.hpp"
 #include "dxca/shared_planes.h"
+#include "openal/openal_math.hpp"
 #include "winedxca_pe.h"
 #include "xaudio2/xaudio2_math.hpp"
 
@@ -325,10 +327,10 @@ static_assert(sizeof(Eax50SourceAllWire) == 76u);
 uint32_t resolveOalPrimaryFxSlotIdx(const GUID& primaryGuid) noexcept {
   for (uint32_t i = 0u; i < 4u; ++i) {
     if (oalGuidEq(primaryGuid, kEax40SlotGuids[i]) || oalGuidEq(primaryGuid, kEax50SlotGuids[i])) {
-      return i;
+      return dxca::generated::frontend_math::resolveEax45PrimarySlot(i);
     }
   }
-  return 0u;
+  return dxca::generated::frontend_math::resolveEax45PrimarySlot(4u);
 }
 
 uint32_t matchOalEax45SlotGuid(const GUID& g, uint32_t primarySlotIdx = 0u) noexcept {
@@ -338,7 +340,7 @@ uint32_t matchOalEax45SlotGuid(const GUID& g, uint32_t primarySlotIdx = 0u) noex
     }
   }
   if (oalGuidEq(g, kEaxPrimaryFxSlotGuid)) {
-    return (primarySlotIdx < 4u) ? primarySlotIdx : 0u;
+    return dxca::generated::frontend_math::resolveEax45PrimarySlot(primarySlotIdx);
   }
   return UINT32_MAX;
 }
@@ -607,7 +609,7 @@ struct ListenerCache {
 };
 
 CRITICAL_SECTION gOalCs{};
-bool gOalCsReady = false;
+LONG gOalCsInitState = 0;
 DWORD gTlsCtxSlot = TLS_OUT_OF_INDEXES;
 
 ALCdevice_struct gDevice{};
@@ -681,30 +683,7 @@ bool isCurrentContextLoopback() {
 }
 
 uint32_t loopbackChannelCount(ALCenum channels) {
-  switch (channels) {
-    case ALC_MONO_SOFT: return 1u;
-    case ALC_STEREO_SOFT: return 2u;
-    case ALC_QUAD_SOFT: return 4u;
-    case ALC_5POINT1_SOFT: return 6u;
-    case ALC_6POINT1_SOFT: return 7u;
-    case ALC_7POINT1_SOFT: return 8u;
-    default: return 0u;
-  }
-}
-
-bool isValidLoopbackType(ALCenum type) {
-  switch (type) {
-    case ALC_BYTE_SOFT:
-    case ALC_UNSIGNED_BYTE_SOFT:
-    case ALC_SHORT_SOFT:
-    case ALC_UNSIGNED_SHORT_SOFT:
-    case ALC_INT_SOFT:
-    case ALC_UNSIGNED_INT_SOFT:
-    case ALC_FLOAT_SOFT:
-      return true;
-    default:
-      return false;
-  }
+  return dxca::openal::loopbackChannelCount(static_cast<uint32_t>(channels));
 }
 
 uint64_t computeOutputLatencyNs() {
@@ -715,14 +694,28 @@ uint64_t computeOutputLatencyNs() {
 }
 
 void ensureOalLockReady() {
-  if (!gOalCsReady) {
-    InitializeCriticalSection(&gOalCs);
-    gOalCsReady = true;
+  if (__atomic_load_n(&gOalCsInitState, __ATOMIC_ACQUIRE) == 2) {
+    return;
   }
-  if (gTlsCtxSlot == TLS_OUT_OF_INDEXES) {
-    gTlsCtxSlot = TlsAlloc();
+  if (InterlockedCompareExchange(&gOalCsInitState, 1, 0) == 0) {
+    InitializeCriticalSection(&gOalCs);
+    if (gTlsCtxSlot == TLS_OUT_OF_INDEXES) {
+      gTlsCtxSlot = TlsAlloc();
+    }
+    __atomic_store_n(&gOalCsInitState, 2, __ATOMIC_RELEASE);
+  } else {
+    while (__atomic_load_n(&gOalCsInitState, __ATOMIC_ACQUIRE) != 2) {
+      Sleep(0);
+    }
   }
 }
+
+struct OalScopedLock {
+  dxca::protocol::ScopedHierarchicalCs guard;
+  OalScopedLock() noexcept
+      : guard((ensureOalLockReady(), &gOalCs), dxca::protocol::LockLevel::Lifecycle) {}
+  void unlock() noexcept { guard.unlock(); }
+};
 
 bool isValidContextLocked(const ALCcontext* ctx) {
   if (!ctx) {
@@ -752,13 +745,11 @@ void setAlcError(ALCdevice* dev, ALCenum err) {
     return;
   }
   if (dev == &gDevice || dev == &gCaptureDevice || dev == &gLoopbackDevice) {
-    if (dev->lastError == ALC_NO_ERROR) {
-      dev->lastError = err;
-    }
+    dev->lastError = static_cast<ALCenum>(
+        dxca::openal::latchError(static_cast<uint32_t>(dev->lastError), static_cast<uint32_t>(err)));
   } else {
-    if (gAlcGlobalError == ALC_NO_ERROR) {
-      gAlcGlobalError = err;
-    }
+    gAlcGlobalError = static_cast<ALCenum>(
+        dxca::openal::latchError(static_cast<uint32_t>(gAlcGlobalError), static_cast<uint32_t>(err)));
   }
 }
 
@@ -768,13 +759,11 @@ void setAlError(ALenum err) {
   }
   ALCcontext* ctx = activeContext();
   if (ctx) {
-    if (ctx->lastError == AL_NO_ERROR) {
-      ctx->lastError = err;
-    }
+    ctx->lastError = static_cast<ALenum>(
+        dxca::openal::latchError(static_cast<uint32_t>(ctx->lastError), static_cast<uint32_t>(err)));
   } else {
-    if (gAlGlobalError == AL_NO_ERROR) {
-      gAlGlobalError = err;
-    }
+    gAlGlobalError = static_cast<ALenum>(
+        dxca::openal::latchError(static_cast<uint32_t>(gAlGlobalError), static_cast<uint32_t>(err)));
   }
 }
 
@@ -908,40 +897,9 @@ bool mapCaptureAlFormat(ALenum alFmt,
 }
 
 uint32_t mapDistanceModel(ALenum alModel, bool* outValid) {
-  *outValid = true;
-  switch (alModel) {
-    case AL_NONE:
-      return DXCA_DIST_NONE;
-    case AL_INVERSE_DISTANCE:
-      return DXCA_DIST_INVERSE;
-    case AL_INVERSE_DISTANCE_CLAMPED:
-      return DXCA_DIST_INVERSE_CLAMPED;
-    case AL_LINEAR_DISTANCE:
-      return DXCA_DIST_LINEAR;
-    case AL_LINEAR_DISTANCE_CLAMPED:
-      return DXCA_DIST_LINEAR_CLAMPED;
-    case AL_EXPONENT_DISTANCE:
-      return DXCA_DIST_EXPONENT;
-    case AL_EXPONENT_DISTANCE_CLAMPED:
-      return DXCA_DIST_EXPONENT_CLAMPED;
-    default:
-      *outValid = false;
-      return DXCA_DIST_INVERSE_CLAMPED;
-  }
-}
-
-uint32_t mapVoiceStateToAl(uint32_t state) {
-  switch (state) {
-    case DXCA_VOICE_PLAYING:
-      return AL_PLAYING;
-    case DXCA_VOICE_PAUSED:
-      return AL_PAUSED;
-    case DXCA_VOICE_STOPPED:
-      return AL_STOPPED;
-    case DXCA_VOICE_INITIAL:
-    default:
-      return AL_INITIAL;
-  }
+  const auto dm = dxca::openal::mapDistanceModel(static_cast<uint32_t>(alModel));
+  *outValid = dm.valid;
+  return static_cast<uint32_t>(dm.dxcaModel);
 }
 
 void pushGlobalModelLocked() {
@@ -1096,39 +1054,27 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
   p.effectId = eid;
   switch (e.type) {
     case AL_EFFECT_REVERB:
-      p.effectType = DXCA_EFX_EFFECT_REVERB;
-      p.density = e.density;
-      p.diffusion = e.diffusion;
-      p.gain = e.gain;
-      p.gainHf = e.gainHf;
-      p.gainLf = e.gainLf;
-      p.decayTime = e.decayTime;
-      p.decayHfRatio = e.decayHfRatio;
-      p.reflectionsGain = e.reflectionsGain;
-      p.reflectionsDelay = e.reflectionsDelay;
-      p.lateReverbGain = e.lateReverbGain;
-      p.lateReverbDelay = e.lateReverbDelay;
-      p.airAbsorptionGainHf = e.airAbsorptionGainHf;
-      p.roomRolloffFactor = e.roomRolloffFactor;
-      p.decayHfLimit = e.decayHfLimit ? 1u : 0u;
+    case AL_EFFECT_EAXREVERB: {
+      const auto ir = dxca::efx_ir::sanitizeReverbIr(
+          dxca::efx_ir::quantizeFiniteI64(e.density, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.diffusion, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.gain, 1000.0, 320),
+          dxca::efx_ir::quantizeFiniteI64(e.gainHf, 1000.0, 890),
+          dxca::efx_ir::quantizeFiniteI64(e.gainLf, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.decayTime, 1000.0, 1490),
+          dxca::efx_ir::quantizeFiniteI64(e.decayHfRatio, 1000.0, 830),
+          dxca::efx_ir::quantizeFiniteI64(e.reflectionsGain, 1000.0, 50),
+          dxca::efx_ir::quantizeFiniteI64(e.reflectionsDelay, 1.0e6, 7000),
+          dxca::efx_ir::quantizeFiniteI64(e.lateReverbGain, 1000.0, 1260),
+          dxca::efx_ir::quantizeFiniteI64(e.lateReverbDelay, 1.0e6, 11000),
+          dxca::efx_ir::quantizeFiniteI64(e.airAbsorptionGainHf, 1000.0, 994),
+          dxca::efx_ir::quantizeFiniteI64(e.roomRolloffFactor, 1000.0, 0),
+          e.decayHfLimit ? 1u : 0u);
+      p = dxca::efx_ir::packReverbPayload(
+          eid, (e.type == AL_EFFECT_EAXREVERB) ? DXCA_EFX_EFFECT_EAXREVERB : DXCA_EFX_EFFECT_REVERB,
+          ir);
       break;
-    case AL_EFFECT_EAXREVERB:
-      p.effectType = DXCA_EFX_EFFECT_EAXREVERB;
-      p.density = e.density;
-      p.diffusion = e.diffusion;
-      p.gain = e.gain;
-      p.gainHf = e.gainHf;
-      p.gainLf = e.gainLf;
-      p.decayTime = e.decayTime;
-      p.decayHfRatio = e.decayHfRatio;
-      p.reflectionsGain = e.reflectionsGain;
-      p.reflectionsDelay = e.reflectionsDelay;
-      p.lateReverbGain = e.lateReverbGain;
-      p.lateReverbDelay = e.lateReverbDelay;
-      p.airAbsorptionGainHf = e.airAbsorptionGainHf;
-      p.roomRolloffFactor = e.roomRolloffFactor;
-      p.decayHfLimit = e.decayHfLimit ? 1u : 0u;
-      break;
+    }
     case AL_EFFECT_ECHO: {
       const auto ir = dxca::efx_ir::sanitizeEchoIr(
           dxca::efx_ir::quantizeFiniteI64(e.echoDelay, 1.0e6, 100000),
@@ -1218,18 +1164,21 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
       p = dxca::efx_ir::packFreqShifterPayload(eid, ir);
       break;
     }
-    case AL_EFFECT_VOCAL_MORPHER:
-      p.effectType = DXCA_EFX_EFFECT_VOCAL_MORPHER;
-      p.density = static_cast<float>(e.vocalMorpherPhonemeA);
-      p.diffusion = static_cast<float>(e.vocalMorpherPhonemeB);
-      p.decayTime = e.vocalMorpherRate;
-      p.decayHfLimit = static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.vocalMorpherWaveform)));
+    case AL_EFFECT_VOCAL_MORPHER: {
+      const auto ir = dxca::efx_ir::sanitizeVocalMorphIr(
+          static_cast<uint32_t>(std::max<ALint>(0, e.vocalMorpherPhonemeA)),
+          static_cast<uint32_t>(std::max<ALint>(0, e.vocalMorpherPhonemeB)),
+          static_cast<uint32_t>(std::max<ALint>(0, e.vocalMorpherWaveform)),
+          dxca::efx_ir::quantizeFiniteI64(e.vocalMorpherRate, 1000.0, 1410));
+      p = dxca::efx_ir::packVocalMorphPayload(eid, ir);
       break;
-    case AL_EFFECT_PITCH_SHIFTER:
-      p.effectType = DXCA_EFX_EFFECT_PITCH_SHIFTER;
-      p.density = static_cast<float>(e.pitchShifterCoarseTune);
-      p.diffusion = static_cast<float>(e.pitchShifterFineTune);
+    }
+    case AL_EFFECT_PITCH_SHIFTER: {
+      const auto ir = dxca::efx_ir::sanitizePitchShiftIr(e.pitchShifterCoarseTune,
+                                                         e.pitchShifterFineTune);
+      p = dxca::efx_ir::packPitchShiftPayload(eid, ir);
       break;
+    }
     case AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT:
       p.effectType = DXCA_EFX_EFFECT_DEDICATED_LFE;
       p.gain = e.dedicatedGain;
@@ -1404,7 +1353,8 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
   }
 
   if (ver == 4u) {
-    const uint32_t maxSends = std::clamp<uint32_t>(gEax45ContextCommitted.ulMaxActiveSends, 1u, 4u);
+    const uint32_t maxSends =
+        dxca::generated::frontend_math::clampEax45MaxSends(gEax45ContextCommitted.ulMaxActiveSends);
     const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
     for (uint32_t i = 0u; i < 4u; ++i) {
       s.auxSlotId[i] = 0u;
@@ -2374,7 +2324,7 @@ ALenum handleEax45SlotSet(uint32_t slotIdx, ALuint baseProp, bool deferred, cons
           size, static_cast<uint32_t>(sizeof(sl.fxRawWords)));
       if (cpy < sizeof(uint32_t)) return AL_INVALID_VALUE;
       std::memcpy(sl.fxRawWords.data(), value, cpy);
-    } else if (baseProp >= 2u && baseProp <= 13u) {
+    } else if (dxca::generated::frontend_math::validateEax45FxPropIndex(baseProp)) {
       if (size < 4u) return AL_INVALID_VALUE;
       std::memcpy(&sl.fxRawWords[baseProp - 2u], value, 4u);
     } else {
@@ -2426,7 +2376,7 @@ ALenum handleEax45SlotGet(uint32_t slotIdx, ALuint baseProp, ALvoid* value, ALui
     std::memcpy(value, sl.fxRawWords.data(), cpy);
     return AL_NO_ERROR;
   }
-  if (baseProp >= 2u && baseProp <= 13u) {
+  if (dxca::generated::frontend_math::validateEax45FxPropIndex(baseProp)) {
     return writeVal(value, size, sl.fxRawWords[baseProp - 2u]) ? AL_NO_ERROR : AL_INVALID_VALUE;
   }
   return AL_INVALID_ENUM;
@@ -2566,7 +2516,7 @@ ALenum handleEax45SourceSet(SourceMeta& s, ALuint sid, ALuint baseProp, bool def
     case 29u: {
       Eax45SourceSpeakerLevelWire w{};
       ok = readVal(value, size, &w);
-      if (ok && w.lSpeakerID >= 0 && w.lSpeakerID < 8) {
+      if (ok && dxca::generated::frontend_math::validateEax45SpeakerId(w.lSpeakerID)) {
         src.speakerLevels[static_cast<uint32_t>(w.lSpeakerID)] = w.lLevel;
         src.hasCustomSpeakerLevels = true;
       }
@@ -2704,8 +2654,7 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
       Eax45SourceSpeakerLevelWire w{};
       ok = readVal(value, size, &w);
       if (ok) {
-        const uint32_t idx =
-            (w.lSpeakerID >= 0 && w.lSpeakerID < 8) ? static_cast<uint32_t>(w.lSpeakerID) : 0u;
+        const uint32_t idx = dxca::generated::frontend_math::clampEax45SpeakerIdx(w.lSpeakerID);
         w.lLevel = src.speakerLevels[idx];
         ok = writeVal(value, size, w);
       }
@@ -2723,14 +2672,16 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
 }
 
 void attachBufferRefLocked(ALuint bid) {
-  if (bid > 0u && bid < kMaxPeBuffers && gBuffers[bid].allocated) {
-    ++gBuffers[bid].attachedCount;
+  if (dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&
+      gBuffers[bid].allocated) {
+    gBuffers[bid].attachedCount = dxca::openal::stepAttachRef(gBuffers[bid].attachedCount, true);
   }
 }
 
 void detachBufferRefLocked(ALuint bid) {
-  if (bid > 0u && bid < kMaxPeBuffers && gBuffers[bid].allocated && gBuffers[bid].attachedCount > 0u) {
-    --gBuffers[bid].attachedCount;
+  if (dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&
+      gBuffers[bid].allocated) {
+    gBuffers[bid].attachedCount = dxca::openal::stepAttachRef(gBuffers[bid].attachedCount, false);
   }
 }
 
@@ -2748,44 +2699,43 @@ void detachSourceAllBuffersLocked(SourceMeta& src) {
   src.unqueuedTotal = src.nextQueueSeq;
   src.optimisticStop = false;
   src.unixQueueCleared = false;
+  src.loopbackQueueIdx = 0u;
+  src.loopbackFramePos = 0.0;
+  src.loopbackSeekPending = false;
 }
 
 uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src) {
-  if (isCurrentContextLoopback()) {
-    return std::min<uint32_t>(src.loopbackQueueIdx, src.fifoCount);
-  }
-  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
-  winedxca_inc_cursor_poll();
-
-  uint32_t rtSeq = 0u;
-  if (slot) {
-    const uint32_t doneSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-    if (doneSeq >= src.lastLifecycleSeq) {
-      rtSeq = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
+  const bool lb = isCurrentContextLoopback();
+  uint32_t doneSeq = 0u;
+  uint32_t rtProcessed = 0u;
+  if (!lb) {
+    const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
+    winedxca_inc_cursor_poll();
+    if (slot) {
+      doneSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
+      rtProcessed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
     }
   }
-  if (src.optimisticStop && src.optimisticStopSeq > rtSeq) {
-    rtSeq = src.optimisticStopSeq;
-  }
-  uint32_t processed = (rtSeq > src.unqueuedTotal) ? (rtSeq - src.unqueuedTotal) : 0u;
-  if (processed > src.fifoCount) {
-    processed = src.fifoCount;
-  }
-  return processed;
+  return dxca::openal::computeProcessedCount(
+      lb, src.loopbackQueueIdx, src.fifoCount, doneSeq, src.lastLifecycleSeq, rtProcessed,
+      src.optimisticStop, src.optimisticStopSeq, src.unqueuedTotal);
 }
 
 ALenum querySourceStateLocked(ALuint sid, const SourceMeta& src) {
+  const bool lb = isCurrentContextLoopback();
+  if (lb) {
+    return static_cast<ALenum>(
+        dxca::openal::resolveSourceState(true, static_cast<uint32_t>(src.expectedState), 0u, 0u, 0u));
+  }
   const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
   winedxca_inc_cursor_poll();
   if (!slot) {
     return src.expectedState;
   }
   const uint32_t doneSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-  if (doneSeq < src.lastLifecycleSeq) {
-    return src.expectedState;
-  }
   const uint32_t rtState = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-  return static_cast<ALenum>(mapVoiceStateToAl(rtState));
+  return static_cast<ALenum>(dxca::openal::resolveSourceState(
+      false, static_cast<uint32_t>(src.expectedState), doneSeq, src.lastLifecycleSeq, rtState));
 }
 
 uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src) {
@@ -2892,17 +2842,13 @@ void uploadBufferDataLocked(ALuint buffer,
   }
 }
 
-uint64_t computeCaptureAvailableBytes(const DxcaSharedCaptureRingHeader* hdr) {
-  if (!hdr || hdr->capacityBytes == 0u) {
+uint32_t computeCaptureAvailableSamples(const DxcaSharedCaptureRingHeader* hdr, uint32_t bpf) {
+  if (!hdr || hdr->capacityBytes == 0u || bpf == 0u) {
     return 0u;
   }
   const uint64_t w = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
   const uint64_t r = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
-  if (w <= r) {
-    return 0u;
-  }
-  const uint64_t diff = w - r;
-  return diff > hdr->capacityBytes ? hdr->capacityBytes : diff;
+  return dxca::openal::computeCaptureAvailableSamples(w, r, hdr->capacityBytes, bpf);
 }
 
 }  // namespace
@@ -2913,8 +2859,7 @@ extern "C" {
 void(__cdecl* dxca_oal_pLog)(char*) = nullptr;
 
 ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   refreshDeviceListLocked(false);
   if (devicename && *devicename) {
     if (!matchEnumeratedDeviceName(gOutputMultiSz, devicename) &&
@@ -2923,32 +2868,30 @@ ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename) {
         std::strcmp(devicename, "Generic Software") != 0 &&
         std::strcmp(devicename, "Generic Hardware") != 0) {
       setAlcError(nullptr, ALC_INVALID_VALUE);
-      LeaveCriticalSection(&gOalCs);
       return nullptr;
     }
   }
-  if (!winedxca_session_open()) {
+  const bool openOk = gDevice.open ? true : (winedxca_session_open() != 0);
+  const auto st = dxca::openal::stepDeviceOpen(gDevice.open, openOk);
+  if (!st.ok) {
     setAlcError(nullptr, ALC_INVALID_DEVICE);
-    LeaveCriticalSection(&gOalCs);
     return nullptr;
   }
-  gDevice.open = true;
+  gDevice.open = st.nextOpen;
   gDevice.isCapture = false;
   gDevice.lastError = ALC_NO_ERROR;
   const char* openedName = (devicename && *devicename) ? devicename : gDefaultOutputName;
   std::snprintf(gDevice.name, sizeof(gDevice.name), "%s", openedName);
   pushGlobalModelLocked();
-  LeaveCriticalSection(&gOalCs);
   return &gDevice;
 }
 
 ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
+  OalScopedLock oalLock;
   if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return ALC_FALSE;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   const bool wasLoopback = (device == &gLoopbackDevice);
   for (auto& c : gContexts) {
     if (c.active && c.device == device) {
@@ -2975,6 +2918,16 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
     gAuxSlots.fill(AuxSlotMeta{});
     gEaxCommitted = Eax20ListenerProps{};
     gEaxDeferred = Eax20ListenerProps{};
+    gEax20Dirty = false;
+    gEax30Committed = Eax30ListenerProps{};
+    gEax30Deferred = Eax30ListenerProps{};
+    gEax30Dirty = false;
+    gEax45ContextCommitted = Eax45ContextProps{};
+    gEax45ContextDeferred = Eax45ContextProps{};
+    gEax45ContextDirty = false;
+    gEax45SlotsCommitted.fill(Eax45SlotProps{});
+    gEax45SlotsDeferred.fill(Eax45SlotProps{});
+    gEax45SlotDirty.fill(false);
     gEaxActive = false;
     winedxca_session_close();
   } else {
@@ -2982,11 +2935,11 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
       b.loopbackPcm.clear();
     }
   }
-  LeaveCriticalSection(&gOalCs);
   return ALC_TRUE;
 }
 
 ALCcontext* __cdecl alcCreateContext(ALCdevice* device, const ALCint* attrlist) {
+  OalScopedLock oalLock;
   if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return nullptr;
@@ -3002,7 +2955,8 @@ ALCcontext* __cdecl alcCreateContext(ALCdevice* device, const ALCint* attrlist) 
       else if (key == ALC_FORMAT_CHANNELS_SOFT) ch = val;
       else if (key == ALC_FORMAT_TYPE_SOFT) ty = val;
     }
-    if (!alcIsRenderFormatSupportedSOFT(device, freq, ch, ty)) {
+    if (!dxca::openal::validateLoopbackFormat(freq, static_cast<uint32_t>(ch),
+                                              static_cast<uint32_t>(ty))) {
       setAlcError(device, ALC_INVALID_VALUE);
       return nullptr;
     }
@@ -3010,51 +2964,42 @@ ALCcontext* __cdecl alcCreateContext(ALCdevice* device, const ALCint* attrlist) 
     gLoopbackDevice.loopbackChannels = ch;
     gLoopbackDevice.loopbackType = ty;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   for (auto& c : gContexts) {
     if (!c.active) {
       c.active = true;
       c.device = device;
       c.lastError = AL_NO_ERROR;
-      LeaveCriticalSection(&gOalCs);
       return &c;
     }
   }
   setAlcError(device, ALC_OUT_OF_MEMORY);
-  LeaveCriticalSection(&gOalCs);
   return nullptr;
 }
 
 ALCboolean __cdecl alcMakeContextCurrent(ALCcontext* context) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (context != nullptr && !isValidContextLocked(context)) {
     setAlcError(&gDevice, ALC_INVALID_CONTEXT);
-    LeaveCriticalSection(&gOalCs);
     return ALC_FALSE;
   }
   gCurrentContext = context;
-  LeaveCriticalSection(&gOalCs);
   return ALC_TRUE;
 }
 
 ALCboolean __cdecl alcSetThreadContext(ALCcontext* context) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (context != nullptr && !isValidContextLocked(context)) {
     setAlcError(&gDevice, ALC_INVALID_CONTEXT);
-    LeaveCriticalSection(&gOalCs);
     return ALC_FALSE;
   }
   if (gTlsCtxSlot != TLS_OUT_OF_INDEXES) {
     TlsSetValue(gTlsCtxSlot, context);
   }
-  LeaveCriticalSection(&gOalCs);
   return ALC_TRUE;
 }
 
 ALCcontext* __cdecl alcGetThreadContext(void) {
+  OalScopedLock oalLock;
   if (gTlsCtxSlot == TLS_OUT_OF_INDEXES) {
     return nullptr;
   }
@@ -3070,11 +3015,9 @@ void __cdecl alcSuspendContext(ALCcontext* context) {
 }
 
 void __cdecl alcDestroyContext(ALCcontext* context) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (!isValidContextLocked(context)) {
     setAlcError(&gDevice, ALC_INVALID_CONTEXT);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   if (gCurrentContext == context) {
@@ -3085,7 +3028,6 @@ void __cdecl alcDestroyContext(ALCcontext* context) {
   }
   context->active = false;
   context->device = nullptr;
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALCcontext* __cdecl alcGetCurrentContext(void) {
@@ -3252,8 +3194,7 @@ ALCenum __cdecl alcGetEnumValue(ALCdevice* device, const ALCchar* enumname) {
 }
 
 const ALCchar* __cdecl alcGetString(ALCdevice* device, ALCenum param) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   refreshDeviceListLocked(false);
   refreshDeviceListLocked(true);
   const ALCchar* result = nullptr;
@@ -3264,7 +3205,9 @@ const ALCchar* __cdecl alcGetString(ALCdevice* device, ALCenum param) {
       break;
     case ALC_DEVICE_SPECIFIER:
     case ALC_ALL_DEVICES_SPECIFIER:
-      result = (device == &gDevice) ? gDevice.name : gOutputMultiSz;
+      result = (device == &gDevice) ? gDevice.name
+                                    : ((device == &gLoopbackDevice) ? gLoopbackDevice.name
+                                                                    : gOutputMultiSz);
       break;
     case ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER:
       result = gDefaultCaptureName;
@@ -3297,7 +3240,6 @@ const ALCchar* __cdecl alcGetString(ALCdevice* device, ALCenum param) {
       setAlcError(device, ALC_INVALID_ENUM);
       break;
   }
-  LeaveCriticalSection(&gOalCs);
   return result;
 }
 
@@ -3389,14 +3331,14 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
       values[0] = 0;
       break;
     case ALC_CAPTURE_SAMPLES: {
+      OalScopedLock oalLock;
       if (device != &gCaptureDevice || !gCaptureDevice.open) {
         setAlcError(device, ALC_INVALID_DEVICE);
         return;
       }
       const DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr();
-      const uint64_t availBytes = computeCaptureAvailableBytes(hdr);
-      const uint32_t bpf = gCaptureDevice.captureBytesPerFrame;
-      values[0] = bpf > 0u ? static_cast<ALCint>(availBytes / bpf) : 0;
+      values[0] = static_cast<ALCint>(
+          computeCaptureAvailableSamples(hdr, gCaptureDevice.captureBytesPerFrame));
       break;
     }
     default:
@@ -3409,37 +3351,39 @@ ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename,
                                         ALCuint frequency,
                                         ALCenum format,
                                         ALCsizei buffersize) {
-  if (frequency < 8000u || frequency > 192000u || buffersize <= 0) {
-    setAlcError(nullptr, ALC_INVALID_VALUE);
-    return nullptr;
-  }
   uint32_t dxcaFmt = 0u;
   uint32_t ch = 0u;
   uint32_t bpf = 0u;
-  if (!mapCaptureAlFormat(format, &dxcaFmt, &ch, &bpf)) {
+  const bool fmtValid = mapCaptureAlFormat(format, &dxcaFmt, &ch, &bpf);
+  if (!dxca::openal::validateCaptureOpen(static_cast<int32_t>(frequency), buffersize, true, true)) {
+    setAlcError(nullptr, ALC_INVALID_VALUE);
+    return nullptr;
+  }
+  if (!fmtValid) {
     setAlcError(nullptr, ALC_INVALID_ENUM);
     return nullptr;
   }
 
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   refreshDeviceListLocked(true);
-  if (devicename && *devicename) {
-    if (!matchEnumeratedDeviceName(gCaptureMultiSz, devicename) &&
-        std::strcmp(devicename, "dxca Silence Capture") != 0 &&
-        std::strcmp(devicename, "OpenAL Soft") != 0) {
-      setAlcError(nullptr, ALC_INVALID_VALUE);
-      LeaveCriticalSection(&gOalCs);
-      return nullptr;
-    }
+  const bool nameValid =
+      (!devicename || !*devicename ||
+       matchEnumeratedDeviceName(gCaptureMultiSz, devicename) ||
+       std::strcmp(devicename, "dxca Silence Capture") == 0 ||
+       std::strcmp(devicename, "OpenAL Soft") == 0);
+  if (!dxca::openal::validateCaptureOpen(static_cast<int32_t>(frequency), buffersize, fmtValid,
+                                         nameValid)) {
+    setAlcError(nullptr, ALC_INVALID_VALUE);
+    return nullptr;
   }
-  if (!winedxca_session_open()) {
+  const bool openOk = gCaptureDevice.open ? true : (winedxca_session_open() != 0);
+  const auto st = dxca::openal::stepDeviceOpen(gCaptureDevice.open, openOk);
+  if (!st.ok) {
     setAlcError(nullptr, ALC_INVALID_DEVICE);
-    LeaveCriticalSection(&gOalCs);
     return nullptr;
   }
 
-  gCaptureDevice.open = true;
+  gCaptureDevice.open = st.nextOpen;
   gCaptureDevice.isCapture = true;
   gCaptureDevice.lastError = ALC_NO_ERROR;
   gCaptureDevice.captureSampleRate = frequency;
@@ -3452,17 +3396,15 @@ ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename,
 
   DxcaCmdCaptureControlPayload cap{DXCA_CAPTURE_ACT_CONFIGURE, frequency, ch, dxcaFmt};
   winedxca_submit_packet(DXCA_CMD_CAPTURE_CONTROL, 0u, &cap, sizeof(cap), 1, nullptr);
-  LeaveCriticalSection(&gOalCs);
   return &gCaptureDevice;
 }
 
 ALCboolean __cdecl alcCaptureCloseDevice(ALCdevice* device) {
+  OalScopedLock oalLock;
   if (device != &gCaptureDevice || !gCaptureDevice.open) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return ALC_FALSE;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   if (gCaptureDevice.captureRunning) {
     DxcaCmdCaptureControlPayload stopCmd{DXCA_CAPTURE_ACT_STOP, 0u, 0u, 0u};
     winedxca_submit_packet(DXCA_CMD_CAPTURE_CONTROL, 0u, &stopCmd, sizeof(stopCmd), 1, nullptr);
@@ -3470,35 +3412,30 @@ ALCboolean __cdecl alcCaptureCloseDevice(ALCdevice* device) {
   gCaptureDevice.open = false;
   gCaptureDevice.captureRunning = false;
   winedxca_session_close();
-  LeaveCriticalSection(&gOalCs);
   return ALC_TRUE;
 }
 
 void __cdecl alcCaptureStart(ALCdevice* device) {
+  OalScopedLock oalLock;
   if (device != &gCaptureDevice || !gCaptureDevice.open) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   gCaptureDevice.captureRunning = true;
   DxcaCmdCaptureControlPayload cmd{DXCA_CAPTURE_ACT_START, gCaptureDevice.captureSampleRate,
                                    gCaptureDevice.captureChannels, gCaptureDevice.captureDxcaFmt};
   winedxca_submit_packet(DXCA_CMD_CAPTURE_CONTROL, 0u, &cmd, sizeof(cmd), 1, nullptr);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alcCaptureStop(ALCdevice* device) {
+  OalScopedLock oalLock;
   if (device != &gCaptureDevice || !gCaptureDevice.open) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   gCaptureDevice.captureRunning = false;
   DxcaCmdCaptureControlPayload cmd{DXCA_CAPTURE_ACT_STOP, 0u, 0u, 0u};
   winedxca_submit_packet(DXCA_CMD_CAPTURE_CONTROL, 0u, &cmd, sizeof(cmd), 1, nullptr);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alcCaptureSamples(ALCdevice* device, ALCvoid* buffer, ALCsizei samples) {
@@ -3510,52 +3447,37 @@ void __cdecl alcCaptureSamples(ALCdevice* device, ALCvoid* buffer, ALCsizei samp
     setAlcError(device, ALC_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (!gCaptureDevice.open) {
-    LeaveCriticalSection(&gOalCs);
     setAlcError(device, ALC_INVALID_DEVICE);
     return;
   }
   if (samples == 0) {
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr();
   const uint8_t* ringData = winedxca_get_capture_ring_data();
   const uint32_t bpf = gCaptureDevice.captureBytesPerFrame;
   if (!hdr || !ringData || hdr->capacityBytes == 0u || bpf == 0u) {
-    LeaveCriticalSection(&gOalCs);
     setAlcError(device, ALC_INVALID_VALUE);
     return;
   }
 
-  const uint32_t cap = hdr->capacityBytes;
   const uint64_t w = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
-  uint64_t r = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
-  if (w > r && (w - r) > cap) {
-    // Frame-aligned drop-oldest overrun recovery.
-    const uint64_t drop = (w - r) - cap;
-    const uint64_t alignedDrop = ((drop + bpf - 1u) / bpf) * bpf;
-    r = (r + alignedDrop <= w) ? (r + alignedDrop) : w;
-  }
-  const uint64_t availBytes = (w > r) ? (w - r) : 0u;
-  const uint64_t needBytes = static_cast<uint64_t>(samples) * bpf;
-  if (availBytes < needBytes) {
-    LeaveCriticalSection(&gOalCs);
+  const uint64_t r = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
+  const auto plan = dxca::openal::stepCaptureSamples(w, r, hdr->capacityBytes, bpf,
+                                                     static_cast<uint32_t>(samples));
+  if (!plan.ok) {
     setAlcError(device, ALC_INVALID_VALUE);
     return;
   }
 
   auto* dst = static_cast<uint8_t*>(buffer);
-  const uint32_t pos = static_cast<uint32_t>(r % cap);
-  const uint32_t first = static_cast<uint32_t>(std::min<uint64_t>(needBytes, cap - pos));
-  std::memcpy(dst, ringData + pos, first);
-  if (needBytes > first) {
-    std::memcpy(dst + first, ringData, static_cast<size_t>(needBytes - first));
+  std::memcpy(dst, ringData + plan.pos, static_cast<size_t>(plan.firstLen));
+  if (plan.secondLen > 0u) {
+    std::memcpy(dst + plan.firstLen, ringData, static_cast<size_t>(plan.secondLen));
   }
-  __atomic_store_n(&hdr->readByteOffset, r + needBytes, __ATOMIC_RELEASE);
-  LeaveCriticalSection(&gOalCs);
+  __atomic_store_n(&hdr->readByteOffset, plan.nextReadOff, __ATOMIC_RELEASE);
 }
 
 ALenum __cdecl alGetError(void) {
@@ -4013,6 +3935,7 @@ ALenum __cdecl alGetEnumValue(const ALchar* ename) {
 static bool gSourceDistanceModelEnabled = false;
 
 void __cdecl alEnable(ALenum capability) {
+  OalScopedLock lock;
   if (capability == AL_SOURCE_DISTANCE_MODEL) {
     gSourceDistanceModelEnabled = true;
     return;
@@ -4020,6 +3943,7 @@ void __cdecl alEnable(ALenum capability) {
   setAlError(AL_INVALID_ENUM);
 }
 void __cdecl alDisable(ALenum capability) {
+  OalScopedLock lock;
   if (capability == AL_SOURCE_DISTANCE_MODEL) {
     gSourceDistanceModelEnabled = false;
     return;
@@ -4027,6 +3951,7 @@ void __cdecl alDisable(ALenum capability) {
   setAlError(AL_INVALID_ENUM);
 }
 ALboolean __cdecl alIsEnabled(ALenum capability) {
+  OalScopedLock lock;
   if (capability == AL_SOURCE_DISTANCE_MODEL) {
     return gSourceDistanceModelEnabled ? AL_TRUE : AL_FALSE;
   }
@@ -4034,6 +3959,7 @@ ALboolean __cdecl alIsEnabled(ALenum capability) {
   return AL_FALSE;
 }
 ALboolean __cdecl alGetBoolean(ALenum param) {
+  OalScopedLock lock;
   switch (param) {
     case AL_DOPPLER_FACTOR: return gDopplerFactor != 0.0f ? AL_TRUE : AL_FALSE;
     case AL_DOPPLER_VELOCITY: return gDopplerVelocity != 0.0f ? AL_TRUE : AL_FALSE;
@@ -4045,6 +3971,7 @@ ALboolean __cdecl alGetBoolean(ALenum param) {
   }
 }
 ALint __cdecl alGetInteger(ALenum param) {
+  OalScopedLock lock;
   switch (param) {
     case AL_DISTANCE_MODEL: return gDistanceModel;
     case AL_DOPPLER_FACTOR: return static_cast<ALint>(gDopplerFactor);
@@ -4100,12 +4027,11 @@ ALCboolean __cdecl alcResetDeviceSOFT(ALCdevice* device, const ALCint* attrList)
 }
 
 void __cdecl alcDevicePauseSOFT(ALCdevice* device) {
+  OalScopedLock oalLock;
   if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   device->paused = true;
   device->pausedOnSuspend.fill(false);
   for (ALuint i = 1u; i < kMaxPeSources; ++i) {
@@ -4119,16 +4045,14 @@ void __cdecl alcDevicePauseSOFT(ALCdevice* device) {
       }
     }
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alcDeviceResumeSOFT(ALCdevice* device) {
+  OalScopedLock oalLock;
   if (!isOutputDeviceOpen(device)) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   device->paused = false;
   for (ALuint i = 1u; i < kMaxPeSources; ++i) {
     if (device->pausedOnSuspend[i] && gSources[i].allocated && gSources[i].expectedState == AL_PAUSED) {
@@ -4141,30 +4065,29 @@ void __cdecl alcDeviceResumeSOFT(ALCdevice* device) {
     }
     device->pausedOnSuspend[i] = false;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(
     ALCdevice* device, ALCsizei freq, ALCenum channels, ALCenum type) {
   (void)device;
-  return (freq > 0 && loopbackChannelCount(channels) > 0u && isValidLoopbackType(type))
+  return dxca::openal::validateLoopbackFormat(freq, static_cast<uint32_t>(channels),
+                                              static_cast<uint32_t>(type))
              ? ALC_TRUE
              : ALC_FALSE;
 }
 
 ALCdevice* __cdecl alcLoopbackOpenDeviceSOFT(const ALCchar* deviceName) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   gLoopbackDevice = ALCdevice_struct{};
   gLoopbackDevice.open = true;
   gLoopbackDevice.isLoopback = true;
   std::snprintf(gLoopbackDevice.name, sizeof(gLoopbackDevice.name), "%s",
                 (deviceName && *deviceName) ? deviceName : "dxca Loopback");
-  LeaveCriticalSection(&gOalCs);
   return &gLoopbackDevice;
 }
 
 void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei samples) {
+  OalScopedLock oalLock;
   if (!device || device != &gLoopbackDevice || !gLoopbackDevice.open) {
     setAlcError(device, ALC_INVALID_DEVICE);
     return;
@@ -4176,9 +4099,11 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
   if (samples == 0) {
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   const uint32_t dstCh = loopbackChannelCount(gLoopbackDevice.loopbackChannels);
+  if (dstCh == 0u) {
+    setAlcError(device, ALC_INVALID_VALUE);
+    return;
+  }
   const double dstSr = static_cast<double>(std::max<uint32_t>(1u, gLoopbackDevice.loopbackFreq));
   std::vector<float> mix(static_cast<size_t>(samples) * dstCh, 0.0f);
 
@@ -4205,7 +4130,6 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
       for (ALCsizei f = 0; f < samples; ++f) {
         ALuint curBid = 0u;
         const BufferMeta* curBufPtr = nullptr;
-        uint32_t curLoopStart = 0u;
         uint32_t curLoopEnd = 0u;
         uint32_t curLoopSpan = 0u;
         double curStep = 1.0;
@@ -4229,27 +4153,21 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
             sourceStopped = true;
             break;
           }
-          curLoopStart =
-              (!s.queueMode && curBufPtr->loopEnd > curBufPtr->loopStart &&
-               static_cast<uint32_t>(curBufPtr->loopEnd) <= curBufPtr->frameCount)
-                  ? static_cast<uint32_t>(curBufPtr->loopStart)
-                  : 0u;
-          curLoopEnd =
-              (!s.queueMode && curBufPtr->loopEnd > curBufPtr->loopStart &&
-               static_cast<uint32_t>(curBufPtr->loopEnd) <= curBufPtr->frameCount)
-                  ? static_cast<uint32_t>(curBufPtr->loopEnd)
-                  : curBufPtr->frameCount;
-          curLoopSpan =
-              curLoopEnd > curLoopStart ? (curLoopEnd - curLoopStart) : curBufPtr->frameCount;
+          const auto lspan = dxca::openal::resolveLoopbackLoopSpan(
+              s.queueMode, static_cast<uint32_t>(std::max<ALint>(0, curBufPtr->loopStart)),
+              static_cast<uint32_t>(std::max<ALint>(0, curBufPtr->loopEnd)),
+              curBufPtr->frameCount);
+          curLoopEnd = static_cast<uint32_t>(lspan.endPos);
+          curLoopSpan = static_cast<uint32_t>(lspan.span);
           curStep = std::max(
               0.01, static_cast<double>(s.pitch) *
                         (static_cast<double>(curBufPtr->sampleRate) / dstSr));
           if (s.loopbackFramePos >= static_cast<double>(curBufPtr->frameCount)) {
             if (s.queueMode && s.fifoCount > 0u) {
               s.loopbackFramePos -= static_cast<double>(curBufPtr->frameCount);
-              if (s.loopbackQueueIdx < s.fifoCount) {
-                ++s.loopbackQueueIdx;
-              }
+              const auto adv = dxca::openal::stepLoopback(s.fifoCount, s.loopbackQueueIdx, 0u,
+                                                          false, 2u, 0u);
+              s.loopbackQueueIdx = static_cast<uint32_t>(adv.queueIdx);
               if (s.loopbackQueueIdx >= s.fifoCount) {
                 if (s.looping != 0u) {
                   s.loopbackQueueIdx = 0u;
@@ -4280,10 +4198,16 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
         }
         const BufferMeta& curBuf = *curBufPtr;
         const uint32_t curSrcCh = std::min<uint32_t>(std::max<uint32_t>(1u, curBuf.channels), 2u);
-        const uint32_t idx0 = std::min<uint32_t>(static_cast<uint32_t>(s.loopbackFramePos),
-                                                 curBuf.frameCount - 1u);
-        const uint32_t idx1 = (idx0 + 1u < curBuf.frameCount) ? (idx0 + 1u) : idx0;
-        const float frac = static_cast<float>(s.loopbackFramePos - static_cast<double>(idx0));
+        const uint32_t clampedFp =
+            (s.loopbackFramePos <= 0.0)
+                ? 0u
+                : static_cast<uint32_t>(
+                      std::min<double>(s.loopbackFramePos, static_cast<double>(curBuf.frameCount)));
+        const auto rp = dxca::openal::stepLoopbackReadIndices(clampedFp, curBuf.frameCount);
+        const uint32_t idx0 = static_cast<uint32_t>(rp.idx0);
+        const uint32_t idx1 = static_cast<uint32_t>(rp.idx1);
+        const float frac =
+            std::clamp(static_cast<float>(s.loopbackFramePos - static_cast<double>(idx0)), 0.0f, 1.0f);
         const float* p0 = curBuf.loopbackPcm.data() + static_cast<size_t>(idx0) * curSrcCh;
         const float* p1 = curBuf.loopbackPcm.data() + static_cast<size_t>(idx1) * curSrcCh;
         const float sampL = p0[0] + (p1[0] - p0[0]) * frac;
@@ -4362,9 +4286,9 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
     default:
       break;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 ALfloat __cdecl alGetFloat(ALenum param) {
+  OalScopedLock lock;
   if (param == AL_DOPPLER_FACTOR) return gDopplerFactor;
   if (param == AL_DOPPLER_VELOCITY) return gDopplerVelocity;
   if (param == AL_SPEED_OF_SOUND) return gSpeedOfSound;
@@ -4410,55 +4334,47 @@ void __cdecl alDistanceModel(ALenum distanceModel) {
     setAlError(AL_INVALID_ENUM);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (gDistanceModel != distanceModel) {
     gDistanceModel = distanceModel;
     pushGlobalModelLocked();
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDopplerFactor(ALfloat value) {
-  if (!std::isfinite(value) || value < 0.0f) {
+  if (!dxca::openal::validateListenerFloat(0u, value)) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (gDopplerFactor != value) {
     gDopplerFactor = value;
     pushGlobalModelLocked();
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDopplerVelocity(ALfloat value) {
-  if (!std::isfinite(value) || value <= 0.0f) {
+  if (!dxca::openal::validateListenerFloat(1u, value)) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (gDopplerVelocity != value) {
     gDopplerVelocity = value;
     pushGlobalModelLocked();
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSpeedOfSound(ALfloat value) {
-  if (!std::isfinite(value) || value <= 0.0f) {
+  if (!dxca::openal::validateListenerFloat(1u, value)) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (gSpeedOfSound != value) {
     gSpeedOfSound = value;
     pushGlobalModelLocked();
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alListenerf(ALenum param, ALfloat value) {
@@ -4466,10 +4382,9 @@ void __cdecl alListenerf(ALenum param, ALfloat value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (param == AL_GAIN) {
-    if (value < 0.0f) {
+    if (!dxca::openal::validateListenerFloat(0u, value)) {
       setAlError(AL_INVALID_VALUE);
     } else if (gListener.gain == value) {
       winedxca_inc_coalesced();
@@ -4478,7 +4393,7 @@ void __cdecl alListenerf(ALenum param, ALfloat value) {
       pushListenerState();
     }
   } else if (param == AL_METERS_PER_UNIT) {
-    if (value <= 0.0f) {
+    if (!dxca::openal::validateListenerFloat(1u, value)) {
       setAlError(AL_INVALID_VALUE);
     } else {
       gListener.metersPerUnit = value;
@@ -4486,7 +4401,6 @@ void __cdecl alListenerf(ALenum param, ALfloat value) {
   } else {
     setAlError(AL_INVALID_ENUM);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alListener3f(ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
@@ -4494,8 +4408,7 @@ void __cdecl alListener3f(ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   float* target = nullptr;
   if (param == AL_POSITION) {
     target = gListener.pos;
@@ -4504,7 +4417,6 @@ void __cdecl alListener3f(ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
   }
   if (!target) {
     setAlError(AL_INVALID_ENUM);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   if (target[0] == v1 && target[1] == v2 && target[2] == v3) {
@@ -4515,7 +4427,6 @@ void __cdecl alListener3f(ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
     target[2] = v3;
     pushListenerState();
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alListenerfv(ALenum param, const ALfloat* values) {
@@ -4538,8 +4449,7 @@ void __cdecl alListenerfv(ALenum param, const ALfloat* values) {
         return;
       }
     }
-    ensureOalLockReady();
-    EnterCriticalSection(&gOalCs);
+    OalScopedLock oalLock;
     if (std::memcmp(gListener.at, values, 12u) == 0 &&
         std::memcmp(gListener.up, values + 3, 12u) == 0) {
       winedxca_inc_coalesced();
@@ -4548,7 +4458,6 @@ void __cdecl alListenerfv(ALenum param, const ALfloat* values) {
       std::memcpy(gListener.up, values + 3, 12u);
       pushListenerState();
     }
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   setAlError(AL_INVALID_ENUM);
@@ -4584,35 +4493,29 @@ void __cdecl alGetListenerf(ALenum param, ALfloat* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (param == AL_GAIN) {
     *value = gListener.gain;
   } else if (param == AL_METERS_PER_UNIT) {
     *value = gListener.metersPerUnit;
   } else {
-    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_ENUM);
     return;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 void __cdecl alGetListener3f(ALenum param, ALfloat* v1, ALfloat* v2, ALfloat* v3) {
   if (!v1 || !v2 || !v3) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   const float* src =
       param == AL_POSITION ? gListener.pos : (param == AL_VELOCITY ? gListener.vel : nullptr);
   if (src) {
     *v1 = src[0];
     *v2 = src[1];
     *v3 = src[2];
-    LeaveCriticalSection(&gOalCs);
   } else {
-    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_ENUM);
   }
 }
@@ -4622,11 +4525,9 @@ void __cdecl alGetListenerfv(ALenum param, ALfloat* values) {
     return;
   }
   if (param == AL_ORIENTATION) {
-    ensureOalLockReady();
-    EnterCriticalSection(&gOalCs);
+    OalScopedLock oalLock;
     std::memcpy(values, gListener.at, 12u);
     std::memcpy(values + 3, gListener.up, 12u);
-    LeaveCriticalSection(&gOalCs);
   } else if (param == AL_GAIN || param == AL_METERS_PER_UNIT) {
     alGetListenerf(param, values);
   } else if (param == AL_POSITION || param == AL_VELOCITY) {
@@ -4666,12 +4567,20 @@ void __cdecl alGetListeneriv(ALenum param, ALint* values) {
 }
 
 void __cdecl alGenBuffers(ALsizei n, ALuint* buffers) {
-  if (n < 0 || (n > 0 && !buffers)) {
+  OalScopedLock oalLock;
+  ALsizei avail = 0;
+  for (uint32_t i = kOpenAlBufferBase; i < kOpenAlBufferEnd && avail < n; ++i) {
+    if (!gBuffers[i].allocated) ++avail;
+  }
+  const uint32_t gv = dxca::openal::validateGenCount(n, avail, buffers != nullptr);
+  if (gv == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  if (gv == 2u) {
+    setAlError(AL_OUT_OF_MEMORY);
+    return;
+  }
   ALsizei found = 0;
   for (uint32_t i = kOpenAlBufferBase; i < kOpenAlBufferEnd && found < n; ++i) {
     if (!gBuffers[i].allocated) {
@@ -4680,52 +4589,47 @@ void __cdecl alGenBuffers(ALsizei n, ALuint* buffers) {
       buffers[found++] = i;
     }
   }
-  if (found < n) {
-    for (ALsizei j = 0; j < found; ++j) {
-      gBuffers[buffers[j]].allocated = false;
-    }
-    setAlError(AL_OUT_OF_MEMORY);
-  }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDeleteBuffers(ALsizei n, const ALuint* buffers) {
-  if (n < 0 || (n > 0 && !buffers)) {
+  if (dxca::openal::validateGenCount(n, n > 0 ? n : 0, buffers != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint bid = buffers[i];
-    if (bid == 0u) {
-      continue;
-    }
-    if (bid >= kMaxPeBuffers || !gBuffers[bid].allocated) {
+    const bool inRange = dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT);
+    const uint32_t dv = dxca::openal::validateDeleteBuffer(
+        bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT,
+        inRange ? gBuffers[bid].attachedCount : 0u,
+        inRange ? gBuffers[bid].allocated : false);
+    if (dv == 2u) {
       setAlError(AL_INVALID_NAME);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
-    if (gBuffers[bid].attachedCount > 0u) {
+    if (dv == 3u) {
       setAlError(AL_INVALID_OPERATION);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint bid = buffers[i];
-    if (bid == 0u) {
+    if (bid == 0u || !gBuffers[bid].allocated) {
       continue;
     }
     gBuffers[bid] = BufferMeta{};
     DxcaCmdBufferDeletePayload del{bid, 0u};
     winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &del, sizeof(del), 1, nullptr);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALboolean __cdecl alIsBuffer(ALuint buffer) {
-  return (buffer > 0u && buffer < kMaxPeBuffers && gBuffers[buffer].allocated) ? AL_TRUE : AL_FALSE;
+  OalScopedLock oalLock;
+  return (dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&
+          gBuffers[buffer].allocated)
+             ? AL_TRUE
+             : AL_FALSE;
 }
 
 void __cdecl alBufferData(ALuint buffer,
@@ -4733,24 +4637,29 @@ void __cdecl alBufferData(ALuint buffer,
                           const ALvoid* data,
                           ALsizei size,
                           ALsizei freq) {
-  if (size < 0 || freq <= 0 || (size > 0 && !data)) {
+  if (dxca::openal::validateBufferDataArgs(size, freq, data != nullptr, true, 0u) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  ALint unpackAlign = 0;
+  {
+    OalScopedLock oalLock;
+    const bool inRange =
+        dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT);
+    const uint32_t dv = dxca::openal::validateDeleteBuffer(
+        buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT,
+        inRange ? gBuffers[buffer].attachedCount : 0u,
+        inRange ? gBuffers[buffer].allocated : false);
+    if (dv == 1u || dv == 2u) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    if (dv == 3u) {
+      setAlError(AL_INVALID_OPERATION);
+      return;
+    }
+    unpackAlign = gBuffers[buffer].unpackBlockAlign;
   }
-  if (gBuffers[buffer].attachedCount > 0u) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_OPERATION);
-    return;
-  }
-  const ALint unpackAlign = gBuffers[buffer].unpackBlockAlign;
-  LeaveCriticalSection(&gOalCs);
 
   uint32_t dxcaFmt = 0u;
   uint32_t ch = 0u;
@@ -4762,10 +4671,15 @@ void __cdecl alBufferData(ALuint buffer,
 
   if (format == AL_FORMAT_MONO_IMA4 || format == AL_FORMAT_STEREO_IMA4) {
     ch = (format == AL_FORMAT_STEREO_IMA4) ? 2u : 1u;
-    const uint32_t spb = (unpackAlign >= 2) ? static_cast<uint32_t>(unpackAlign) : 65u;
-    const uint32_t blkAlign = ch * (4u + ((spb - 1u) / 2u));
-    dxca::xaudio2::ImaAdpcmConfig cfg{static_cast<uint16_t>(ch), static_cast<uint16_t>(blkAlign),
-                                      static_cast<uint16_t>(spb)};
+    const auto af = dxca::openal::validateAdpcmBlockAlign(
+        false, ch, static_cast<uint32_t>(std::max<ALint>(0, unpackAlign)));
+    if (!af.valid) {
+      setAlError(AL_INVALID_VALUE);
+      return;
+    }
+    dxca::xaudio2::ImaAdpcmConfig cfg{static_cast<uint16_t>(ch),
+                                      static_cast<uint16_t>(af.blockAlign),
+                                      static_cast<uint16_t>(af.samplesPerBlock)};
     if (size > 0 && !dxca::xaudio2::decodeImaAdpcmToS16(
                          std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
                          cfg, adpcmPcm)) {
@@ -4779,10 +4693,15 @@ void __cdecl alBufferData(ALuint buffer,
     uploadSize = static_cast<ALsizei>(adpcmPcm.size() * sizeof(int16_t));
   } else if (format == AL_FORMAT_MONO_MSADPCM_SOFT || format == AL_FORMAT_STEREO_MSADPCM_SOFT) {
     ch = (format == AL_FORMAT_STEREO_MSADPCM_SOFT) ? 2u : 1u;
-    const uint32_t spb = (unpackAlign >= 2) ? static_cast<uint32_t>(unpackAlign) : 64u;
-    const uint32_t blkAlign = ch * (7u + ((spb - 2u) / 2u));
-    dxca::xaudio2::MsAdpcmConfig cfg{static_cast<uint16_t>(ch), static_cast<uint16_t>(blkAlign),
-                                     static_cast<uint16_t>(spb), {}};
+    const auto af = dxca::openal::validateAdpcmBlockAlign(
+        true, ch, static_cast<uint32_t>(std::max<ALint>(0, unpackAlign)));
+    if (!af.valid) {
+      setAlError(AL_INVALID_VALUE);
+      return;
+    }
+    dxca::xaudio2::MsAdpcmConfig cfg{static_cast<uint16_t>(ch),
+                                     static_cast<uint16_t>(af.blockAlign),
+                                     static_cast<uint16_t>(af.samplesPerBlock), {}};
     if (size > 0 && !dxca::xaudio2::decodeMsAdpcmToS16(
                          std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
                          cfg, adpcmPcm)) {
@@ -4794,27 +4713,30 @@ void __cdecl alBufferData(ALuint buffer,
     bpf = ch * 2u;
     uploadPtr = adpcmPcm.data();
     uploadSize = static_cast<ALsizei>(adpcmPcm.size() * sizeof(int16_t));
-  } else if (!mapAlFormat(format, &dxcaFmt, &ch, &bits, &bpf)) {
-    setAlError(AL_INVALID_ENUM);
-    return;
-  } else if (bpf > 0u && (static_cast<uint32_t>(size) % bpf) != 0u) {
-    setAlError(AL_INVALID_VALUE);
-    return;
+  } else {
+    const bool fmtOk = mapAlFormat(format, &dxcaFmt, &ch, &bits, &bpf);
+    const uint32_t av =
+        dxca::openal::validateBufferDataArgs(size, freq, data != nullptr, fmtOk, bpf);
+    if (av == 2u) {
+      setAlError(AL_INVALID_ENUM);
+      return;
+    }
+    if (av == 1u) {
+      setAlError(AL_INVALID_VALUE);
+      return;
+    }
   }
 
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   if (!gBuffers[buffer].allocated) {
-    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
   if (gBuffers[buffer].attachedCount > 0u) {
     setAlError(AL_INVALID_OPERATION);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   uploadBufferDataLocked(buffer, dxcaFmt, ch, bits, bpf, uploadPtr, uploadSize, freq);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alBufferDataStatic(ALuint buffer,
@@ -4830,10 +4752,9 @@ void __cdecl alGetBufferi(ALuint buffer, ALenum param, ALint* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4858,16 +4779,16 @@ void __cdecl alGetBufferi(ALuint buffer, ALenum param, ALint* value) {
       *value = meta.packBlockAlign;
       break;
     default:
-      LeaveCriticalSection(&gOalCs);
       setAlError(AL_INVALID_ENUM);
       return;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alBufferf(ALuint buffer, ALenum param, ALfloat value) {
   (void)value;
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4889,12 +4810,12 @@ void __cdecl alBufferfv(ALuint buffer, ALenum param, const ALfloat* values) {
 }
 
 void __cdecl alBufferi(ALuint buffer, ALenum param, ALint value) {
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   BufferMeta& meta = gBuffers[buffer];
   if (param == AL_UNPACK_BLOCK_ALIGNMENT_SOFT) {
     if (value < 0) setAlError(AL_INVALID_VALUE);
@@ -4905,14 +4826,15 @@ void __cdecl alBufferi(ALuint buffer, ALenum param, ALint value) {
   } else {
     setAlError(AL_INVALID_ENUM);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alBuffer3i(ALuint buffer, ALenum param, ALint v1, ALint v2, ALint v3) {
   (void)v1;
   (void)v2;
   (void)v3;
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4925,29 +4847,29 @@ void __cdecl alBufferiv(ALuint buffer, ALenum param, const ALint* values) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   BufferMeta& meta = gBuffers[buffer];
   if (param == AL_LOOP_POINTS_SOFT) {
-    if (meta.attachedCount > 0u) {
+    const uint32_t lv = dxca::openal::validateLoopPoints(meta.attachedCount, values[0], values[1],
+                                                         meta.frameCount);
+    if (lv == 1u) {
       setAlError(AL_INVALID_OPERATION);
-    } else if (values[0] < 0 || values[1] <= values[0] ||
-               static_cast<uint32_t>(values[1]) > meta.frameCount) {
+    } else if (lv == 2u) {
       setAlError(AL_INVALID_VALUE);
     } else {
       meta.loopStart = values[0];
       meta.loopEnd = values[1];
     }
   } else {
-    LeaveCriticalSection(&gOalCs);
+    oalLock.unlock();
     alBufferi(buffer, param, values[0]);
     return;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alGetBufferf(ALuint buffer, ALenum param, ALfloat* value) {
@@ -4956,7 +4878,9 @@ void __cdecl alGetBufferf(ALuint buffer, ALenum param, ALfloat* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4968,7 +4892,9 @@ void __cdecl alGetBuffer3f(ALuint buffer, ALenum param, ALfloat* v1, ALfloat* v2
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4987,7 +4913,9 @@ void __cdecl alGetBuffer3i(ALuint buffer, ALenum param, ALint* v1, ALint* v2, AL
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+      !gBuffers[buffer].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4998,29 +4926,23 @@ void __cdecl alGetBufferiv(ALuint buffer, ALenum param, ALint* values) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
-    setAlError(AL_INVALID_NAME);
-    return;
-  }
   if (param == AL_LOOP_POINTS_SOFT) {
-    ensureOalLockReady();
-    EnterCriticalSection(&gOalCs);
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+        !gBuffers[buffer].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
     const BufferMeta& meta = gBuffers[buffer];
     values[0] = meta.loopStart;
     values[1] = (meta.loopEnd > 0) ? meta.loopEnd : static_cast<ALint>(meta.frameCount);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   alGetBufferi(buffer, param, values);
 }
 
 void __cdecl alGenSources(ALsizei n, ALuint* sources) {
-  if (n < 0 || (n > 0 && !sources)) {
-    setAlError(AL_INVALID_VALUE);
-    return;
-  }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   const auto* cfg = winedxca_get_config();
   const uint32_t maxVoices =
       (cfg && cfg->maxVoices >= 16u && cfg->maxVoices <= DXCA_OPENAL_VOICE_COUNT)
@@ -5033,9 +4955,13 @@ void __cdecl alGenSources(ALsizei n, ALuint* sources) {
       ++avail;
     }
   }
-  if (avail < n) {
+  const uint32_t gv = dxca::openal::validateGenCount(n, avail, sources != nullptr);
+  if (gv == 1u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (gv == 2u) {
     setAlError(AL_OUT_OF_MEMORY);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   ALsizei found = 0;
@@ -5054,21 +4980,21 @@ void __cdecl alGenSources(ALsizei n, ALuint* sources) {
       }
     }
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDeleteSources(ALsizei n, const ALuint* sources) {
-  if (n < 0 || (n > 0 && !sources)) {
+  if (dxca::openal::validateGenCount(n, n > 0 ? n : 0, sources != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = sources[i];
-    if (sid == 0u || sid >= kMaxPeSources || !gSources[sid].allocated) {
+    const bool inRange = dxca::openal::validateObjectId(sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT);
+    if (dxca::openal::validateDeleteResource(
+            sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT,
+            inRange ? gSources[sid].allocated : false, false) != 0u) {
       setAlError(AL_INVALID_NAME);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
   }
@@ -5081,15 +5007,14 @@ void __cdecl alDeleteSources(ALsizei n, const ALuint* sources) {
     gSources[sid] = SourceMeta{};
     winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, sid, nullptr, 0u, 1, nullptr);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALboolean __cdecl alIsSource(ALuint source) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  const ALboolean ok = (source > 0u && source < kMaxPeSources && gSources[source].allocated) ? AL_TRUE : AL_FALSE;
-  LeaveCriticalSection(&gOalCs);
-  return ok;
+  OalScopedLock oalLock;
+  return (dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) &&
+          gSources[source].allocated)
+             ? AL_TRUE
+             : AL_FALSE;
 }
 
 void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
@@ -5097,10 +5022,9 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -5108,9 +5032,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
   uint32_t mask = 0u;
   switch (param) {
     case AL_GAIN:
-      if (value < 0.0f) {
+      if (!dxca::openal::validateSourceFloat(0u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.gain != value) {
@@ -5119,9 +5042,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_PITCH:
-      if (value <= 0.0f) {
+      if (!dxca::openal::validateSourceFloat(1u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.pitch != value) {
@@ -5130,9 +5052,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_MIN_GAIN:
-      if (value < 0.0f || value > 1.0f) {
+      if (!dxca::openal::validateSourceFloat(2u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.minGain != value) {
@@ -5141,9 +5062,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_MAX_GAIN:
-      if (value < 0.0f || value > 1.0f) {
+      if (!dxca::openal::validateSourceFloat(2u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.maxGain != value) {
@@ -5152,9 +5072,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_REFERENCE_DISTANCE:
-      if (value < 0.0f) {
+      if (!dxca::openal::validateSourceFloat(0u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.refDist != value) {
@@ -5163,9 +5082,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_MAX_DISTANCE:
-      if (value < 0.0f) {
+      if (!dxca::openal::validateSourceFloat(0u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.maxDist != value) {
@@ -5174,9 +5092,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_ROLLOFF_FACTOR:
-      if (value < 0.0f) {
+      if (!dxca::openal::validateSourceFloat(0u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.rolloff != value) {
@@ -5185,70 +5102,64 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       }
       break;
     case AL_CONE_INNER_ANGLE:
-      if (value < 0.0f || value > 360.0f) {
+      if (!dxca::openal::validateSourceFloat(3u, value)) {
         setAlError(AL_INVALID_VALUE);
       } else if (s.coneInnerAngle != value) {
         s.coneInnerAngle = value;
         pushSourceEfxLocked(source, s, DXCA_VEFX_CONE);
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     case AL_CONE_OUTER_ANGLE:
-      if (value < 0.0f || value > 360.0f) {
+      if (!dxca::openal::validateSourceFloat(3u, value)) {
         setAlError(AL_INVALID_VALUE);
       } else if (s.coneOuterAngle != value) {
         s.coneOuterAngle = value;
         pushSourceEfxLocked(source, s, DXCA_VEFX_CONE);
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     case AL_CONE_OUTER_GAIN:
-      if (value < 0.0f || value > 1.0f) {
+      if (!dxca::openal::validateSourceFloat(2u, value)) {
         setAlError(AL_INVALID_VALUE);
       } else if (s.coneOuterGain != value) {
         s.coneOuterGain = value;
         pushSourceEfxLocked(source, s, DXCA_VEFX_CONE);
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     case AL_CONE_OUTER_GAINHF:
-      if (value < 0.0f || value > 1.0f) {
+      if (!dxca::openal::validateSourceFloat(2u, value)) {
         setAlError(AL_INVALID_VALUE);
       } else if (s.coneOuterGainHf != value) {
         s.coneOuterGainHf = value;
         pushSourceEfxLocked(source, s, DXCA_VEFX_CONE);
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     case AL_AIR_ABSORPTION_FACTOR:
-      if (value < 0.0f || value > 10.0f) {
+      if (!dxca::openal::validateSourceFloat(4u, value)) {
         setAlError(AL_INVALID_VALUE);
       } else if (s.airAbsorptionFactor != value) {
         s.airAbsorptionFactor = value;
         pushSourceEfxLocked(source, s, DXCA_VEFX_AIR_ROOM);
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     case AL_ROOM_ROLLOFF_FACTOR:
-      if (value < 0.0f || value > 10.0f) {
+      if (!dxca::openal::validateSourceFloat(4u, value)) {
         setAlError(AL_INVALID_VALUE);
       } else if (s.roomRolloffFactor != value) {
         s.roomRolloffFactor = value;
         pushSourceEfxLocked(source, s, DXCA_VEFX_AIR_ROOM);
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     case AL_SEC_OFFSET:
     case AL_SAMPLE_OFFSET:
     case AL_BYTE_OFFSET: {
-      if (value < 0.0f) {
+      if (!dxca::openal::validateSourceFloat(0u, value)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       const ALuint bid = currentSourceBufferIdLocked(s);
       uint64_t targetFrame = static_cast<uint64_t>(value);
-      if (bid > 0u && bid < kMaxPeBuffers && gBuffers[bid].allocated) {
+      if (dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&
+          gBuffers[bid].allocated) {
         const BufferMeta& b = gBuffers[bid];
         if (param == AL_SEC_OFFSET) {
           targetFrame = static_cast<uint64_t>(value * static_cast<float>(b.sampleRate));
@@ -5257,11 +5168,10 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
         }
         if (targetFrame > b.frameCount) {
           setAlError(AL_INVALID_VALUE);
-          LeaveCriticalSection(&gOalCs);
           return;
         }
       }
-      const auto lbSeek = dxca::generated::frontend_math::oalLoopbackStep(
+      const auto lbSeek = dxca::openal::stepLoopback(
           s.fifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
           s.loopbackSeekPending, 1u, targetFrame);
       s.loopbackFramePos = static_cast<double>(lbSeek.framePos);
@@ -5272,12 +5182,10 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
         winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, &seq);
         s.lastLifecycleSeq = seq;
       }
-      LeaveCriticalSection(&gOalCs);
       return;
     }
     default:
       setAlError(AL_INVALID_ENUM);
-      LeaveCriticalSection(&gOalCs);
       return;
   }
   if (mask == 0u) {
@@ -5285,20 +5193,19 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
   } else {
     pushSourceParams(source, s, mask);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSource3f(ALuint source, ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    setAlError(AL_INVALID_NAME);
-    return;
-  }
   if (!std::isfinite(v1) || !std::isfinite(v2) || !std::isfinite(v3)) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
   SourceMeta& s = gSources[source];
   if (param == AL_POSITION) {
     if (s.pos[0] == v1 && s.pos[1] == v2 && s.pos[2] == v3) {
@@ -5330,7 +5237,6 @@ void __cdecl alSource3f(ALuint source, ALenum param, ALfloat v1, ALfloat v2, ALf
   } else {
     setAlError(AL_INVALID_ENUM);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSourcefv(ALuint source, ALenum param, const ALfloat* values) {
@@ -5346,25 +5252,28 @@ void __cdecl alSourcefv(ALuint source, ALenum param, const ALfloat* values) {
 }
 
 void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   SourceMeta& s = gSources[source];
   switch (param) {
     case AL_BUFFER: {
       const ALuint bid = static_cast<ALuint>(value);
-      if (bid != 0u && (bid >= kMaxPeBuffers || !gBuffers[bid].allocated)) {
+      const bool bidInRange =
+          dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT);
+      const ALenum curState = querySourceStateLocked(source, s);
+      const uint32_t bv = dxca::openal::validateSourceBufferBind(
+          static_cast<uint32_t>(curState), bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT,
+          bidInRange ? gBuffers[bid].allocated : false);
+      if (bv == 1u) {
         setAlError(AL_INVALID_NAME);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
-      const ALenum curState = querySourceStateLocked(source, s);
-      if (curState == AL_PLAYING || curState == AL_PAUSED) {
+      if (bv == 2u) {
         setAlError(AL_INVALID_OPERATION);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       detachSourceAllBuffersLocked(s);
@@ -5377,7 +5286,8 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       uint32_t seq = 0u;
       winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, source, &p, sizeof(p), 1, &seq);
       s.lastLifecycleSeq = seq;
-      s.expectedState = AL_INITIAL;
+      s.expectedState = static_cast<ALenum>(
+          dxca::openal::stepSourceState(static_cast<uint32_t>(curState), 4u, bid != 0u));
       break;
     }
     case AL_LOOPING: {
@@ -5408,14 +5318,15 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
     case AL_SEC_OFFSET:
     case AL_SAMPLE_OFFSET:
     case AL_BYTE_OFFSET:
-      LeaveCriticalSection(&gOalCs);
+      oalLock.unlock();
       alSourcef(source, param, static_cast<ALfloat>(value));
       return;
     case AL_DIRECT_FILTER: {
       const ALuint fid = static_cast<ALuint>(value);
-      if (fid != 0u && (fid >= kMaxEfxFilters || !gFilters[fid].allocated)) {
+      if (fid != 0u &&
+          (!dxca::openal::validateObjectId(fid, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) ||
+           !gFilters[fid].allocated)) {
         setAlError(AL_INVALID_VALUE);
-        LeaveCriticalSection(&gOalCs);
         return;
       }
       if (s.directFilterId != fid) {
@@ -5437,26 +5348,35 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       s.directChannelsSoft = value ? AL_TRUE : AL_FALSE;
       break;
     case AL_SOURCE_SPATIALIZE_SOFT:
+      if (!dxca::openal::validateSourceScalarMilli(6u, value)) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
       s.spatializeSoft = value;
       break;
     case AL_SOURCE_RESAMPLER_SOFT:
-      s.resamplerSoft = std::max(0, std::min(2, value));
+      if (!dxca::openal::validateSourceScalarMilli(5u, value)) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
+      s.resamplerSoft = value;
       break;
     default:
       setAlError(AL_INVALID_ENUM);
       break;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSource3i(ALuint source, ALenum param, ALint v1, ALint v2, ALint v3) {
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    setAlError(AL_INVALID_NAME);
-    return;
-  }
   if (param == AL_POSITION || param == AL_VELOCITY || param == AL_DIRECTION) {
     alSource3f(source, param, static_cast<ALfloat>(v1), static_cast<ALfloat>(v2),
                static_cast<ALfloat>(v3));
+    return;
+  }
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
+    setAlError(AL_INVALID_NAME);
     return;
   }
   if (param != AL_AUXILIARY_SEND_FILTER) {
@@ -5470,24 +5390,22 @@ void __cdecl alSource3i(ALuint source, ALenum param, ALint v1, ALint v2, ALint v
     setAlError(AL_INVALID_VALUE);
     return;
   }
-
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (slotId != 0u && (slotId > kMaxAuxSlots || !gAuxSlots[slotId].allocated)) {
+  if (slotId != 0u &&
+      (!dxca::openal::validateObjectId(slotId, kOpenAlAuxSlotBase, DXCA_OPENAL_AUX_SLOT_COUNT) ||
+       !gAuxSlots[slotId].allocated)) {
     setAlError(AL_INVALID_VALUE);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
-  if (filterId != 0u && (filterId >= kMaxEfxFilters || !gFilters[filterId].allocated)) {
+  if (filterId != 0u &&
+      (!dxca::openal::validateObjectId(filterId, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) ||
+       !gFilters[filterId].allocated)) {
     setAlError(AL_INVALID_VALUE);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   SourceMeta& s = gSources[source];
   s.auxSlotId[static_cast<uint32_t>(sendIdx)] = slotId;
   s.auxFilterId[static_cast<uint32_t>(sendIdx)] = filterId;
   pushSourceEfxLocked(source, s, DXCA_VEFX_AUX_SEND);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSourceiv(ALuint source, ALenum param, const ALint* values) {
@@ -5508,16 +5426,16 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   const SourceMeta& s = gSources[source];
   switch (param) {
     case AL_SOURCE_STATE:
-      *value = isCurrentContextLoopback() ? s.expectedState : querySourceStateLocked(source, s);
+      *value = querySourceStateLocked(source, s);
       break;
     case AL_BUFFERS_QUEUED:
       *value = static_cast<ALint>(s.fifoCount);
@@ -5635,7 +5553,6 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
       setAlError(AL_INVALID_ENUM);
       break;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alGetSource3i(ALuint source, ALenum param, ALint* v1, ALint* v2, ALint* v3) {
@@ -5643,12 +5560,12 @@ void __cdecl alGetSource3i(ALuint source, ALenum param, ALint* v1, ALint* v2, AL
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   const SourceMeta& s = gSources[source];
   if (param == AL_POSITION) {
     *v1 = static_cast<ALint>(s.pos[0]);
@@ -5665,7 +5582,6 @@ void __cdecl alGetSource3i(ALuint source, ALenum param, ALint* v1, ALint* v2, AL
   } else {
     setAlError(AL_INVALID_ENUM);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alGetSourceiv(ALuint source, ALenum param, ALint* values) {
@@ -5685,12 +5601,12 @@ void __cdecl alGetSourcef(ALuint source, ALenum param, ALfloat* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
   const SourceMeta& s = gSources[source];
   switch (param) {
     case AL_GAIN:
@@ -5790,7 +5706,6 @@ void __cdecl alGetSourcef(ALuint source, ALenum param, ALfloat* value) {
       setAlError(AL_INVALID_ENUM);
       break;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alGetSource3f(ALuint source, ALenum param, ALfloat* v1, ALfloat* v2, ALfloat* v3) {
@@ -5798,10 +5713,9 @@ void __cdecl alGetSource3f(ALuint source, ALenum param, ALfloat* v1, ALfloat* v2
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -5814,9 +5728,7 @@ void __cdecl alGetSource3f(ALuint source, ALenum param, ALfloat* v1, ALfloat* v2
     *v1 = ptr[0];
     *v2 = ptr[1];
     *v3 = ptr[2];
-    LeaveCriticalSection(&gOalCs);
   } else {
-    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_ENUM);
   }
 }
@@ -5861,13 +5773,13 @@ void __cdecl alGetSourcei64vSOFT(ALuint source, ALenum param, ALint64SOFT* value
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    setAlError(AL_INVALID_NAME);
-    return;
-  }
   if (param == AL_SAMPLE_OFFSET_LATENCY_SOFT) {
-    ensureOalLockReady();
-    EnterCriticalSection(&gOalCs);
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+        !gSources[source].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
     const SourceMeta& s = gSources[source];
     double frames = 0.0;
     if (isCurrentContextLoopback()) {
@@ -5887,7 +5799,6 @@ void __cdecl alGetSourcei64vSOFT(ALuint source, ALenum param, ALint64SOFT* value
                             static_cast<int64_t>(frac * 4294967296.0);
     values[0] = fixed32;
     values[1] = isCurrentContextLoopback() ? 0ll : static_cast<ALint64SOFT>(computeOutputLatencyNs());
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   alGetSourcei64SOFT(source, param, values);
@@ -5921,13 +5832,13 @@ void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    setAlError(AL_INVALID_NAME);
-    return;
-  }
   if (param == AL_SEC_OFFSET_LATENCY_SOFT) {
-    ensureOalLockReady();
-    EnterCriticalSection(&gOalCs);
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+        !gSources[source].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
     const SourceMeta& s = gSources[source];
     const ALuint bid = currentSourceBufferIdLocked(s);
     const uint32_t bpf =
@@ -5945,7 +5856,6 @@ void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
     values[1] = isCurrentContextLoopback()
                     ? 0.0
                     : static_cast<double>(computeOutputLatencyNs()) / 1.0e9;
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   if (param == AL_POSITION || param == AL_VELOCITY || param == AL_DIRECTION) {
@@ -5956,10 +5866,9 @@ void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
 }
 
 void __cdecl alSourcePlay(ALuint source) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -5967,7 +5876,7 @@ void __cdecl alSourcePlay(ALuint source) {
   s.optimisticStop = false;
   const bool hasAudio = s.queueMode ? (s.fifoCount > 0u) : (s.staticBufferId != 0u);
   if (s.expectedState == AL_INITIAL || s.expectedState == AL_STOPPED) {
-    const auto lbPlay = dxca::generated::frontend_math::oalLoopbackStep(
+    const auto lbPlay = dxca::openal::stepLoopback(
         s.fifoCount, (s.expectedState == AL_STOPPED ? 0u : s.loopbackQueueIdx),
         static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)), s.loopbackSeekPending, 0u, 0u);
     s.loopbackQueueIdx = static_cast<uint32_t>(lbPlay.queueIdx);
@@ -5989,15 +5898,14 @@ void __cdecl alSourcePlay(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  s.expectedState = hasAudio ? AL_PLAYING : AL_STOPPED;
-  LeaveCriticalSection(&gOalCs);
+  s.expectedState = static_cast<ALenum>(
+      dxca::openal::stepSourceState(static_cast<uint32_t>(s.expectedState), 0u, hasAudio));
 }
 
 void __cdecl alSourceStop(ALuint source) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -6007,26 +5915,25 @@ void __cdecl alSourceStop(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  const auto lbStop = dxca::generated::frontend_math::oalLoopbackStep(
+  const auto lbStop = dxca::openal::stepLoopback(
       s.fifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
       s.loopbackSeekPending, 3u, 0u);
   s.loopbackQueueIdx = static_cast<uint32_t>(lbStop.queueIdx);
   s.loopbackFramePos = static_cast<double>(lbStop.framePos);
   s.loopbackSeekPending = lbStop.seekPending;
-  s.expectedState = AL_STOPPED;
+  s.expectedState = static_cast<ALenum>(
+      dxca::openal::stepSourceState(static_cast<uint32_t>(s.expectedState), 1u, false));
   if (s.queueMode) {
     s.optimisticStop = true;
     s.optimisticStopSeq = s.nextQueueSeq;
     s.unixQueueCleared = true;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSourcePause(ALuint source) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -6036,25 +5943,25 @@ void __cdecl alSourcePause(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  if (s.expectedState == AL_PLAYING) {
-    s.expectedState = AL_PAUSED;
-  }
-  LeaveCriticalSection(&gOalCs);
+  s.expectedState = static_cast<ALenum>(
+      dxca::openal::stepSourceState(static_cast<uint32_t>(s.expectedState), 2u, false));
 }
 
 void __cdecl alSourceRewind(ALuint source) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   SourceMeta& s = gSources[source];
   s.optimisticStop = false;
-  s.loopbackQueueIdx = 0u;
-  s.loopbackFramePos = 0.0;
-  s.loopbackSeekPending = false;
+  const auto lbRew = dxca::openal::stepLoopback(
+      s.fifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
+      s.loopbackSeekPending, 5u, 0u);
+  s.loopbackQueueIdx = static_cast<uint32_t>(lbRew.queueIdx);
+  s.loopbackFramePos = static_cast<double>(lbRew.framePos);
+  s.loopbackSeekPending = lbRew.seekPending;
   if (!isCurrentContextLoopback()) {
     if (s.queueMode) {
       winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, nullptr);
@@ -6065,8 +5972,8 @@ void __cdecl alSourceRewind(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_REWIND, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  s.expectedState = AL_INITIAL;
-  LeaveCriticalSection(&gOalCs);
+  s.expectedState = static_cast<ALenum>(
+      dxca::openal::stepSourceState(static_cast<uint32_t>(s.expectedState), 3u, false));
 }
 
 void __cdecl alSourcePlayv(ALsizei n, const ALuint* sources) {
@@ -6099,37 +6006,35 @@ void __cdecl alSourceRewindv(ALsizei n, const ALuint* sources) {
 }
 
 void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffers) {
-  if (nb < 0 || (nb > 0 && !buffers)) {
+  if (dxca::openal::validateGenCount(nb, nb > 0 ? nb : 0, buffers != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   if (nb == 0) {
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   SourceMeta& s = gSources[source];
-  if (!s.queueMode && s.staticBufferId != 0u) {
+  const uint32_t qv = dxca::openal::validateQueueBuffers(
+      s.queueMode, s.staticBufferId, s.fifoCount, static_cast<uint32_t>(nb), kMaxSourceFifo);
+  if (qv == 1u) {
     setAlError(AL_INVALID_OPERATION);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
-  if (s.fifoCount + static_cast<uint32_t>(nb) > kMaxSourceFifo) {
+  if (qv == 2u) {
     setAlError(AL_OUT_OF_MEMORY);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   for (ALsizei i = 0; i < nb; ++i) {
     const ALuint bid = buffers[i];
-    if (bid == 0u || bid >= kMaxPeBuffers || !gBuffers[bid].allocated) {
+    if (!dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) ||
+        !gBuffers[bid].allocated) {
       setAlError(AL_INVALID_NAME);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
   }
@@ -6151,30 +6056,26 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
       winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, source, &q, sizeof(q), 1, nullptr);
     }
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) {
-  if (nb < 0 || (nb > 0 && !buffers)) {
+  if (dxca::openal::validateGenCount(nb, nb > 0 ? nb : 0, buffers != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+      !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   if (nb == 0) {
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   SourceMeta& s = gSources[source];
   const uint32_t processed = computeProcessedCountLocked(source, s);
   if (static_cast<uint32_t>(nb) > processed) {
     setAlError(AL_INVALID_VALUE);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
 
@@ -6186,7 +6087,7 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
     s.fifoHead = (s.fifoHead + 1u) % kMaxSourceFifo;
     --s.fifoCount;
   }
-  const auto lbUnq = dxca::generated::frontend_math::oalLoopbackStep(
+  const auto lbUnq = dxca::openal::stepLoopback(
       prevFifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
       s.loopbackSeekPending, 4u, static_cast<uint64_t>(nb));
   s.loopbackQueueIdx = static_cast<uint32_t>(lbUnq.queueIdx);
@@ -6195,7 +6096,6 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
   if (s.fifoCount == 0u) {
     s.unixQueueCleared = false;
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 // ============================================================================
@@ -6203,12 +6103,20 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
 // ============================================================================
 
 void __cdecl alGenEffects(ALsizei n, ALuint* effects) {
-  if (n < 0 || (n > 0 && !effects)) {
+  OalScopedLock oalLock;
+  ALsizei avail = 0;
+  for (uint32_t i = kOpenAlEffectBase; i < kOpenAlEffectEnd && avail < n; ++i) {
+    if (!gEffects[i].allocated) ++avail;
+  }
+  const uint32_t gv = dxca::openal::validateGenCount(n, avail, effects != nullptr);
+  if (gv == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  if (gv == 2u) {
+    setAlError(AL_OUT_OF_MEMORY);
+    return;
+  }
   ALsizei found = 0;
   for (uint32_t i = kOpenAlEffectBase; i < kOpenAlEffectEnd && found < n; ++i) {
     if (!gEffects[i].allocated) {
@@ -6217,141 +6125,119 @@ void __cdecl alGenEffects(ALsizei n, ALuint* effects) {
       effects[found++] = i;
     }
   }
-  if (found < n) {
-    for (ALsizei j = 0; j < found; ++j) gEffects[effects[j]].allocated = false;
-    setAlError(AL_OUT_OF_MEMORY);
-  }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDeleteEffects(ALsizei n, const ALuint* effects) {
-  if (n < 0 || (n > 0 && !effects)) {
+  if (dxca::openal::validateGenCount(n, n > 0 ? n : 0, effects != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint eid = effects[i];
     if (eid == 0u) {
       continue;
     }
-    if (eid >= kOpenAlEffectEnd || !gEffects[eid].allocated) {
+    const bool inRange = dxca::openal::validateObjectId(eid, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT);
+    bool inUse = false;
+    for (uint32_t s = 1u; s <= kMaxAuxSlots && !inUse; ++s) {
+      if (gAuxSlots[s].allocated && gAuxSlots[s].effectId == eid) inUse = true;
+    }
+    const uint32_t dv = dxca::openal::validateDeleteResource(
+        eid, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT,
+        inRange ? gEffects[eid].allocated : false, inUse);
+    if (dv == 1u) {
       setAlError(AL_INVALID_NAME);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
-    for (uint32_t s = 1u; s <= kMaxAuxSlots; ++s) {
-      if (gAuxSlots[s].allocated && gAuxSlots[s].effectId == eid) {
-        setAlError(AL_INVALID_OPERATION);
-        LeaveCriticalSection(&gOalCs);
-        return;
-      }
+    if (dv == 2u) {
+      setAlError(AL_INVALID_OPERATION);
+      return;
     }
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint eid = effects[i];
-    if (eid == 0u) {
+    if (eid == 0u || !gEffects[eid].allocated) {
       continue;
     }
     gEffects[eid] = EffectMeta{};
     pushEffectPacketLocked(eid, gEffects[eid]);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALboolean __cdecl alIsEffect(ALuint effect) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  const ALboolean ok =
-      (effect >= kOpenAlEffectBase && effect < kOpenAlEffectEnd && gEffects[effect].allocated)
-          ? AL_TRUE
-          : AL_FALSE;
-  LeaveCriticalSection(&gOalCs);
-  return ok;
+  OalScopedLock oalLock;
+  return (dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) &&
+          gEffects[effect].allocated)
+             ? AL_TRUE
+             : AL_FALSE;
 }
 
 void __cdecl alEffecti(ALuint effect, ALenum param, ALint iValue) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effect < kOpenAlEffectBase || effect >= kOpenAlEffectEnd || !gEffects[effect].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+      !gEffects[effect].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   EffectMeta& e = gEffects[effect];
   if (param == AL_EFFECT_TYPE) {
-    if (iValue != AL_EFFECT_NULL && iValue != AL_EFFECT_REVERB && iValue != AL_EFFECT_EAXREVERB &&
-        iValue != AL_EFFECT_CHORUS && iValue != AL_EFFECT_DISTORTION &&
-        iValue != AL_EFFECT_ECHO && iValue != AL_EFFECT_FLANGER &&
-        iValue != AL_EFFECT_RING_MODULATOR && iValue != AL_EFFECT_AUTOWAH &&
-        iValue != AL_EFFECT_COMPRESSOR && iValue != AL_EFFECT_EQUALIZER &&
-        iValue != AL_EFFECT_FREQUENCY_SHIFTER && iValue != AL_EFFECT_VOCAL_MORPHER &&
-        iValue != AL_EFFECT_PITCH_SHIFTER &&
-        iValue != AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT &&
-        iValue != AL_EFFECT_DEDICATED_DIALOGUE) {
+    if (!dxca::openal::validateEffectType(static_cast<uint32_t>(iValue))) {
       setAlError(AL_INVALID_VALUE);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
     e = EffectMeta{};
     e.allocated = true;
     e.type = iValue;
     pushEffectPacketLocked(effect, e);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
+  const auto ev = dxca::openal::validateEffectIntParam(
+      static_cast<uint32_t>(e.type), static_cast<uint32_t>(param), iValue);
+  if (ev.code == 1u) {
+    setAlError(AL_INVALID_ENUM);
+    return;
+  }
+  if (ev.code == 2u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  const ALint v = static_cast<ALint>(ev.clampedVal);
   if ((e.type == AL_EFFECT_REVERB && param == AL_REVERB_DECAY_HFLIMIT) ||
       (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_DECAY_HFLIMIT)) {
-    e.decayHfLimit = iValue ? AL_TRUE : AL_FALSE;
-    pushEffectPacketLocked(effect, e);
+    e.decayHfLimit = v ? AL_TRUE : AL_FALSE;
   } else if (e.type == AL_EFFECT_CHORUS && param == AL_CHORUS_WAVEFORM) {
-    e.chorusWaveform = (iValue == 0) ? 0 : 1;
-    pushEffectPacketLocked(effect, e);
+    e.chorusWaveform = v;
   } else if (e.type == AL_EFFECT_CHORUS && param == AL_CHORUS_PHASE) {
-    e.chorusPhase = std::max(-180, std::min(180, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.chorusPhase = v;
   } else if (e.type == AL_EFFECT_FLANGER && param == AL_FLANGER_WAVEFORM) {
-    e.flangerWaveform = (iValue == 0) ? 0 : 1;
-    pushEffectPacketLocked(effect, e);
+    e.flangerWaveform = v;
   } else if (e.type == AL_EFFECT_FLANGER && param == AL_FLANGER_PHASE) {
-    e.flangerPhase = std::max(-180, std::min(180, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.flangerPhase = v;
   } else if (e.type == AL_EFFECT_RING_MODULATOR && param == AL_RING_MODULATOR_WAVEFORM) {
-    e.ringModWaveform = std::max(0, std::min(2, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.ringModWaveform = v;
   } else if (e.type == AL_EFFECT_COMPRESSOR && param == AL_COMPRESSOR_ONOFF) {
-    e.compressorOnOff = iValue ? 1 : 0;
-    pushEffectPacketLocked(effect, e);
+    e.compressorOnOff = v;
   } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_LEFT_DIRECTION) {
-    e.freqShifterLeftDir = std::max(0, std::min(2, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.freqShifterLeftDir = v;
   } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION) {
-    e.freqShifterRightDir = std::max(0, std::min(2, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.freqShifterRightDir = v;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA) {
-    e.vocalMorpherPhonemeA = std::max(0, std::min(29, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.vocalMorpherPhonemeA = v;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING) {
-    e.vocalMorpherPhonemeACoarse = std::max(-24, std::min(24, iValue));
+    e.vocalMorpherPhonemeACoarse = v;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB) {
-    e.vocalMorpherPhonemeB = std::max(0, std::min(29, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.vocalMorpherPhonemeB = v;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING) {
-    e.vocalMorpherPhonemeBCoarse = std::max(-24, std::min(24, iValue));
+    e.vocalMorpherPhonemeBCoarse = v;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_WAVEFORM) {
-    e.vocalMorpherWaveform = std::max(0, std::min(2, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.vocalMorpherWaveform = v;
   } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_COARSE_TUNE) {
-    e.pitchShifterCoarseTune = std::max(-12, std::min(12, iValue));
-    pushEffectPacketLocked(effect, e);
+    e.pitchShifterCoarseTune = v;
   } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_FINE_TUNE) {
-    e.pitchShifterFineTune = std::max(-50, std::min(50, iValue));
-    pushEffectPacketLocked(effect, e);
-  } else {
-    setAlError(AL_INVALID_ENUM);
+    e.pitchShifterFineTune = v;
   }
-  LeaveCriticalSection(&gOalCs);
+  pushEffectPacketLocked(effect, e);
 }
 
 void __cdecl alEffectiv(ALuint effect, ALenum param, const ALint* piValues) {
@@ -6367,10 +6253,9 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effect < kOpenAlEffectBase || effect >= kOpenAlEffectEnd || !gEffects[effect].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+      !gEffects[effect].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -6391,7 +6276,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_REVERB_ROOM_ROLLOFF_FACTOR: e.roomRolloffFactor = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_EAXREVERB) {
@@ -6418,7 +6302,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_EAXREVERB_ROOM_ROLLOFF_FACTOR: e.roomRolloffFactor = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_ECHO) {
@@ -6430,7 +6313,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_ECHO_SPREAD: e.echoSpread = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_CHORUS) {
@@ -6441,7 +6323,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_CHORUS_DELAY: e.chorusDelay = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_FLANGER) {
@@ -6452,7 +6333,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_FLANGER_DELAY: e.flangerDelay = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_DISTORTION) {
@@ -6464,7 +6344,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_DISTORTION_EQBANDWIDTH: e.distEqBandwidth = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_EQUALIZER) {
@@ -6481,7 +6360,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_EQUALIZER_HIGH_CUTOFF: e.eqHighCutoff = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_AUTOWAH) {
@@ -6492,7 +6370,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_AUTOWAH_PEAK_GAIN: e.autowahPeakGain = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_RING_MODULATOR) {
@@ -6501,7 +6378,6 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
       case AL_RING_MODULATOR_HIGHPASS_CUTOFF: e.ringModHighpassCutoff = flValue; break;
       default:
         setAlError(AL_INVALID_ENUM);
-        LeaveCriticalSection(&gOalCs);
         return;
     }
   } else if (e.type == AL_EFFECT_FREQUENCY_SHIFTER && param == AL_FREQUENCY_SHIFTER_FREQUENCY) {
@@ -6514,11 +6390,9 @@ void __cdecl alEffectf(ALuint effect, ALenum param, ALfloat flValue) {
     e.dedicatedGain = flValue;
   } else {
     setAlError(AL_INVALID_ENUM);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   pushEffectPacketLocked(effect, e);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alEffectfv(ALuint effect, ALenum param, const ALfloat* pflValues) {
@@ -6526,22 +6400,28 @@ void __cdecl alEffectfv(ALuint effect, ALenum param, const ALfloat* pflValues) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
-    setAlError(AL_INVALID_NAME);
-    return;
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+        !gEffects[effect].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    EffectMeta& e = gEffects[effect];
+    if (e.type == AL_EFFECT_EAXREVERB &&
+        (param == AL_EAXREVERB_REFLECTIONS_PAN || param == AL_EAXREVERB_LATE_REVERB_PAN)) {
+      if (!std::isfinite(pflValues[0]) || !std::isfinite(pflValues[1]) ||
+          !std::isfinite(pflValues[2])) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
+      float* dst =
+          (param == AL_EAXREVERB_REFLECTIONS_PAN) ? e.reflectionsPan : e.lateReverbPan;
+      std::memcpy(dst, pflValues, sizeof(float) * 3u);
+      pushEffectPacketLocked(effect, e);
+      return;
+    }
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  EffectMeta& e = gEffects[effect];
-  if (e.type == AL_EFFECT_EAXREVERB &&
-      (param == AL_EAXREVERB_REFLECTIONS_PAN || param == AL_EAXREVERB_LATE_REVERB_PAN)) {
-    float* dst =
-        (param == AL_EAXREVERB_REFLECTIONS_PAN) ? e.reflectionsPan : e.lateReverbPan;
-    std::memcpy(dst, pflValues, sizeof(float) * 3u);
-    LeaveCriticalSection(&gOalCs);
-    return;
-  }
-  LeaveCriticalSection(&gOalCs);
   alEffectf(effect, param, pflValues[0]);
 }
 
@@ -6550,15 +6430,16 @@ void __cdecl alGetEffecti(ALuint effect, ALenum param, ALint* piValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  EffectMeta e{};
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+        !gEffects[effect].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    e = gEffects[effect];
   }
-  const EffectMeta e = gEffects[effect];
-  LeaveCriticalSection(&gOalCs);
   if (param == AL_EFFECT_TYPE) {
     *piValue = e.type;
   } else if ((e.type == AL_EFFECT_REVERB && param == AL_REVERB_DECAY_HFLIMIT) ||
@@ -6608,15 +6489,16 @@ void __cdecl alGetEffectf(ALuint effect, ALenum param, ALfloat* pflValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  EffectMeta e{};
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+        !gEffects[effect].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    e = gEffects[effect];
   }
-  const EffectMeta e = gEffects[effect];
-  LeaveCriticalSection(&gOalCs);
   if (e.type == AL_EFFECT_REVERB) {
     switch (param) {
       case AL_REVERB_DENSITY: *pflValue = e.density; return;
@@ -6739,15 +6621,16 @@ void __cdecl alGetEffectfv(ALuint effect, ALenum param, ALfloat* pflValues) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  EffectMeta e{};
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(effect, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+        !gEffects[effect].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    e = gEffects[effect];
   }
-  const EffectMeta e = gEffects[effect];
-  LeaveCriticalSection(&gOalCs);
   if (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_REFLECTIONS_PAN) {
     std::memcpy(pflValues, e.reflectionsPan, sizeof(e.reflectionsPan));
     return;
@@ -6760,12 +6643,20 @@ void __cdecl alGetEffectfv(ALuint effect, ALenum param, ALfloat* pflValues) {
 }
 
 void __cdecl alGenFilters(ALsizei n, ALuint* filters) {
-  if (n < 0 || (n > 0 && !filters)) {
+  OalScopedLock oalLock;
+  ALsizei avail = 0;
+  for (uint32_t i = kOpenAlFilterBase; i < kOpenAlFilterEnd && avail < n; ++i) {
+    if (!gFilters[i].allocated) ++avail;
+  }
+  const uint32_t gv = dxca::openal::validateGenCount(n, avail, filters != nullptr);
+  if (gv == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  if (gv == 2u) {
+    setAlError(AL_OUT_OF_MEMORY);
+    return;
+  }
   ALsizei found = 0;
   for (uint32_t i = kOpenAlFilterBase; i < kOpenAlFilterEnd && found < n; ++i) {
     if (!gFilters[i].allocated) {
@@ -6774,57 +6665,52 @@ void __cdecl alGenFilters(ALsizei n, ALuint* filters) {
       filters[found++] = i;
     }
   }
-  if (found < n) {
-    for (ALsizei j = 0; j < found; ++j) gFilters[filters[j]].allocated = false;
-    setAlError(AL_OUT_OF_MEMORY);
-  }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDeleteFilters(ALsizei n, const ALuint* filters) {
-  if (n < 0 || (n > 0 && !filters)) {
+  if (dxca::openal::validateGenCount(n, n > 0 ? n : 0, filters != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint fid = filters[i];
     if (fid == 0u) continue;
-    if (fid >= kMaxEfxFilters || !gFilters[fid].allocated) {
-      setAlError(AL_INVALID_NAME);
-      LeaveCriticalSection(&gOalCs);
-      return;
-    }
-    for (uint32_t s = 1u; s < kMaxPeSources; ++s) {
+    const bool inRange = dxca::openal::validateObjectId(fid, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT);
+    bool inUse = false;
+    for (uint32_t s = 1u; s < kMaxPeSources && !inUse; ++s) {
       if (!gSources[s].allocated) continue;
-      bool inUse = (gSources[s].directFilterId == fid);
+      if (gSources[s].directFilterId == fid) inUse = true;
       for (uint32_t k = 0u; k < kMaxAuxSends && !inUse; ++k) {
         if (gSources[s].auxFilterId[k] == fid) inUse = true;
       }
-      if (inUse) {
-        setAlError(AL_INVALID_OPERATION);
-        LeaveCriticalSection(&gOalCs);
-        return;
-      }
+    }
+    const uint32_t dv = dxca::openal::validateDeleteResource(
+        fid, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT,
+        inRange ? gFilters[fid].allocated : false, inUse);
+    if (dv == 1u) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    if (dv == 2u) {
+      setAlError(AL_INVALID_OPERATION);
+      return;
     }
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint fid = filters[i];
-    if (fid == 0u) continue;
+    if (fid == 0u || !gFilters[fid].allocated) continue;
     gFilters[fid] = FilterMeta{};
     pushFilterPacketLocked(fid, gFilters[fid]);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALboolean __cdecl alIsFilter(ALuint filter) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  const ALboolean ok =
-      (filter > 0u && filter < kMaxEfxFilters && gFilters[filter].allocated) ? AL_TRUE : AL_FALSE;
-  LeaveCriticalSection(&gOalCs);
-  return ok;
+  OalScopedLock oalLock;
+  return (dxca::openal::validateObjectId(filter, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) &&
+          gFilters[filter].allocated)
+             ? AL_TRUE
+             : AL_FALSE;
 }
 
 void __cdecl alFilteri(ALuint filter, ALenum param, ALint iValue) {
@@ -6837,10 +6723,9 @@ void __cdecl alFilteri(ALuint filter, ALenum param, ALint iValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (filter == 0u || filter >= kMaxEfxFilters || !gFilters[filter].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(filter, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) ||
+      !gFilters[filter].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -6848,7 +6733,6 @@ void __cdecl alFilteri(ALuint filter, ALenum param, ALint iValue) {
   gFilters[filter].allocated = true;
   gFilters[filter].type = iValue;
   pushFilterPacketLocked(filter, gFilters[filter]);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alFilteriv(ALuint filter, ALenum param, const ALint* piValues) {
@@ -6860,21 +6744,21 @@ void __cdecl alFilteriv(ALuint filter, ALenum param, const ALint* piValues) {
 }
 
 void __cdecl alFilterf(ALuint filter, ALenum param, ALfloat flValue) {
-  if (!std::isfinite(flValue) || flValue < 0.0f || flValue > 1.0f) {
-    setAlError(AL_INVALID_VALUE);
-    return;
-  }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (filter == 0u || filter >= kMaxEfxFilters || !gFilters[filter].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(filter, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) ||
+      !gFilters[filter].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   FilterMeta& f = gFilters[filter];
-  if (f.type == AL_FILTER_NULL) {
+  const uint32_t fv = dxca::openal::validateFilterParam(
+      static_cast<uint32_t>(f.type), static_cast<uint32_t>(param), flValue);
+  if (fv == 1u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (fv == 2u) {
     setAlError(AL_INVALID_ENUM);
-    LeaveCriticalSection(&gOalCs);
     return;
   }
   if (param == AL_LOWPASS_GAIN) {
@@ -6885,13 +6769,8 @@ void __cdecl alFilterf(ALuint filter, ALenum param, ALfloat flValue) {
   } else if ((f.type == AL_FILTER_HIGHPASS && param == AL_HIGHPASS_GAINLF) ||
              (f.type == AL_FILTER_BANDPASS && param == AL_BANDPASS_GAINLF)) {
     f.gainLf = flValue;
-  } else {
-    setAlError(AL_INVALID_ENUM);
-    LeaveCriticalSection(&gOalCs);
-    return;
   }
   pushFilterPacketLocked(filter, f);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alFilterfv(ALuint filter, ALenum param, const ALfloat* pflValues) {
@@ -6907,15 +6786,16 @@ void __cdecl alGetFilteri(ALuint filter, ALenum param, ALint* piValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (filter == 0u || filter >= kMaxEfxFilters || !gFilters[filter].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  FilterMeta f{};
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(filter, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) ||
+        !gFilters[filter].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    f = gFilters[filter];
   }
-  const FilterMeta f = gFilters[filter];
-  LeaveCriticalSection(&gOalCs);
   if (param == AL_FILTER_TYPE) {
     *piValue = f.type;
   } else {
@@ -6932,15 +6812,16 @@ void __cdecl alGetFilterf(ALuint filter, ALenum param, ALfloat* pflValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (filter == 0u || filter >= kMaxEfxFilters || !gFilters[filter].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  FilterMeta f{};
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(filter, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT) ||
+        !gFilters[filter].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    f = gFilters[filter];
   }
-  const FilterMeta f = gFilters[filter];
-  LeaveCriticalSection(&gOalCs);
   if (f.type == AL_FILTER_NULL) {
     setAlError(AL_INVALID_ENUM);
     return;
@@ -6963,12 +6844,20 @@ void __cdecl alGetFilterfv(ALuint filter, ALenum param, ALfloat* pflValues) {
 }
 
 void __cdecl alGenAuxiliaryEffectSlots(ALsizei n, ALuint* effectslots) {
-  if (n < 0 || (n > 0 && !effectslots)) {
+  OalScopedLock oalLock;
+  ALsizei avail = 0;
+  for (uint32_t i = kOpenAlAuxSlotBase; i < kOpenAlAuxSlotEnd && avail < n; ++i) {
+    if (!gAuxSlots[i].allocated) ++avail;
+  }
+  const uint32_t gv = dxca::openal::validateGenCount(n, avail, effectslots != nullptr);
+  if (gv == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  if (gv == 2u) {
+    setAlError(AL_OUT_OF_MEMORY);
+    return;
+  }
   ALsizei found = 0;
   // Allocate exclusively from Lean-partitioned OpenAL user EFX slots [1..4], disjoint from EAX [5..8].
   for (uint32_t i = kOpenAlAuxSlotBase; i < kOpenAlAuxSlotEnd && found < n; ++i) {
@@ -6978,73 +6867,69 @@ void __cdecl alGenAuxiliaryEffectSlots(ALsizei n, ALuint* effectslots) {
       effectslots[found++] = i;
     }
   }
-  if (found < n) {
-    for (ALsizei j = 0; j < found; ++j) gAuxSlots[effectslots[j]].allocated = false;
-    setAlError(AL_OUT_OF_MEMORY);
-  }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint* effectslots) {
-  if (n < 0 || (n > 0 && !effectslots)) {
+  if (dxca::openal::validateGenCount(n, n > 0 ? n : 0, effectslots != nullptr) == 1u) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = effectslots[i];
     if (sid == 0u) continue;
-    if (sid > kMaxAuxSlots || !gAuxSlots[sid].allocated) {
-      setAlError(AL_INVALID_NAME);
-      LeaveCriticalSection(&gOalCs);
-      return;
-    }
-    for (uint32_t s = 1u; s < kMaxPeSources; ++s) {
+    const bool inRange =
+        dxca::openal::validateObjectId(sid, kOpenAlAuxSlotBase, DXCA_OPENAL_AUX_SLOT_COUNT);
+    bool inUse = false;
+    for (uint32_t s = 1u; s < kMaxPeSources && !inUse; ++s) {
       if (!gSources[s].allocated) continue;
       for (uint32_t k = 0u; k < kMaxAuxSends; ++k) {
-        if (gSources[s].auxSlotId[k] == sid) {
-          setAlError(AL_INVALID_OPERATION);
-          LeaveCriticalSection(&gOalCs);
-          return;
-        }
+        if (gSources[s].auxSlotId[k] == sid) inUse = true;
       }
+    }
+    const uint32_t dv = dxca::openal::validateDeleteResource(
+        sid, kOpenAlAuxSlotBase, DXCA_OPENAL_AUX_SLOT_COUNT,
+        inRange ? gAuxSlots[sid].allocated : false, inUse);
+    if (dv == 1u) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    if (dv == 2u) {
+      setAlError(AL_INVALID_OPERATION);
+      return;
     }
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = effectslots[i];
-    if (sid == 0u) continue;
+    if (sid == 0u || !gAuxSlots[sid].allocated) continue;
     gAuxSlots[sid] = AuxSlotMeta{};
     pushSlotPacketLocked(sid, gAuxSlots[sid]);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 ALboolean __cdecl alIsAuxiliaryEffectSlot(ALuint effectslot) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  const ALboolean ok =
-      (effectslot > 0u && effectslot <= kMaxAuxSlots && gAuxSlots[effectslot].allocated)
-          ? AL_TRUE
-          : AL_FALSE;
-  LeaveCriticalSection(&gOalCs);
-  return ok;
+  OalScopedLock oalLock;
+  return (dxca::openal::validateObjectId(effectslot, kOpenAlAuxSlotBase,
+                                         DXCA_OPENAL_AUX_SLOT_COUNT) &&
+          gAuxSlots[effectslot].allocated)
+             ? AL_TRUE
+             : AL_FALSE;
 }
 
 void __cdecl alAuxiliaryEffectSloti(ALuint effectslot, ALenum param, ALint iValue) {
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effectslot == 0u || effectslot > kMaxAuxSlots || !gAuxSlots[effectslot].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(effectslot, kOpenAlAuxSlotBase, DXCA_OPENAL_AUX_SLOT_COUNT) ||
+      !gAuxSlots[effectslot].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   AuxSlotMeta& slot = gAuxSlots[effectslot];
   if (param == AL_EFFECTSLOT_EFFECT) {
     const ALuint eid = static_cast<ALuint>(iValue);
-    if (eid != 0u && (eid >= kMaxEfxEffects || !gEffects[eid].allocated)) {
+    if (eid != 0u &&
+        (!dxca::openal::validateObjectId(eid, kOpenAlEffectBase, DXCA_OPENAL_EFFECT_COUNT) ||
+         !gEffects[eid].allocated)) {
       setAlError(AL_INVALID_VALUE);
-      LeaveCriticalSection(&gOalCs);
       return;
     }
     slot.effectId = eid;
@@ -7055,7 +6940,6 @@ void __cdecl alAuxiliaryEffectSloti(ALuint effectslot, ALenum param, ALint iValu
   } else {
     setAlError(AL_INVALID_ENUM);
   }
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alAuxiliaryEffectSlotiv(ALuint effectslot, ALenum param, const ALint* piValues) {
@@ -7071,20 +6955,18 @@ void __cdecl alAuxiliaryEffectSlotf(ALuint effectslot, ALenum param, ALfloat flV
     setAlError(AL_INVALID_ENUM);
     return;
   }
-  if (!std::isfinite(flValue) || flValue < 0.0f || flValue > 1.0f) {
+  if (!dxca::openal::validateAuxSlotGain(flValue)) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effectslot == 0u || effectslot > kMaxAuxSlots || !gAuxSlots[effectslot].allocated) {
-    LeaveCriticalSection(&gOalCs);
+  OalScopedLock oalLock;
+  if (!dxca::openal::validateObjectId(effectslot, kOpenAlAuxSlotBase, DXCA_OPENAL_AUX_SLOT_COUNT) ||
+      !gAuxSlots[effectslot].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   gAuxSlots[effectslot].gain = flValue;
   pushSlotPacketLocked(effectslot, gAuxSlots[effectslot]);
-  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alAuxiliaryEffectSlotfv(ALuint effectslot, ALenum param, const ALfloat* pflValues) {
@@ -7100,15 +6982,17 @@ void __cdecl alGetAuxiliaryEffectSloti(ALuint effectslot, ALenum param, ALint* p
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effectslot == 0u || effectslot > kMaxAuxSlots || !gAuxSlots[effectslot].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  AuxSlotMeta sl{};
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(effectslot, kOpenAlAuxSlotBase,
+                                        DXCA_OPENAL_AUX_SLOT_COUNT) ||
+        !gAuxSlots[effectslot].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    sl = gAuxSlots[effectslot];
   }
-  const AuxSlotMeta sl = gAuxSlots[effectslot];
-  LeaveCriticalSection(&gOalCs);
   if (param == AL_EFFECTSLOT_EFFECT) {
     *piValue = static_cast<ALint>(sl.effectId);
   } else if (param == AL_EFFECTSLOT_AUXILIARY_SEND_AUTO) {
@@ -7127,15 +7011,17 @@ void __cdecl alGetAuxiliaryEffectSlotf(ALuint effectslot, ALenum param, ALfloat*
     setAlError(AL_INVALID_VALUE);
     return;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  if (effectslot == 0u || effectslot > kMaxAuxSlots || !gAuxSlots[effectslot].allocated) {
-    LeaveCriticalSection(&gOalCs);
-    setAlError(AL_INVALID_NAME);
-    return;
+  float g = 1.0f;
+  {
+    OalScopedLock oalLock;
+    if (!dxca::openal::validateObjectId(effectslot, kOpenAlAuxSlotBase,
+                                        DXCA_OPENAL_AUX_SLOT_COUNT) ||
+        !gAuxSlots[effectslot].allocated) {
+      setAlError(AL_INVALID_NAME);
+      return;
+    }
+    g = gAuxSlots[effectslot].gain;
   }
-  const float g = gAuxSlots[effectslot].gain;
-  LeaveCriticalSection(&gOalCs);
   if (param == AL_EFFECTSLOT_GAIN) {
     *pflValue = g;
   } else {
@@ -7157,45 +7043,39 @@ ALenum __cdecl EAXSet(const ALvoid* propertySetID, ALuint property, ALuint sourc
     setAlError(AL_INVALID_VALUE);
     return AL_INVALID_VALUE;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  const bool deferred = (property & kEax20DeferredBit) != 0u;
-  const ALuint baseProp = property & ~kEax20DeferredBit;
-  GUID propGuid{};
-  std::memcpy(&propGuid, propertySetID, sizeof(GUID));
   ALenum err = AL_INVALID_VALUE;
-  if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
-    err = handleEaxListenerPropSet(baseProp, deferred, value, size);
-  } else if (oalGuidEq(propGuid, kEax20BufferGuid)) {
-    if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-      err = AL_INVALID_NAME;
+  {
+    OalScopedLock oalLock;
+    const bool deferred = (property & kEax20DeferredBit) != 0u;
+    const ALuint baseProp = property & ~kEax20DeferredBit;
+    GUID propGuid{};
+    std::memcpy(&propGuid, propertySetID, sizeof(GUID));
+    const bool validSrc =
+        dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) &&
+        gSources[source].allocated;
+    if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
+      err = handleEaxListenerPropSet(baseProp, deferred, value, size);
+    } else if (oalGuidEq(propGuid, kEax20BufferGuid)) {
+      err = validSrc ? handleEaxBufferPropSet(gSources[source], source, baseProp, deferred, value, size)
+                     : AL_INVALID_NAME;
+    } else if (oalGuidEq(propGuid, kEax30ListenerGuid)) {
+      err = handleEax30ListenerPropSet(baseProp, deferred, value, size);
+    } else if (oalGuidEq(propGuid, kEax30BufferGuid)) {
+      err = validSrc ? handleEax30BufferPropSet(gSources[source], source, baseProp, deferred, value, size)
+                     : AL_INVALID_NAME;
+    } else if (oalGuidEq(propGuid, kEax40ContextGuid) || oalGuidEq(propGuid, kEax50ContextGuid)) {
+      err = handleEax45ContextSet(baseProp, deferred, value, size);
+    } else if (oalGuidEq(propGuid, kEax40SourceGuid) || oalGuidEq(propGuid, kEax50SourceGuid)) {
+      err = validSrc ? handleEax45SourceSet(gSources[source], source, baseProp, deferred, value, size)
+                     : AL_INVALID_NAME;
     } else {
-      err = handleEaxBufferPropSet(gSources[source], source, baseProp, deferred, value, size);
-    }
-  } else if (oalGuidEq(propGuid, kEax30ListenerGuid)) {
-    err = handleEax30ListenerPropSet(baseProp, deferred, value, size);
-  } else if (oalGuidEq(propGuid, kEax30BufferGuid)) {
-    if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-      err = AL_INVALID_NAME;
-    } else {
-      err = handleEax30BufferPropSet(gSources[source], source, baseProp, deferred, value, size);
-    }
-  } else if (oalGuidEq(propGuid, kEax40ContextGuid) || oalGuidEq(propGuid, kEax50ContextGuid)) {
-    err = handleEax45ContextSet(baseProp, deferred, value, size);
-  } else if (oalGuidEq(propGuid, kEax40SourceGuid) || oalGuidEq(propGuid, kEax50SourceGuid)) {
-    if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-      err = AL_INVALID_NAME;
-    } else {
-      err = handleEax45SourceSet(gSources[source], source, baseProp, deferred, value, size);
-    }
-  } else {
-    const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
-    const uint32_t slotIdx = matchOalEax45SlotGuid(propGuid, priIdx);
-    if (slotIdx < 4u) {
-      err = handleEax45SlotSet(slotIdx, baseProp, deferred, value, size);
+      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t slotIdx = matchOalEax45SlotGuid(propGuid, priIdx);
+      if (slotIdx < 4u) {
+        err = handleEax45SlotSet(slotIdx, baseProp, deferred, value, size);
+      }
     }
   }
-  LeaveCriticalSection(&gOalCs);
   if (err != AL_NO_ERROR) {
     setAlError(err);
   }
@@ -7212,45 +7092,39 @@ ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint sourc
     setAlError(AL_INVALID_VALUE);
     return AL_INVALID_VALUE;
   }
-  ensureOalLockReady();
-  EnterCriticalSection(&gOalCs);
-  const ALuint baseProp = property & ~kEax20DeferredBit;
-  GUID propGuid{};
-  std::memcpy(&propGuid, propertySetID, sizeof(GUID));
   ALenum err = AL_INVALID_VALUE;
-  if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
-    err = handleEaxListenerPropGet(baseProp, value, size);
-  } else if (oalGuidEq(propGuid, kEax20BufferGuid)) {
-    if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-      err = AL_INVALID_NAME;
+  {
+    OalScopedLock oalLock;
+    const ALuint baseProp = property & ~kEax20DeferredBit;
+    GUID propGuid{};
+    std::memcpy(&propGuid, propertySetID, sizeof(GUID));
+    const bool validSrc =
+        dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) &&
+        gSources[source].allocated;
+    if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
+      err = handleEaxListenerPropGet(baseProp, value, size);
+    } else if (oalGuidEq(propGuid, kEax20BufferGuid)) {
+      err = validSrc ? handleEaxBufferPropGet(gSources[source], baseProp, value, size)
+                     : AL_INVALID_NAME;
+    } else if (oalGuidEq(propGuid, kEax30ListenerGuid)) {
+      err = readOalEax30ListenerProp(gEax30Committed, baseProp, value, size);
+    } else if (oalGuidEq(propGuid, kEax30BufferGuid)) {
+      err = validSrc ? handleEax30BufferPropGet(gSources[source], baseProp, value, size)
+                     : AL_INVALID_NAME;
+    } else if (oalGuidEq(propGuid, kEax40ContextGuid) || oalGuidEq(propGuid, kEax50ContextGuid)) {
+      err = handleEax45ContextGet(oalGuidEq(propGuid, kEax50ContextGuid), baseProp, value, size);
+    } else if (oalGuidEq(propGuid, kEax40SourceGuid) || oalGuidEq(propGuid, kEax50SourceGuid)) {
+      err = validSrc ? handleEax45SourceGet(gSources[source], oalGuidEq(propGuid, kEax50SourceGuid),
+                                            baseProp, value, size)
+                     : AL_INVALID_NAME;
     } else {
-      err = handleEaxBufferPropGet(gSources[source], baseProp, value, size);
-    }
-  } else if (oalGuidEq(propGuid, kEax30ListenerGuid)) {
-    err = readOalEax30ListenerProp(gEax30Committed, baseProp, value, size);
-  } else if (oalGuidEq(propGuid, kEax30BufferGuid)) {
-    if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-      err = AL_INVALID_NAME;
-    } else {
-      err = handleEax30BufferPropGet(gSources[source], baseProp, value, size);
-    }
-  } else if (oalGuidEq(propGuid, kEax40ContextGuid) || oalGuidEq(propGuid, kEax50ContextGuid)) {
-    err = handleEax45ContextGet(oalGuidEq(propGuid, kEax50ContextGuid), baseProp, value, size);
-  } else if (oalGuidEq(propGuid, kEax40SourceGuid) || oalGuidEq(propGuid, kEax50SourceGuid)) {
-    if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
-      err = AL_INVALID_NAME;
-    } else {
-      err = handleEax45SourceGet(gSources[source], oalGuidEq(propGuid, kEax50SourceGuid), baseProp,
-                                 value, size);
-    }
-  } else {
-    const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
-    const uint32_t slotIdx = matchOalEax45SlotGuid(propGuid, priIdx);
-    if (slotIdx < 4u) {
-      err = handleEax45SlotGet(slotIdx, baseProp, value, size);
+      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t slotIdx = matchOalEax45SlotGuid(propGuid, priIdx);
+      if (slotIdx < 4u) {
+        err = handleEax45SlotGet(slotIdx, baseProp, value, size);
+      }
     }
   }
-  LeaveCriticalSection(&gOalCs);
   if (err != AL_NO_ERROR) {
     setAlError(err);
   }
@@ -7269,9 +7143,9 @@ BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
       TlsFree(gTlsCtxSlot);
       gTlsCtxSlot = TLS_OUT_OF_INDEXES;
     }
-    if (gOalCsReady) {
+    if (__atomic_load_n(&gOalCsInitState, __ATOMIC_ACQUIRE) == 2) {
       DeleteCriticalSection(&gOalCs);
-      gOalCsReady = false;
+      __atomic_store_n(&gOalCsInitState, 0, __ATOMIC_RELEASE);
     }
   }
   return TRUE;

@@ -150,9 +150,12 @@ name = "openal"
 spec = "specs/openal/requirements.md"
 prefix = "F-OAL"
 paths = ["src/openal/"]
-bound_sources = ["src/openal/openal32.cpp"]
-lean_modules = ["OpenAlAndDspBounds", "IdSpace", "EfxSchema", "EaxLowering"]
-tla_models = ["EaxDeferredCommit"]
+bound_sources = [
+  "src/openal/openal32.cpp",
+  "src/openal/openal_math.hpp",
+]
+lean_modules = ["OpenAlAndDspBounds", "IdSpace", "EfxSchema", "EaxLowering", "CircularCursor"]
+tla_models = ["EaxDeferredCommit", "LockHierarchy"]
 
 [[domain]]
 name = "dsound"

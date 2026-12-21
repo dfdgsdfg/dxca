@@ -615,6 +615,49 @@ private def renderFrontendMathHeader : String :=
     "  std::uint64_t nextDepth = 0u;",
     "};",
     "",
+    "struct OalDeviceOpenFlat {",
+    "  bool ok = false;",
+    "  bool callSessionOpen = false;",
+    "  bool nextOpen = false;",
+    "};",
+    "",
+    "struct OalCaptureReadFlat {",
+    "  bool ok = false;",
+    "  std::uint64_t alignedReadOff = 0u;",
+    "  std::uint64_t needBytes = 0u;",
+    "  std::uint64_t pos = 0u;",
+    "  std::uint64_t firstLen = 0u;",
+    "  std::uint64_t secondLen = 0u;",
+    "  std::uint64_t nextReadOff = 0u;",
+    "};",
+    "",
+    "struct OalAdpcmFrameFlat {",
+    "  bool valid = false;",
+    "  std::uint64_t samplesPerBlock = 0u;",
+    "  std::uint64_t blockAlign = 0u;",
+    "};",
+    "",
+    "struct OalDistModelFlat {",
+    "  bool valid = false;",
+    "  std::uint64_t dxcaModel = 2u;",
+    "};",
+    "",
+    "struct OalLoopSpanFlat {",
+    "  std::uint64_t startPos = 0u;",
+    "  std::uint64_t endPos = 0u;",
+    "  std::uint64_t span = 0u;",
+    "};",
+    "",
+    "struct OalReadPairFlat {",
+    "  std::uint64_t idx0 = 0u;",
+    "  std::uint64_t idx1 = 0u;",
+    "};",
+    "",
+    "struct OalEffectIntStepFlat {",
+    "  std::uint64_t code = 1u;",
+    "  std::int64_t clampedVal = 0;",
+    "};",
+    "",
     "struct Xa2LoopPlanFlat {",
     "  bool hasLoop = false;",
     "  bool infinite = false;",
@@ -1219,6 +1262,184 @@ private def renderFrontendMathHeader : String :=
       as "stepDmoLock"
       (bLock : "bool", depth : "std::uint32_t") -> "DmoLockStepFlat"
       structs (DxcaCore.CircularCursor.DmoLockStepFlat.mk => "DmoLockStepFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalObjectId
+      as "validateOalObjectId"
+      (id : "std::uint32_t", base : "std::uint32_t", count : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalGenCount
+      as "validateOalGenCount"
+      (n : "std::int32_t", avail : "std::int32_t", hasPtr : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.stepOalAttachRef
+      as "stepOalAttachRef"
+      (attachedCount : "std::uint32_t", isAttach : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalDeleteBuffer
+      as "validateOalDeleteBuffer"
+      (bid : "std::uint32_t", base : "std::uint32_t", count : "std::uint32_t",
+       attachedCount : "std::uint32_t", allocated : "bool") -> "std::uint32_t"
+      using (DxcaCore.OpenAlAndDspBounds.validateOalObjectId => "validateOalObjectId")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalDeleteResource
+      as "validateOalDeleteResource"
+      (id : "std::uint32_t", base : "std::uint32_t", count : "std::uint32_t",
+       allocated : "bool", inUse : "bool") -> "std::uint32_t"
+      using (DxcaCore.OpenAlAndDspBounds.validateOalObjectId => "validateOalObjectId")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.latchOalError
+      as "latchOalError"
+      (currentErr : "std::uint32_t", newErr : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.stepOalDeviceOpen
+      as "stepOalDeviceOpen"
+      (alreadyOpen : "bool", openOk : "bool") -> "OalDeviceOpenFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalDeviceOpenFlat.mk => "OalDeviceOpenFlat"),
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalCaptureOpen
+      as "validateOalCaptureOpen"
+      (freq : "std::int32_t", bufferSize : "std::int32_t",
+       formatValid : "bool", nameValid : "bool") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.computeOalCaptureAvailableSamples
+      as "computeOalCaptureAvailableSamples"
+      (writeOff : "std::uint64_t", readOff : "std::uint64_t",
+       ringCap : "std::uint32_t", bpf : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.stepOalCaptureSamples
+      as "stepOalCaptureSamples"
+      (writeOff : "std::uint64_t", readOff : "std::uint64_t",
+       ringCap : "std::uint32_t", bpf : "std::uint32_t",
+       reqSamples : "std::uint32_t") -> "OalCaptureReadFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalCaptureReadFlat.mk => "OalCaptureReadFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.oalLoopbackChannelCount
+      as "oalLoopbackChannelCount"
+      (chEnum : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.isValidOalLoopbackType
+      as "isValidOalLoopbackType"
+      (typeEnum : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalLoopbackFormat
+      as "validateOalLoopbackFormat"
+      (freq : "std::int32_t", chEnum : "std::uint32_t", typeEnum : "std::uint32_t") -> "bool"
+      using (DxcaCore.OpenAlAndDspBounds.oalLoopbackChannelCount => "oalLoopbackChannelCount",
+             DxcaCore.OpenAlAndDspBounds.isValidOalLoopbackType => "isValidOalLoopbackType")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalAdpcmBlockAlign
+      as "validateOalAdpcmBlockAlign"
+      (isMsAdpcm : "bool", channels : "std::uint32_t",
+       unpackAlign : "std::uint32_t") -> "OalAdpcmFrameFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalAdpcmFrameFlat.mk => "OalAdpcmFrameFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalBufferDataArgs
+      as "validateOalBufferDataArgs"
+      (size : "std::int32_t", freq : "std::int32_t", hasData : "bool",
+       formatValid : "bool", bpf : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalLoopPoints
+      as "validateOalLoopPoints"
+      (attachedCount : "std::uint32_t", loopStart : "std::int32_t",
+       loopEnd : "std::int32_t", frameCount : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.oalMapDistanceModel
+      as "oalMapDistanceModel"
+      (alModel : "std::uint32_t") -> "OalDistModelFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalDistModelFlat.mk => "OalDistModelFlat"),
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.oalMapVoiceState
+      as "oalMapVoiceState"
+      (dxcaState : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.stepOalSourceState
+      as "stepOalSourceState"
+      (curState : "std::uint32_t", op : "std::uint32_t", hasAudio : "bool") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalSourceBufferBind
+      as "validateOalSourceBufferBind"
+      (curState : "std::uint32_t", bid : "std::uint32_t", base : "std::uint32_t",
+       count : "std::uint32_t", allocated : "bool") -> "std::uint32_t"
+      using (DxcaCore.OpenAlAndDspBounds.validateOalObjectId => "validateOalObjectId")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalQueueBuffers
+      as "validateOalQueueBuffers"
+      (queueMode : "bool", staticBid : "std::uint32_t", fifoCount : "std::uint32_t",
+       nb : "std::uint32_t", cap : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.computeOalProcessedCount
+      as "computeOalProcessedCount"
+      (isLoopback : "bool", loopbackQueueIdx : "std::uint32_t", fifoCount : "std::uint32_t",
+       doneSeq : "std::uint32_t", lastSeq : "std::uint32_t", rtProcessed : "std::uint32_t",
+       optimisticStop : "bool", optStopSeq : "std::uint32_t",
+       unqueuedTotal : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.resolveOalSourceState
+      as "resolveOalSourceState"
+      (isLoopback : "bool", expectedState : "std::uint32_t", doneSeq : "std::uint32_t",
+       lastSeq : "std::uint32_t", rtVoiceState : "std::uint32_t") -> "std::uint32_t"
+      using (DxcaCore.OpenAlAndDspBounds.oalMapVoiceState => "oalMapVoiceState")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.resolveOalLoopbackLoopSpan
+      as "resolveOalLoopbackLoopSpan"
+      (queueMode : "bool", loopStart : "std::uint32_t", loopEnd : "std::uint32_t",
+       frameCount : "std::uint32_t") -> "OalLoopSpanFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalLoopSpanFlat.mk => "OalLoopSpanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.stepOalLoopbackReadIndices
+      as "stepOalLoopbackReadIndices"
+      (framePos : "std::uint32_t", frameCount : "std::uint32_t") -> "OalReadPairFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalReadPairFlat.mk => "OalReadPairFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalSourceScalarMilli
+      as "validateOalSourceScalarMilli"
+      (kind : "std::uint32_t", valMilli : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalListenerScalarMilli
+      as "validateOalListenerScalarMilli"
+      (kind : "std::uint32_t", valMilli : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalEffectType
+      as "validateOalEffectType"
+      (alType : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalEffectIntParam
+      as "validateOalEffectIntParam"
+      (effType : "std::uint32_t", param : "std::uint32_t",
+       val : "std::int32_t") -> "OalEffectIntStepFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalEffectIntStepFlat.mk => "OalEffectIntStepFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalFilterParam
+      as "validateOalFilterParam"
+      (filterType : "std::uint32_t", param : "std::uint32_t",
+       valMilli : "std::int64_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateOalAuxSlotGainMilli
+      as "validateOalAuxSlotGainMilli"
+      (valMilli : "std::int64_t") -> "bool"
       wide64,
     "",
     "}  // namespace dxca::generated::frontend_math",

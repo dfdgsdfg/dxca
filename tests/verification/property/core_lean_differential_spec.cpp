@@ -14,6 +14,7 @@
 #include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/runtime/hrir_loader.hpp"
 #include "dxca/tracing.hpp"
+#include "openal/openal_math.hpp"
 #include "sapi/sapi_core.hpp"
 #include "wasapi/wasapi_math.hpp"
 #include "xact/xact_core.hpp"
@@ -1914,6 +1915,104 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
       cmd << "hrir_hist_idx " << wIdx << ' ' << del << ' ' << tap << ' ' << taps;
       if (!expectEq("hrir_hist_idx", std::to_string(res), oracle.query(cmd.str()))) return false;
     }
+  }
+
+  // OpenAL Batch 1: object IDs, gen counts, attach/delete, errors, device/capture/loopback/ADPCM.
+  const uint32_t chEnums[] = {0x1500u, 0x1501u, 0x1503u, 0x1504u, 0x1505u, 0x1506u, 0x1599u};
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t bm = rng.range(0u, 15u);
+    const uint32_t id = (i < 4) ? static_cast<uint32_t>(i) : rng.range(0u, 70u);
+    const int32_t nVal = static_cast<int32_t>(rng.range(0u, 24u)) - 3;
+    const uint64_t r = rng.range(0u, 4096u);
+    const uint32_t cap = (i == 0) ? 0u : (4u * rng.range(1u, 512u));
+    const uint64_t w = (i % 5 == 0) ? r : (r + rng.range(0u, cap * 2u + 32u));
+    const uint32_t bpf = std::array<uint32_t, 4>{0u, 2u, 4u, 8u}[i % 4];
+    const uint32_t req = (i == 1) ? 100000u : rng.range(0u, 600u);
+    const uint32_t chE = chEnums[i % 7];
+
+    const auto dopen = dxca::openal::stepDeviceOpen((bm & 1u) != 0u, (bm & 2u) != 0u);
+    const auto crd = dxca::openal::stepCaptureSamples(w, r, cap, bpf, req);
+    const auto adp = dxca::openal::validateAdpcmBlockAlign((bm & 8u) != 0u, id % 4u, req);
+    std::ostringstream cpp, q;
+    cpp << (dxca::openal::validateObjectId(id, 1u, 64u) ? "1" : "0") << ' '
+        << dxca::openal::validateGenCount(nVal, 16, (bm & 1u) != 0u) << ' '
+        << dxca::openal::stepAttachRef(id, (bm & 2u) != 0u) << ' '
+        << dxca::openal::validateDeleteBuffer(id, 1u, 64u, req % 4u, (bm & 1u) != 0u) << ' '
+        << dxca::openal::validateDeleteResource(id, 1u, 64u, (bm & 1u) != 0u, (bm & 4u) != 0u)
+        << ' ' << dxca::openal::latchError(id % 3u, 0xA001u + (req % 5u)) << ' '
+        << (dopen.ok ? "1" : "0") << ' ' << (dopen.callSessionOpen ? "1" : "0") << ' '
+        << (dxca::openal::validateCaptureOpen(nVal * 1000, static_cast<int32_t>(req),
+                                              (bm & 1u) != 0u, (bm & 2u) != 0u)
+                ? "1"
+                : "0")
+        << ' ' << dxca::openal::computeCaptureAvailableSamples(w, r, cap, bpf) << ' '
+        << (crd.ok ? "1" : "0") << ' ' << crd.alignedReadOff << ' ' << crd.firstLen << ' '
+        << crd.secondLen << ' ' << crd.nextReadOff << ' '
+        << (dxca::openal::validateLoopbackFormat(nVal * 1000, chE, 0x1400u + (id % 9u)) ? "1" : "0")
+        << ' ' << (adp.valid ? "1" : "0") << ' ' << adp.samplesPerBlock << ' ' << adp.blockAlign;
+    q << "oal_b1_core " << bm << ' ' << id << ' ' << nVal << ' ' << w << ' ' << r << ' ' << cap
+      << ' ' << bpf << ' ' << req << ' ' << chE;
+    if (!expectEq("oal_b1_core", cpp.str(), oracle.query(q.str()))) return false;
+  }
+
+  // OpenAL Batch 2: bufferData, loopPoints, distanceModel, source state/bind/queue/processed/loopback.
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t bm = rng.range(0u, 31u);
+    const uint32_t st = rng.range(0u, 3u);
+    const uint32_t op = rng.range(0u, 8u);
+    const uint32_t fc = (i == 0) ? 0u : rng.range(1u, 256u);
+    const uint32_t qi = rng.range(0u, 140u);
+    const uint32_t ds = rng.range(0u, 200u);
+    const uint32_t ls = rng.range(0u, 200u);
+    const int32_t v1 = static_cast<int32_t>(rng.range(0u, 300u)) - 10;
+    const int32_t v2 = static_cast<int32_t>(rng.range(0u, 300u)) - 10;
+
+    const auto dm = dxca::openal::mapDistanceModel(op == 0u ? 0u : (0xD000u + op));
+    const auto sp = dxca::openal::resolveLoopbackLoopSpan((bm & 8u) != 0u, qi, ds, fc);
+    const auto rp = dxca::openal::stepLoopbackReadIndices(qi, fc);
+    const auto lb = dxca::openal::stepLoopback(fc, qi, ds, (bm & 1u) != 0u, op % 6u, ls);
+    std::ostringstream cpp, q;
+    cpp << dxca::openal::validateBufferDataArgs(v1, v2, (bm & 1u) != 0u, (bm & 2u) != 0u, op % 8u)
+        << ' ' << dxca::openal::validateLoopPoints(ds % 3u, v1, v2, fc) << ' '
+        << (dm.valid ? "1" : "0") << ' ' << dm.dxcaModel << ' '
+        << dxca::openal::stepSourceState(0x1011u + (st % 4u), op % 6u, (bm & 4u) != 0u) << ' '
+        << dxca::openal::validateSourceBufferBind(0x1011u + (st % 4u), qi, 1u, 64u, (bm & 1u) != 0u)
+        << ' ' << dxca::openal::validateQueueBuffers((bm & 8u) != 0u, ds % 3u, fc, qi, 128u) << ' '
+        << dxca::openal::computeProcessedCount((bm & 16u) != 0u, qi, fc, ds, ls, ds + qi,
+                                               (bm & 4u) != 0u, ds + 2u, ls)
+        << ' '
+        << dxca::openal::resolveSourceState((bm & 16u) != 0u, 0x1011u + (st % 4u), ds, ls, op % 5u)
+        << ' ' << sp.startPos << ' ' << sp.endPos << ' ' << sp.span << ' ' << rp.idx0 << ' '
+        << rp.idx1 << ' ' << lb.fifoCount << ' ' << lb.queueIdx << ' ' << lb.framePos << ' '
+        << (lb.seekPending ? "1" : "0");
+    q << "oal_b2_state " << bm << ' ' << st << ' ' << op << ' ' << fc << ' ' << qi << ' ' << ds
+      << ' ' << ls << ' ' << v1 << ' ' << v2;
+    if (!expectEq("oal_b2_state", cpp.str(), oracle.query(q.str()))) return false;
+  }
+
+  // OpenAL Batch 3: source/listener scalars, effect types/int params, filter params, aux slot gain.
+  const uint32_t effTypes[] = {0x0000u, 0x0001u, 0x0002u, 0x0003u, 0x0004u, 0x0005u, 0x0006u,
+                               0x0007u, 0x0008u, 0x0009u, 0x000Au, 0x000Bu, 0x000Cu, 0x8000u,
+                               0x000Du};
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t kind = static_cast<uint32_t>(i % 6);
+    const uint32_t effT = effTypes[i % 15];
+    const uint32_t param = static_cast<uint32_t>(i % 25);
+    const uint32_t fltT = static_cast<uint32_t>(i % 5);
+    const int32_t valI = static_cast<int32_t>(rng.range(0u, 140u)) - 70;
+    const int64_t valM = static_cast<int64_t>(rng.range(0u, 400000u)) - 5000;
+
+    const auto ei = dxca::openal::validateEffectIntParam(effT, param, valI);
+    std::ostringstream cpp, q;
+    cpp << (dxca::openal::validateSourceScalarMilli(kind, valM) ? "1" : "0") << ' '
+        << (dxca::openal::validateListenerScalarMilli(kind % 3u, valM) ? "1" : "0") << ' '
+        << (dxca::openal::validateEffectType(effT) ? "1" : "0") << ' ' << ei.code << ' '
+        << ei.clampedVal << ' '
+        << dxca::generated::frontend_math::validateOalFilterParam(fltT, param, valM) << ' '
+        << (dxca::generated::frontend_math::validateOalAuxSlotGainMilli(valM) ? "1" : "0");
+    q << "oal_b3_efx " << kind << ' ' << effT << ' ' << param << ' ' << fltT << ' ' << valI << ' '
+      << valM;
+    if (!expectEq("oal_b3_efx", cpp.str(), oracle.query(q.str()))) return false;
   }
   return true;
 }
