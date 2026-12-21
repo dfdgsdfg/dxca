@@ -495,7 +495,14 @@ class Xa9MasteringVoice final : public IXAudio2MasteringVoice {
   }
   HRESULT STDMETHODCALLTYPE GetChannelMask(DWORD* pChannelMask) override {
     if (!pChannelMask) return E_POINTER;
-    *pChannelMask = core_.inputChannels() == 1u ? 0x4u : 0x3u;
+    switch (core_.inputChannels()) {
+      case 1u: *pChannelMask = 0x4u; break;     // SPEAKER_MONO
+      case 2u: *pChannelMask = 0x3u; break;     // SPEAKER_STEREO
+      case 4u: *pChannelMask = 0x33u; break;    // SPEAKER_QUAD
+      case 6u: *pChannelMask = 0x3Fu; break;    // SPEAKER_5POINT1
+      case 8u: *pChannelMask = 0x63Fu; break;   // SPEAKER_7POINT1_SURROUND
+      default: *pChannelMask = 0x3u; break;
+    }
     return S_OK;
   }
 
@@ -513,7 +520,14 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
     if (!ppvObject) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAudio2_29)) {
+#if defined(DXCA_XAUDIO2_IS_28) && DXCA_XAUDIO2_IS_28
+    static constexpr GUID kIidIXAudio2_28 = {
+        0x60d8dac8u, 0x5aa1u, 0x4e8eu, {0xb5u, 0x97u, 0x2fu, 0x5eu, 0x28u, 0x83u, 0xd4u, 0x84u}};
+    const bool matchMain = IsEqualGUID(riid, kIidIXAudio2_28);
+#else
+    const bool matchMain = IsEqualGUID(riid, kIidIXAudio2_29);
+#endif
+    if (IsEqualGUID(riid, IID_IUnknown) || matchMain) {
       *ppvObject = static_cast<IXAudio2*>(this);
       AddRef();
       return S_OK;
@@ -699,7 +713,7 @@ HRESULT __stdcall CreateAudioVolumeMeter(IUnknown** out) {
   if (!out) {
     return E_INVALIDARG;
   }
-  auto* obj = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidAudioVolumeMeter_27);
+  auto* obj = new DxcaXapoObject(DxcaXapoObject::Kind::VolumeMeter, kClsidAudioVolumeMeter_29);
   *out = static_cast<IXAPO*>(obj);
   return S_OK;
 }

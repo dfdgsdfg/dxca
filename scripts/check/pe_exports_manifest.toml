@@ -217,6 +217,7 @@ exact_exports = [
   "CreateFX @4",
   "X3DAudioCalculate @5",
   "X3DAudioInitialize @6",
+  "XAudio2CreateWithVersionInfo @7",
 ]
 
 [[dll]]

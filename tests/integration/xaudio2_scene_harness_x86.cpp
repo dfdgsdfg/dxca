@@ -31,9 +31,9 @@ constexpr GUID kClsidFXEcho27 = {
 constexpr GUID kClsidFXLimiter27 = {
     0xa90bc001, 0xe897, 0xe897, {0x74, 0x39, 0x43, 0x55, 0x00, 0x00, 0x00, 0x01}};
 constexpr GUID kClsidAudioReverb29 = {
-    0x6a93130e, 0xcb4e, 0x4ce1, {0xa9, 0xcf, 0xe7, 0x58, 0x80, 0x0b, 0xb1, 0x79}};
-constexpr GUID kClsidAudioVolumeMeter27 = {
-    0xcac1105f, 0x619b, 0x4d04, {0x83, 0x1a, 0x44, 0xe1, 0xcb, 0xf1, 0x2d, 0x57}};
+    0xc2633b16, 0x471b, 0x4498, {0xb8, 0xc5, 0x4f, 0x09, 0x59, 0xe2, 0xec, 0x09}};
+constexpr GUID kClsidAudioVolumeMeter29 = {
+    0x4fc3b166, 0x972a, 0x40cf, {0xbc, 0x37, 0x7d, 0xb0, 0x3d, 0xb2, 0xfb, 0xa3}};
 
 constexpr GUID kIidIXAudio2_27 = {
     0x8bcf1f58, 0x9fe7, 0x4583, {0x8a, 0xc6, 0xe2, 0xad, 0xc4, 0x65, 0xc8, 0xbb}};
@@ -448,7 +448,7 @@ int main() {
       const bool ok29Clsid =
           fnRev9 != nullptr && fnMeter9 != nullptr &&
           SUCCEEDED(fnRev9(&rev9)) && verifyXapoRegClsid(rev9, kClsidAudioReverb29) &&
-          SUCCEEDED(fnMeter9(&meter9)) && verifyXapoRegClsid(meter9, kClsidAudioVolumeMeter27);
+          SUCCEEDED(fnMeter9(&meter9)) && verifyXapoRegClsid(meter9, kClsidAudioVolumeMeter29);
       if (meter9) meter9->Release();
       if (rev9) rev9->Release();
       if (!check(ok29Clsid, "xaudio2_9 CreateAudioReverb / CreateAudioVolumeMeter CLSID check failed")) {
@@ -480,7 +480,7 @@ int main() {
           IUnknown* mObj = nullptr;
           okRedist = fnR && fnM && SUCCEEDED(fnR(&rObj)) &&
                      verifyXapoRegClsid(rObj, kClsidAudioReverb29) && SUCCEEDED(fnM(&mObj)) &&
-                     verifyXapoRegClsid(mObj, kClsidAudioVolumeMeter27);
+                     verifyXapoRegClsid(mObj, kClsidAudioVolumeMeter29);
           if (mObj) mObj->Release();
           if (rObj) rObj->Release();
         }

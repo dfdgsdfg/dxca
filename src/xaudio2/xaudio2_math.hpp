@@ -589,6 +589,7 @@ inline void x3dAudioCalculate(
   }
 }
 
+#pragma pack(push, 1)
 struct DxcaXAudio2FxReverbParams {
   float wetDryMix = 100.0f;
   uint32_t reflectionsDelay = 5u;
@@ -613,6 +614,36 @@ struct DxcaXAudio2FxReverbParams {
   float density = 100.0f;
   float roomSize = 100.0f;
 };
+static_assert(sizeof(DxcaXAudio2FxReverbParams) == 52u);
+
+struct DxcaXAudio2FxReverbParams29 {
+  float wetDryMix = 100.0f;
+  uint32_t reflectionsDelay = 5u;
+  uint8_t reverbDelay = 5u;
+  uint8_t rearDelay = 5u;
+  uint8_t sideDelay = 5u;
+  uint8_t positionLeft = 6u;
+  uint8_t positionRight = 6u;
+  uint8_t positionMatrixLeft = 27u;
+  uint8_t positionMatrixRight = 27u;
+  uint8_t earlyDiffusion = 8u;
+  uint8_t lateDiffusion = 8u;
+  uint8_t lowEqGain = 8u;
+  uint8_t lowEqCutoff = 4u;
+  uint8_t highEqGain = 8u;
+  uint8_t highEqCutoff = 4u;
+  float roomFilterFreq = 5000.0f;
+  float roomFilterMain = 0.0f;
+  float roomFilterHf = 0.0f;
+  float reflectionsGain = 0.0f;
+  float reverbGain = 0.0f;
+  float decayTime = 1.0f;
+  float density = 100.0f;
+  float roomSize = 100.0f;
+  int32_t disableLateField = 0;
+};
+static_assert(sizeof(DxcaXAudio2FxReverbParams29) == 57u);
+#pragma pack(pop)
 
 struct EfxReverbScalarParams {
   float density = 1.0f;

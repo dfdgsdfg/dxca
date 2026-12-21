@@ -149,7 +149,7 @@ class VoiceCore {
 
   void setVolume(float vol) {
     std::lock_guard<std::mutex> lock(mu_);
-    volume_ = std::isfinite(vol) ? std::max(0.0f, vol) : 1.0f;
+    volume_ = std::isfinite(vol) ? std::clamp(vol, -16777216.0f, 16777216.0f) : 1.0f;
     pushParamsLocked();
   }
   float getVolume() const {
@@ -861,7 +861,7 @@ inline void SourceVoiceCore::pushParamsLocked() {
     chAvg = s / static_cast<float>(channelVolumes_.size());
   }
   DxcaCmdVoiceParamsPayload vp{};
-  vp.gain = std::clamp(matGain * chAvg, 0.0f, 16.0f);
+  vp.gain = std::clamp(std::fabs(matGain * chAvg), 0.0f, 16.0f);
   vp.pitch = std::clamp(freqRatio_, 0.0625f, maxFreqRatio_);
   vp.refDist = 1.0f;
   vp.maxDist = 1.0e6f;
@@ -928,6 +928,12 @@ inline HRESULT SourceVoiceCore::discontinuity() {
 inline HRESULT SourceVoiceCore::exitLoop() {
   std::lock_guard<std::mutex> lock(mu_);
   queueShadow_.clearHeadLoopCount();
+  if (voiceId_ != 0u) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.looping = 0u;
+    vp.paramMask = DXCA_VPARAM_LOOPING;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
   return S_OK;
 }
 
@@ -951,6 +957,9 @@ inline HRESULT SourceVoiceCore::setSourceSampleRate(uint32_t newRate) {
     return kXaErrInvalidCall;
   }
   std::lock_guard<std::mutex> lock(mu_);
+  if ((creationFlags_ & 0x0004u) != 0u || queueShadow_.buffersQueued() > 0u) {
+    return kXaErrInvalidCall;
+  }
   inputSampleRate_ = newRate;
   return S_OK;
 }
@@ -1076,10 +1085,11 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     uploadPtr = uploadVec.data();
   }
 
-  // Handle bounded loop replication when loopCount > 0 && loopCount < 8.
+  // Handle finite loop replication (<=4) and infinite looping (XAUDIO2_LOOP_INFINITE).
+  const bool infiniteLoop = (loopCount == 255u || loopCount == 0xFFFFFFFFu);
   std::vector<uint8_t> loopExpanded;
   uint64_t totalQueuedFrames = effPlayFrames;
-  if (loopCount > 0u && loopLength > 0u && effPlayFrames > 0u) {
+  if (!infiniteLoop && loopCount > 0u && loopLength > 0u && effPlayFrames > 0u) {
     const uint32_t safeLoopStart = std::min(loopBegin, startFrame + effPlayFrames);
     const uint32_t relLoopStart = safeLoopStart >= startFrame ? (safeLoopStart - startFrame) : 0u;
     const uint32_t boundedLoopFrames = std::min(loopLength, effPlayFrames - relLoopStart);
@@ -1260,6 +1270,12 @@ inline HRESULT SourceVoiceCore::submitBuffer(
 
   DxcaCmdVoiceBufferPayload q{bufferId, qSeq};
   winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &q, sizeof(q), 1, nullptr);
+  if (infiniteLoop) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.looping = 1u;
+    vp.paramMask = DXCA_VPARAM_LOOPING;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
   if (playing_) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
   }
@@ -1275,6 +1291,10 @@ inline HRESULT SourceVoiceCore::flushBuffers() {
       return kXaErrInvalidCall;
     }
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.looping = 0u;
+    vp.paramMask = DXCA_VPARAM_LOOPING;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
     playing_ = false;
     drainPendingDeletesLocked();
     std::vector<uint32_t> flushedIds;
@@ -1547,8 +1567,10 @@ inline DWORD WINAPI EngineCore::watcherThreadProc(LPVOID param) {
 inline void EngineCore::runWatcherTick() {
   struct PendingBatch {
     SourceVoiceCore::CallbackSink* sink = nullptr;
+    uint32_t bytesRequired = 0u;
     std::vector<XaCallbackEvent> events;
   };
+  std::vector<EngineCallbackSink*> engCbs;
   std::vector<PendingBatch> batches;
   {
     std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
@@ -1556,6 +1578,7 @@ inline void EngineCore::runWatcherTick() {
     {
       std::lock_guard<std::mutex> lock(mu_);
       voices = sourceVoices_;
+      engCbs = engineCallbacks_;
     }
     for (SourceVoiceCore* v : voices) {
       if (!v) {
@@ -1563,12 +1586,20 @@ inline void EngineCore::runWatcherTick() {
       }
       PendingBatch batch{};
       v->pollCallbacks(batch.events, batch.sink);
-      if (batch.sink && !batch.events.empty()) {
+      if (batch.sink) {
         batches.push_back(std::move(batch));
       }
     }
   }
+  for (EngineCallbackSink* ecb : engCbs) {
+    if (ecb) {
+      ecb->onProcessingPassStart();
+    }
+  }
   for (const auto& batch : batches) {
+    if (batch.sink) {
+      batch.sink->onVoiceProcessingPassStart(batch.bytesRequired);
+    }
     for (const auto& ev : batch.events) {
       if (ev.kind == XaCallbackEvent::Kind::BufferStart) {
         batch.sink->onBufferStart(reinterpret_cast<void*>(ev.context));
@@ -1579,6 +1610,14 @@ inline void EngineCore::runWatcherTick() {
       } else if (ev.kind == XaCallbackEvent::Kind::StreamEnd) {
         batch.sink->onStreamEnd();
       }
+    }
+    if (batch.sink) {
+      batch.sink->onVoiceProcessingPassEnd();
+    }
+  }
+  for (EngineCallbackSink* ecb : engCbs) {
+    if (ecb) {
+      ecb->onProcessingPassEnd();
     }
   }
 }

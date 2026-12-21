@@ -62,8 +62,8 @@ IPolicyConfigVista : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE SetProcessingPeriod(PCWSTR, INT64*) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetShareMode(PCWSTR, DeviceShareMode*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, DeviceShareMode*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, const PROPERTYKEY*, PROPVARIANT*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, const PROPERTYKEY*, PROPVARIANT*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetDefaultEndpoint(PCWSTR, ERole) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetEndpointVisibility(PCWSTR, INT) = 0;
 };
@@ -73,10 +73,14 @@ IPolicyConfigVista : public IUnknown {
 #define __ISpatialAudioMetadataClient_INTERFACE_DEFINED__
 DEFINE_GUID(IID_ISpatialAudioMetadataItems,
             0xbcd7c78f, 0x3098, 0x422c, 0xb5, 0x47, 0xa2, 0xf2, 0x5a, 0x38, 0x12, 0x69);
+DEFINE_GUID(IID_ISpatialAudioMetadataItemsBuffer,
+            0x42640a16, 0xe1bd, 0x42d9, 0x9f, 0xf6, 0x03, 0x1a, 0xb7, 0x1a, 0x2d, 0xba);
 DEFINE_GUID(IID_ISpatialAudioMetadataWriter,
             0x1b17ca01, 0x2955, 0x444d, 0xa4, 0x30, 0x53, 0x7d, 0xc5, 0x89, 0xa8, 0x44);
 DEFINE_GUID(IID_ISpatialAudioMetadataReader,
             0xb78e86a2, 0x31d9, 0x4c32, 0x94, 0xd2, 0x7d, 0xf4, 0x0f, 0xc7, 0xeb, 0xec);
+DEFINE_GUID(IID_ISpatialAudioMetadataCopier,
+            0xd224b233, 0xe251, 0x4fd0, 0x9c, 0xa2, 0xd5, 0xec, 0xf9, 0xa6, 0x84, 0x04);
 DEFINE_GUID(IID_ISpatialAudioMetadataClient,
             0x777d4a3b, 0xf6ff, 0x4a26, 0x85, 0xdc, 0x68, 0xd7, 0xcd, 0xed, 0xa1, 0xd4);
 typedef enum SpatialAudioMetadataWriterOverflowMode {
@@ -84,6 +88,12 @@ typedef enum SpatialAudioMetadataWriterOverflowMode {
   SpatialAudioMetadataWriterOverflow_MergeWithNew = 1,
   SpatialAudioMetadataWriterOverflow_MergeWithLast = 2,
 } SpatialAudioMetadataWriterOverflowMode;
+typedef enum SpatialAudioMetadataCopyMode {
+  SpatialAudioMetadataCopy_Overwrite = 0,
+  SpatialAudioMetadataCopy_Append = 1,
+  SpatialAudioMetadataCopy_AppendMergeWithLast = 2,
+  SpatialAudioMetadataCopy_AppendMergeWithFirst = 3,
+} SpatialAudioMetadataCopyMode;
 typedef struct SpatialAudioMetadataItemsInfo {
   UINT16 FrameCount;
   UINT16 ItemCount;
@@ -98,6 +108,12 @@ ISpatialAudioMetadataItems : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetMaxValueBufferLength(UINT32* maxValueBufferLength) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetInfo(SpatialAudioMetadataItemsInfo* info) = 0;
 };
+MIDL_INTERFACE("42640a16-e1bd-42d9-9ff6-031ab71a2dba")
+ISpatialAudioMetadataItemsBuffer : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE AttachToBuffer(BYTE* buffer, UINT32 bufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AttachToPopulatedBuffer(BYTE* buffer, UINT32 bufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DetachBuffer() = 0;
+};
 MIDL_INTERFACE("1b17ca01-2955-444d-a430-537dc589a844")
 ISpatialAudioMetadataWriter : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) = 0;
@@ -110,29 +126,42 @@ ISpatialAudioMetadataWriter : public IUnknown {
 MIDL_INTERFACE("b78e86a2-31d9-4c32-94d2-7df40fc7ebec")
 ISpatialAudioMetadataReader : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+  virtual HRESULT STDMETHODCALLTYPE ReadItemCountInFrames(UINT16 readFrameCount,
+                                                          UINT16* itemCount) = 0;
   virtual HRESULT STDMETHODCALLTYPE ReadNextItem(UINT8* commandCount, UINT16* frameOffset) = 0;
   virtual HRESULT STDMETHODCALLTYPE ReadNextItemCommand(BYTE* commandID,
                                                         void* valueBuffer,
                                                         UINT32 maxValueBufferLength,
                                                         UINT32* valueBufferLength) = 0;
+};
+MIDL_INTERFACE("d224b233-e251-4fd0-9ca2-d5ecf9a68404")
+ISpatialAudioMetadataCopier : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE Open(ISpatialAudioMetadataItems* metadataItems) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CopyMetadataForFrames(
+      UINT16 copyFrameCount,
+      SpatialAudioMetadataCopyMode copyMode,
+      ISpatialAudioMetadataItems* dstMetadataItems,
+      UINT16* itemsCopied) = 0;
   virtual HRESULT STDMETHODCALLTYPE Close() = 0;
 };
 MIDL_INTERFACE("777d4a3b-f6ff-4a26-85dc-68d7cdeda1d4")
 ISpatialAudioMetadataClient : public IUnknown {
-  virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataItems(
-      UINT16 maxItemCount,
-      UINT16 frameCount,
-      ISpatialAudioMetadataItems** metadataItems,
-      ISpatialAudioMetadataWriter** metadataWriter,
-      ISpatialAudioMetadataReader** metadataReader) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetSpatialAudioMetadataItemsBufferLength(
       UINT16 maxItemCount,
       UINT32* bufferLength) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataItems(
+      UINT16 maxItemCount,
+      UINT16 frameCount,
+      ISpatialAudioMetadataItemsBuffer** metadataItemsBuffer,
+      ISpatialAudioMetadataItems** metadataItems) = 0;
   virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataWriter(
       SpatialAudioMetadataWriterOverflowMode overflowMode,
       ISpatialAudioMetadataWriter** metadataWriter) = 0;
   virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataReader(
       ISpatialAudioMetadataReader** metadataReader) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataCopier(
+      ISpatialAudioMetadataCopier** metadataCopier) = 0;
 };
 #endif
 
@@ -839,23 +868,31 @@ int main() {
   if (SUCCEEDED(renderDev->Activate(IID_ISpatialAudioMetadataClient, CLSCTX_ALL, nullptr,
                                     reinterpret_cast<void**>(&mdClient))) &&
       mdClient) {
+    ISpatialAudioMetadataItemsBuffer* mdBuf = nullptr;
     ISpatialAudioMetadataItems* mdItems = nullptr;
     ISpatialAudioMetadataWriter* mdWriter = nullptr;
     ISpatialAudioMetadataReader* mdReader = nullptr;
     uint32_t payload = 0x12345678u;
     uint32_t readBack = 0u;
     uint32_t readBytes = 0u;
+    UINT16 itemCnt = 0u;
     UINT8 cmdCnt = 0u;
     UINT16 frameOff = 0u;
     BYTE cmdId = 0u;
     const bool mdOk =
-        SUCCEEDED(mdClient->ActivateSpatialAudioMetadataItems(4u, 480u, &mdItems, &mdWriter, &mdReader)) &&
-        mdItems && mdWriter && mdReader &&
+        SUCCEEDED(mdClient->ActivateSpatialAudioMetadataItems(4u, 480u, &mdBuf, &mdItems)) &&
+        mdItems &&
+        SUCCEEDED(mdClient->ActivateSpatialAudioMetadataWriter(
+            SpatialAudioMetadataWriterOverflow_Fail, &mdWriter)) &&
+        mdWriter &&
+        SUCCEEDED(mdClient->ActivateSpatialAudioMetadataReader(&mdReader)) &&
+        mdReader &&
         SUCCEEDED(mdWriter->Open(mdItems)) &&
         SUCCEEDED(mdWriter->WriteNextItem(12u)) &&
         SUCCEEDED(mdWriter->WriteNextItemCommand(7u, &payload, sizeof(payload))) &&
         SUCCEEDED(mdWriter->Close()) &&
         SUCCEEDED(mdReader->Open(mdItems)) &&
+        SUCCEEDED(mdReader->ReadItemCountInFrames(480u, &itemCnt)) && itemCnt == 1u &&
         SUCCEEDED(mdReader->ReadNextItem(&cmdCnt, &frameOff)) && cmdCnt == 1u && frameOff == 12u &&
         SUCCEEDED(mdReader->ReadNextItemCommand(&cmdId, &readBack, sizeof(readBack), &readBytes)) &&
         cmdId == 7u && readBack == payload &&
@@ -863,6 +900,7 @@ int main() {
     if (mdReader) mdReader->Release();
     if (mdWriter) mdWriter->Release();
     if (mdItems) mdItems->Release();
+    if (mdBuf) mdBuf->Release();
     mdClient->Release();
     if (isDxca && !check(mdOk, "ISpatialAudioMetadataClient round-trip failed")) {
       return 1;

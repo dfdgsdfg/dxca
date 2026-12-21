@@ -37,6 +37,7 @@ struct XAUDIO27_VOICE_DETAILS {
   UINT32 InputSampleRate;
 };
 
+#if DXCA_XAUDIO2_MINOR_VER >= 4
 struct XAUDIO27_SEND_DESCRIPTOR {
   UINT32 Flags;
   struct IXAudio2Voice_27* pOutputVoice;
@@ -46,6 +47,12 @@ struct XAUDIO27_VOICE_SENDS {
   UINT32 SendCount;
   XAUDIO27_SEND_DESCRIPTOR* pSends;
 };
+#else
+struct XAUDIO27_VOICE_SENDS {
+  UINT32 OutputCount;
+  struct IXAudio2Voice_27** pOutputVoices;
+};
+#endif
 
 struct XAUDIO27_EFFECT_DESCRIPTOR {
   IUnknown* pEffect;
@@ -98,8 +105,12 @@ struct XAUDIO27_PERFORMANCE_DATA {
   UINT32 ActiveSourceVoiceCount;
   UINT32 TotalSourceVoiceCount;
   UINT32 ActiveSubmixVoiceCount;
+#if DXCA_XAUDIO2_MINOR_VER >= 3
   UINT32 ActiveResamplerCount;
   UINT32 ActiveMatrixMixCount;
+#else
+  UINT32 TotalSubmixVoiceCount;
+#endif
   UINT32 ActiveXmaSourceVoices;
   UINT32 ActiveXmaStreams;
 };
@@ -120,7 +131,11 @@ struct IXAudio2EngineCallback_27 {
 };
 
 struct IXAudio2VoiceCallback_27 {
+#if DXCA_XAUDIO2_MINOR_VER == 0
+  virtual void STDMETHODCALLTYPE OnVoiceProcessingPassStart() = 0;
+#else
   virtual void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32 BytesRequired) = 0;
+#endif
   virtual void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() = 0;
   virtual void STDMETHODCALLTYPE OnStreamEnd() = 0;
   virtual void STDMETHODCALLTYPE OnBufferStart(void* pBufferContext) = 0;
@@ -160,11 +175,19 @@ struct IXAudio2Voice_27 {
       UINT32 DestinationChannels,
       const float* pLevelMatrix,
       UINT32 OperationSet) = 0;
+#if DXCA_XAUDIO2_MINOR_VER == 0
+  virtual HRESULT STDMETHODCALLTYPE GetOutputMatrix(
+      IXAudio2Voice_27* pDestinationVoice,
+      UINT32 SourceChannels,
+      UINT32 DestinationChannels,
+      float* pLevelMatrix) = 0;
+#else
   virtual void STDMETHODCALLTYPE GetOutputMatrix(
       IXAudio2Voice_27* pDestinationVoice,
       UINT32 SourceChannels,
       UINT32 DestinationChannels,
       float* pLevelMatrix) = 0;
+#endif
   virtual void STDMETHODCALLTYPE DestroyVoice() = 0;
 };
 
@@ -270,10 +293,17 @@ ComVoiceRegistry27& voiceRegistry27() {
 
 std::vector<XaVoiceSendTarget> translateSends27(const XAUDIO27_VOICE_SENDS* sends) {
   std::vector<XaVoiceSendTarget> out;
+#if DXCA_XAUDIO2_MINOR_VER >= 4
   if (!sends || !sends->pSends) return out;
   for (UINT32 i = 0u; i < sends->SendCount; ++i) {
     out.push_back({sends->pSends[i].Flags, voiceRegistry27().find(sends->pSends[i].pOutputVoice)});
   }
+#else
+  if (!sends || !sends->pOutputVoices) return out;
+  for (UINT32 i = 0u; i < sends->OutputCount; ++i) {
+    out.push_back({0u, voiceRegistry27().find(sends->pOutputVoices[i])});
+  }
+#endif
   return out;
 }
 
@@ -298,7 +328,12 @@ class VoiceCallbackBridge27 final : public SourceVoiceCore::CallbackSink {
  public:
   explicit VoiceCallbackBridge27(IXAudio2VoiceCallback_27* cb) : cb_(cb) {}
   void onVoiceProcessingPassStart(uint32_t bytesRequired) override {
+#if DXCA_XAUDIO2_MINOR_VER == 0
+    (void)bytesRequired;
+    if (cb_) cb_->OnVoiceProcessingPassStart();
+#else
     if (cb_) cb_->OnVoiceProcessingPassStart(bytesRequired);
+#endif
   }
   void onVoiceProcessingPassEnd() override {
     if (cb_) cb_->OnVoiceProcessingPassEnd();
@@ -431,9 +466,16 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     core_.setOutputMatrix(sc, dc, m);
     return S_OK;
   }
+#if DXCA_XAUDIO2_MINOR_VER == 0
+  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(sc, dc, m);
+    return S_OK;
+  }
+#else
   void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
     core_.getOutputMatrix(sc, dc, m);
   }
+#endif
   void STDMETHODCALLTYPE DestroyVoice() override {
     voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
     delete this;
@@ -572,9 +614,16 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     core_.setOutputMatrix(sc, dc, m);
     return S_OK;
   }
+#if DXCA_XAUDIO2_MINOR_VER == 0
+  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
+    core_.getOutputMatrix(sc, dc, m);
+    return S_OK;
+  }
+#else
   void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32 sc, UINT32 dc, float* m) override {
     core_.getOutputMatrix(sc, dc, m);
   }
+#endif
   void STDMETHODCALLTYPE DestroyVoice() override {
     voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
     delete this;
@@ -653,7 +702,13 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(IXAudio2Voice_27*, UINT32, UINT32, const float*, UINT32) override {
     return kXaErrInvalidCall;
   }
+#if DXCA_XAUDIO2_MINOR_VER == 0
+  HRESULT STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32, UINT32, float*) override {
+    return S_OK;
+  }
+#else
   void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice_27*, UINT32, UINT32, float*) override {}
+#endif
   void STDMETHODCALLTYPE DestroyVoice() override {
     voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
     engine_.unregisterMasteringVoice(&core_);
