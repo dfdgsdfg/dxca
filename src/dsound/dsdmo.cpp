@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-DS-2.1 | lean: DxcaCore.EfxSchema, DxcaCore.EaxLowering
+// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.FrontendProtocols, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: ComLifecycleAndCallback.tla
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 
@@ -11,6 +11,7 @@
 #include <dsound.h>
 
 #include "dsound/dsound_math.hpp"
+#include "dxca/protocol/com_lifecycle.hpp"
 
 #include <algorithm>
 #include <array>
@@ -94,10 +95,14 @@ bool parseWaveMediaType(const DMO_MEDIA_TYPE* pmt, WAVEFORMATEX* outWfx, bool* o
 
 class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
  public:
-  DxcaDmoBase() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  DxcaDmoBase() {
+    InitializeCriticalSection(&lockCs_);
+    gActiveObjects.fetch_add(1, std::memory_order_relaxed);
+  }
   virtual ~DxcaDmoBase() {
     freeMediaType(inputType_);
     freeMediaType(outputType_);
+    DeleteCriticalSection(&lockCs_);
     gActiveObjects.fetch_sub(1, std::memory_order_relaxed);
   }
 
@@ -125,9 +130,9 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(refCount_.addRef()); }
   ULONG STDMETHODCALLTYPE Release() override {
-    const LONG next = InterlockedDecrement(&refCount_);
+    const int32_t next = refCount_.release();
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
@@ -140,23 +145,27 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputStreamInfo(DWORD idx, DWORD* flags) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
+    if (!dxca::dsound::validateDmoStreamIndex(idx)) return kDmoErrInvalidStreamIndex;
     if (!flags) return E_POINTER;
     *flags = kDmoInputStreamFWholeSamples;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputStreamInfo(DWORD idx, DWORD* flags) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
+    if (!dxca::dsound::validateDmoStreamIndex(idx)) return kDmoErrInvalidStreamIndex;
     if (!flags) return E_POINTER;
     *flags = kDmoInputStreamFWholeSamples;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputType(DWORD idx, DWORD typeIdx, DMO_MEDIA_TYPE* pmt) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
+    const uint32_t st = dxca::dsound::validateDmoSupportedTypeIndex(idx, typeIdx);
+    if (st == 1u) return kDmoErrInvalidStreamIndex;
+    if (st == 2u) return kDmoErrNoMoreItems;
     return querySupportedType(typeIdx, pmt);
   }
   HRESULT STDMETHODCALLTYPE GetOutputType(DWORD idx, DWORD typeIdx, DMO_MEDIA_TYPE* pmt) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
+    const uint32_t st = dxca::dsound::validateDmoSupportedTypeIndex(idx, typeIdx);
+    if (st == 1u) return kDmoErrInvalidStreamIndex;
+    if (st == 2u) return kDmoErrNoMoreItems;
     return querySupportedType(typeIdx, pmt);
   }
   HRESULT STDMETHODCALLTYPE SetInputType(DWORD idx, const DMO_MEDIA_TYPE* pmt, DWORD flags) override {
@@ -208,45 +217,52 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (!pmt) return E_POINTER;
-    if (!inputSet_) return kDmoErrTypeNotSet;
+    const uint32_t st = dxca::dsound::validateDmoCurrentTypeQuery(idx, pmt != nullptr, inputSet_);
+    if (st == 1u) return kDmoErrInvalidStreamIndex;
+    if (st == 2u) return E_POINTER;
+    if (st == 3u) return kDmoErrTypeNotSet;
     copyMediaType(*pmt, inputType_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (!pmt) return E_POINTER;
-    if (!outputSet_) return kDmoErrTypeNotSet;
+    const uint32_t st = dxca::dsound::validateDmoCurrentTypeQuery(idx, pmt != nullptr, outputSet_);
+    if (st == 1u) return kDmoErrInvalidStreamIndex;
+    if (st == 2u) return E_POINTER;
+    if (st == 3u) return kDmoErrTypeNotSet;
     copyMediaType(*pmt, outputType_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputSizeInfo(
       DWORD idx, DWORD* size, DWORD* maxLookahead, DWORD* align) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (!size || !maxLookahead || !align) return E_POINTER;
-    if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
-    *size = std::max<DWORD>(wfx_.nBlockAlign, 4u);
+    const auto info = dxca::dsound::computeDmoSizeInfo(
+        idx, (size != nullptr && maxLookahead != nullptr && align != nullptr), inputSet_,
+        outputSet_, wfx_.nBlockAlign);
+    if (info.code == 1u) return kDmoErrInvalidStreamIndex;
+    if (info.code == 2u) return E_POINTER;
+    if (info.code == 3u) return kDmoErrTypeNotSet;
+    *size = static_cast<DWORD>(info.minSize);
     *maxLookahead = 0u;
-    *align = std::max<DWORD>(wfx_.nBlockAlign, 1u);
+    *align = static_cast<DWORD>(info.align);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputSizeInfo(DWORD idx, DWORD* size, DWORD* align) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (!size || !align) return E_POINTER;
-    if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
-    *size = std::max<DWORD>(wfx_.nBlockAlign, 4u);
-    *align = std::max<DWORD>(wfx_.nBlockAlign, 1u);
+    const auto info = dxca::dsound::computeDmoSizeInfo(
+        idx, (size != nullptr && align != nullptr), inputSet_, outputSet_, wfx_.nBlockAlign);
+    if (info.code == 1u) return kDmoErrInvalidStreamIndex;
+    if (info.code == 2u) return E_POINTER;
+    if (info.code == 3u) return kDmoErrTypeNotSet;
+    *size = static_cast<DWORD>(info.minSize);
+    *align = static_cast<DWORD>(info.align);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputMaxLatency(DWORD idx, REFERENCE_TIME* lat) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
+    if (!dxca::dsound::validateDmoStreamIndex(idx)) return kDmoErrInvalidStreamIndex;
     if (!lat) return E_POINTER;
     *lat = 0;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetInputMaxLatency(DWORD idx, REFERENCE_TIME) override {
-    return (idx == 0u) ? S_OK : kDmoErrInvalidStreamIndex;
+    return dxca::dsound::validateDmoStreamIndex(idx) ? S_OK : kDmoErrInvalidStreamIndex;
   }
   HRESULT STDMETHODCALLTYPE Flush() override {
     stagedBytes_.clear();
@@ -254,7 +270,7 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Discontinuity(DWORD idx) override {
-    return (idx == 0u) ? S_OK : kDmoErrInvalidStreamIndex;
+    return dxca::dsound::validateDmoStreamIndex(idx) ? S_OK : kDmoErrInvalidStreamIndex;
   }
   HRESULT STDMETHODCALLTYPE AllocateStreamingResources() override { return S_OK; }
   HRESULT STDMETHODCALLTYPE FreeStreamingResources() override {
@@ -262,17 +278,21 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputStatus(DWORD idx, DWORD* flags) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (!flags) return E_POINTER;
-    *flags = stagedBytes_.empty() ? 1u : 0u;  // DMO_INPUT_STATUSF_ACCEPT_DATA
+    const auto st =
+        dxca::dsound::computeDmoInputStatus(idx, flags != nullptr, !stagedBytes_.empty());
+    if (st.code == 1u) return kDmoErrInvalidStreamIndex;
+    if (st.code == 2u) return E_POINTER;
+    *flags = static_cast<DWORD>(st.flags);  // DMO_INPUT_STATUSF_ACCEPT_DATA
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ProcessInput(
       DWORD idx, IMediaBuffer* buf, DWORD, REFERENCE_TIME ts, REFERENCE_TIME) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (!buf) return E_POINTER;
-    if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
-    if (!stagedBytes_.empty()) return kDmoErrNotAccepting;
+    const uint32_t code = dxca::dsound::stepDmoProcessInput(
+        idx, buf != nullptr, inputSet_, outputSet_, !stagedBytes_.empty());
+    if (code == 1u) return kDmoErrInvalidStreamIndex;
+    if (code == 2u) return E_POINTER;
+    if (code == 3u) return kDmoErrTypeNotSet;
+    if (code == 4u) return kDmoErrNotAccepting;
     BYTE* ptr = nullptr;
     DWORD len = 0u;
     const HRESULT hr = buf->GetBufferAndLength(&ptr, &len);
@@ -320,7 +340,20 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     stagedBytes_.erase(stagedBytes_.begin(), stagedBytes_.begin() + copyBytes);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE Lock(LONG) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Lock(LONG bLock) override {
+    if (bLock != 0) {
+      EnterCriticalSection(&lockCs_);
+      const auto st = dxca::dsound::stepDmoLock(true, lockDepth_);
+      lockDepth_ = static_cast<uint32_t>(st.nextDepth);
+    } else {
+      const auto st = dxca::dsound::stepDmoLock(false, lockDepth_);
+      if (st.shouldLeave) {
+        lockDepth_ = static_cast<uint32_t>(st.nextDepth);
+        LeaveCriticalSection(&lockCs_);
+      }
+    }
+    return S_OK;
+  }
 
   // IMediaObjectInPlace methods.
   HRESULT STDMETHODCALLTYPE Process(
@@ -419,7 +452,9 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     }
   }
 
-  LONG refCount_ = 1;
+  dxca::protocol::TryAddRefCounter refCount_{1};
+  CRITICAL_SECTION lockCs_{};
+  uint32_t lockDepth_ = 0u;
   bool inputSet_ = false;
   bool outputSet_ = false;
   bool isFloat_ = false;
@@ -534,14 +569,17 @@ class DmoChorus final : public DmoDelayModBase, public IDirectSoundFXChorus {
   void processFramesFloat(float* data, uint32_t frames, uint32_t ch, uint32_t sr, bool) override {
     ensureRing(ch);
     const float wet = std::clamp(params_.fWetDryMix / 100.0f, 0.0f, 1.0f);
-    const float fb = std::clamp(params_.fFeedback / 100.0f, -0.95f, 0.95f);
+    const float fb = static_cast<float>(dxca::dsound::clampDmoFeedbackMilli(
+                         dxca::efx_ir::quantizeFiniteI64(params_.fFeedback, 10.0, 250), true)) *
+                     0.001f;
     const float baseMs = std::clamp(params_.fDelay, 0.0f, 20.0f);
     const float depthMs = std::clamp(params_.fDepth / 100.0f, 0.0f, 1.0f) * 5.0f;
     const float freq = std::clamp(params_.fFrequency, 0.01f, 10.0f);
     for (uint32_t f = 0u; f < frames; ++f) {
       const float lfo = std::sin(2.0f * 3.14159265f * lfoPhase_);
-      const uint32_t dFrames = static_cast<uint32_t>(
-          std::clamp((baseMs + depthMs * (0.5f + 0.5f * lfo)) * 0.001f * sr, 1.0f, 4096.0f));
+      const uint64_t delayUs = static_cast<uint64_t>(std::max<int64_t>(
+          0, dxca::efx_ir::quantizeFiniteI64(baseMs + depthMs * (0.5f + 0.5f * lfo), 1000.0, 16000)));
+      const uint32_t dFrames = dxca::dsound::computeDmoRingDelayFrames(delayUs, sr, 4096u, kRingFrames);
       const uint32_t readIdx = (writeIdx_ + kRingFrames - dFrames) & (kRingFrames - 1u);
       for (uint32_t c = 0u; c < ch; ++c) {
         const float x = data[f * ch + c];
@@ -596,14 +634,17 @@ class DmoFlanger final : public DmoDelayModBase, public IDirectSoundFXFlanger {
   void processFramesFloat(float* data, uint32_t frames, uint32_t ch, uint32_t sr, bool) override {
     ensureRing(ch);
     const float wet = std::clamp(params_.fWetDryMix / 100.0f, 0.0f, 1.0f);
-    const float fb = std::clamp(params_.fFeedback / 100.0f, -0.95f, 0.95f);
+    const float fb = static_cast<float>(dxca::dsound::clampDmoFeedbackMilli(
+                         dxca::efx_ir::quantizeFiniteI64(params_.fFeedback, 10.0, -500), true)) *
+                     0.001f;
     const float baseMs = std::clamp(params_.fDelay, 0.0f, 4.0f);
     const float depthMs = std::clamp(params_.fDepth / 100.0f, 0.0f, 1.0f) * 3.0f;
     const float freq = std::clamp(params_.fFrequency, 0.01f, 10.0f);
     for (uint32_t f = 0u; f < frames; ++f) {
       const float lfo = std::sin(2.0f * 3.14159265f * lfoPhase_);
-      const uint32_t dFrames = static_cast<uint32_t>(
-          std::clamp((baseMs + depthMs * (0.5f + 0.5f * lfo)) * 0.001f * sr, 1.0f, 2048.0f));
+      const uint64_t delayUs = static_cast<uint64_t>(std::max<int64_t>(
+          0, dxca::efx_ir::quantizeFiniteI64(baseMs + depthMs * (0.5f + 0.5f * lfo), 1000.0, 2000)));
+      const uint32_t dFrames = dxca::dsound::computeDmoRingDelayFrames(delayUs, sr, 2048u, kRingFrames);
       const uint32_t readIdx = (writeIdx_ + kRingFrames - dFrames) & (kRingFrames - 1u);
       for (uint32_t c = 0u; c < ch; ++c) {
         const float x = data[f * ch + c];
@@ -657,11 +698,15 @@ class DmoEcho final : public DmoDelayModBase, public IDirectSoundFXEcho {
   void processFramesFloat(float* data, uint32_t frames, uint32_t ch, uint32_t sr, bool) override {
     ensureRing(ch);
     const float wet = std::clamp(params_.fWetDryMix / 100.0f, 0.0f, 1.0f);
-    const float fb = std::clamp(params_.fFeedback / 100.0f, 0.0f, 0.95f);
-    const uint32_t dL = static_cast<uint32_t>(
-        std::clamp(params_.fLeftDelay * 0.001f * sr, 1.0f, static_cast<float>(kRingFrames - 1u)));
-    const uint32_t dR = static_cast<uint32_t>(
-        std::clamp(params_.fRightDelay * 0.001f * sr, 1.0f, static_cast<float>(kRingFrames - 1u)));
+    const float fb = static_cast<float>(dxca::dsound::clampDmoFeedbackMilli(
+                         dxca::efx_ir::quantizeFiniteI64(params_.fFeedback, 10.0, 500), false)) *
+                     0.001f;
+    const uint64_t lUs = static_cast<uint64_t>(
+        std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(params_.fLeftDelay, 1000.0, 500000)));
+    const uint64_t rUs = static_cast<uint64_t>(
+        std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(params_.fRightDelay, 1000.0, 500000)));
+    const uint32_t dL = dxca::dsound::computeDmoRingDelayFrames(lUs, sr, kRingFrames - 1u, kRingFrames);
+    const uint32_t dR = dxca::dsound::computeDmoRingDelayFrames(rUs, sr, kRingFrames - 1u, kRingFrames);
     for (uint32_t f = 0u; f < frames; ++f) {
       for (uint32_t c = 0u; c < ch; ++c) {
         const uint32_t d = (c == 0u) ? dL : dR;
@@ -747,7 +792,8 @@ class DmoCompressor final : public DxcaDmoBase, public IDirectSoundFXCompressor 
   }
   HRESULT STDMETHODCALLTYPE GetLatency(REFERENCE_TIME* pLat) override {
     if (!pLat) return E_POINTER;
-    *pLat = static_cast<REFERENCE_TIME>(std::llround(static_cast<double>(params_.fPredelay) * 10000.0));
+    const int64_t pdUs = dxca::efx_ir::quantizeFiniteI64(params_.fPredelay, 1000.0, 4000);
+    *pLat = static_cast<REFERENCE_TIME>(dxca::dsound::computeDmoCompressorLatencyHns(pdUs));
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetAllParameters(LPDSFXCompressor p) override {
@@ -904,8 +950,12 @@ class DmoWavesReverb final : public DmoDelayModBase, public IDirectSoundFXWavesR
     const float inGain = std::pow(10.0f, std::clamp(params_.fInGain, -96.0f, 0.0f) / 20.0f);
     const float mix = std::clamp(std::pow(10.0f, std::clamp(params_.fReverbMix, -96.0f, 0.0f) / 20.0f),
                                  0.0f, 1.0f);
-    const float fb = std::clamp(0.45f + (params_.fReverbTime / 3000.0f) * 0.45f, 0.1f, 0.90f);
-    const uint32_t dSamp = std::clamp(static_cast<uint32_t>(0.029f * static_cast<float>(sr)), 64u, 8192u);
+    const float fb = static_cast<float>(dxca::dsound::clampDmoFeedbackMilli(
+                         dxca::efx_ir::quantizeFiniteI64(
+                             0.45f + (params_.fReverbTime / 3000.0f) * 0.45f, 1000.0, 600),
+                         false)) *
+                     0.001f;
+    const uint32_t dSamp = dxca::dsound::computeDmoRingDelayFrames(29000u, sr, 8192u, kRingFrames);
     for (uint32_t f = 0u; f < frames; ++f) {
       const uint32_t rIdx = (writeIdx_ + kRingFrames - dSamp) & (kRingFrames - 1u);
       for (uint32_t c = 0u; c < ch; ++c) {
@@ -997,8 +1047,12 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
   void processFramesFloat(float* data, uint32_t frames, uint32_t ch, uint32_t sr, bool) override {
     ensureRing(ch);
     const float room = std::pow(10.0f, static_cast<float>(std::clamp<LONG>(params_.lRoom, -10000, 0)) / 2000.0f);
-    const float fb = std::clamp(0.4f + (params_.flDecayTime / 20.0f) * 0.5f, 0.1f, 0.92f);
-    const uint32_t dSamp = std::clamp(static_cast<uint32_t>(0.037f * static_cast<float>(sr)), 64u, 8192u);
+    const float fb = static_cast<float>(dxca::dsound::clampDmoFeedbackMilli(
+                         dxca::efx_ir::quantizeFiniteI64(
+                             0.4f + (params_.flDecayTime / 20.0f) * 0.5f, 1000.0, 500),
+                         false)) *
+                     0.001f;
+    const uint32_t dSamp = dxca::dsound::computeDmoRingDelayFrames(37000u, sr, 8192u, kRingFrames);
     for (uint32_t f = 0u; f < frames; ++f) {
       const uint32_t rIdx = (writeIdx_ + kRingFrames - dSamp) & (kRingFrames - 1u);
       for (uint32_t c = 0u; c < ch; ++c) {
@@ -1077,9 +1131,9 @@ class DsdmoClassFactory final : public IClassFactory {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(refCount_.addRef()); }
   ULONG STDMETHODCALLTYPE Release() override {
-    const LONG next = InterlockedDecrement(&refCount_);
+    const int32_t next = refCount_.release();
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
@@ -1115,7 +1169,7 @@ class DsdmoClassFactory final : public IClassFactory {
 
  private:
   DmoKind kind_;
-  LONG refCount_ = 1;
+  dxca::protocol::TryAddRefCounter refCount_{1};
 };
 
 }  // namespace

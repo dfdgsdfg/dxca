@@ -1,4 +1,4 @@
-// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: AudioCircularCursor.tla, DsNotifyProtocol.tla
+// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.FrontendProtocols, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.SpatialAndCoreAudio | tla: AudioCircularCursor.tla, DsNotifyProtocol.tla, ComLifecycleAndCallback.tla, LockHierarchy.tla
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
@@ -404,6 +404,110 @@ inline dxca::generated::frontend_math::DmoInPlacePlanFlat planDmoInPlaceProcess(
       hasData, ulSize, dwFlags, inputSet, outputSet, bpf);
 }
 
+inline bool validateDsCaptureLockArgs(uint32_t dwFlags,
+                                      bool hasP1,
+                                      bool hasB1,
+                                      bool hasP2,
+                                      bool hasB2) noexcept {
+  return dxca::generated::frontend_math::validateDsCaptureLockArgs(dwFlags, hasP1, hasB1, hasP2,
+                                                                   hasB2);
+}
+
+inline uint32_t composeDsCaptureStatusFlags(bool capturing, bool looping) noexcept {
+  return dxca::generated::frontend_math::composeDsCaptureStatusFlags(capturing, looping);
+}
+
+inline bool validateDsCaptureFxAecMode(uint32_t dwMode) noexcept {
+  return dxca::generated::frontend_math::validateDsCaptureFxAecMode(dwMode);
+}
+
+inline uint32_t resolveDsCaptureFxAecStatus(bool enabled) noexcept {
+  return dxca::generated::frontend_math::resolveDsCaptureFxAecStatus(enabled);
+}
+
+inline bool validateDsEnumeratedGuidSlot(uint32_t slotDelta, uint32_t maxSlots) noexcept {
+  return dxca::generated::frontend_math::validateDsEnumeratedGuidSlot(slotDelta, maxSlots);
+}
+
+inline uint64_t computeDsSpeedOfSoundMm(uint64_t distFactorMicro) noexcept {
+  return dxca::generated::frontend_math::computeDsSpeedOfSoundMm(distFactorMicro);
+}
+
+inline uint32_t computeDsPitchRatioMicro(uint32_t freq, uint32_t baseRate) noexcept {
+  return dxca::generated::frontend_math::computeDsPitchRatioMicro(freq, baseRate);
+}
+
+inline bool shouldMuteDs3dAtMaxDist(bool hasMuteFlag,
+                                    uint64_t distSqMicro,
+                                    uint64_t maxDistSqMicro) noexcept {
+  return dxca::generated::frontend_math::shouldMuteDs3dAtMaxDist(hasMuteFlag, distSqMicro,
+                                                                  maxDistSqMicro);
+}
+
+inline bool validateDs3dOrientationNonCollinear(uint64_t crossSqMicro) noexcept {
+  return dxca::generated::frontend_math::validateDs3dOrientationNonCollinear(crossSqMicro);
+}
+
+inline bool validateEax45SpeakerId(int32_t speakerId) noexcept {
+  return dxca::generated::frontend_math::validateEax45SpeakerId(speakerId);
+}
+
+inline uint32_t clampEax45SpeakerIdx(int32_t speakerId) noexcept {
+  return dxca::generated::frontend_math::clampEax45SpeakerIdx(speakerId);
+}
+
+inline uint32_t resolveEax45PrimarySlot(uint32_t matchedIdx) noexcept {
+  return dxca::generated::frontend_math::resolveEax45PrimarySlot(matchedIdx);
+}
+
+inline bool validateEax45FxPropIndex(uint32_t prop) noexcept {
+  return dxca::generated::frontend_math::validateEax45FxPropIndex(prop);
+}
+
+inline uint32_t clampEax45MaxSends(uint32_t raw) noexcept {
+  return dxca::generated::frontend_math::clampEax45MaxSends(raw);
+}
+
+inline uint32_t stepDmoProcessInput(uint32_t streamIdx,
+                                    bool hasBuf,
+                                    bool inputSet,
+                                    bool outputSet,
+                                    bool hasStaged) noexcept {
+  return dxca::generated::frontend_math::stepDmoProcessInput(streamIdx, hasBuf, inputSet, outputSet,
+                                                             hasStaged);
+}
+
+inline dxca::generated::frontend_math::DmoSizeInfoFlat computeDmoSizeInfo(
+    uint32_t streamIdx,
+    bool hasOutPtrs,
+    bool inputSet,
+    bool outputSet,
+    uint32_t blockAlign) noexcept {
+  return dxca::generated::frontend_math::computeDmoSizeInfo(streamIdx, hasOutPtrs, inputSet,
+                                                            outputSet, blockAlign);
+}
+
+inline dxca::generated::frontend_math::DmoInputStatusFlat computeDmoInputStatus(
+    uint32_t streamIdx, bool hasFlags, bool hasStaged) noexcept {
+  return dxca::generated::frontend_math::computeDmoInputStatus(streamIdx, hasFlags, hasStaged);
+}
+
+inline uint64_t computeDmoCompressorLatencyHns(int64_t predelayUs) noexcept {
+  return dxca::generated::frontend_math::computeDmoCompressorLatencyHns(predelayUs);
+}
+
+inline uint32_t computeDmoRingDelayFrames(uint64_t delayUs,
+                                          uint32_t sampleRate,
+                                          uint32_t maxDelayFrames,
+                                          uint32_t ringFrames) noexcept {
+  return dxca::generated::frontend_math::computeDmoRingDelayFrames(delayUs, sampleRate,
+                                                                   maxDelayFrames, ringFrames);
+}
+
+inline int64_t clampDmoFeedbackMilli(int64_t fbMilli, bool allowNeg) noexcept {
+  return dxca::generated::frontend_math::clampDmoFeedbackMilli(fbMilli, allowNeg);
+}
+
 inline bool validateI3dl2PresetAndQuality(uint32_t preset, int32_t quality) noexcept {
   return dxca::efx_ir::validateI3dl2PresetAndQuality(preset, quality);
 }
@@ -415,6 +519,66 @@ inline dxca::generated::efx_schema::VoiceAuxSendPlanFlat planVoiceAuxSendSlot(
 
 inline uint32_t queryEaxPropSupport(uint32_t propSetKind, uint32_t propId) noexcept {
   return dxca::efx_ir::queryEaxPropSupport(propSetKind, propId);
+}
+
+inline uint32_t eaxPropMinPayloadBytes(uint32_t propSetKind, uint32_t propId) noexcept {
+  return dxca::efx_ir::eaxPropMinPayloadBytes(propSetKind, propId);
+}
+
+inline bool validateEaxPropPayloadSize(uint32_t propSetKind,
+                                       uint32_t propId,
+                                       uint32_t cbPropData) noexcept {
+  return dxca::efx_ir::validateEaxPropPayloadSize(propSetKind, propId, cbPropData);
+}
+
+inline dxca::generated::frontend_math::DsSessionAcquireFlat stepDsSessionAcquire(
+    uint32_t sessionRefs, bool openOk) noexcept {
+  return dxca::generated::frontend_math::stepDsSessionAcquire(sessionRefs, openOk);
+}
+
+inline dxca::generated::frontend_math::DsSessionReleaseFlat stepDsSessionRelease(
+    uint32_t sessionRefs) noexcept {
+  return dxca::generated::frontend_math::stepDsSessionRelease(sessionRefs);
+}
+
+inline bool validateDsPoolTransition(bool isAlloc, bool currentlyUsed) noexcept {
+  return dxca::generated::frontend_math::validateDsPoolTransition(isAlloc, currentlyUsed);
+}
+
+inline bool shouldAcceptCursorSlotState(uint32_t slotEpoch, uint32_t lastLifecycleSeq) noexcept {
+  return dxca::generated::frontend_math::shouldAcceptCursorSlotState(slotEpoch, lastLifecycleSeq);
+}
+
+inline uint64_t stepPrimaryClockAccum(uint64_t accumMs,
+                                      uint64_t startMs,
+                                      uint64_t nowMs,
+                                      bool wasPlaying) noexcept {
+  return dxca::generated::frontend_math::stepPrimaryClockAccum(accumMs, startMs, nowMs, wasPlaying);
+}
+
+inline dxca::generated::frontend_math::PrimaryClockFlat resolvePrimaryClockOnPlay(
+    uint64_t accumMs, uint64_t startMs, uint64_t nowMs, bool wasPlaying) noexcept {
+  return dxca::generated::frontend_math::resolvePrimaryClockOnPlay(accumMs, startMs, nowMs,
+                                                                   wasPlaying);
+}
+
+inline bool validateDmoStreamIndex(uint32_t idx) noexcept {
+  return dxca::generated::frontend_math::validateDmoStreamIndex(idx);
+}
+
+inline uint32_t validateDmoSupportedTypeIndex(uint32_t streamIdx, uint32_t typeIdx) noexcept {
+  return dxca::generated::frontend_math::validateDmoSupportedTypeIndex(streamIdx, typeIdx);
+}
+
+inline uint32_t validateDmoCurrentTypeQuery(uint32_t streamIdx,
+                                            bool hasOutPtr,
+                                            bool typeSet) noexcept {
+  return dxca::generated::frontend_math::validateDmoCurrentTypeQuery(streamIdx, hasOutPtr, typeSet);
+}
+
+inline dxca::generated::frontend_math::DmoLockStepFlat stepDmoLock(bool bLock,
+                                                                   uint32_t depth) noexcept {
+  return dxca::generated::frontend_math::stepDmoLock(bLock, depth);
 }
 
 struct DsNotifyStepResult {

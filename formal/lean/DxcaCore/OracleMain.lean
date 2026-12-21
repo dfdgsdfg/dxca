@@ -1461,6 +1461,57 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{boolTo01 cc.valid} {cc.alignedReadOff} {cc.toReadBytes} {dt.code} {boolTo01 dt.commitFormat} {ds.code} {ds.copyBytes} {ds.nextStagedBytes} {ds.outStatus} {boolTo01 ds.discardInPlace} {di.code} {di.frames} {boolTo01 dw}")
         | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "ds_b4_residual" =>
+      if toks.size == 11 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseInt? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseInt? toks[8]!,
+              parseNat? toks[9]!, parseNat? toks[10]! with
+        | some bm, some fl, some dfMicro, some freq, some spkId, some prop, some sIdx, some pdUs,
+          some dUs, some maxD =>
+          let cl := boolTo01 (CircularCursor.validateDsCaptureLockArgs fl ((bm &&& 1) != 0) ((bm &&& 2) != 0) ((bm &&& 4) != 0) ((bm &&& 8) != 0))
+          let cs := CircularCursor.composeDsCaptureStatusFlags ((bm &&& 1) != 0) ((bm &&& 2) != 0)
+          let am := boolTo01 (CircularCursor.validateDsCaptureFxAecMode fl)
+          let ast := CircularCursor.resolveDsCaptureFxAecStatus ((bm &&& 1) != 0)
+          let eg := boolTo01 (CircularCursor.validateDsEnumeratedGuidSlot fl 16)
+          let sos := CircularCursor.computeDsSpeedOfSoundMm dfMicro
+          let pr := CircularCursor.computeDsPitchRatioMicro freq 48000
+          let mt := boolTo01 (CircularCursor.shouldMuteDs3dAtMaxDist ((bm &&& 4) != 0) dfMicro freq)
+          let nc := boolTo01 (CircularCursor.validateDs3dOrientationNonCollinear dfMicro)
+          let sv := boolTo01 (CircularCursor.validateEax45SpeakerId spkId)
+          let si := CircularCursor.clampEax45SpeakerIdx spkId
+          let ps := CircularCursor.resolveEax45PrimarySlot fl
+          let fp := boolTo01 (CircularCursor.validateEax45FxPropIndex prop)
+          let ms := CircularCursor.clampEax45MaxSends fl
+          let pi := CircularCursor.stepDmoProcessInput sIdx ((bm &&& 1) != 0) ((bm &&& 2) != 0) ((bm &&& 4) != 0) ((bm &&& 8) != 0)
+          let sz := CircularCursor.computeDmoSizeInfo sIdx ((bm &&& 1) != 0) ((bm &&& 2) != 0) ((bm &&& 4) != 0) fl
+          let ist := CircularCursor.computeDmoInputStatus sIdx ((bm &&& 1) != 0) ((bm &&& 8) != 0)
+          let clat := CircularCursor.computeDmoCompressorLatencyHns pdUs
+          let rd := CircularCursor.computeDmoRingDelayFrames dUs 48000 maxD 65536
+          let fb := CircularCursor.clampDmoFeedbackMilli pdUs ((bm &&& 16) != 0)
+          (sess, some s!"{cl} {cs} {am} {ast} {eg} {sos} {pr} {mt} {nc} {sv} {si} {ps} {fp} {ms} {pi} {sz.code} {sz.minSize} {sz.align} {ist.code} {ist.flags} {clat} {rd} {fb}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_b5_final" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some bm, some refs, some ep, some seq, some acc, some st, some now, some pKind, some pId =>
+          let acq := CircularCursor.stepDsSessionAcquire refs ((bm &&& 1) != 0)
+          let rel := CircularCursor.stepDsSessionRelease refs
+          let pt := boolTo01 (CircularCursor.validateDsPoolTransition ((bm &&& 1) != 0) ((bm &&& 2) != 0))
+          let ce := boolTo01 (CircularCursor.shouldAcceptCursorSlotState ep seq)
+          let pa := CircularCursor.stepPrimaryClockAccum acc st now ((bm &&& 4) != 0)
+          let pp := CircularCursor.resolvePrimaryClockOnPlay acc st now ((bm &&& 4) != 0)
+          let si := boolTo01 (CircularCursor.validateDmoStreamIndex (refs % 3))
+          let ti := CircularCursor.validateDmoSupportedTypeIndex (refs % 3) (ep % 4)
+          let ct := CircularCursor.validateDmoCurrentTypeQuery (refs % 3) ((bm &&& 1) != 0) ((bm &&& 2) != 0)
+          let lk := CircularCursor.stepDmoLock ((bm &&& 8) != 0) refs
+          let em := EaxLowering.eaxPropMinPayloadBytes pKind pId
+          let ev := boolTo01 (EaxLowering.validateEaxPropPayloadSize pKind pId now)
+          (sess, some s!"{boolTo01 acq.ok} {acq.nextRefs} {boolTo01 acq.resetPools} {rel.nextRefs} {boolTo01 rel.callClose} {pt} {ce} {pa} {pp.nextAccumMs} {pp.nextStartMs} {si} {ti} {ct} {boolTo01 lk.shouldEnter} {boolTo01 lk.shouldLeave} {lk.nextDepth} {em} {ev}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

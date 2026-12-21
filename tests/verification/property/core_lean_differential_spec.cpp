@@ -3248,6 +3248,87 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       << sIdx << ' ' << fl << ' ' << stg << ' ' << maxO;
     if (!expectEq("ds_b123_cap_dmo", cpp.str(), oracle.query(q.str()))) return false;
   }
+
+  // DirectSound + DMO Batch 4 residual formalization differential queries (all 20 functions).
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t bm = rng.range(0u, 31u);
+    const uint32_t fl = (i == 0) ? 0u : ((i == 1) ? 1u : ((i == 2) ? 2u : rng.range(0u, 20u)));
+    const uint32_t dfMicro =
+        (i == 0) ? 0u : ((i == 1) ? 1000000u : rng.range(0u, 5000000u));
+    const uint32_t freq = (i == 0) ? 0u : rng.range(1u, 4000000u);
+    const int32_t spkId = static_cast<int32_t>(rng.range(0u, 14u)) - 3;
+    const uint32_t prop = static_cast<uint32_t>(i % 18);
+    const uint32_t sIdx = (i % 5 == 0) ? 1u : 0u;
+    const int32_t pdUs = static_cast<int32_t>(rng.range(0u, 6000u)) - 1200;
+    const uint32_t dUs = (i == 0) ? 0u : rng.range(1u, 3000000u);
+    const uint32_t maxD = (i == 0) ? 0u : rng.range(1u, 70000u);
+    const auto sz = dxca::dsound::computeDmoSizeInfo(sIdx, (bm & 1u) != 0u, (bm & 2u) != 0u,
+                                                     (bm & 4u) != 0u, fl);
+    const auto ist = dxca::dsound::computeDmoInputStatus(sIdx, (bm & 1u) != 0u, (bm & 8u) != 0u);
+    std::ostringstream cpp, q;
+    cpp << (dxca::dsound::validateDsCaptureLockArgs(fl, (bm & 1u) != 0u, (bm & 2u) != 0u,
+                                                    (bm & 4u) != 0u, (bm & 8u) != 0u)
+                ? "1"
+                : "0")
+        << ' ' << dxca::dsound::composeDsCaptureStatusFlags((bm & 1u) != 0u, (bm & 2u) != 0u)
+        << ' ' << (dxca::dsound::validateDsCaptureFxAecMode(fl) ? "1" : "0") << ' '
+        << dxca::dsound::resolveDsCaptureFxAecStatus((bm & 1u) != 0u) << ' '
+        << (dxca::dsound::validateDsEnumeratedGuidSlot(fl, 16u) ? "1" : "0") << ' '
+        << dxca::dsound::computeDsSpeedOfSoundMm(dfMicro) << ' '
+        << dxca::dsound::computeDsPitchRatioMicro(freq, 48000u) << ' '
+        << (dxca::dsound::shouldMuteDs3dAtMaxDist((bm & 4u) != 0u, dfMicro, freq) ? "1" : "0")
+        << ' ' << (dxca::dsound::validateDs3dOrientationNonCollinear(dfMicro) ? "1" : "0") << ' '
+        << (dxca::dsound::validateEax45SpeakerId(spkId) ? "1" : "0") << ' '
+        << dxca::dsound::clampEax45SpeakerIdx(spkId) << ' '
+        << dxca::dsound::resolveEax45PrimarySlot(fl) << ' '
+        << (dxca::dsound::validateEax45FxPropIndex(prop) ? "1" : "0") << ' '
+        << dxca::dsound::clampEax45MaxSends(fl) << ' '
+        << dxca::dsound::stepDmoProcessInput(sIdx, (bm & 1u) != 0u, (bm & 2u) != 0u,
+                                             (bm & 4u) != 0u, (bm & 8u) != 0u)
+        << ' ' << sz.code << ' ' << sz.minSize << ' ' << sz.align << ' ' << ist.code << ' '
+        << ist.flags << ' ' << dxca::dsound::computeDmoCompressorLatencyHns(pdUs) << ' '
+        << dxca::dsound::computeDmoRingDelayFrames(dUs, 48000u, maxD, 65536u) << ' '
+        << dxca::dsound::clampDmoFeedbackMilli(pdUs, (bm & 16u) != 0u);
+    q << "ds_b4_residual " << bm << ' ' << fl << ' ' << dfMicro << ' ' << freq << ' ' << spkId
+      << ' ' << prop << ' ' << sIdx << ' ' << pdUs << ' ' << dUs << ' ' << maxD;
+    if (!expectEq("ds_b4_residual", cpp.str(), oracle.query(q.str()))) return false;
+  }
+
+  // DirectSound + DMO Batch 5 final residual formalization differential queries (all 12 functions).
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t bm = rng.range(0u, 15u);
+    const uint32_t refs = (i < 4) ? static_cast<uint32_t>(i) : rng.range(0u, 8u);
+    const uint32_t ep = rng.range(0u, 20u);
+    const uint32_t seq = rng.range(0u, 20u);
+    const uint64_t acc = rng.range(0u, 10000u);
+    const uint64_t st = rng.range(0u, 5000u);
+    const uint64_t now = (i % 4 == 0) ? rng.range(0u, 128u) : rng.range(0u, 10000u);
+    const uint32_t pKind = static_cast<uint32_t>(i % 11);
+    const uint32_t pId = (i % 5 == 0) ? (0x10000u + static_cast<uint32_t>(i % 10))
+                                      : static_cast<uint32_t>(i % 34);
+    const auto acq = dxca::dsound::stepDsSessionAcquire(refs, (bm & 1u) != 0u);
+    const auto rel = dxca::dsound::stepDsSessionRelease(refs);
+    const auto pp = dxca::dsound::resolvePrimaryClockOnPlay(acc, st, now, (bm & 4u) != 0u);
+    const auto lk = dxca::dsound::stepDmoLock((bm & 8u) != 0u, refs);
+    std::ostringstream cpp, q;
+    cpp << (acq.ok ? "1" : "0") << ' ' << acq.nextRefs << ' ' << (acq.resetPools ? "1" : "0")
+        << ' ' << rel.nextRefs << ' ' << (rel.callClose ? "1" : "0") << ' '
+        << (dxca::dsound::validateDsPoolTransition((bm & 1u) != 0u, (bm & 2u) != 0u) ? "1" : "0")
+        << ' ' << (dxca::dsound::shouldAcceptCursorSlotState(ep, seq) ? "1" : "0") << ' '
+        << dxca::dsound::stepPrimaryClockAccum(acc, st, now, (bm & 4u) != 0u) << ' '
+        << pp.nextAccumMs << ' ' << pp.nextStartMs << ' '
+        << (dxca::dsound::validateDmoStreamIndex(refs % 3u) ? "1" : "0") << ' '
+        << dxca::dsound::validateDmoSupportedTypeIndex(refs % 3u, ep % 4u) << ' '
+        << dxca::dsound::validateDmoCurrentTypeQuery(refs % 3u, (bm & 1u) != 0u, (bm & 2u) != 0u)
+        << ' ' << (lk.shouldEnter ? "1" : "0") << ' ' << (lk.shouldLeave ? "1" : "0") << ' '
+        << lk.nextDepth << ' ' << dxca::dsound::eaxPropMinPayloadBytes(pKind, pId) << ' '
+        << (dxca::dsound::validateEaxPropPayloadSize(pKind, pId, static_cast<uint32_t>(now))
+                ? "1"
+                : "0");
+    q << "ds_b5_final " << bm << ' ' << refs << ' ' << ep << ' ' << seq << ' ' << acc << ' ' << st
+      << ' ' << now << ' ' << pKind << ' ' << pId;
+    if (!expectEq("ds_b5_final", cpp.str(), oracle.query(q.str()))) return false;
+  }
   return true;
 }
 

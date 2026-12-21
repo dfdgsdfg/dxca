@@ -607,3 +607,37 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.validateI3dl2PresetAndQuality_bounds
 #print axioms DxcaCore.EaxLowering.planVoiceAuxSendSlot_bounded
 #print axioms DxcaCore.EaxLowering.queryEaxPropSupport_readonly_props
+
+-- Area 19 (Batch 4): DirectSound 8 + DMO Complete Residual Formalization
+#print axioms DxcaCore.CircularCursor.validateDsCaptureLockArgs_rejects_bad_flags
+#print axioms DxcaCore.CircularCursor.composeDsCaptureStatusFlags_bits
+#print axioms DxcaCore.CircularCursor.validateDsCaptureFxAecMode_range
+#print axioms DxcaCore.CircularCursor.validateDsEnumeratedGuidSlot_bound
+#print axioms DxcaCore.CircularCursor.computeDsSpeedOfSoundMm_bounded
+#print axioms DxcaCore.CircularCursor.computeDsPitchRatioMicro_bounded
+#print axioms DxcaCore.CircularCursor.shouldMuteDs3dAtMaxDist_false_without_flag
+#print axioms DxcaCore.CircularCursor.validateDs3dOrientationNonCollinear_rejects_zero
+#print axioms DxcaCore.CircularCursor.clampEax45SpeakerIdx_in_bounds
+#print axioms DxcaCore.CircularCursor.resolveEax45PrimarySlot_in_bounds
+#print axioms DxcaCore.CircularCursor.validateEax45FxPropIndex_in_bounds
+#print axioms DxcaCore.CircularCursor.clampEax45MaxSends_bounds
+#print axioms DxcaCore.CircularCursor.stepDmoProcessInput_rejects_full_stage
+#print axioms DxcaCore.CircularCursor.computeDmoSizeInfo_nonzero_when_ok
+#print axioms DxcaCore.CircularCursor.computeDmoInputStatus_accepts_iff_empty
+#print axioms DxcaCore.CircularCursor.computeDmoCompressorLatencyHns_bounded
+#print axioms DxcaCore.CircularCursor.computeDmoRingDelayFrames_in_bounds
+#print axioms DxcaCore.CircularCursor.clampDmoFeedbackMilli_bibo_stable
+
+-- Area 19 (Batch 5): DirectSound 8 + DMO Final Residual Polish
+#print axioms DxcaCore.CircularCursor.stepDsSessionAcquire_opens_iff_zero
+#print axioms DxcaCore.CircularCursor.stepDsSessionRelease_closes_iff_one
+#print axioms DxcaCore.CircularCursor.validateDsPoolTransition_no_double
+#print axioms DxcaCore.CircularCursor.shouldAcceptCursorSlotState_monotone
+#print axioms DxcaCore.CircularCursor.stepPrimaryClockAccum_monotone
+#print axioms DxcaCore.CircularCursor.resolvePrimaryClockOnPlay_idempotent
+#print axioms DxcaCore.CircularCursor.validateDmoStreamIndex_zero
+#print axioms DxcaCore.CircularCursor.validateDmoSupportedTypeIndex_bounds
+#print axioms DxcaCore.CircularCursor.validateDmoCurrentTypeQuery_ok_iff
+#print axioms DxcaCore.CircularCursor.stepDmoLock_no_underflow
+#print axioms DxcaCore.EaxLowering.eaxPropMinPayloadBytes_commit_zero
+#print axioms DxcaCore.EaxLowering.validateEaxPropPayloadSize_rejects_short

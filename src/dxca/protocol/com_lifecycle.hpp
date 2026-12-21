@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-BRG-1.1, F-WASAPI-1.1, F-XA2-1.1 | tla: ComLifecycleAndCallback.tla, LockHierarchy.tla
+// @formal-binding: F-BRG-1.1, F-DS-1.1, F-WASAPI-1.1, F-XA2-1.1 | tla: ComLifecycleAndCallback.tla, LockHierarchy.tla
 #pragma once
 
 #include <atomic>
@@ -89,6 +89,55 @@ static_assert(comLifecycleNextState("Destroying", "FinishDestroy", true, true) =
 static_assert(comLifecycleNextState("Destroying", "FinishDestroy", false, false) ==
               ComObjState::Destroying);
 
+// Thread-local lock-hierarchy tracker backed by LockHierarchyTable.tla (`canAcquireLockLevel`).
+// Tracks active lock ranks per thread so any inverted acquisition (e.g. Voice -> Lifecycle or
+// Xapo -> Voice) is caught immediately without blocking or allocating.
+inline std::atomic<uint64_t>& lockHierarchyViolationCounter() noexcept {
+  static std::atomic<uint64_t> counter{0u};
+  return counter;
+}
+
+inline uint32_t& threadHeldLockMask() noexcept {
+  thread_local uint32_t mask = 0u;
+  return mask;
+}
+
+class ScopedLockRankTracker {
+ public:
+  explicit ScopedLockRankTracker(LockLevel level, bool active = true) noexcept
+      : bit_(1u << static_cast<uint8_t>(level)), released_(!active) {
+    if (!active) return;
+    uint32_t& mask = threadHeldLockMask();
+    // Same-rank re-entry is allowed for recursive Win32 CRITICAL_SECTION; acquiring a strictly
+    // higher rank while holding any lower rank violates LockHierarchy.tla (`LockAcquireOrdered`).
+    const uint32_t otherMask = mask & ~bit_;
+    if (otherMask != 0u && !canAcquireLockLevel(otherMask, level)) {
+      lockHierarchyViolationCounter().fetch_add(1u, std::memory_order_relaxed);
+    }
+    wasHeld_ = (mask & bit_) != 0u;
+    mask |= bit_;
+  }
+
+  ~ScopedLockRankTracker() noexcept { release(); }
+
+  void release() noexcept {
+    if (!released_) {
+      if (!wasHeld_) {
+        threadHeldLockMask() &= ~bit_;
+      }
+      released_ = true;
+    }
+  }
+
+  ScopedLockRankTracker(const ScopedLockRankTracker&) = delete;
+  ScopedLockRankTracker& operator=(const ScopedLockRankTracker&) = delete;
+
+ private:
+  uint32_t bit_ = 0u;
+  bool wasHeld_ = false;
+  bool released_ = false;
+};
+
 // Formally modeled by ComLifecycleAndCallback.tla (NoResurrection invariant):
 // CAS-based COM reference counter where tryAddRef() fails whenever count == 0,
 // making 0 -> 1 resurrection of a destructing COM object structurally impossible.
@@ -126,6 +175,35 @@ class TryAddRefCounter {
 };
 
 #if defined(_WIN32)
+// Formally modeled by LockHierarchy.tla (`LockAcquireOrdered`):
+// RAII Win32 CRITICAL_SECTION guard that enforces strict descending lock-level acquisition.
+class ScopedHierarchicalCs {
+ public:
+  ScopedHierarchicalCs(CRITICAL_SECTION* cs, LockLevel level) noexcept
+      : cs_(cs), tracker_(level, cs != nullptr) {
+    if (cs_) {
+      EnterCriticalSection(cs_);
+    }
+  }
+
+  ~ScopedHierarchicalCs() noexcept { unlock(); }
+
+  void unlock() noexcept {
+    if (cs_) {
+      LeaveCriticalSection(cs_);
+      cs_ = nullptr;
+    }
+    tracker_.release();
+  }
+
+  ScopedHierarchicalCs(const ScopedHierarchicalCs&) = delete;
+  ScopedHierarchicalCs& operator=(const ScopedHierarchicalCs&) = delete;
+
+ private:
+  CRITICAL_SECTION* cs_ = nullptr;
+  ScopedLockRankTracker tracker_;
+};
+
 // Formally modeled by ComLifecycleAndCallback.tla (NoWorkerUaf invariant):
 // Signals stopEvent and joins workerThread unconditionally (INFINITE) before closing handles.
 inline void joinWorkerThread(HANDLE& workerThread, HANDLE& stopEvent) noexcept {

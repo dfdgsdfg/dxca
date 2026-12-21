@@ -2520,4 +2520,79 @@ theorem queryEaxPropSupport_readonly_props :
     queryEaxPropSupport 8 0x10007 = 3 := by
   decide
 
+/-- Canonical minimum wire payload bytes for DirectSound/EAX `IKsPropertySet::Set/Get`.
+    `propSetKind`: `0=VoiceManager, 1=Eax10Listener, 2=Eax10Buffer, 3=Eax20Listener, 4=Eax20Buffer,
+                    5=Eax30Listener, 6=Eax30Buffer, 7=Eax45Context, 8=Eax45Slot, 9=Eax45Source`.
+    Returns `0` for commit-only (`propId == 0` in EAX 2.0+) or unsupported IDs. -/
+def eaxPropMinPayloadBytes (propSetKind propId : Nat) : Nat :=
+  match propSetKind with
+  | 0 => if propId ≤ 2 then 4 else 0
+  | 1 => if propId == 0 then 16 else if propId ≤ 4 then 4 else 0
+  | 2 => if propId ≤ 1 then 4 else 0
+  | 3 => if propId == 0 then 0 else if propId == 1 then 56 else if propId ≤ 15 then 4 else 0
+  | 4 => if propId == 0 then 0 else if propId == 1 then 52 else if propId ≤ 14 then 4 else 0
+  | 5 =>
+    if propId == 0 then 0
+    else if propId == 1 then 112
+    else if propId == 13 || propId == 16 then 12
+    else if propId ≤ 25 then 4
+    else 0
+  | 6 =>
+    if propId == 0 then 0
+    else if propId == 1 then 72
+    else if propId == 2 || propId == 4 then 8
+    else if propId == 3 then 16
+    else if propId ≤ 22 then 4
+    else 0
+  | 7 =>
+    if propId == 0 then 0
+    else if propId == 1 then 28
+    else if propId == 2 then 16
+    else if propId == 8 then 8
+    else if propId ≤ 9 then 4
+    else 0
+  | 8 =>
+    if propId ≥ 0x10000 then
+      let sub := propId &&& 0xFFFF
+      if sub == 0 then 0
+      else if sub == 1 then 28
+      else if sub == 2 then 16
+      else if sub ≤ 7 then 4
+      else 0
+    else if propId == 0 then 0
+    else if propId == 1 then 4
+    else if propId ≤ 25 then 4
+    else 0
+  | 9 =>
+    if propId == 0 then 0
+    else if propId == 1 then 4
+    else if propId == 2 || propId == 4 || propId == 29 then 8
+    else if propId == 3 || propId == 27 then 16
+    else if propId == 23 || propId == 26 then 24
+    else if propId == 24 then 48
+    else if propId == 25 then 32
+    else if propId == 30 then 20
+    else if propId ≤ 28 then 4
+    else 0
+  | _ => 0
+
+def validateEaxPropPayloadSize (propSetKind propId cbPropData : Nat) : Bool :=
+  let need := eaxPropMinPayloadBytes propSetKind propId
+  if need > 0 && cbPropData ≥ need then true else false
+
+theorem eaxPropMinPayloadBytes_commit_zero :
+    eaxPropMinPayloadBytes 3 0 = 0 ∧
+    eaxPropMinPayloadBytes 5 1 = 112 ∧
+    eaxPropMinPayloadBytes 5 13 = 12 ∧
+    eaxPropMinPayloadBytes 6 1 = 72 ∧
+    eaxPropMinPayloadBytes 9 24 = 48 := by
+  decide
+
+theorem validateEaxPropPayloadSize_rejects_short :
+    validateEaxPropPayloadSize 5 13 8 = false ∧
+    validateEaxPropPayloadSize 5 13 12 = true ∧
+    validateEaxPropPayloadSize 7 1 27 = false ∧
+    validateEaxPropPayloadSize 7 1 28 = true := by
+  decide
+
 end DxcaCore.EaxLowering

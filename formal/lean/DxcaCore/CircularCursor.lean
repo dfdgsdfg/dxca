@@ -1323,4 +1323,420 @@ theorem planDmoInPlaceProcess_rejects_bad_flags :
     planDmoInPlaceProcess true 64 0 true false 4 = ⟨3, 0, false⟩ := by
   decide
 
+/-! ## DirectSound 8 + DMO Batch 4 Residual Formalization -/
+
+/-- Validates `IDirectSoundCaptureBuffer::Lock` arguments (`DSCBLOCK_ENTIREBUFFER = 1`). -/
+def validateDsCaptureLockArgs
+    (dwFlags : Nat) (hasP1 hasB1 hasP2 hasB2 : Bool) : Bool :=
+  if !hasP1 || !hasB1 || ((dwFlags &&& 1) != dwFlags) || (hasP2 && !hasB2) then
+    false
+  else
+    true
+
+theorem validateDsCaptureLockArgs_rejects_bad_flags :
+    validateDsCaptureLockArgs 2 true true false false = false ∧
+    validateDsCaptureLockArgs 1 true true true false = false ∧
+    validateDsCaptureLockArgs 1 true true true true = true := by
+  decide
+
+/-- Composes `DSCBSTATUS_CAPTURING (1)` and `DSCBSTATUS_LOOPING (2)` flags. -/
+def composeDsCaptureStatusFlags (capturing looping : Bool) : Nat :=
+  if !capturing then 0
+  else if looping then 3
+  else 1
+
+theorem composeDsCaptureStatusFlags_bits :
+    composeDsCaptureStatusFlags false true = 0 ∧
+    composeDsCaptureStatusFlags true false = 1 ∧
+    composeDsCaptureStatusFlags true true = 3 := by
+  decide
+
+/-- Validates `DSCFXAec::dwMode` (`0=PASS_THROUGH`, `1=HALF_DUPLEX`, `2=FULL_DUPLEX`). -/
+def validateDsCaptureFxAecMode (dwMode : Nat) : Bool :=
+  if dwMode ≤ 2 then true else false
+
+/-- Maps `DSCFXAec::fEnable` to `IDirectSoundCaptureFXAec::GetStatus` status bits. -/
+def resolveDsCaptureFxAecStatus (enabled : Bool) : Nat :=
+  if enabled then 1 else 0
+
+theorem validateDsCaptureFxAecMode_range :
+    validateDsCaptureFxAecMode 0 = true ∧
+    validateDsCaptureFxAecMode 2 = true ∧
+    validateDsCaptureFxAecMode 3 = false := by
+  decide
+
+/-- Bounds check for enumerated DirectSound device GUID slot delta (`slotDelta < maxSlots`). -/
+def validateDsEnumeratedGuidSlot (slotDelta maxSlots : Nat) : Bool :=
+  if slotDelta < maxSlots then true else false
+
+theorem validateDsEnumeratedGuidSlot_bound (s m : Nat) :
+    validateDsEnumeratedGuidSlot s m = true ↔ s < m := by
+  unfold validateDsEnumeratedGuidSlot
+  split <;> simp_all
+
+/-- Computes bounded speed of sound in mm/s (`343.3 m/s / flDistanceFactor`, clamped to `[1, 1e6]` m/s). -/
+def computeDsSpeedOfSoundMm (distFactorMicro : Nat) : Nat :=
+  if distFactorMicro == 0 then 343300
+  else
+    let raw := (343300 * 1000000) / distFactorMicro
+    if raw < 1000 then 1000
+    else if raw > 1000000000 then 1000000000
+    else raw
+
+theorem computeDsSpeedOfSoundMm_bounded (d : Nat) :
+    1000 ≤ computeDsSpeedOfSoundMm d ∧ computeDsSpeedOfSoundMm d ≤ 1000000000 := by
+  unfold computeDsSpeedOfSoundMm
+  split
+  · omega
+  · dsimp only
+    split
+    · omega
+    · split <;> omega
+
+/-- Computes bounded pitch ratio in micro-units (`freq / baseRate`, clamped to `[0.0001, 64.0]`). -/
+def computeDsPitchRatioMicro (freq baseRate : Nat) : Nat :=
+  if baseRate == 0 then 1000000
+  else
+    let raw := (freq * 1000000) / baseRate
+    if raw < 100 then 100
+    else if raw > 64000000 then 64000000
+    else raw
+
+theorem computeDsPitchRatioMicro_bounded (f b : Nat) :
+    100 ≤ computeDsPitchRatioMicro f b ∧ computeDsPitchRatioMicro f b ≤ 64000000 := by
+  unfold computeDsPitchRatioMicro
+  split
+  · omega
+  · dsimp only
+    split
+    · omega
+    · split <;> omega
+
+/-- Predicate for `DSBCAPS_MUTE3DATMAXDISTANCE`: mutes when flag is set and `dist² >= maxDist²`. -/
+def shouldMuteDs3dAtMaxDist (hasMuteFlag : Bool) (distSqMicro maxDistSqMicro : Nat) : Bool :=
+  if hasMuteFlag && (distSqMicro ≥ maxDistSqMicro) then true else false
+
+theorem shouldMuteDs3dAtMaxDist_false_without_flag (d m : Nat) :
+    shouldMuteDs3dAtMaxDist false d m = false := rfl
+
+/-- Predicate verifying 3D listener orientation vectors are non-collinear (`|front × top|² > 0`). -/
+def validateDs3dOrientationNonCollinear (crossSqMicro : Nat) : Bool :=
+  if crossSqMicro > 0 then true else false
+
+theorem validateDs3dOrientationNonCollinear_rejects_zero :
+    validateDs3dOrientationNonCollinear 0 = false ∧
+    validateDs3dOrientationNonCollinear 1 = true := by
+  decide
+
+/-- Validates EAX 4.0/5.0 `lSpeakerID ∈ [0, 7]`. -/
+def validateEax45SpeakerId (speakerId : Int) : Bool :=
+  if 0 ≤ speakerId ∧ speakerId < 8 then true else false
+
+/-- Clamps EAX 4.0/5.0 `lSpeakerID` into valid array index `[0, 7]` (invalid defaults to `0`). -/
+def clampEax45SpeakerIdx (speakerId : Int) : Nat :=
+  if 0 ≤ speakerId ∧ speakerId < 8 then speakerId.toNat else 0
+
+theorem clampEax45SpeakerIdx_in_bounds (s : Int) :
+    clampEax45SpeakerIdx s < 8 := by
+  unfold clampEax45SpeakerIdx
+  split
+  · omega
+  · omega
+
+/-- Resolves EAX 4.0/5.0 primary FX slot index into `[0, 3]` (fallback `0`). -/
+def resolveEax45PrimarySlot (matchedIdx : Nat) : Nat :=
+  if matchedIdx < 4 then matchedIdx else 0
+
+theorem resolveEax45PrimarySlot_in_bounds (m : Nat) :
+    resolveEax45PrimarySlot m < 4 := by
+  unfold resolveEax45PrimarySlot
+  split <;> omega
+
+/-- Validates EAX 4.0/5.0 non-reverb slot scalar property ID (`prop ∈ [2, 13]` -> `prop - 2 < 12`). -/
+def validateEax45FxPropIndex (prop : Nat) : Bool :=
+  if 2 ≤ prop ∧ prop ≤ 13 then true else false
+
+theorem validateEax45FxPropIndex_in_bounds (p : Nat)
+    (h : validateEax45FxPropIndex p = true) : p ≥ 2 ∧ p - 2 < 12 := by
+  unfold validateEax45FxPropIndex at h
+  split at h
+  · omega
+  · simp at h
+
+/-- Clamps EAX 4.0/5.0 `ulMaxActiveSends` into `[1, 4]`. -/
+def clampEax45MaxSends (raw : Nat) : Nat :=
+  if raw < 1 then 1
+  else if raw > 4 then 4
+  else raw
+
+theorem clampEax45MaxSends_bounds (r : Nat) :
+    1 ≤ clampEax45MaxSends r ∧ clampEax45MaxSends r ≤ 4 := by
+  unfold clampEax45MaxSends
+  split
+  · omega
+  · split <;> omega
+
+/-- Transition guard for `IMediaObject::ProcessInput`:
+    `0=S_OK`, `1=DMO_E_INVALIDSTREAMINDEX`, `2=E_POINTER`, `3=DMO_E_TYPE_NOT_SET`, `4=DMO_E_NOTACCEPTING`. -/
+def stepDmoProcessInput
+    (streamIdx : Nat) (hasBuf inputSet outputSet hasStaged : Bool) : Nat :=
+  if streamIdx != 0 then 1
+  else if !hasBuf then 2
+  else if !inputSet || !outputSet then 3
+  else if hasStaged then 4
+  else 0
+
+theorem stepDmoProcessInput_rejects_full_stage :
+    stepDmoProcessInput 0 true true true true = 4 ∧
+    stepDmoProcessInput 0 true true true false = 0 ∧
+    stepDmoProcessInput 1 true true true false = 1 := by
+  decide
+
+/-- Result plan for `IMediaObject::GetInputSizeInfo` / `GetOutputSizeInfo`. -/
+structure DmoSizeInfoFlat where
+  code : Nat
+  minSize : Nat
+  align : Nat
+  deriving DecidableEq, Repr
+
+def computeDmoSizeInfo
+    (streamIdx : Nat) (hasOutPtrs inputSet outputSet : Bool) (blockAlign : Nat) :
+    DmoSizeInfoFlat :=
+  if streamIdx != 0 then { code := 1, minSize := 0, align := 0 }
+  else if !hasOutPtrs then { code := 2, minSize := 0, align := 0 }
+  else if !inputSet || !outputSet then { code := 3, minSize := 0, align := 0 }
+  else
+    { code := 0,
+      minSize := if blockAlign < 4 then 4 else blockAlign,
+      align := if blockAlign < 1 then 1 else blockAlign }
+
+theorem computeDmoSizeInfo_nonzero_when_ok (ba : Nat) :
+    let s := computeDmoSizeInfo 0 true true true ba
+    s.code = 0 ∧ s.minSize ≥ 4 ∧ s.align ≥ 1 := by
+  unfold computeDmoSizeInfo
+  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, Bool.not_true, Bool.or_self]
+  refine ⟨trivial, ?_, ?_⟩ <;> split <;> omega
+
+/-- Result plan for `IMediaObject::GetInputStatus`. -/
+structure DmoInputStatusFlat where
+  code : Nat
+  flags : Nat
+  deriving DecidableEq, Repr
+
+def computeDmoInputStatus (streamIdx : Nat) (hasFlags hasStaged : Bool) : DmoInputStatusFlat :=
+  if streamIdx != 0 then { code := 1, flags := 0 }
+  else if !hasFlags then { code := 2, flags := 0 }
+  else { code := 0, flags := if hasStaged then 0 else 1 }
+
+theorem computeDmoInputStatus_accepts_iff_empty :
+    computeDmoInputStatus 0 true false = ⟨0, 1⟩ ∧
+    computeDmoInputStatus 0 true true = ⟨0, 0⟩ := by
+  decide
+
+/-- Converts DMO Compressor predelay in microseconds (`[0, 4000] µs`) to 100ns HNS (`[0, 40000]`). -/
+def computeDmoCompressorLatencyHns (predelayUs : Int) : Nat :=
+  let clamped :=
+    if predelayUs < 0 then 0
+    else if predelayUs > 4000 then 4000
+    else predelayUs.toNat
+  clamped * 10
+
+theorem computeDmoCompressorLatencyHns_bounded (p : Int) :
+    computeDmoCompressorLatencyHns p ≤ 40000 := by
+  unfold computeDmoCompressorLatencyHns
+  dsimp only
+  split
+  · omega
+  · split <;> omega
+
+/-- Bounds-safe DMO delay-line frame offset (`1 ≤ result < ringFrames` whenever `ringFrames ≥ 2`). -/
+def computeDmoRingDelayFrames
+    (delayUs sampleRate maxDelayFrames ringFrames : Nat) : Nat :=
+  if ringFrames < 2 then 0
+  else
+    let hi := min maxDelayFrames (ringFrames - 1)
+    let effHi := if hi < 1 then 1 else hi
+    let raw := (delayUs * sampleRate) / 1000000
+    if raw < 1 then 1
+    else if raw > effHi then effHi
+    else raw
+
+theorem computeDmoRingDelayFrames_in_bounds
+    (dUs sr maxD ring : Nat) (hring : ring ≥ 2) :
+    let d := computeDmoRingDelayFrames dUs sr maxD ring
+    1 ≤ d ∧ d < ring := by
+  unfold computeDmoRingDelayFrames
+  have hnot : ¬ (ring < 2) := by omega
+  simp only [hnot, ↓reduceIte]
+  split
+  · omega
+  · split
+    · split <;> omega
+    · split <;> omega
+
+/-- BIBO-stable feedback clamp in milli-units (`|fb| ≤ 950`, non-negative when `allowNeg = false`). -/
+def clampDmoFeedbackMilli (fbMilli : Int) (allowNeg : Bool) : Int :=
+  let lo : Int := if allowNeg then -950 else 0
+  if fbMilli < lo then lo
+  else if fbMilli > 950 then 950
+  else fbMilli
+
+theorem clampDmoFeedbackMilli_bibo_stable (fb : Int) (an : Bool) :
+    -950 ≤ clampDmoFeedbackMilli fb an ∧ clampDmoFeedbackMilli fb an ≤ 950 := by
+  unfold clampDmoFeedbackMilli
+  cases an <;> dsimp only
+  · split
+    · omega
+    · split <;> omega
+  · split
+    · omega
+    · split <;> omega
+
+/-! ## DirectSound 8 + DMO Batch 5 Final Residual Formalization -/
+
+/-- Transition result for `DsGlobalState::acquireSession`. -/
+structure DsSessionAcquireFlat where
+  ok : Bool
+  nextRefs : Nat
+  resetPools : Bool
+  deriving DecidableEq, Repr
+
+def stepDsSessionAcquire (sessionRefs : Nat) (openOk : Bool) : DsSessionAcquireFlat :=
+  if sessionRefs == 0 then
+    if openOk then { ok := true, nextRefs := 1, resetPools := true }
+    else { ok := false, nextRefs := 0, resetPools := false }
+  else
+    { ok := true, nextRefs := sessionRefs + 1, resetPools := false }
+
+theorem stepDsSessionAcquire_opens_iff_zero (r : Nat) (ok : Bool) :
+    (stepDsSessionAcquire r ok).resetPools = true ↔ (r = 0 ∧ ok = true) := by
+  unfold stepDsSessionAcquire
+  cases r with
+  | zero => cases ok <;> decide
+  | succ n => simp
+
+/-- Transition result for `DsGlobalState::releaseSession`. -/
+structure DsSessionReleaseFlat where
+  nextRefs : Nat
+  callClose : Bool
+  deriving DecidableEq, Repr
+
+def stepDsSessionRelease (sessionRefs : Nat) : DsSessionReleaseFlat :=
+  if sessionRefs == 0 then { nextRefs := 0, callClose := false }
+  else if sessionRefs == 1 then { nextRefs := 0, callClose := true }
+  else { nextRefs := sessionRefs - 1, callClose := false }
+
+theorem stepDsSessionRelease_closes_iff_one (r : Nat) :
+    (stepDsSessionRelease r).callClose = true ↔ r = 1 := by
+  unfold stepDsSessionRelease
+  match r with
+  | 0 => decide
+  | 1 => decide
+  | n + 2 => simp
+
+/-- Pool slot allocation/release transition guard preventing double-alloc and double-free. -/
+def validateDsPoolTransition (isAlloc currentlyUsed : Bool) : Bool :=
+  if isAlloc then !currentlyUsed else currentlyUsed
+
+theorem validateDsPoolTransition_no_double :
+    validateDsPoolTransition true true = false ∧
+    validateDsPoolTransition false false = false ∧
+    validateDsPoolTransition true false = true ∧
+    validateDsPoolTransition false true = true := by
+  decide
+
+/-- Stale shared-cursor epoch guard (`slotEpoch >= lastLifecycleSeq`). -/
+def shouldAcceptCursorSlotState (slotEpoch lastLifecycleSeq : Nat) : Bool :=
+  if slotEpoch ≥ lastLifecycleSeq then true else false
+
+theorem shouldAcceptCursorSlotState_monotone (e1 e2 seq : Nat) (hle : e1 ≤ e2)
+    (hacc : shouldAcceptCursorSlotState e1 seq = true) :
+    shouldAcceptCursorSlotState e2 seq = true := by
+  unfold shouldAcceptCursorSlotState at hacc ⊢
+  split at hacc
+  · have : e2 ≥ seq := by omega
+    simp [this]
+  · simp at hacc
+
+/-- Accumulates Primary virtual clock elapsed milliseconds monotonically when playing. -/
+def stepPrimaryClockAccum (accumMs startMs nowMs : Nat) (wasPlaying : Bool) : Nat :=
+  if wasPlaying && nowMs > startMs then accumMs + (nowMs - startMs) else accumMs
+
+theorem stepPrimaryClockAccum_monotone (a s n : Nat) (p : Bool) :
+    a ≤ stepPrimaryClockAccum a s n p := by
+  unfold stepPrimaryClockAccum
+  split <;> omega
+
+/-- State transition for Primary buffer virtual clock on `Play()`. -/
+structure PrimaryClockFlat where
+  nextAccumMs : Nat
+  nextStartMs : Nat
+  deriving DecidableEq, Repr
+
+def resolvePrimaryClockOnPlay (accumMs startMs nowMs : Nat) (wasPlaying : Bool) : PrimaryClockFlat :=
+  if wasPlaying then { nextAccumMs := accumMs, nextStartMs := startMs }
+  else { nextAccumMs := accumMs, nextStartMs := nowMs }
+
+theorem resolvePrimaryClockOnPlay_idempotent (a s n : Nat) :
+    resolvePrimaryClockOnPlay a s n true = ⟨a, s⟩ := rfl
+
+/-- Single-stream DMO stream index guard (`idx == 0`). -/
+def validateDmoStreamIndex (idx : Nat) : Bool :=
+  if idx == 0 then true else false
+
+theorem validateDmoStreamIndex_zero (i : Nat) :
+    validateDmoStreamIndex i = true ↔ i = 0 := by
+  unfold validateDmoStreamIndex
+  cases i <;> simp
+
+/-- `IMediaObject::GetInputType`/`GetOutputType` guard (`0=S_OK`, `1=INVALIDSTREAMINDEX`, `2=NO_MORE_ITEMS`). -/
+def validateDmoSupportedTypeIndex (streamIdx typeIdx : Nat) : Nat :=
+  if streamIdx != 0 then 1
+  else if typeIdx ≥ 2 then 2
+  else 0
+
+theorem validateDmoSupportedTypeIndex_bounds :
+    validateDmoSupportedTypeIndex 0 0 = 0 ∧
+    validateDmoSupportedTypeIndex 0 1 = 0 ∧
+    validateDmoSupportedTypeIndex 0 2 = 2 ∧
+    validateDmoSupportedTypeIndex 1 0 = 1 := by
+  decide
+
+/-- `IMediaObject::GetInputCurrentType`/`GetOutputCurrentType` guard:
+    `0=S_OK`, `1=INVALIDSTREAMINDEX`, `2=E_POINTER`, `3=TYPE_NOT_SET`. -/
+def validateDmoCurrentTypeQuery (streamIdx : Nat) (hasOutPtr typeSet : Bool) : Nat :=
+  if streamIdx != 0 then 1
+  else if !hasOutPtr then 2
+  else if !typeSet then 3
+  else 0
+
+theorem validateDmoCurrentTypeQuery_ok_iff (s : Nat) (hp ts : Bool) :
+    validateDmoCurrentTypeQuery s hp ts = 0 ↔ (s = 0 ∧ hp = true ∧ ts = true) := by
+  unfold validateDmoCurrentTypeQuery
+  cases s with
+  | zero => cases hp <;> cases ts <;> decide
+  | succ n => simp
+
+/-- Transition plan for `IMediaObject::Lock(LONG bLock)` preventing underflow double-leave. -/
+structure DmoLockStepFlat where
+  shouldEnter : Bool
+  shouldLeave : Bool
+  nextDepth : Nat
+  deriving DecidableEq, Repr
+
+def stepDmoLock (bLock : Bool) (depth : Nat) : DmoLockStepFlat :=
+  if bLock then
+    { shouldEnter := true, shouldLeave := false, nextDepth := depth + 1 }
+  else if depth > 0 then
+    { shouldEnter := false, shouldLeave := true, nextDepth := depth - 1 }
+  else
+    { shouldEnter := false, shouldLeave := false, nextDepth := 0 }
+
+theorem stepDmoLock_no_underflow (d : Nat) :
+    (stepDmoLock false 0).shouldLeave = false ∧
+    (stepDmoLock false 0).nextDepth = 0 ∧
+    (stepDmoLock true d).nextDepth = d + 1 := by
+  unfold stepDmoLock
+  simp
+
 end DxcaCore.CircularCursor

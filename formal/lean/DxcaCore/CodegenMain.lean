@@ -582,6 +582,39 @@ private def renderFrontendMathHeader : String :=
     "  bool zeroIn = false;",
     "};",
     "",
+    "struct DmoSizeInfoFlat {",
+    "  std::uint64_t code = 0u;",
+    "  std::uint64_t minSize = 0u;",
+    "  std::uint64_t align = 0u;",
+    "};",
+    "",
+    "struct DmoInputStatusFlat {",
+    "  std::uint64_t code = 0u;",
+    "  std::uint64_t flags = 0u;",
+    "};",
+    "",
+    "struct DsSessionAcquireFlat {",
+    "  bool ok = false;",
+    "  std::uint64_t nextRefs = 0u;",
+    "  bool resetPools = false;",
+    "};",
+    "",
+    "struct DsSessionReleaseFlat {",
+    "  std::uint64_t nextRefs = 0u;",
+    "  bool callClose = false;",
+    "};",
+    "",
+    "struct PrimaryClockFlat {",
+    "  std::uint64_t nextAccumMs = 0u;",
+    "  std::uint64_t nextStartMs = 0u;",
+    "};",
+    "",
+    "struct DmoLockStepFlat {",
+    "  bool shouldEnter = false;",
+    "  bool shouldLeave = false;",
+    "  std::uint64_t nextDepth = 0u;",
+    "};",
+    "",
     "struct Xa2LoopPlanFlat {",
     "  bool hasLoop = false;",
     "  bool infinite = false;",
@@ -889,6 +922,105 @@ private def renderFrontendMathHeader : String :=
       structs (DxcaCore.CircularCursor.DmoInPlacePlanFlat.mk => "DmoInPlacePlanFlat")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsCaptureLockArgs
+      as "validateDsCaptureLockArgs"
+      (dwFlags : "std::uint32_t", hasP1 : "bool", hasB1 : "bool",
+       hasP2 : "bool", hasB2 : "bool") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.composeDsCaptureStatusFlags
+      as "composeDsCaptureStatusFlags"
+      (capturing : "bool", looping : "bool") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsCaptureFxAecMode
+      as "validateDsCaptureFxAecMode"
+      (dwMode : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveDsCaptureFxAecStatus
+      as "resolveDsCaptureFxAecStatus"
+      (enabled : "bool") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsEnumeratedGuidSlot
+      as "validateDsEnumeratedGuidSlot"
+      (slotDelta : "std::uint32_t", maxSlots : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeDsSpeedOfSoundMm
+      as "computeDsSpeedOfSoundMm"
+      (distFactorMicro : "std::uint64_t") -> "std::uint64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeDsPitchRatioMicro
+      as "computeDsPitchRatioMicro"
+      (freq : "std::uint32_t", baseRate : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.shouldMuteDs3dAtMaxDist
+      as "shouldMuteDs3dAtMaxDist"
+      (hasMuteFlag : "bool", distSqMicro : "std::uint64_t",
+       maxDistSqMicro : "std::uint64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDs3dOrientationNonCollinear
+      as "validateDs3dOrientationNonCollinear"
+      (crossSqMicro : "std::uint64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateEax45SpeakerId
+      as "validateEax45SpeakerId"
+      (speakerId : "std::int32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.clampEax45SpeakerIdx
+      as "clampEax45SpeakerIdx"
+      (speakerId : "std::int32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveEax45PrimarySlot
+      as "resolveEax45PrimarySlot"
+      (matchedIdx : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateEax45FxPropIndex
+      as "validateEax45FxPropIndex"
+      (prop : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.clampEax45MaxSends
+      as "clampEax45MaxSends"
+      (raw : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDmoProcessInput
+      as "stepDmoProcessInput"
+      (streamIdx : "std::uint32_t", hasBuf : "bool", inputSet : "bool",
+       outputSet : "bool", hasStaged : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeDmoSizeInfo
+      as "computeDmoSizeInfo"
+      (streamIdx : "std::uint32_t", hasOutPtrs : "bool", inputSet : "bool",
+       outputSet : "bool", blockAlign : "std::uint32_t") -> "DmoSizeInfoFlat"
+      structs (DxcaCore.CircularCursor.DmoSizeInfoFlat.mk => "DmoSizeInfoFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeDmoInputStatus
+      as "computeDmoInputStatus"
+      (streamIdx : "std::uint32_t", hasFlags : "bool",
+       hasStaged : "bool") -> "DmoInputStatusFlat"
+      structs (DxcaCore.CircularCursor.DmoInputStatusFlat.mk => "DmoInputStatusFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeDmoCompressorLatencyHns
+      as "computeDmoCompressorLatencyHns"
+      (predelayUs : "std::int64_t") -> "std::uint64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeDmoRingDelayFrames
+      as "computeDmoRingDelayFrames"
+      (delayUs : "std::uint64_t", sampleRate : "std::uint32_t",
+       maxDelayFrames : "std::uint32_t", ringFrames : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.clampDmoFeedbackMilli
+      as "clampDmoFeedbackMilli"
+      (fbMilli : "std::int64_t", allowNeg : "bool") -> "std::int64_t"
+      wide64,
+    "",
     dxca_cpp_fn% DxcaCore.CircularCursor.validateDsStructSize
       as "validateDsStructSize"
       (actualSize : "std::uint32_t", expectedSize : "std::uint32_t") -> "bool",
@@ -1036,6 +1168,57 @@ private def renderFrontendMathHeader : String :=
       (fifoCount : "std::uint32_t", queueIdx : "std::uint32_t", framePos : "std::uint64_t",
        seekPending : "bool", op : "std::uint32_t", arg : "std::uint64_t") -> "OalLoopbackStepFlat"
       structs (DxcaCore.OpenAlAndDspBounds.OalLoopbackStepFlat.mk => "OalLoopbackStepFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDsSessionAcquire
+      as "stepDsSessionAcquire"
+      (sessionRefs : "std::uint32_t", openOk : "bool") -> "DsSessionAcquireFlat"
+      structs (DxcaCore.CircularCursor.DsSessionAcquireFlat.mk => "DsSessionAcquireFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDsSessionRelease
+      as "stepDsSessionRelease"
+      (sessionRefs : "std::uint32_t") -> "DsSessionReleaseFlat"
+      structs (DxcaCore.CircularCursor.DsSessionReleaseFlat.mk => "DsSessionReleaseFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsPoolTransition
+      as "validateDsPoolTransition"
+      (isAlloc : "bool", currentlyUsed : "bool") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.shouldAcceptCursorSlotState
+      as "shouldAcceptCursorSlotState"
+      (slotEpoch : "std::uint32_t", lastLifecycleSeq : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepPrimaryClockAccum
+      as "stepPrimaryClockAccum"
+      (accumMs : "std::uint64_t", startMs : "std::uint64_t",
+       nowMs : "std::uint64_t", wasPlaying : "bool") -> "std::uint64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolvePrimaryClockOnPlay
+      as "resolvePrimaryClockOnPlay"
+      (accumMs : "std::uint64_t", startMs : "std::uint64_t",
+       nowMs : "std::uint64_t", wasPlaying : "bool") -> "PrimaryClockFlat"
+      structs (DxcaCore.CircularCursor.PrimaryClockFlat.mk => "PrimaryClockFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDmoStreamIndex
+      as "validateDmoStreamIndex"
+      (idx : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDmoSupportedTypeIndex
+      as "validateDmoSupportedTypeIndex"
+      (streamIdx : "std::uint32_t", typeIdx : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDmoCurrentTypeQuery
+      as "validateDmoCurrentTypeQuery"
+      (streamIdx : "std::uint32_t", hasOutPtr : "bool", typeSet : "bool") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDmoLock
+      as "stepDmoLock"
+      (bLock : "bool", depth : "std::uint32_t") -> "DmoLockStepFlat"
+      structs (DxcaCore.CircularCursor.DmoLockStepFlat.mk => "DmoLockStepFlat")
       wide64,
     "",
     "}  // namespace dxca::generated::frontend_math",
@@ -1827,6 +2010,18 @@ private def renderEfxSchemaHeader : String :=
     dxca_cpp_fn% DxcaCore.EaxLowering.queryEaxPropSupport
       as "queryEaxPropSupport"
       (propSetKind : "std::uint32_t", propId : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.eaxPropMinPayloadBytes
+      as "eaxPropMinPayloadBytes"
+      (propSetKind : "std::uint32_t", propId : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateEaxPropPayloadSize
+      as "validateEaxPropPayloadSize"
+      (propSetKind : "std::uint32_t", propId : "std::uint32_t",
+       cbPropData : "std::uint32_t") -> "bool"
+      using (DxcaCore.EaxLowering.eaxPropMinPayloadBytes => "eaxPropMinPayloadBytes")
       wide64,
     "",
     "}  // namespace dxca::generated::efx_schema",

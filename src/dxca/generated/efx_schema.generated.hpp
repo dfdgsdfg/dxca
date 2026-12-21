@@ -1781,4 +1781,224 @@ struct Xa2ReverbNativeParamsFlat {
   }
 }
 
+// @lean-extracted: DxcaCore.EaxLowering.eaxPropMinPayloadBytes
+[[nodiscard]] inline constexpr std::uint32_t eaxPropMinPayloadBytes(std::uint32_t propSetKind, std::uint32_t propId) noexcept {
+  if ((static_cast<std::uint64_t>(propSetKind)) == (0ull)) {
+    if ((static_cast<std::uint64_t>(propId)) <= (2ull)) {
+      return static_cast<std::uint32_t>(4ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  } else {
+    if ((static_cast<std::uint64_t>(propSetKind)) == (1ull)) {
+      if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+        return static_cast<std::uint32_t>(16ull);
+      } else {
+        if ((static_cast<std::uint64_t>(propId)) <= (4ull)) {
+          return static_cast<std::uint32_t>(4ull);
+        } else {
+          return static_cast<std::uint32_t>(0ull);
+        }
+      }
+    } else {
+      if ((static_cast<std::uint64_t>(propSetKind)) == (2ull)) {
+        if ((static_cast<std::uint64_t>(propId)) <= (1ull)) {
+          return static_cast<std::uint32_t>(4ull);
+        } else {
+          return static_cast<std::uint32_t>(0ull);
+        }
+      } else {
+        if ((static_cast<std::uint64_t>(propSetKind)) == (3ull)) {
+          if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+            return static_cast<std::uint32_t>(0ull);
+          } else {
+            if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+              return static_cast<std::uint32_t>(56ull);
+            } else {
+              if ((static_cast<std::uint64_t>(propId)) <= (15ull)) {
+                return static_cast<std::uint32_t>(4ull);
+              } else {
+                return static_cast<std::uint32_t>(0ull);
+              }
+            }
+          }
+        } else {
+          if ((static_cast<std::uint64_t>(propSetKind)) == (4ull)) {
+            if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+              return static_cast<std::uint32_t>(0ull);
+            } else {
+              if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+                return static_cast<std::uint32_t>(52ull);
+              } else {
+                if ((static_cast<std::uint64_t>(propId)) <= (14ull)) {
+                  return static_cast<std::uint32_t>(4ull);
+                } else {
+                  return static_cast<std::uint32_t>(0ull);
+                }
+              }
+            }
+          } else {
+            if ((static_cast<std::uint64_t>(propSetKind)) == (5ull)) {
+              if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+                return static_cast<std::uint32_t>(0ull);
+              } else {
+                if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+                  return static_cast<std::uint32_t>(112ull);
+                } else {
+                  if ((((static_cast<std::uint64_t>(propId)) == (13ull))) || (((static_cast<std::uint64_t>(propId)) == (16ull)))) {
+                    return static_cast<std::uint32_t>(12ull);
+                  } else {
+                    if ((static_cast<std::uint64_t>(propId)) <= (25ull)) {
+                      return static_cast<std::uint32_t>(4ull);
+                    } else {
+                      return static_cast<std::uint32_t>(0ull);
+                    }
+                  }
+                }
+              }
+            } else {
+              if ((static_cast<std::uint64_t>(propSetKind)) == (6ull)) {
+                if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+                  return static_cast<std::uint32_t>(0ull);
+                } else {
+                  if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+                    return static_cast<std::uint32_t>(72ull);
+                  } else {
+                    if ((((static_cast<std::uint64_t>(propId)) == (2ull))) || (((static_cast<std::uint64_t>(propId)) == (4ull)))) {
+                      return static_cast<std::uint32_t>(8ull);
+                    } else {
+                      if ((static_cast<std::uint64_t>(propId)) == (3ull)) {
+                        return static_cast<std::uint32_t>(16ull);
+                      } else {
+                        if ((static_cast<std::uint64_t>(propId)) <= (22ull)) {
+                          return static_cast<std::uint32_t>(4ull);
+                        } else {
+                          return static_cast<std::uint32_t>(0ull);
+                        }
+                      }
+                    }
+                  }
+                }
+              } else {
+                if ((static_cast<std::uint64_t>(propSetKind)) == (7ull)) {
+                  if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+                    return static_cast<std::uint32_t>(0ull);
+                  } else {
+                    if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+                      return static_cast<std::uint32_t>(28ull);
+                    } else {
+                      if ((static_cast<std::uint64_t>(propId)) == (2ull)) {
+                        return static_cast<std::uint32_t>(16ull);
+                      } else {
+                        if ((static_cast<std::uint64_t>(propId)) == (8ull)) {
+                          return static_cast<std::uint32_t>(8ull);
+                        } else {
+                          if ((static_cast<std::uint64_t>(propId)) <= (9ull)) {
+                            return static_cast<std::uint32_t>(4ull);
+                          } else {
+                            return static_cast<std::uint32_t>(0ull);
+                          }
+                        }
+                      }
+                    }
+                  }
+                } else {
+                  if ((static_cast<std::uint64_t>(propSetKind)) == (8ull)) {
+                    if ((static_cast<std::uint64_t>(propId)) >= (65536ull)) {
+                      const auto sub_0 = ((static_cast<std::uint64_t>(propId)) & (65535ull));
+                      if ((sub_0) == (0ull)) {
+                        return static_cast<std::uint32_t>(0ull);
+                      } else {
+                        if ((sub_0) == (1ull)) {
+                          return static_cast<std::uint32_t>(28ull);
+                        } else {
+                          if ((sub_0) == (2ull)) {
+                            return static_cast<std::uint32_t>(16ull);
+                          } else {
+                            if ((sub_0) <= (7ull)) {
+                              return static_cast<std::uint32_t>(4ull);
+                            } else {
+                              return static_cast<std::uint32_t>(0ull);
+                            }
+                          }
+                        }
+                      }
+                    } else {
+                      if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+                        return static_cast<std::uint32_t>(0ull);
+                      } else {
+                        if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+                          return static_cast<std::uint32_t>(4ull);
+                        } else {
+                          if ((static_cast<std::uint64_t>(propId)) <= (25ull)) {
+                            return static_cast<std::uint32_t>(4ull);
+                          } else {
+                            return static_cast<std::uint32_t>(0ull);
+                          }
+                        }
+                      }
+                    }
+                  } else {
+                    if ((static_cast<std::uint64_t>(propSetKind)) == (9ull)) {
+                      if ((static_cast<std::uint64_t>(propId)) == (0ull)) {
+                        return static_cast<std::uint32_t>(0ull);
+                      } else {
+                        if ((static_cast<std::uint64_t>(propId)) == (1ull)) {
+                          return static_cast<std::uint32_t>(4ull);
+                        } else {
+                          if ((((((static_cast<std::uint64_t>(propId)) == (2ull))) || (((static_cast<std::uint64_t>(propId)) == (4ull))))) || (((static_cast<std::uint64_t>(propId)) == (29ull)))) {
+                            return static_cast<std::uint32_t>(8ull);
+                          } else {
+                            if ((((static_cast<std::uint64_t>(propId)) == (3ull))) || (((static_cast<std::uint64_t>(propId)) == (27ull)))) {
+                              return static_cast<std::uint32_t>(16ull);
+                            } else {
+                              if ((((static_cast<std::uint64_t>(propId)) == (23ull))) || (((static_cast<std::uint64_t>(propId)) == (26ull)))) {
+                                return static_cast<std::uint32_t>(24ull);
+                              } else {
+                                if ((static_cast<std::uint64_t>(propId)) == (24ull)) {
+                                  return static_cast<std::uint32_t>(48ull);
+                                } else {
+                                  if ((static_cast<std::uint64_t>(propId)) == (25ull)) {
+                                    return static_cast<std::uint32_t>(32ull);
+                                  } else {
+                                    if ((static_cast<std::uint64_t>(propId)) == (30ull)) {
+                                      return static_cast<std::uint32_t>(20ull);
+                                    } else {
+                                      if ((static_cast<std::uint64_t>(propId)) <= (28ull)) {
+                                        return static_cast<std::uint32_t>(4ull);
+                                      } else {
+                                        return static_cast<std::uint32_t>(0ull);
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    } else {
+                      return static_cast<std::uint32_t>(0ull);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateEaxPropPayloadSize
+[[nodiscard]] inline constexpr bool validateEaxPropPayloadSize(std::uint32_t propSetKind, std::uint32_t propId, std::uint32_t cbPropData) noexcept {
+  const auto need_0 = eaxPropMinPayloadBytes(static_cast<std::uint64_t>(propSetKind), static_cast<std::uint64_t>(propId));
+  if ((((need_0) > (0ull))) && (((static_cast<std::uint64_t>(cbPropData)) >= (need_0)))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
 }  // namespace dxca::generated::efx_schema

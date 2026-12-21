@@ -164,8 +164,8 @@ bound_sources = [
   "src/dsound/dsdmo.cpp",
   "src/dsound/dsound_math.hpp",
 ]
-lean_modules = ["CircularCursor", "IdSpace", "EfxSchema", "EaxLowering"]
-tla_models = ["AudioCircularCursor", "EaxDeferredCommit", "DsNotifyProtocol"]
+lean_modules = ["CircularCursor", "FrontendProtocols", "IdSpace", "EfxSchema", "EaxLowering", "SpatialAndCoreAudio"]
+tla_models = ["AudioCircularCursor", "EaxDeferredCommit", "DsNotifyProtocol", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
 name = "wasapi"

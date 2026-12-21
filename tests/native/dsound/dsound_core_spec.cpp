@@ -1,4 +1,5 @@
 #include "dsound/dsound_math.hpp"
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "pbt_harness.hpp"
 
 #include <cmath>
@@ -490,6 +491,132 @@ int main() {
                    dxca::dsound::queryEaxPropSupport(9u, 31u) == 0u &&
                    ax.emit && ax.nextSendIdx == 2u && ax.inlineFlagBit == 4u,
                "DirectSound/DMO Batches 1-3 formal invariant mismatch")) {
+      return 1;
+    }
+  }
+
+  // 7. Batch 4 residual formalization & LockHierarchy runtime rank enforcement.
+  {
+    const auto szOk = dxca::dsound::computeDmoSizeInfo(0u, true, true, true, 2u);
+    const auto szErr = dxca::dsound::computeDmoSizeInfo(1u, true, true, true, 4u);
+    const auto stEmpty = dxca::dsound::computeDmoInputStatus(0u, true, false);
+    const auto stFull = dxca::dsound::computeDmoInputStatus(0u, true, true);
+    if (!check(dxca::dsound::validateDsCaptureLockArgs(1u, true, true, true, true) &&
+                   !dxca::dsound::validateDsCaptureLockArgs(2u, true, true, false, false) &&
+                   !dxca::dsound::validateDsCaptureLockArgs(0u, true, true, true, false) &&
+                   dxca::dsound::composeDsCaptureStatusFlags(false, true) == 0u &&
+                   dxca::dsound::composeDsCaptureStatusFlags(true, false) == 1u &&
+                   dxca::dsound::composeDsCaptureStatusFlags(true, true) == 3u &&
+                   dxca::dsound::validateDsCaptureFxAecMode(0u) &&
+                   dxca::dsound::validateDsCaptureFxAecMode(2u) &&
+                   !dxca::dsound::validateDsCaptureFxAecMode(3u) &&
+                   dxca::dsound::resolveDsCaptureFxAecStatus(false) == 0u &&
+                   dxca::dsound::resolveDsCaptureFxAecStatus(true) == 1u &&
+                   dxca::dsound::validateDsEnumeratedGuidSlot(15u, 16u) &&
+                   !dxca::dsound::validateDsEnumeratedGuidSlot(16u, 16u) &&
+                   dxca::dsound::computeDsSpeedOfSoundMm(1000000u) == 343300u &&
+                   dxca::dsound::computeDsSpeedOfSoundMm(0u) == 343300u &&
+                   dxca::dsound::computeDsPitchRatioMicro(48000u, 48000u) == 1000000u &&
+                   dxca::dsound::computeDsPitchRatioMicro(1u, 48000u) >= 100u &&
+                   dxca::dsound::shouldMuteDs3dAtMaxDist(true, 100u, 100u) &&
+                   !dxca::dsound::shouldMuteDs3dAtMaxDist(false, 100u, 100u) &&
+                   !dxca::dsound::validateDs3dOrientationNonCollinear(0u) &&
+                   dxca::dsound::validateDs3dOrientationNonCollinear(1u) &&
+                   dxca::dsound::validateEax45SpeakerId(7) &&
+                   !dxca::dsound::validateEax45SpeakerId(-1) &&
+                   !dxca::dsound::validateEax45SpeakerId(8) &&
+                   dxca::dsound::clampEax45SpeakerIdx(99) == 0u &&
+                   dxca::dsound::clampEax45SpeakerIdx(5) == 5u &&
+                   dxca::dsound::resolveEax45PrimarySlot(3u) == 3u &&
+                   dxca::dsound::resolveEax45PrimarySlot(4u) == 0u &&
+                   dxca::dsound::validateEax45FxPropIndex(2u) &&
+                   dxca::dsound::validateEax45FxPropIndex(13u) &&
+                   !dxca::dsound::validateEax45FxPropIndex(14u) &&
+                   dxca::dsound::clampEax45MaxSends(0u) == 1u &&
+                   dxca::dsound::clampEax45MaxSends(9u) == 4u &&
+                   dxca::dsound::stepDmoProcessInput(0u, true, true, true, false) == 0u &&
+                   dxca::dsound::stepDmoProcessInput(0u, true, true, true, true) == 4u &&
+                   szOk.code == 0u && szOk.minSize == 4u && szOk.align == 2u && szErr.code == 1u &&
+                   stEmpty.code == 0u && stEmpty.flags == 1u &&
+                   stFull.code == 0u && stFull.flags == 0u &&
+                   dxca::dsound::computeDmoCompressorLatencyHns(-5) == 0u &&
+                   dxca::dsound::computeDmoCompressorLatencyHns(9000) == 40000u &&
+                   dxca::dsound::computeDmoRingDelayFrames(20000u, 48000u, 960u, 65536u) == 960u &&
+                   dxca::dsound::computeDmoRingDelayFrames(0u, 48000u, 960u, 65536u) == 1u &&
+                   dxca::dsound::clampDmoFeedbackMilli(-1200, true) == -950 &&
+                   dxca::dsound::clampDmoFeedbackMilli(-1200, false) == 0 &&
+                   dxca::dsound::clampDmoFeedbackMilli(1200, true) == 950,
+               "DirectSound/DMO Batch 4 residual formal invariants mismatch")) {
+      return 1;
+    }
+
+    // LockHierarchy.tla runtime rank tracker: valid descending + recursive same-rank = 0 violations;
+    // inverted acquisition (Voice -> Lifecycle or Xapo -> Voice) increments violation counter.
+    const uint64_t v0 = dxca::protocol::lockHierarchyViolationCounter().load();
+    {
+      dxca::protocol::ScopedLockRankTracker l1(dxca::protocol::LockLevel::Lifecycle);
+      dxca::protocol::ScopedLockRankTracker l1Rec(dxca::protocol::LockLevel::Lifecycle);
+      dxca::protocol::ScopedLockRankTracker l2(dxca::protocol::LockLevel::Voice);
+      dxca::protocol::ScopedLockRankTracker l3(dxca::protocol::LockLevel::Xapo);
+      dxca::protocol::ScopedLockRankTracker inactive(dxca::protocol::LockLevel::Lifecycle, false);
+    }
+    const uint64_t v1 = dxca::protocol::lockHierarchyViolationCounter().load();
+    {
+      dxca::protocol::ScopedLockRankTracker l2(dxca::protocol::LockLevel::Voice);
+      dxca::protocol::ScopedLockRankTracker badUp(dxca::protocol::LockLevel::Lifecycle);
+    }
+    const uint64_t v2 = dxca::protocol::lockHierarchyViolationCounter().load();
+    {
+      dxca::protocol::ScopedLockRankTracker l3(dxca::protocol::LockLevel::Xapo);
+      dxca::protocol::ScopedLockRankTracker badUp2(dxca::protocol::LockLevel::Voice);
+    }
+    const uint64_t v3 = dxca::protocol::lockHierarchyViolationCounter().load();
+    if (!check(v1 == v0 && v2 == v0 + 1u && v3 == v0 + 2u &&
+                   dxca::protocol::threadHeldLockMask() == 0u,
+               "LockHierarchy ScopedLockRankTracker invariant mismatch")) {
+      return 1;
+    }
+
+    // Batch 5 final residual checks: session/pool FSM, cursor epoch, primary clock, DMO guards, EAX wire sizes.
+    const auto s0Fail = dxca::dsound::stepDsSessionAcquire(0u, false);
+    const auto s0Ok = dxca::dsound::stepDsSessionAcquire(0u, true);
+    const auto s1Ok = dxca::dsound::stepDsSessionAcquire(1u, false);
+    const auto r1 = dxca::dsound::stepDsSessionRelease(1u);
+    const auto r2 = dxca::dsound::stepDsSessionRelease(2u);
+    const auto clkPlay = dxca::dsound::resolvePrimaryClockOnPlay(100u, 50u, 200u, false);
+    const auto clkKeep = dxca::dsound::resolvePrimaryClockOnPlay(100u, 50u, 200u, true);
+    const auto dmoLkEnter = dxca::dsound::stepDmoLock(true, 0u);
+    const auto dmoLkUnder = dxca::dsound::stepDmoLock(false, 0u);
+    const auto dmoLkLeave = dxca::dsound::stepDmoLock(false, 1u);
+    if (!check(!s0Fail.ok && s0Fail.nextRefs == 0u && !s0Fail.resetPools &&
+                   s0Ok.ok && s0Ok.nextRefs == 1u && s0Ok.resetPools &&
+                   s1Ok.ok && s1Ok.nextRefs == 2u && !s1Ok.resetPools &&
+                   r1.nextRefs == 0u && r1.callClose &&
+                   r2.nextRefs == 1u && !r2.callClose &&
+                   dxca::dsound::validateDsPoolTransition(true, false) &&
+                   !dxca::dsound::validateDsPoolTransition(true, true) &&
+                   dxca::dsound::validateDsPoolTransition(false, true) &&
+                   !dxca::dsound::validateDsPoolTransition(false, false) &&
+                   dxca::dsound::shouldAcceptCursorSlotState(5u, 5u) &&
+                   !dxca::dsound::shouldAcceptCursorSlotState(4u, 5u) &&
+                   dxca::dsound::stepPrimaryClockAccum(100u, 50u, 120u, true) == 170u &&
+                   dxca::dsound::stepPrimaryClockAccum(100u, 50u, 120u, false) == 100u &&
+                   clkPlay.nextStartMs == 200u && clkKeep.nextStartMs == 50u &&
+                   dxca::dsound::validateDmoStreamIndex(0u) &&
+                   !dxca::dsound::validateDmoStreamIndex(1u) &&
+                   dxca::dsound::validateDmoSupportedTypeIndex(0u, 1u) == 0u &&
+                   dxca::dsound::validateDmoSupportedTypeIndex(0u, 2u) == 2u &&
+                   dxca::dsound::validateDmoCurrentTypeQuery(0u, true, true) == 0u &&
+                   dxca::dsound::validateDmoCurrentTypeQuery(0u, true, false) == 3u &&
+                   dmoLkEnter.shouldEnter && dmoLkEnter.nextDepth == 1u &&
+                   !dmoLkUnder.shouldLeave && dmoLkUnder.nextDepth == 0u &&
+                   dmoLkLeave.shouldLeave && dmoLkLeave.nextDepth == 0u &&
+                   dxca::dsound::eaxPropMinPayloadBytes(5u, 1u) == 112u &&
+                   dxca::dsound::eaxPropMinPayloadBytes(5u, 13u) == 12u &&
+                   dxca::dsound::validateEaxPropPayloadSize(5u, 13u, 12u) &&
+                   !dxca::dsound::validateEaxPropPayloadSize(5u, 13u, 8u) &&
+                   dxca::dsound::eaxPropMinPayloadBytes(8u, 0x10001u) == 28u,
+               "DirectSound/DMO Batch 5 final residual invariant mismatch")) {
       return 1;
     }
   }
