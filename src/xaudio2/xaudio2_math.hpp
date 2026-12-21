@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-XA2-1.2, F-XA2-1.3, F-XA2-2.1 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs, DxcaCore.EfxSchema, DxcaCore.EaxLowering
+// @formal-binding: F-XA2-1.2, F-XA2-1.3, F-XA2-2.1 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: Xa2OperationSet.tla
 #pragma once
 
 #include <algorithm>
@@ -1234,6 +1234,39 @@ inline FxEffectEfxMapping fxReverbSimpleToEfx(const DxcaFxReverbSimpleParams& in
   out.effect.decayHfLimit = 1u;
   out.wetGain = r.wetGain;
   return out;
+}
+
+// Bidirectional TLA+<->C++ OperationSet staging/commit transition table
+// (`formal/specs/protocol_tables.toml` -> `Xa2OperationSetTable.tla` + `xa2_opset_table.generated.inc`).
+struct Xa2OpSetTransitionRow {
+  const char* fromState;
+  const char* event;
+  const char* nextState;
+  bool publishesLive;
+  bool clearsStaged;
+};
+
+inline constexpr Xa2OpSetTransitionRow kXa2OpSetTransitions[] = {
+#define DXCA_XA2_OPSET_TRANSITION(FromState, Event, NextState, PubLive, ClrStaged) \
+  {FromState, Event, NextState, PubLive, ClrStaged},
+#include "dxca/generated/xa2_opset_table.generated.inc"
+#undef DXCA_XA2_OPSET_TRANSITION
+};
+
+struct Xa2OpSetStepResult {
+  bool nextStaged = false;
+  bool publishesLive = false;
+  bool clearsStaged = false;
+};
+
+inline Xa2OpSetStepResult stepXa2OpSet(bool hasStaged, const char* event) noexcept {
+  const char* cur = hasStaged ? "Staged" : "Empty";
+  for (const auto& row : kXa2OpSetTransitions) {
+    if (std::strcmp(row.fromState, cur) == 0 && std::strcmp(row.event, event) == 0) {
+      return {std::strcmp(row.nextState, "Staged") == 0, row.publishesLive, row.clearsStaged};
+    }
+  }
+  return {hasStaged, false, false};
 }
 
 }  // namespace dxca::xaudio2

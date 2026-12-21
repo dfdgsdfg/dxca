@@ -69,13 +69,14 @@ safety_models = [
   "ComLifecycleAndCallback",
   "LockHierarchy",
   "EaxDeferredCommit",
+  "Xa2OperationSet",
 ]
 progress_configs = [
   "SharedControlRing.progress",
   "AudioEpochLifetime.progress",
   "WasapiEventRing.progress",
 ]
-counterexample_count = 16
+counterexample_count = 18
 generated_dir = "formal/tla/generated"
 transition_table_spec = "formal/specs/protocol_tables.toml"
 transition_table_generator = "formal/generator/gen_protocol_tables.py"
@@ -85,6 +86,7 @@ generated_tables = [
   "formal/tla/generated/ComLifecycleTransitionTable.tla",
   "formal/tla/generated/LockHierarchyTable.tla",
   "formal/tla/generated/EaxDeferredCommitTable.tla",
+  "formal/tla/generated/Xa2OperationSetTable.tla",
 ]
 generated_incs = [
   "src/dxca/generated/control_ring_transition_table.generated.inc",
@@ -92,6 +94,7 @@ generated_incs = [
   "src/dxca/generated/com_lifecycle_transition_table.generated.inc",
   "src/dxca/generated/lock_hierarchy_table.generated.inc",
   "src/dxca/generated/eax_deferred_commit_table.generated.inc",
+  "src/dxca/generated/xa2_opset_table.generated.inc",
 ]
 
 [verification]
@@ -183,7 +186,7 @@ bound_sources = [
   "src/xaudio2/xaudio2_math.hpp",
 ]
 lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering"]
-tla_models = ["XAudio2VoiceGraph", "ComLifecycleAndCallback", "LockHierarchy"]
+tla_models = ["XAudio2VoiceGraph", "Xa2OperationSet", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
 name = "winmm"

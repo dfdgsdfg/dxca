@@ -155,3 +155,74 @@ publishes_live = true
 updates_staged = false
 mutant_leak = false
 
+# 6. Xa2OperationSet deferred OperationSet staging/commit protocol (Xa2OperationSet.tla <-> xaudio2_engine.hpp)
+[[xa2_opset.transition]]
+from_state = "Empty"
+event = "StageOp"
+next_state = "Staged"
+publishes_live = false
+clears_staged = false
+
+[[xa2_opset.transition]]
+from_state = "Staged"
+event = "StageOp"
+next_state = "Staged"
+publishes_live = false
+clears_staged = false
+
+[[xa2_opset.transition]]
+from_state = "Empty"
+event = "CommitMatch"
+next_state = "Empty"
+publishes_live = false
+clears_staged = false
+
+[[xa2_opset.transition]]
+from_state = "Staged"
+event = "CommitMatch"
+next_state = "Empty"
+publishes_live = true
+clears_staged = true
+
+[[xa2_opset.transition]]
+from_state = "Empty"
+event = "CommitAll"
+next_state = "Empty"
+publishes_live = false
+clears_staged = false
+
+[[xa2_opset.transition]]
+from_state = "Staged"
+event = "CommitAll"
+next_state = "Empty"
+publishes_live = true
+clears_staged = true
+
+[[xa2_opset.transition]]
+from_state = "Empty"
+event = "CommitMismatch"
+next_state = "Empty"
+publishes_live = false
+clears_staged = false
+
+[[xa2_opset.transition]]
+from_state = "Staged"
+event = "CommitMismatch"
+next_state = "Staged"
+publishes_live = false
+clears_staged = false
+
+[[xa2_opset.transition]]
+from_state = "Empty"
+event = "VoiceDestroy"
+next_state = "Empty"
+publishes_live = false
+clears_staged = true
+
+[[xa2_opset.transition]]
+from_state = "Staged"
+event = "VoiceDestroy"
+next_state = "Empty"
+publishes_live = false
+clears_staged = true
+

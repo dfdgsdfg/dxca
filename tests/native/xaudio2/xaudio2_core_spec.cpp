@@ -486,6 +486,25 @@ bool testXapofxParameterMappings() {
     return false;
   }
 
+  // Verify bidirectional TLA+<->C++ Xa2OperationSet table invariants (`NoUncommittedOpLeak`, `NoDestroyedVoiceCommit`).
+  const auto s0 = stepXa2OpSet(false, "StageOp");
+  const auto s1 = stepXa2OpSet(true, "StageOp");
+  const auto cm = stepXa2OpSet(true, "CommitMatch");
+  const auto ca = stepXa2OpSet(true, "CommitAll");
+  const auto cmm = stepXa2OpSet(true, "CommitMismatch");
+  const auto vd = stepXa2OpSet(true, "VoiceDestroy");
+  const auto cEmpty = stepXa2OpSet(false, "CommitMatch");
+  if (!require(s0.nextStaged && !s0.publishesLive && !s0.clearsStaged &&
+                   s1.nextStaged && !s1.publishesLive &&
+                   !cm.nextStaged && cm.publishesLive && cm.clearsStaged &&
+                   !ca.nextStaged && ca.publishesLive && ca.clearsStaged &&
+                   cmm.nextStaged && !cmm.publishesLive && !cmm.clearsStaged &&
+                   !vd.nextStaged && !vd.publishesLive && vd.clearsStaged &&
+                   !cEmpty.nextStaged && !cEmpty.publishesLive,
+               "Xa2OperationSet bidirectional transition table invariants failed")) {
+    return false;
+  }
+
   // Verify NaN/Inf safety on malformed inputs.
   DxcaFxEchoParams nanEcho{};
   nanEcho.wetDryMix = std::numeric_limits<float>::quiet_NaN();

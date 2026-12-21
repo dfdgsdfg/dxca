@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-XA2-1.1, F-XA2-1.2, F-XA2-1.3 | lean: DxcaCore.VoiceAndSwitch, DxcaCore.GraphAndHrir, DxcaCore.PoolAndQueue, DxcaCore.IdSpace | tla: XAudio2VoiceGraph.tla
+// @formal-binding: F-XA2-1.1, F-XA2-1.2, F-XA2-1.3 | lean: DxcaCore.VoiceAndSwitch, DxcaCore.GraphAndHrir, DxcaCore.PoolAndQueue, DxcaCore.IdSpace | tla: XAudio2VoiceGraph.tla, Xa2OperationSet.tla
 #include <windows.h>
 #include <mmreg.h>
 #include <objbase.h>
@@ -435,20 +435,24 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     applyChain27(core_, c);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, true); }
-  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, false); }
+  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32 opSet) override {
+    return core_.enableEffect(idx, true, opSet);
+  }
+  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32 opSet) override {
+    return core_.enableEffect(idx, false, opSet);
+  }
   void STDMETHODCALLTYPE GetEffectState(UINT32 idx, BOOL* en) override {
     if (en) *en = core_.getEffectState(idx) ? TRUE : FALSE;
   }
-  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32) override {
-    return core_.setEffectParameters(idx, p, sz);
+  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32 opSet) override {
+    return core_.setEffectParameters(idx, p, sz, opSet);
   }
   HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 idx, void* p, UINT32 sz) override {
     return core_.getEffectParameters(idx, p, sz);
   }
-  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32 opSet) override {
     if (!p) return E_INVALIDARG;
-    core_.setFilter(p->Type, p->Frequency, p->OneOverQ);
+    core_.setFilter(p->Type, p->Frequency, p->OneOverQ, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* p) override {
@@ -460,10 +464,10 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
   }
 #if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
-      IXAudio2Voice_27* dst, const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+      IXAudio2Voice_27* dst, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 opSet) override {
     if (!p) return E_INVALIDARG;
     core_.setOutputFilter(dst ? voiceRegistry27().find(dst) : nullptr, p->Type, p->Frequency,
-                          p->OneOverQ);
+                          p->OneOverQ, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetOutputFilterParameters(
@@ -475,23 +479,23 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     p->OneOverQ = f.oneOverQ;
   }
 #endif
-  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
-    core_.setVolume(v);
+  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32 opSet) override {
+    core_.setVolume(v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetVolume(float* v) override {
     if (v) *v = core_.getVolume();
   }
-  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32 opSet) override {
     if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
-    core_.setChannelVolumes(ch, v);
+    core_.setChannelVolumes(ch, v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(
-      IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
+      IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32 opSet) override {
     if (!m || sc == 0u || dc == 0u) return E_INVALIDARG;
-    core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
+    core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m, opSet);
     return S_OK;
   }
 #if DXCA_XAUDIO2_MINOR_VER == 0
@@ -509,8 +513,8 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     delete this;
   }
 
-  HRESULT STDMETHODCALLTYPE Start(UINT32, UINT32) override { return core_.start(); }
-  HRESULT STDMETHODCALLTYPE Stop(UINT32 flags, UINT32) override { return core_.stop(flags); }
+  HRESULT STDMETHODCALLTYPE Start(UINT32, UINT32 opSet) override { return core_.start(opSet); }
+  HRESULT STDMETHODCALLTYPE Stop(UINT32 flags, UINT32 opSet) override { return core_.stop(flags, opSet); }
   HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const XAUDIO27_BUFFER* b, const void* pBufferWMA) override {
     if (!b) return E_INVALIDARG;
     XwmaBufferMeta wmaMeta{};
@@ -535,12 +539,14 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
   }
   HRESULT STDMETHODCALLTYPE FlushSourceBuffers() override { return core_.flushBuffers(); }
   HRESULT STDMETHODCALLTYPE Discontinuity() override { return core_.discontinuity(); }
-  HRESULT STDMETHODCALLTYPE ExitLoop(UINT32) override { return core_.exitLoop(); }
+  HRESULT STDMETHODCALLTYPE ExitLoop(UINT32 opSet) override { return core_.exitLoop(opSet); }
   void STDMETHODCALLTYPE GetState(XAUDIO27_VOICE_STATE* s) override {
     if (!s) return;
     core_.getStateZeroSyscall(0u, &s->pCurrentBufferContext, &s->BuffersQueued, &s->SamplesPlayed);
   }
-  HRESULT STDMETHODCALLTYPE SetFrequencyRatio(float r, UINT32) override { return core_.setFrequencyRatio(r); }
+  HRESULT STDMETHODCALLTYPE SetFrequencyRatio(float r, UINT32 opSet) override {
+    return core_.setFrequencyRatio(r, opSet);
+  }
   void STDMETHODCALLTYPE GetFrequencyRatio(float* r) override {
     if (r) *r = core_.getFrequencyRatio();
   }
@@ -602,20 +608,24 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     applyChain27(core_, c);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, true); }
-  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, false); }
+  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32 opSet) override {
+    return core_.enableEffect(idx, true, opSet);
+  }
+  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32 opSet) override {
+    return core_.enableEffect(idx, false, opSet);
+  }
   void STDMETHODCALLTYPE GetEffectState(UINT32 idx, BOOL* en) override {
     if (en) *en = core_.getEffectState(idx) ? TRUE : FALSE;
   }
-  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32) override {
-    return core_.setEffectParameters(idx, p, sz);
+  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32 opSet) override {
+    return core_.setEffectParameters(idx, p, sz, opSet);
   }
   HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 idx, void* p, UINT32 sz) override {
     return core_.getEffectParameters(idx, p, sz);
   }
-  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32 opSet) override {
     if (!p) return E_INVALIDARG;
-    core_.setFilter(p->Type, p->Frequency, p->OneOverQ);
+    core_.setFilter(p->Type, p->Frequency, p->OneOverQ, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* p) override {
@@ -627,10 +637,10 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
   }
 #if DXCA_XAUDIO2_MINOR_VER >= 4
   HRESULT STDMETHODCALLTYPE SetOutputFilterParameters(
-      IXAudio2Voice_27* dst, const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+      IXAudio2Voice_27* dst, const XAUDIO27_FILTER_PARAMETERS* p, UINT32 opSet) override {
     if (!p) return E_INVALIDARG;
     core_.setOutputFilter(dst ? voiceRegistry27().find(dst) : nullptr, p->Type, p->Frequency,
-                          p->OneOverQ);
+                          p->OneOverQ, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetOutputFilterParameters(
@@ -642,23 +652,23 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     p->OneOverQ = f.oneOverQ;
   }
 #endif
-  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
-    core_.setVolume(v);
+  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32 opSet) override {
+    core_.setVolume(v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetVolume(float* v) override {
     if (v) *v = core_.getVolume();
   }
-  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32 opSet) override {
     if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
-    core_.setChannelVolumes(ch, v);
+    core_.setChannelVolumes(ch, v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(
-      IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32) override {
+      IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32 opSet) override {
     if (!m || sc == 0u || dc == 0u) return E_INVALIDARG;
-    core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m);
+    core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m, opSet);
     return S_OK;
   }
 #if DXCA_XAUDIO2_MINOR_VER == 0
@@ -710,20 +720,24 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
     applyChain27(core_, c);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, true); }
-  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32) override { return core_.enableEffect(idx, false); }
+  HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 idx, UINT32 opSet) override {
+    return core_.enableEffect(idx, true, opSet);
+  }
+  HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 idx, UINT32 opSet) override {
+    return core_.enableEffect(idx, false, opSet);
+  }
   void STDMETHODCALLTYPE GetEffectState(UINT32 idx, BOOL* en) override {
     if (en) *en = core_.getEffectState(idx) ? TRUE : FALSE;
   }
-  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32) override {
-    return core_.setEffectParameters(idx, p, sz);
+  HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 idx, const void* p, UINT32 sz, UINT32 opSet) override {
+    return core_.setEffectParameters(idx, p, sz, opSet);
   }
   HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 idx, void* p, UINT32 sz) override {
     return core_.getEffectParameters(idx, p, sz);
   }
-  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32) override {
+  HRESULT STDMETHODCALLTYPE SetFilterParameters(const XAUDIO27_FILTER_PARAMETERS* p, UINT32 opSet) override {
     if (!p) return E_INVALIDARG;
-    core_.setFilter(p->Type, p->Frequency, p->OneOverQ);
+    core_.setFilter(p->Type, p->Frequency, p->OneOverQ, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetFilterParameters(XAUDIO27_FILTER_PARAMETERS* p) override {
@@ -740,16 +754,16 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
   }
   void STDMETHODCALLTYPE GetOutputFilterParameters(IXAudio2Voice_27*, XAUDIO27_FILTER_PARAMETERS*) override {}
 #endif
-  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32) override {
-    core_.setVolume(v);
+  HRESULT STDMETHODCALLTYPE SetVolume(float v, UINT32 opSet) override {
+    core_.setVolume(v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetVolume(float* v) override {
     if (v) *v = core_.getVolume();
   }
-  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32) override {
+  HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32 opSet) override {
     if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
-    core_.setChannelVolumes(ch, v);
+    core_.setChannelVolumes(ch, v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
@@ -916,6 +930,7 @@ class Xa7Engine final : public IXAudio2_27 {
       return E_INVALIDARG;
     }
     if (!engine_->init()) return kXaErrInvalidCall;
+    if (engine_->masteringVoice() != nullptr) return kXaErrInvalidCall;
     const uint32_t ch = InputChannels == 0u ? 2u : InputChannels;
     const uint32_t rate = InputSampleRate == 0u ? 48000u : InputSampleRate;
     *ppMasteringVoice = new Xa7MasteringVoice(engine_, ch, rate, Flags, pEffectChain);
@@ -926,7 +941,9 @@ class Xa7Engine final : public IXAudio2_27 {
     return S_OK;
   }
   void STDMETHODCALLTYPE StopEngine() override { engine_->stopEngine(); }
-  HRESULT STDMETHODCALLTYPE CommitChanges(UINT32) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE CommitChanges(UINT32 OperationSet) override {
+    return engine_->commitChanges(OperationSet);
+  }
   void STDMETHODCALLTYPE GetPerformanceData(XAUDIO27_PERFORMANCE_DATA* pPerfData) override {
     if (!pPerfData) return;
     std::memset(pPerfData, 0, sizeof(*pPerfData));

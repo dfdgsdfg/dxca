@@ -52,6 +52,100 @@ inline constexpr uint32_t kXaVParamPan = 1u << 11;
 inline constexpr uint32_t kXaVefxDirectFilter = 1u << 0;
 inline constexpr uint32_t kXaVefxAuxSend = 1u << 1;
 
+inline constexpr uint32_t kXaCommitNow = 0u;
+inline constexpr uint32_t kXaCommitAll = 0u;
+inline constexpr uint32_t kXaVoiceNoPitch = 0x0002u;
+inline constexpr uint32_t kXaVoicePlayTails = 0x0020u;
+inline constexpr float kXaMinFreqRatio = 1.0f / 1024.0f;
+
+// Re-entrant RAII guard emitting DXCA_CMD_BATCH_BEGIN / DXCA_CMD_BATCH_END so
+// multi-packet XAudio2 commits (OperationSet, filter+aux, buffer queue) apply atomically.
+struct Xa2BatchGuard {
+  static inline thread_local uint32_t depth = 0u;
+  bool active = false;
+  Xa2BatchGuard() {
+    if (depth == 0u) {
+      winedxca_submit_packet(DXCA_CMD_BATCH_BEGIN, 0u, nullptr, 0u, 0, nullptr);
+      active = true;
+    }
+    ++depth;
+  }
+  ~Xa2BatchGuard() {
+    --depth;
+    if (active) {
+      winedxca_submit_packet(DXCA_CMD_BATCH_END, 0u, nullptr, 0u, 1, nullptr);
+    }
+  }
+  Xa2BatchGuard(const Xa2BatchGuard&) = delete;
+  Xa2BatchGuard& operator=(const Xa2BatchGuard&) = delete;
+};
+
+// Process-global XAudio2 voice/filter/buffer ID allocator so multiple IXAudio2 instances
+// in the same Wine process never collide inside winedxca.so's shared MixerRt tables.
+class Xa2GlobalIdPool {
+ public:
+  static Xa2GlobalIdPool& instance() {
+    static Xa2GlobalIdPool pool;
+    return pool;
+  }
+
+  uint32_t allocVoiceId(uint32_t& outFilterId) {
+    std::lock_guard<std::mutex> lock(mu_);
+    outFilterId = 0u;
+    for (uint32_t i = 0u; i < kXaVoiceIdCount; ++i) {
+      if (!usedVoices_[i]) {
+        usedVoices_[i] = true;
+        for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
+          if (!usedFilters_[f]) {
+            usedFilters_[f] = true;
+            outFilterId = kXaFilterIdBase + f;
+            break;
+          }
+        }
+        return kXaVoiceIdBase + i;
+      }
+    }
+    return 0u;
+  }
+
+  void freeVoiceId(uint32_t voiceId, uint32_t filterId) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (voiceId >= kXaVoiceIdBase && voiceId < kXaVoiceIdBase + kXaVoiceIdCount) {
+      usedVoices_[voiceId - kXaVoiceIdBase] = false;
+    }
+    if (filterId >= kXaFilterIdBase && filterId < kXaFilterIdBase + kXaFilterIdCount) {
+      usedFilters_[filterId - kXaFilterIdBase] = false;
+    }
+  }
+
+  uint32_t allocBufferId() {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (uint32_t k = 0u; k < kXaBufferIdCount; ++k) {
+      const uint32_t idx = (nextBufSearch_ + k) % kXaBufferIdCount;
+      if (!usedBuffers_[idx]) {
+        usedBuffers_[idx] = true;
+        nextBufSearch_ = (idx + 1u) % kXaBufferIdCount;
+        return kXaBufferIdBase + idx;
+      }
+    }
+    return 0u;
+  }
+
+  void freeBufferId(uint32_t bufferId) {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (bufferId >= kXaBufferIdBase && bufferId < kXaBufferIdBase + kXaBufferIdCount) {
+      usedBuffers_[bufferId - kXaBufferIdBase] = false;
+    }
+  }
+
+ private:
+  std::mutex mu_;
+  std::array<bool, kXaVoiceIdCount> usedVoices_{};
+  std::array<bool, kXaFilterIdCount> usedFilters_{};
+  std::array<bool, kXaBufferIdCount> usedBuffers_{};
+  uint32_t nextBufSearch_ = 0u;
+};
+
 inline constexpr HRESULT kXaErrInvalidCall = static_cast<HRESULT>(0x88960001u);
 inline constexpr HRESULT kXaErrXapoFailed = static_cast<HRESULT>(0x88960003u);
 
@@ -90,6 +184,34 @@ struct XaVoiceSendTarget {
 };
 
 class EngineCore;
+class VoiceCore;
+
+struct Xa2DeferredOp {
+  enum class Kind : uint8_t {
+    Start,
+    Stop,
+    ExitLoop,
+    SetVolume,
+    SetChannelVolumes,
+    SetOutputMatrix,
+    SetFilter,
+    SetOutputFilter,
+    SetFrequencyRatio,
+    EnableEffect,
+    DisableEffect,
+    SetEffectParameters,
+  };
+  Kind kind = Kind::SetVolume;
+  uint32_t opSet = 0u;
+  VoiceCore* voice = nullptr;
+  const VoiceCore* dstVoice = nullptr;
+  uint32_t u32Arg0 = 0u;
+  uint32_t u32Arg1 = 0u;
+  float fArg0 = 0.0f;
+  float fArg1 = 0.0f;
+  std::vector<float> floats;
+  std::vector<uint8_t> bytes;
+};
 
 class VoiceCore {
  public:
@@ -152,12 +274,12 @@ class VoiceCore {
                            uint32_t depth = 0u) const;
   void pushReverbToUnixLocked();
 
-  void setVolume(float vol);
+  void setVolume(float vol, uint32_t opSet = kXaCommitNow);
   float getVolume() const {
     std::lock_guard<std::mutex> lock(mu_);
     return volume_;
   }
-  void setChannelVolumes(uint32_t channels, const float* vols);
+  void setChannelVolumes(uint32_t channels, const float* vols, uint32_t opSet = kXaCommitNow);
   void getChannelVolumes(uint32_t channels, float* vols) const {
     if (!vols) {
       return;
@@ -167,25 +289,13 @@ class VoiceCore {
       vols[i] = i < channelVolumes_.size() ? channelVolumes_[i] : 1.0f;
     }
   }
-  void setOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t dstCh, const float* mat) {
-    std::lock_guard<std::mutex> lock(mu_);
-    auto& entry = findOrCreateOutputRouteLocked(dst);
-    entry.srcCh = srcCh;
-    entry.dstCh = dstCh;
-    if (mat && srcCh > 0u && dstCh > 0u) {
-      entry.mat.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
-    } else {
-      entry.mat.clear();
-    }
-    if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
-      matrixSrcCh_ = entry.srcCh;
-      matrixDstCh_ = entry.dstCh;
-      matrix_ = entry.mat;
-    }
-    pushParamsLocked();
-  }
+  void setOutputMatrix(const VoiceCore* dst,
+                       uint32_t srcCh,
+                       uint32_t dstCh,
+                       const float* mat,
+                       uint32_t opSet = kXaCommitNow);
   void setOutputMatrix(uint32_t srcCh, uint32_t dstCh, const float* mat) {
-    setOutputMatrix(nullptr, srcCh, dstCh, mat);
+    setOutputMatrix(nullptr, srcCh, dstCh, mat, kXaCommitNow);
   }
   void getOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t dstCh, float* mat) const {
     if (!mat) {
@@ -208,27 +318,16 @@ class VoiceCore {
     getOutputMatrix(nullptr, srcCh, dstCh, mat);
   }
 
-  void setFilter(uint32_t type, float freq, float oneOverQ) {
-    std::lock_guard<std::mutex> lock(mu_);
-    filter_.type = type;
-    filter_.frequency = freq;
-    filter_.oneOverQ = oneOverQ;
-    pushFilterLocked();
-  }
+  void setFilter(uint32_t type, float freq, float oneOverQ, uint32_t opSet = kXaCommitNow);
   XaFilterState getFilter() const {
     std::lock_guard<std::mutex> lock(mu_);
     return filter_;
   }
-  void setOutputFilter(const VoiceCore* dst, uint32_t type, float freq, float oneOverQ) {
-    std::lock_guard<std::mutex> lock(mu_);
-    auto& entry = findOrCreateOutputRouteLocked(dst);
-    entry.hasFilter = true;
-    entry.filter = {type, freq, oneOverQ};
-    if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
-      filter_ = entry.filter;
-    }
-    pushFilterLocked();
-  }
+  void setOutputFilter(const VoiceCore* dst,
+                       uint32_t type,
+                       float freq,
+                       float oneOverQ,
+                       uint32_t opSet = kXaCommitNow);
   XaFilterState getOutputFilter(const VoiceCore* dst) const {
     std::lock_guard<std::mutex> lock(mu_);
     for (const auto& r : outputRoutes_) {
@@ -240,12 +339,15 @@ class VoiceCore {
   }
 
   void setEffectChain(uint32_t count, IUnknown* const* effects, const BOOL* initialStates, const uint32_t* outChs);
-  HRESULT enableEffect(uint32_t idx, bool enable);
+  HRESULT enableEffect(uint32_t idx, bool enable, uint32_t opSet = kXaCommitNow);
   bool getEffectState(uint32_t idx) const {
     std::lock_guard<std::mutex> lock(mu_);
     return idx < effects_.size() ? effects_[idx].enabled : false;
   }
-  HRESULT setEffectParameters(uint32_t idx, const void* params, uint32_t bytes);
+  HRESULT setEffectParameters(uint32_t idx,
+                              const void* params,
+                              uint32_t bytes,
+                              uint32_t opSet = kXaCommitNow);
 
   HRESULT getEffectParameters(uint32_t idx, void* params, uint32_t bytes) const {
     IXAPOParameters* customP = nullptr;
@@ -409,8 +511,8 @@ class SourceVoiceCore : public VoiceCore {
 
   bool isValid() const { return voiceId_ != 0u; }
 
-  HRESULT start();
-  HRESULT stop(uint32_t flags);
+  HRESULT start(uint32_t opSet = kXaCommitNow);
+  HRESULT stop(uint32_t flags, uint32_t opSet = kXaCommitNow);
   HRESULT submitBuffer(
       uint32_t xaFlags,
       uint32_t audioBytes,
@@ -424,9 +526,9 @@ class SourceVoiceCore : public VoiceCore {
       const XwmaBufferMeta* wmaMeta = nullptr);
   HRESULT flushBuffers();
   HRESULT discontinuity();
-  HRESULT exitLoop();
+  HRESULT exitLoop(uint32_t opSet = kXaCommitNow);
   void getStateZeroSyscall(uint32_t flags, void** outContext, uint32_t* outQueued, uint64_t* outSamples);
-  HRESULT setFrequencyRatio(float ratio);
+  HRESULT setFrequencyRatio(float ratio, uint32_t opSet = kXaCommitNow);
   float getFrequencyRatio() const;
   HRESULT setSourceSampleRate(uint32_t newRate);
   void pollCallbacks(std::vector<XaCallbackEvent>& eventsOut,
@@ -450,6 +552,9 @@ class SourceVoiceCore : public VoiceCore {
   void pushFilterLocked() override;
 
  private:
+  bool readCursorSnapshotLocked(uint32_t& outProc,
+                                uint64_t& outPlayBytes,
+                                uint32_t& outState) const noexcept;
   void advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents);
   uint64_t readCursorSamplesLocked() const;
   void releaseBufferLocked(uint32_t bufferId);
@@ -470,8 +575,10 @@ class SourceVoiceCore : public VoiceCore {
   CallbackSink* callback_ = nullptr;
   const DxcaSharedCursorSlot* cursorSlot_ = nullptr;
   bool playing_ = false;
+  bool tailMuteAux_ = false;
   bool discontinuity_ = false;
   uint32_t nextQueueSeq_ = 0u;
+  mutable uint64_t highWaterSamplesPlayed_ = 0u;
   XAudio2QueueShadow queueShadow_{};
   std::vector<uint32_t> pendingDeletes_;
   std::shared_ptr<std::atomic<bool>> aliveFlag_ = std::make_shared<std::atomic<bool>>(true);
@@ -546,6 +653,9 @@ class EngineCore final : public DxcaXapoHost {
 
   void startEngine();
   void stopEngine();
+  void stageDeferredOp(Xa2DeferredOp op);
+  void pruneDeferredOpsForVoice(const VoiceCore* v);
+  HRESULT commitChanges(uint32_t opSet);
   bool isRunning() const { return running_.load(std::memory_order_relaxed); }
   std::recursive_mutex& lifecycleMutex() const noexcept { return lifecycleMu_; }
 
@@ -559,10 +669,7 @@ class EngineCore final : public DxcaXapoHost {
   mutable std::mutex mu_;
   bool initialized_ = false;
   std::atomic<bool> running_{true};
-  std::array<bool, kXaVoiceIdCount> usedVoices_{};
-  std::array<bool, kXaFilterIdCount> usedFilters_{};
-  std::array<bool, kXaBufferIdCount> usedBuffers_{};
-  uint32_t nextBufSearch_ = 0u;
+  std::vector<Xa2DeferredOp> deferredOps_;
   std::vector<SourceVoiceCore*> sourceVoices_;
   std::vector<VoiceCore*> allVoices_;
   VoiceCore* masteringVoice_ = nullptr;
@@ -700,7 +807,16 @@ inline void VoiceCore::collectCustomXapos(std::vector<IXAPO*>& out,
   }
 }
 
-inline void VoiceCore::setVolume(float vol) {
+inline void VoiceCore::setVolume(float vol, uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetVolume;
+    op.opSet = opSet;
+    op.voice = this;
+    op.fArg0 = vol;
+    engine_.stageDeferredOp(std::move(op));
+    return;
+  }
   {
     std::lock_guard<std::mutex> lock(mu_);
     volume_ = std::isfinite(vol) ? std::clamp(vol, -16777216.0f, 16777216.0f) : 1.0f;
@@ -715,7 +831,19 @@ inline void VoiceCore::setVolume(float vol) {
   }
 }
 
-inline void VoiceCore::setChannelVolumes(uint32_t channels, const float* vols) {
+inline void VoiceCore::setChannelVolumes(uint32_t channels, const float* vols, uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetChannelVolumes;
+    op.opSet = opSet;
+    op.voice = this;
+    op.u32Arg0 = channels;
+    if (vols && channels > 0u) {
+      op.floats.assign(vols, vols + channels);
+    }
+    engine_.stageDeferredOp(std::move(op));
+    return;
+  }
   {
     std::lock_guard<std::mutex> lock(mu_);
     const uint32_t n = std::min<uint32_t>(channels, static_cast<uint32_t>(channelVolumes_.size()));
@@ -731,6 +859,85 @@ inline void VoiceCore::setChannelVolumes(uint32_t channels, const float* vols) {
   if (kind_ != Kind::Source) {
     engine_.refreshAllVoiceRouting();
   }
+}
+
+inline void VoiceCore::setOutputMatrix(const VoiceCore* dst,
+                                       uint32_t srcCh,
+                                       uint32_t dstCh,
+                                       const float* mat,
+                                       uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetOutputMatrix;
+    op.opSet = opSet;
+    op.voice = this;
+    op.dstVoice = dst;
+    op.u32Arg0 = srcCh;
+    op.u32Arg1 = dstCh;
+    if (mat && srcCh > 0u && dstCh > 0u) {
+      op.floats.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
+    }
+    engine_.stageDeferredOp(std::move(op));
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  auto& entry = findOrCreateOutputRouteLocked(dst);
+  entry.srcCh = srcCh;
+  entry.dstCh = dstCh;
+  if (mat && srcCh > 0u && dstCh > 0u) {
+    entry.mat.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
+  } else {
+    entry.mat.clear();
+  }
+  if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
+    matrixSrcCh_ = entry.srcCh;
+    matrixDstCh_ = entry.dstCh;
+    matrix_ = entry.mat;
+  }
+  pushParamsLocked();
+}
+
+inline void VoiceCore::setFilter(uint32_t type, float freq, float oneOverQ, uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetFilter;
+    op.opSet = opSet;
+    op.voice = this;
+    op.u32Arg0 = type;
+    op.fArg0 = freq;
+    op.fArg1 = oneOverQ;
+    engine_.stageDeferredOp(std::move(op));
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  filter_.type = type;
+  filter_.frequency = freq;
+  filter_.oneOverQ = oneOverQ;
+  pushFilterLocked();
+}
+
+inline void VoiceCore::setOutputFilter(
+    const VoiceCore* dst, uint32_t type, float freq, float oneOverQ, uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetOutputFilter;
+    op.opSet = opSet;
+    op.voice = this;
+    op.dstVoice = dst;
+    op.u32Arg0 = type;
+    op.fArg0 = freq;
+    op.fArg1 = oneOverQ;
+    engine_.stageDeferredOp(std::move(op));
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mu_);
+  auto& entry = findOrCreateOutputRouteLocked(dst);
+  entry.hasFilter = true;
+  entry.filter = {type, freq, oneOverQ};
+  if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
+    filter_ = entry.filter;
+  }
+  pushFilterLocked();
 }
 
 inline void VoiceCore::collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
@@ -768,6 +975,7 @@ inline void VoiceCore::collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
 }
 
 inline void VoiceCore::pushReverbToUnixLocked() {
+  Xa2BatchGuard batch;
   for (const auto& ef : effects_) {
     if (ef.enabled && ef.xapo && ef.xapo->kind() == DxcaXapoObject::Kind::Reverb) {
       const EfxReverbScalarParams r =
@@ -854,7 +1062,22 @@ inline void VoiceCore::setEffectChain(
   engine_.refreshAllVoiceRouting();
 }
 
-inline HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable) {
+inline HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable, uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (idx >= effects_.size()) {
+        return kXaErrInvalidCall;
+      }
+    }
+    Xa2DeferredOp op{};
+    op.kind = enable ? Xa2DeferredOp::Kind::EnableEffect : Xa2DeferredOp::Kind::DisableEffect;
+    op.opSet = opSet;
+    op.voice = this;
+    op.u32Arg0 = idx;
+    engine_.stageDeferredOp(std::move(op));
+    return S_OK;
+  }
   {
     std::lock_guard<std::mutex> lock(mu_);
     if (idx >= effects_.size()) {
@@ -867,7 +1090,30 @@ inline HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable) {
   return S_OK;
 }
 
-inline HRESULT VoiceCore::setEffectParameters(uint32_t idx, const void* params, uint32_t bytes) {
+inline HRESULT VoiceCore::setEffectParameters(
+    uint32_t idx, const void* params, uint32_t bytes, uint32_t opSet) {
+  if (bytes > 0u && !params) {
+    return E_INVALIDARG;
+  }
+  if (opSet != kXaCommitNow) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (idx >= effects_.size() || (!effects_[idx].xapo && !effects_[idx].customParams)) {
+        return kXaErrInvalidCall;
+      }
+    }
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetEffectParameters;
+    op.opSet = opSet;
+    op.voice = this;
+    op.u32Arg0 = idx;
+    if (bytes > 0u && params) {
+      const auto* raw = static_cast<const uint8_t*>(params);
+      op.bytes.assign(raw, raw + bytes);
+    }
+    engine_.stageDeferredOp(std::move(op));
+    return S_OK;
+  }
   DxcaXapoObject* target = nullptr;
   IXAPOParameters* customP = nullptr;
   {
@@ -1085,7 +1331,7 @@ inline void SourceVoiceCore::pushParamsLocked() {
   vp.gain = std::clamp(std::fabs(matGain * chAvg * busCascade), 0.0f, 16.0f);
   vp.minGain = 0.0f;
   vp.maxGain = 16.0f;
-  vp.pitch = std::clamp(freqRatio_, 0.0625f, maxFreqRatio_);
+  vp.pitch = std::clamp(freqRatio_, kXaMinFreqRatio, maxFreqRatio_);
   vp.refDist = 1.0f;
   vp.maxDist = 1.0e6f;
   vp.rolloff = 0.0f;
@@ -1101,6 +1347,7 @@ inline void SourceVoiceCore::pushFilterLocked() {
   if (voiceId_ == 0u) {
     return;
   }
+  Xa2BatchGuard batch;
   const EfxFilterScalarParams f =
       filterParamsToEfx(static_cast<XaFilterType>(filter_.type), filter_.frequency, filter_.oneOverQ);
   DxcaCmdVoiceEfxPayload vefx{};
@@ -1123,7 +1370,7 @@ inline void SourceVoiceCore::pushFilterLocked() {
     vefx.directFilterId = 0u;
   }
 
-  const bool mutedByEmptySends = hasExplicitSends_ && sends_.empty();
+  const bool mutedByEmptySends = (hasExplicitSends_ && sends_.empty()) || tailMuteAux_;
   const bool attachReverb =
       !mutedByEmptySends &&
       (reverbEnabledLocked() || cachedRoutesToReverb_.load(std::memory_order_acquire) ||
@@ -1138,10 +1385,26 @@ inline void SourceVoiceCore::pushFilterLocked() {
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
 }
 
-inline HRESULT SourceVoiceCore::start() {
+inline HRESULT SourceVoiceCore::start(uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    if (voiceId_ == 0u) {
+      return kXaErrInvalidCall;
+    }
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::Start;
+    op.opSet = opSet;
+    op.voice = this;
+    engine_.stageDeferredOp(std::move(op));
+    return S_OK;
+  }
   std::lock_guard<std::mutex> lock(mu_);
   if (voiceId_ == 0u) {
     return kXaErrInvalidCall;
+  }
+  Xa2BatchGuard batch;
+  if (tailMuteAux_) {
+    tailMuteAux_ = false;
+    pushFilterLocked();
   }
   playing_ = true;
   discontinuity_ = dxca::generated::frontend_math::stepXa2Discontinuity(discontinuity_, 3u);
@@ -1165,12 +1428,33 @@ inline void SourceVoiceCore::resumeForEngineStart() {
   }
 }
 
-inline HRESULT SourceVoiceCore::stop(uint32_t) {
+inline HRESULT SourceVoiceCore::stop(uint32_t flags, uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    if (voiceId_ == 0u) {
+      return kXaErrInvalidCall;
+    }
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::Stop;
+    op.opSet = opSet;
+    op.voice = this;
+    op.u32Arg0 = flags;
+    engine_.stageDeferredOp(std::move(op));
+    return S_OK;
+  }
   std::lock_guard<std::mutex> lock(mu_);
   if (voiceId_ == 0u) {
     return kXaErrInvalidCall;
   }
+  Xa2BatchGuard batch;
+  (void)readCursorSamplesLocked();
   playing_ = false;
+  // XAUDIO2_PLAY_TAILS: stop dry source consumption while letting wet aux/reverb tails ring out.
+  // Stop(0): immediately detach aux sends as well as pausing source input.
+  const bool playTails = (flags & kXaVoicePlayTails) != 0u;
+  if (!playTails && !tailMuteAux_) {
+    tailMuteAux_ = true;
+    pushFilterLocked();
+  }
   winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
   return S_OK;
 }
@@ -1181,7 +1465,15 @@ inline HRESULT SourceVoiceCore::discontinuity() {
   return S_OK;
 }
 
-inline HRESULT SourceVoiceCore::exitLoop() {
+inline HRESULT SourceVoiceCore::exitLoop(uint32_t opSet) {
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::ExitLoop;
+    op.opSet = opSet;
+    op.voice = this;
+    engine_.stageDeferredOp(std::move(op));
+    return S_OK;
+  }
   std::lock_guard<std::mutex> lock(mu_);
   queueShadow_.clearHeadLoopCount();
   if (voiceId_ != 0u) {
@@ -1193,12 +1485,24 @@ inline HRESULT SourceVoiceCore::exitLoop() {
   return S_OK;
 }
 
-inline HRESULT SourceVoiceCore::setFrequencyRatio(float ratio) {
-  if (!std::isfinite(ratio) || ratio <= 0.0f) {
+inline HRESULT SourceVoiceCore::setFrequencyRatio(float ratio, uint32_t opSet) {
+  if ((creationFlags_ & kXaVoiceNoPitch) != 0u && ratio != 1.0f) {
     return kXaErrInvalidCall;
   }
+  if (!std::isfinite(ratio) || ratio < kXaMinFreqRatio || ratio > maxFreqRatio_) {
+    return kXaErrInvalidCall;
+  }
+  if (opSet != kXaCommitNow) {
+    Xa2DeferredOp op{};
+    op.kind = Xa2DeferredOp::Kind::SetFrequencyRatio;
+    op.opSet = opSet;
+    op.voice = this;
+    op.fArg0 = ratio;
+    engine_.stageDeferredOp(std::move(op));
+    return S_OK;
+  }
   std::lock_guard<std::mutex> lock(mu_);
-  freqRatio_ = std::min(ratio, maxFreqRatio_);
+  freqRatio_ = ratio;
   pushParamsLocked();
   return S_OK;
 }
@@ -1628,6 +1932,7 @@ inline HRESULT SourceVoiceCore::submitBuffer(
       .bufferId = bufferId,
   });
 
+  Xa2BatchGuard batch;
   DxcaCmdVoiceBufferPayload q{bufferId, qSeq};
   winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &q, sizeof(q), 1, nullptr);
   if (infiniteLoop) {
@@ -1636,7 +1941,7 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     vp.paramMask = DXCA_VPARAM_LOOPING;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
   }
-  if (playing_) {
+  if (playing_ && engine_.isRunning()) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
   }
   return S_OK;
@@ -1651,12 +1956,15 @@ inline HRESULT SourceVoiceCore::flushBuffers() {
     if (voiceId_ == 0u) {
       return kXaErrInvalidCall;
     }
+    Xa2BatchGuard batch;
+    (void)readCursorSamplesLocked();
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
     DxcaCmdVoiceParamsPayload vp{};
     vp.looping = 0u;
     vp.paramMask = DXCA_VPARAM_LOOPING;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
-    playing_ = false;
+    // XAudio2 spec: FlushSourceBuffers preserves the voice's started/stopped state (`playing_`)
+    // so subsequent SubmitSourceBuffer() immediately plays if Start() was already called.
     discontinuity_ = dxca::generated::frontend_math::stepXa2Discontinuity(discontinuity_, 2u);
     drainPendingDeletesLocked();
     std::vector<uint32_t> flushedIds;
@@ -1681,29 +1989,63 @@ inline HRESULT SourceVoiceCore::flushBuffers() {
   return S_OK;
 }
 
+inline bool SourceVoiceCore::readCursorSnapshotLocked(uint32_t& outProc,
+                                                      uint64_t& outPlayBytes,
+                                                      uint32_t& outState) const noexcept {
+  if (!cursorSlot_) {
+    return false;
+  }
+  // Bounded epoch-stability snapshot prevents torn (buffersProcessed, playByteOffset, voiceState) reads.
+  for (uint32_t attempt = 0u; attempt < 4u; ++attempt) {
+    const uint64_t ep0 = __atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
+    const uint32_t proc = __atomic_load_n(&cursorSlot_->buffersProcessed, __ATOMIC_RELAXED);
+    const uint64_t playBytes = __atomic_load_n(&cursorSlot_->playByteOffset, __ATOMIC_RELAXED);
+    const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    const uint64_t ep1 = __atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
+    outProc = proc;
+    outPlayBytes = playBytes;
+    outState = state;
+    if (ep0 == ep1) {
+      return true;
+    }
+  }
+  return true;
+}
+
 inline void SourceVoiceCore::advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents) {
   if (!cursorSlot_ || queueShadow_.buffersQueued() == 0u) {
     return;
   }
-  (void)__atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
-  const uint32_t rawProc = __atomic_load_n(&cursorSlot_->buffersProcessed, __ATOMIC_RELAXED);
-  const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
+  uint32_t rawProc = 0u;
+  uint64_t playBytes = 0u;
+  uint32_t state = 0u;
+  if (!readCursorSnapshotLocked(rawProc, playBytes, state)) {
+    return;
+  }
   queueShadow_.advanceByProcessed(rawProc, state == DXCA_VOICE_PLAYING, outEvents, pendingDeletes_);
+  highWaterSamplesPlayed_ = std::max(highWaterSamplesPlayed_, queueShadow_.baseCompletedSamples());
 }
 
 inline uint64_t SourceVoiceCore::readCursorSamplesLocked() const {
   if (!cursorSlot_ || queueShadow_.buffersQueued() == 0u) {
-    return queueShadow_.baseCompletedSamples();
+    highWaterSamplesPlayed_ = std::max(highWaterSamplesPlayed_, queueShadow_.baseCompletedSamples());
+    return highWaterSamplesPlayed_;
   }
-  (void)__atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
-  const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
-  if (state != DXCA_VOICE_PLAYING) {
-    return queueShadow_.baseCompletedSamples();
+  uint32_t rawProc = 0u;
+  uint64_t playBytes = 0u;
+  uint32_t state = 0u;
+  if (!readCursorSnapshotLocked(rawProc, playBytes, state)) {
+    return highWaterSamplesPlayed_;
   }
-  const uint64_t playBytes = __atomic_load_n(&cursorSlot_->playByteOffset, __ATOMIC_RELAXED);
-  const uint64_t inFlightFrames = decodedBytesPerFrame_ > 0u ? (playBytes / decodedBytesPerFrame_) : 0u;
-  return queueShadow_.baseCompletedSamples() +
-         std::min(inFlightFrames, queueShadow_.headEffectiveFrames());
+  uint64_t candidate = queueShadow_.baseCompletedSamples();
+  if (state == DXCA_VOICE_PLAYING || state == DXCA_VOICE_PAUSED) {
+    const uint64_t inFlightFrames =
+        decodedBytesPerFrame_ > 0u ? (playBytes / decodedBytesPerFrame_) : 0u;
+    candidate += std::min(inFlightFrames, queueShadow_.headEffectiveFrames());
+  }
+  highWaterSamplesPlayed_ = std::max(highWaterSamplesPlayed_, candidate);
+  return highWaterSamplesPlayed_;
 }
 
 inline void SourceVoiceCore::getStateZeroSyscall(
@@ -1804,32 +2146,11 @@ inline void EngineCore::shutdown() {
 }
 
 inline uint32_t EngineCore::allocVoiceId(uint32_t& outFilterId) {
-  std::lock_guard<std::mutex> lock(mu_);
-  outFilterId = 0u;
-  for (uint32_t i = 0u; i < kXaVoiceIdCount; ++i) {
-    if (!usedVoices_[i]) {
-      usedVoices_[i] = true;
-      for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
-        if (!usedFilters_[f]) {
-          usedFilters_[f] = true;
-          outFilterId = kXaFilterIdBase + f;
-          break;
-        }
-      }
-      return kXaVoiceIdBase + i;
-    }
-  }
-  return 0u;
+  return Xa2GlobalIdPool::instance().allocVoiceId(outFilterId);
 }
 
 inline void EngineCore::freeVoiceId(uint32_t voiceId, uint32_t filterId) {
-  std::lock_guard<std::mutex> lock(mu_);
-  if (voiceId >= kXaVoiceIdBase && voiceId < kXaVoiceIdBase + kXaVoiceIdCount) {
-    usedVoices_[voiceId - kXaVoiceIdBase] = false;
-  }
-  if (filterId >= kXaFilterIdBase && filterId < kXaFilterIdBase + kXaFilterIdCount) {
-    usedFilters_[filterId - kXaFilterIdBase] = false;
-  }
+  Xa2GlobalIdPool::instance().freeVoiceId(voiceId, filterId);
 }
 
 inline bool EngineCore::isRegisteredVoice(const VoiceCore* v) const {
@@ -1838,23 +2159,119 @@ inline bool EngineCore::isRegisteredVoice(const VoiceCore* v) const {
 }
 
 inline uint32_t EngineCore::allocBufferId() {
-  std::lock_guard<std::mutex> lock(mu_);
-  for (uint32_t k = 0u; k < kXaBufferIdCount; ++k) {
-    const uint32_t idx = (nextBufSearch_ + k) % kXaBufferIdCount;
-    if (!usedBuffers_[idx]) {
-      usedBuffers_[idx] = true;
-      nextBufSearch_ = (idx + 1u) % kXaBufferIdCount;
-      return kXaBufferIdBase + idx;
-    }
-  }
-  return 0u;
+  return Xa2GlobalIdPool::instance().allocBufferId();
 }
 
 inline void EngineCore::freeBufferId(uint32_t bufferId) {
+  Xa2GlobalIdPool::instance().freeBufferId(bufferId);
+}
+
+inline void EngineCore::stageDeferredOp(Xa2DeferredOp op) {
   std::lock_guard<std::mutex> lock(mu_);
-  if (bufferId >= kXaBufferIdBase && bufferId < kXaBufferIdBase + kXaBufferIdCount) {
-    usedBuffers_[bufferId - kXaBufferIdBase] = false;
+  const auto st = stepXa2OpSet(!deferredOps_.empty(), "StageOp");
+  if (!st.publishesLive) {
+    deferredOps_.push_back(std::move(op));
   }
+}
+
+inline void EngineCore::pruneDeferredOpsForVoice(const VoiceCore* v) {
+  std::lock_guard<std::mutex> lock(mu_);
+  const auto st = stepXa2OpSet(!deferredOps_.empty(), "VoiceDestroy");
+  if (st.clearsStaged) {
+    deferredOps_.erase(
+        std::remove_if(deferredOps_.begin(), deferredOps_.end(),
+                       [v](const Xa2DeferredOp& op) {
+                         return op.voice == v || op.dstVoice == v;
+                       }),
+        deferredOps_.end());
+  }
+}
+
+inline HRESULT EngineCore::commitChanges(uint32_t opSet) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<Xa2DeferredOp> toRun;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    const char* evt = (opSet == kXaCommitAll) ? "CommitAll" : "CommitMatch";
+    const auto st = stepXa2OpSet(!deferredOps_.empty(), evt);
+    if (!st.publishesLive) {
+      return S_OK;
+    }
+    std::vector<Xa2DeferredOp> keep;
+    keep.reserve(deferredOps_.size());
+    for (auto& op : deferredOps_) {
+      if (opSet == kXaCommitAll || op.opSet == opSet) {
+        toRun.push_back(std::move(op));
+      } else {
+        keep.push_back(std::move(op));
+      }
+    }
+    deferredOps_.swap(keep);
+  }
+  if (toRun.empty()) {
+    return S_OK;
+  }
+  // Wrap the entire OperationSet commit in a single atomic DXCA_CMD_BATCH_BEGIN..END
+  // transaction so AUHAL IOProc renders all committed changes on the same audio quantum.
+  Xa2BatchGuard batch;
+  for (const auto& op : toRun) {
+    if (!op.voice || !isRegisteredVoice(op.voice)) {
+      continue;
+    }
+    if (op.dstVoice && !isRegisteredVoice(op.dstVoice)) {
+      continue;
+    }
+    switch (op.kind) {
+      case Xa2DeferredOp::Kind::Start:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->start(kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::Stop:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->stop(op.u32Arg0, kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::ExitLoop:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->exitLoop(kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::SetVolume:
+        op.voice->setVolume(op.fArg0, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetChannelVolumes:
+        op.voice->setChannelVolumes(op.u32Arg0, op.floats.empty() ? nullptr : op.floats.data(),
+                                    kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetOutputMatrix:
+        op.voice->setOutputMatrix(op.dstVoice, op.u32Arg0, op.u32Arg1,
+                                  op.floats.empty() ? nullptr : op.floats.data(), kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetFilter:
+        op.voice->setFilter(op.u32Arg0, op.fArg0, op.fArg1, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetOutputFilter:
+        op.voice->setOutputFilter(op.dstVoice, op.u32Arg0, op.fArg0, op.fArg1, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetFrequencyRatio:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->setFrequencyRatio(op.fArg0, kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::EnableEffect:
+        op.voice->enableEffect(op.u32Arg0, true, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::DisableEffect:
+        op.voice->enableEffect(op.u32Arg0, false, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetEffectParameters:
+        op.voice->setEffectParameters(op.u32Arg0, op.bytes.empty() ? nullptr : op.bytes.data(),
+                                      static_cast<uint32_t>(op.bytes.size()), kXaCommitNow);
+        break;
+    }
+  }
+  return S_OK;
 }
 
 inline void EngineCore::registerSourceVoice(SourceVoiceCore* v) {
@@ -1881,6 +2298,7 @@ inline void EngineCore::registerVoice(VoiceCore* v) {
 
 inline void EngineCore::unregisterVoice(VoiceCore* v) {
   std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  pruneDeferredOpsForVoice(v);
   std::vector<VoiceCore*> remaining;
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -1894,6 +2312,9 @@ inline void EngineCore::unregisterVoice(VoiceCore* v) {
     if (other) {
       other->detachSendTarget(v);
     }
+  }
+  if (!remaining.empty()) {
+    refreshAllVoiceRouting();
   }
 }
 

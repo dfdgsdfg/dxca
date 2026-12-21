@@ -36,6 +36,7 @@ expected_tla_tables=(
   ComLifecycleTransitionTable.tla
   LockHierarchyTable.tla
   EaxDeferredCommitTable.tla
+  Xa2OperationSetTable.tla
 )
 for tbl in "${expected_tla_tables[@]}"; do
   if [[ ! -f "$tla_gen_dir/$tbl" ]]; then
@@ -57,6 +58,7 @@ normal_models=(
   ComLifecycleAndCallback
   LockHierarchy
   EaxDeferredCommit
+  Xa2OperationSet
 )
 
 progress_configs=(
@@ -82,11 +84,13 @@ counterexample_models=(
   "LockHierarchy|.abba.counterexample|Invariant NoAbbaDeadlock is violated"
   "EaxDeferredCommit|.leak-deferred.counterexample|Invariant NoUncommittedLiveLeak is violated"
   "EaxDeferredCommit|.torn-batch.counterexample|Invariant NoTornBatchRender is violated"
+  "Xa2OperationSet|.leak.counterexample|Invariant NoUncommittedOpLeak is violated"
+  "Xa2OperationSet|.torn-batch.counterexample|Invariant NoTornCommitBatch is violated"
 )
 
-expected_normal_count=12
+expected_normal_count=13
 expected_progress_count=3
-expected_counterexample_count=16
+expected_counterexample_count=18
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||
