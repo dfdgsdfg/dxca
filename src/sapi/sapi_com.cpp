@@ -552,13 +552,25 @@ class SpDataKey final : public ISpDataKeyCom {
     if (!ppszValueName) return E_POINTER;
     *ppszValueName = nullptr;
     EnterCriticalSection(&cs_);
-    if (Index >= node_->strings.size()) {
+    const size_t nStr = node_->strings.size();
+    const size_t nDw = node_->dwords.size();
+    const size_t nBlob = node_->blobs.size();
+    if (Index < nStr) {
+      auto it = node_->strings.begin();
+      std::advance(it, Index);
+      *ppszValueName = dupCoTaskW(it->first);
+    } else if (Index < nStr + nDw) {
+      auto it = node_->dwords.begin();
+      std::advance(it, Index - nStr);
+      *ppszValueName = dupCoTaskW(it->first);
+    } else if (Index < nStr + nDw + nBlob) {
+      auto it = node_->blobs.begin();
+      std::advance(it, Index - nStr - nDw);
+      *ppszValueName = dupCoTaskW(it->first);
+    } else {
       LeaveCriticalSection(&cs_);
       return SPERR_NO_MORE_ITEMS_FALLBACK;
     }
-    auto it = node_->strings.begin();
-    std::advance(it, Index);
-    *ppszValueName = dupCoTaskW(it->first);
     LeaveCriticalSection(&cs_);
     return (*ppszValueName) ? S_OK : E_OUTOFMEMORY;
   }
@@ -669,9 +681,15 @@ class SpObjectToken final : public ISpObjectTokenCom {
       LeaveCriticalSection(&cs_);
       return S_OK;
     }
-    const ULONG n = std::min(*pcbData, need);
-    if (n > 0u) std::memcpy(pData, it->second.data(), n);
-    *pcbData = n;
+    if (*pcbData < need) {
+      const ULONG n = *pcbData;
+      if (n > 0u) std::memcpy(pData, it->second.data(), n);
+      *pcbData = need;
+      LeaveCriticalSection(&cs_);
+      return HRESULT_FROM_WIN32(ERROR_MORE_DATA);
+    }
+    if (need > 0u) std::memcpy(pData, it->second.data(), need);
+    *pcbData = need;
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -742,8 +760,29 @@ class SpObjectToken final : public ISpObjectTokenCom {
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE DeleteKey(const wchar_t*) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE DeleteKey(const wchar_t* pszSubKey) override {
+    if (!pszSubKey) return E_INVALIDARG;
+    EnterCriticalSection(&cs_);
+    const std::wstring norm = toLowerW(pszSubKey);
+    bool erased = false;
+    for (auto it = dataKey_.subkeys.begin(); it != dataKey_.subkeys.end(); ++it) {
+      if (toLowerW(it->first) == norm) {
+        dataKey_.subkeys.erase(it);
+        erased = true;
+        break;
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    return erased ? S_OK : static_cast<HRESULT>(0x8004503Au);
+  }
+  HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t* pszValueName) override {
+    EnterCriticalSection(&cs_);
+    const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
+    const size_t n =
+        dataKey_.strings.erase(key) + dataKey_.dwords.erase(key) + dataKey_.blobs.erase(key);
+    LeaveCriticalSection(&cs_);
+    return (n > 0u) ? S_OK : static_cast<HRESULT>(0x8004503Au);
+  }
   HRESULT STDMETHODCALLTYPE EnumKeys(ULONG Index, wchar_t** ppszSubKeyName) override {
     if (!ppszSubKeyName) return E_POINTER;
     *ppszSubKeyName = nullptr;
@@ -762,13 +801,25 @@ class SpObjectToken final : public ISpObjectTokenCom {
     if (!ppszValueName) return E_POINTER;
     *ppszValueName = nullptr;
     EnterCriticalSection(&cs_);
-    if (Index >= dataKey_.strings.size()) {
+    const size_t nStr = dataKey_.strings.size();
+    const size_t nDw = dataKey_.dwords.size();
+    const size_t nBlob = dataKey_.blobs.size();
+    if (Index < nStr) {
+      auto it = dataKey_.strings.begin();
+      std::advance(it, Index);
+      *ppszValueName = dupCoTaskW(it->first);
+    } else if (Index < nStr + nDw) {
+      auto it = dataKey_.dwords.begin();
+      std::advance(it, Index - nStr);
+      *ppszValueName = dupCoTaskW(it->first);
+    } else if (Index < nStr + nDw + nBlob) {
+      auto it = dataKey_.blobs.begin();
+      std::advance(it, Index - nStr - nDw);
+      *ppszValueName = dupCoTaskW(it->first);
+    } else {
       LeaveCriticalSection(&cs_);
       return static_cast<HRESULT>(0x80045039u);
     }
-    auto it = dataKey_.strings.begin();
-    std::advance(it, Index);
-    *ppszValueName = dupCoTaskW(it->first);
     LeaveCriticalSection(&cs_);
     return (*ppszValueName) ? S_OK : E_OUTOFMEMORY;
   }
@@ -788,11 +839,7 @@ class SpObjectToken final : public ISpObjectTokenCom {
     LeaveCriticalSection(&cs_);
     return (*ppszCoMemTokenId) ? S_OK : E_OUTOFMEMORY;
   }
-  HRESULT STDMETHODCALLTYPE GetCategory(void** ppTokenCategory) override {
-    if (!ppTokenCategory) return E_POINTER;
-    *ppTokenCategory = nullptr;
-    return E_NOTIMPL;
-  }
+  HRESULT STDMETHODCALLTYPE GetCategory(void** ppTokenCategory) override;
   HRESULT STDMETHODCALLTYPE CreateInstance(
       IUnknown* pUnkOuter, DWORD, REFIID riid, void** ppvObject) override;
   HRESULT STDMETHODCALLTYPE GetStorageFileName(
@@ -1288,13 +1335,32 @@ class SpVoice final : public ISpVoiceCom {
 
   // ISpNotifySource
   HRESULT STDMETHODCALLTYPE SetNotifySink(void*) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(HWND, UINT, WPARAM, LPARAM) override {
+  HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(
+      HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam) override {
+    EnterCriticalSection(&cs_);
+    notifyHwnd_ = hWnd;
+    notifyMsg_ = Msg;
+    notifyWParam_ = wParam;
+    notifyLParam_ = lParam;
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetNotifyCallbackFunction(void*, WPARAM, LPARAM) override {
+  HRESULT STDMETHODCALLTYPE SetNotifyCallbackFunction(
+      void* pfnCallback, WPARAM wParam, LPARAM lParam) override {
+    EnterCriticalSection(&cs_);
+    notifyFn_ = reinterpret_cast<void(WINAPI*)(WPARAM, LPARAM)>(pfnCallback);
+    notifyCbWParam_ = wParam;
+    notifyCbLParam_ = lParam;
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(void*, WPARAM, LPARAM) override {
+  HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(
+      void* pSpCallback, WPARAM wParam, LPARAM lParam) override {
+    EnterCriticalSection(&cs_);
+    notifyIf_ = pSpCallback;
+    notifyIfWParam_ = wParam;
+    notifyIfLParam_ = lParam;
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWin32Event() override { return S_OK; }
@@ -1398,7 +1464,7 @@ class SpVoice final : public ISpVoiceCom {
       --pauseCount_;
       if (pauseCount_ == 0u) {
         resumed = true;
-        if (sessionOpen_) {
+        if (sessionOpen_ && !queue_.isIdle()) {
           winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
         }
       }
@@ -1552,25 +1618,85 @@ class SpVoice final : public ISpVoiceCom {
       if (FAILED(hr) || got == 0u) break;
     }
 
-    if (bytes.size() >= 44u && std::memcmp(bytes.data(), "RIFF", 4u) == 0) {
-      EnterCriticalSection(&cs_);
-      const bool purge = ((dwFlags & kSpfPurgeBeforeSpeak) != 0u);
-      const uint32_t streamNo = queue_.enqueue({}, selectedVoiceUtf8_, purge);
-      if (pulStreamNumber) *pulStreamNumber = streamNo;
-      if (ensureSessionLocked()) {
-        const uint32_t bid = allocBufferIdLocked();
-        winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
-        (void)winedxca_upload_buffer_sync(bid, DXCA_FMT_MONO16, 22050u,
-                                          bytes.data() + 44u,
-                                          static_cast<uint32_t>(bytes.size() - 44u));
-        DxcaCmdVoiceBufferPayload vb{bid, 0u};
-        winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
-        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+    if (bytes.size() >= 12u && std::memcmp(bytes.data(), "RIFF", 4u) == 0 &&
+        std::memcmp(bytes.data() + 8u, "WAVE", 4u) == 0) {
+      uint16_t wavTag = 1u;
+      uint16_t wavCh = 1u;
+      uint32_t wavRate = 22050u;
+      uint16_t wavBits = 16u;
+      size_t dataOff = 0u;
+      size_t dataLen = 0u;
+      size_t pos = 12u;
+      while (pos + 8u <= bytes.size()) {
+        uint32_t csz = 0u;
+        std::memcpy(&csz, bytes.data() + pos + 4u, 4u);
+        const size_t body = pos + 8u;
+        if (body > bytes.size()) break;
+        const size_t avail = std::min<size_t>(csz, bytes.size() - body);
+        if (std::memcmp(bytes.data() + pos, "fmt ", 4u) == 0 && avail >= 16u) {
+          std::memcpy(&wavTag, bytes.data() + body + 0u, 2u);
+          std::memcpy(&wavCh, bytes.data() + body + 2u, 2u);
+          std::memcpy(&wavRate, bytes.data() + body + 4u, 4u);
+          std::memcpy(&wavBits, bytes.data() + body + 14u, 2u);
+        } else if (std::memcmp(bytes.data() + pos, "data", 4u) == 0) {
+          dataOff = body;
+          dataLen = avail;
+        }
+        pos = body + ((static_cast<size_t>(csz) + 1u) & ~static_cast<size_t>(1u));
       }
-      queue_.finishCurrent(streamNo);
-      if (completeEvent_) SetEvent(completeEvent_);
-      LeaveCriticalSection(&cs_);
-      return S_OK;
+      if (dataLen > 0u) {
+        const uint32_t ch = std::clamp<uint32_t>(wavCh, 1u, 2u);
+        const uint32_t sr = std::clamp<uint32_t>(wavRate, 8000u, 192000u);
+        uint32_t dxcaFmt = (ch >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
+        uint32_t bpf = ch * 2u;
+        if (wavTag == 3u && wavBits == 32u) {
+          dxcaFmt = (ch >= 2u) ? DXCA_FMT_STEREO_F32 : DXCA_FMT_MONO_F32;
+          bpf = ch * 4u;
+        } else if (wavBits == 8u) {
+          dxcaFmt = (ch >= 2u) ? DXCA_FMT_STEREO8 : DXCA_FMT_MONO8;
+          bpf = ch;
+        }
+        EnterCriticalSection(&cs_);
+        const bool purge = ((dwFlags & kSpfPurgeBeforeSpeak) != 0u);
+        const uint32_t streamNo = queue_.enqueue({}, selectedVoiceUtf8_, purge);
+        if (pulStreamNumber) *pulStreamNumber = streamNo;
+        const bool played = ensureSessionLocked();
+        if (played) {
+          const uint32_t bid = allocBufferIdLocked();
+          winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
+          (void)winedxca_upload_buffer_sync(bid, dxcaFmt, sr, bytes.data() + dataOff,
+                                            static_cast<uint32_t>(dataLen));
+          DxcaCmdVoiceBufferPayload vb{bid, 0u};
+          winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
+          winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+          winedxca_flush_sync();
+        }
+        LeaveCriticalSection(&cs_);
+
+        if (played && (dwFlags & kSpfAsync) == 0u) {
+          const uint32_t durMs = std::clamp<uint32_t>(
+              static_cast<uint32_t>((static_cast<uint64_t>(dataLen) * 1000ull) /
+                                    (static_cast<uint64_t>(sr) * std::max<uint32_t>(bpf, 1u))),
+              20u, 30000u);
+          const DWORD startTick = GetTickCount();
+          bool sawPlaying = false;
+          while ((GetTickCount() - startTick) < durMs + 500u) {
+            const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
+            if (slot) {
+              (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+              const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
+              if (st == DXCA_VOICE_PLAYING) sawPlaying = true;
+              else if (st == DXCA_VOICE_STOPPED && sawPlaying) break;
+            }
+            Sleep(15u);
+          }
+        }
+        EnterCriticalSection(&cs_);
+        queue_.finishCurrent(streamNo);
+        if (completeEvent_) SetEvent(completeEvent_);
+        LeaveCriticalSection(&cs_);
+        return S_OK;
+      }
     }
 
     // Otherwise treat stream bytes as UTF-8 text.
@@ -1587,7 +1713,8 @@ class SpVoice final : public ISpVoiceCom {
     pStatus->ulCurrentStream = queue_.currentStream();
     pStatus->ulLastStreamQueued = queue_.lastStreamQueued();
     pStatus->hrLastResult = lastResult_;
-    pStatus->dwRunningState = queue_.runningState();
+    pStatus->dwRunningState =
+        (pauseCount_ > 0u && queue_.runningState() == 2u) ? 0u : queue_.runningState();
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -1696,8 +1823,23 @@ class SpVoice final : public ISpVoiceCom {
         events_.push_back(ev);
       }
     }
-    if ((eventInterest_ & mask) != 0ull && notifyEvent_) {
-      SetEvent(notifyEvent_);
+    if ((eventInterest_ & mask) != 0ull) {
+      if (notifyEvent_) {
+        SetEvent(notifyEvent_);
+      }
+      if (notifyHwnd_) {
+        PostMessageW(notifyHwnd_, notifyMsg_, notifyWParam_, notifyLParam_);
+      }
+      if (notifyFn_) {
+        notifyFn_(notifyCbWParam_, notifyCbLParam_);
+      }
+      if (notifyIf_) {
+        struct MinSpNotifyCb {
+          virtual HRESULT STDMETHODCALLTYPE NotifyCallback(WPARAM, LPARAM) = 0;
+        };
+        (void)static_cast<MinSpNotifyCb*>(notifyIf_)->NotifyCallback(notifyIfWParam_,
+                                                                     notifyIfLParam_);
+      }
     }
   }
 
@@ -1753,12 +1895,14 @@ class SpVoice final : public ISpVoiceCom {
             outStream->Release();
           } else {
             const DWORD chunks = std::max<DWORD>(1u, seg.silenceMs / 25u);
-            for (DWORD c = 0u; c < chunks; ++c) {
+            for (DWORD c = 0u; c < chunks;) {
               EnterCriticalSection(&cs_);
               const bool abortSil = shutdown_ || (queue_.generation() != utt.generation);
+              const bool silPaused = (pauseCount_ > 0u);
               LeaveCriticalSection(&cs_);
               if (abortSil) break;
               Sleep(25u);
+              if (!silPaused) ++c;
             }
           }
           continue;
@@ -1810,6 +1954,15 @@ class SpVoice final : public ISpVoiceCom {
             static_cast<uint32_t>((static_cast<uint64_t>(cmd.outBytes) * 1000ull) /
                                   (static_cast<uint64_t>(sr) * frameBytes)),
             30u, 30000u);
+
+        while (true) {
+          EnterCriticalSection(&cs_);
+          const bool pauseWait = !shutdown_ && (queue_.generation() == utt.generation) &&
+                                 (pauseCount_ > 0u);
+          LeaveCriticalSection(&cs_);
+          if (!pauseWait) break;
+          Sleep(15u);
+        }
 
         EnterCriticalSection(&cs_);
         const bool abortPlay = shutdown_ || (queue_.generation() != utt.generation);
@@ -1921,9 +2074,34 @@ class SpVoice final : public ISpVoiceCom {
 
   HANDLE completeEvent_ = nullptr;
   HANDLE notifyEvent_ = nullptr;
+  HWND notifyHwnd_ = nullptr;
+  UINT notifyMsg_ = 0u;
+  WPARAM notifyWParam_ = 0u;
+  LPARAM notifyLParam_ = 0;
+  void(WINAPI* notifyFn_)(WPARAM, LPARAM) = nullptr;
+  WPARAM notifyCbWParam_ = 0u;
+  LPARAM notifyCbLParam_ = 0;
+  void* notifyIf_ = nullptr;
+  WPARAM notifyIfWParam_ = 0u;
+  LPARAM notifyIfLParam_ = 0;
   HANDLE workEvent_ = nullptr;
   HANDLE workerThread_ = nullptr;
 };
+
+HRESULT STDMETHODCALLTYPE SpObjectToken::GetCategory(void** ppTokenCategory) {
+  if (!ppTokenCategory) return E_POINTER;
+  *ppTokenCategory = nullptr;
+  auto* cat = new (std::nothrow) SpObjectTokenCategory();
+  if (!cat) return E_OUTOFMEMORY;
+  EnterCriticalSection(&cs_);
+  const std::wstring cid = categoryId_;
+  LeaveCriticalSection(&cs_);
+  if (!cid.empty()) {
+    (void)cat->SetId(cid.c_str(), FALSE);
+  }
+  *ppTokenCategory = static_cast<ISpObjectTokenCategoryCom*>(cat);
+  return S_OK;
+}
 
 HRESULT STDMETHODCALLTYPE SpObjectToken::CreateInstance(
     IUnknown* pUnkOuter, DWORD, REFIID riid, void** ppvObject) {

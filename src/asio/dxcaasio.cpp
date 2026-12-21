@@ -645,7 +645,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     if (callbacks_.asioMessage) {
       supportsTimeInfo_ =
           (callbacks_.asioMessage(kAsioMsgSelectorSupported, kAsioMsgSupportsTimeInfo, nullptr,
-                                  nullptr) != 0);
+                                  nullptr) != 0) &&
+          (callbacks_.asioMessage(kAsioMsgSupportsTimeInfo, 0, nullptr, nullptr) != 0);
     }
     return kAsioOk;
   }
@@ -705,6 +706,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   long DXCA_ASIO_THISCALL future(long selector, void* opt) override {
     switch (selector) {
       case kAsioFutureCanTimeInfo:
+      case kAsioFutureCanTimeCode:
       case kAsioFutureEnableTimeCodeRead:
       case kAsioFutureDisableTimeCodeRead:
         return kAsioSuccess;
@@ -743,6 +745,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     }
     activeInputCount_ = 0u;
     activeOutputCount_ = 0u;
+    supportsTimeInfo_ = false;
     buffersCreated_ = false;
     callbacks_ = {};
   }

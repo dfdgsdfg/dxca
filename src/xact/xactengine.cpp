@@ -398,15 +398,28 @@ struct IXact3EngineCom : public IUnknown {
 class DxcaXactWave final : public IXact3WaveCom {
  public:
   DxcaXactWave(DxcaXactEngine* engine,
+               DxcaXactWaveBank* waveBank,
+               uint16_t waveIndex,
+               std::string waveName,
+               WaveFormatInfo fmtInfo,
+               uint32_t loopStart,
+               uint32_t loopLength,
                std::vector<int16_t> pcm16,
-               uint16_t channels,
-               uint32_t sampleRate,
                uint8_t loopCount)
       : engine_(engine),
+        waveBank_(waveBank),
+        waveIndex_(waveIndex),
+        waveName_(std::move(waveName)),
+        fmtInfo_(fmtInfo),
+        loopStart_(loopStart),
+        loopLength_(loopLength),
         pcm16_(std::move(pcm16)),
-        channels_(std::max<uint16_t>(1u, channels)),
-        sampleRate_(sampleRate != 0u ? sampleRate : 48000u),
+        channels_(std::max<uint16_t>(1u, fmtInfo.channels)),
+        sampleRate_(fmtInfo.sampleRate != 0u ? fmtInfo.sampleRate : 48000u),
         loopCount_(loopCount) {}
+
+  DxcaXactWaveBank* waveBank() const noexcept { return waveBank_; }
+  uint16_t waveIndex() const noexcept { return waveIndex_; }
 
   HRESULT STDMETHODCALLTYPE Destroy() override;
   HRESULT STDMETHODCALLTYPE Play() override;
@@ -419,10 +432,9 @@ class DxcaXactWave final : public IXact3WaveCom {
   }
   HRESULT STDMETHODCALLTYPE SetPitch(int16_t pitch) override;
   HRESULT STDMETHODCALLTYPE SetVolume(float volume) override;
-  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t, uint32_t, float*) override {
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE GetProperties(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
+      uint32_t srcCh, uint32_t dstCh, float* mat) override;
+  HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) override;
 
   void pollState();
   void setAutoReclaim(bool v) noexcept { autoReclaim_ = v; }
@@ -431,12 +443,20 @@ class DxcaXactWave final : public IXact3WaveCom {
 
  private:
   DxcaXactEngine* engine_ = nullptr;
+  DxcaXactWaveBank* waveBank_ = nullptr;
+  uint16_t waveIndex_ = 0u;
+  std::string waveName_{};
+  WaveFormatInfo fmtInfo_{};
+  uint32_t loopStart_ = 0u;
+  uint32_t loopLength_ = 0u;
   std::vector<int16_t> pcm16_{};
   uint16_t channels_ = 1u;
   uint32_t sampleRate_ = 48000u;
   uint8_t loopCount_ = 0u;
   uint32_t voiceId_ = 0u;
   float volume_ = 1.0f;
+  float matrixGain_ = 1.0f;
+  float pan_ = 0.0f;
   float pitchCents_ = 0.0f;
   DWORD state_ = kXactStatePrepared;
   bool autoReclaim_ = false;
@@ -466,12 +486,12 @@ class DxcaXactWaveBank final : public IXact3WaveBankCom {
     }
     return 0xFFFFu;
   }
-  HRESULT STDMETHODCALLTYPE GetWaveProperties(uint16_t, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetWaveProperties(uint16_t nWaveIndex, void* pWaveProperties) override;
   HRESULT STDMETHODCALLTYPE Prepare(
       uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) override;
   HRESULT STDMETHODCALLTYPE Play(
       uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) override;
-  HRESULT STDMETHODCALLTYPE Stop(uint16_t, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Stop(uint16_t nWaveIndex, DWORD dwFlags) override;
 #else
   HRESULT STDMETHODCALLTYPE Prepare(
       uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave);
@@ -521,9 +541,8 @@ class DxcaXactCue final : public IXact3CueCom {
   HRESULT STDMETHODCALLTYPE GetChannelVolume(void*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE SetChannelVolume(const void*) override { return S_OK; }
 #endif
-  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t, uint32_t, float*) override {
-    return S_OK;
-  }
+  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
+      uint32_t srcCh, uint32_t dstCh, float* mat) override;
   uint16_t STDMETHODCALLTYPE GetVariableIndex(const char* szFriendlyName) override;
   HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) override;
   HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) override;
@@ -556,6 +575,7 @@ class DxcaXactCue final : public IXact3CueCom {
 #endif
 
   void pollState();
+  void refreshVoiceParams();
   void setAutoReclaim(bool v) noexcept { autoReclaim_ = v; }
   bool isAutoReclaim() const noexcept { return autoReclaim_; }
   bool isStopped() const noexcept { return state_ == kXactStateStopped; }
@@ -567,6 +587,8 @@ class DxcaXactCue final : public IXact3CueCom {
   uint16_t cueIndex_ = 0u;
   ParsedCue meta_{};
   uint32_t voiceId_ = 0u;
+  float matrixGain_ = 1.0f;
+  float pan_ = 0.0f;
   float localVars_[8]{};
   DWORD state_ = kXactStatePrepared;
   bool autoReclaim_ = false;
@@ -854,14 +876,58 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(const void*,
+  HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(const void* pParams,
                                                     IXact3WaveBankCom** ppWaveBank) override {
     if (!ppWaveBank) return E_POINTER;
-    auto* wb = new (std::nothrow) DxcaXactWaveBank(this, {}, {});
+    std::vector<uint8_t> raw;
+    ParsedWaveBank parsed{};
+    if (pParams) {
+      struct XactStreamParamsWire {
+        HANDLE file;
+        DWORD offset;
+      };
+      XactStreamParamsWire sp{};
+      std::memcpy(&sp, pParams, sizeof(sp));
+      if (sp.file && sp.file != INVALID_HANDLE_VALUE) {
+        LARGE_INTEGER fileSz{};
+        if (GetFileSizeEx(sp.file, &fileSz) && fileSz.QuadPart > static_cast<LONGLONG>(sp.offset)) {
+          const uint64_t avail = static_cast<uint64_t>(fileSz.QuadPart) - sp.offset;
+          const size_t readLen = static_cast<size_t>(std::min<uint64_t>(avail, 64ull * 1024u * 1024u));
+          raw.resize(readLen);
+          LARGE_INTEGER origPos{};
+          LARGE_INTEGER zero{};
+          const bool hasOrig = SetFilePointerEx(sp.file, zero, &origPos, FILE_CURRENT) != FALSE;
+          LARGE_INTEGER target{};
+          target.QuadPart = static_cast<LONGLONG>(sp.offset);
+          if (SetFilePointerEx(sp.file, target, nullptr, FILE_BEGIN)) {
+            size_t gotTotal = 0u;
+            while (gotTotal < readLen) {
+              DWORD got = 0u;
+              const DWORD chunk = static_cast<DWORD>(std::min<size_t>(readLen - gotTotal, 1u << 20));
+              if (!ReadFile(sp.file, raw.data() + gotTotal, chunk, &got, nullptr) || got == 0u) {
+                break;
+              }
+              gotTotal += got;
+            }
+            raw.resize(gotTotal);
+          } else {
+            raw.clear();
+          }
+          if (hasOrig) {
+            SetFilePointerEx(sp.file, origPos, nullptr, FILE_BEGIN);
+          }
+          if (!raw.empty()) {
+            (void)parseWaveBank(raw, parsed);
+          }
+        }
+      }
+    }
+    auto* wb = new (std::nothrow) DxcaXactWaveBank(this, std::move(raw), std::move(parsed));
     if (!wb) return E_OUTOFMEMORY;
     EnterCriticalSection(&cs_);
     waveBanks_.push_back(wb);
     LeaveCriticalSection(&cs_);
+    emitNotification(kNotifyWaveBankPrepared, 0u, nullptr, wb, nullptr, nullptr);
     *ppWaveBank = wb;
     return S_OK;
   }
@@ -870,7 +936,10 @@ class DxcaXactEngine final : public IXact3EngineCom {
   HRESULT STDMETHODCALLTYPE PrepareWave(
       DWORD, const char*, WORD, DWORD, DWORD, uint8_t, IXact3WaveCom** ppWave) override {
     if (!ppWave) return E_POINTER;
-    auto* w = new (std::nothrow) DxcaXactWave(this, {}, 2u, 48000u, 0u);
+    WaveFormatInfo defFmt{};
+    defFmt.channels = 2u;
+    defFmt.sampleRate = 48000u;
+    auto* w = new (std::nothrow) DxcaXactWave(this, nullptr, 0u, {}, defFmt, 0u, 0u, {}, 0u);
     if (!w) return E_OUTOFMEMORY;
     EnterCriticalSection(&cs_);
     waves_.push_back(w);
@@ -937,11 +1006,20 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetVolume(uint16_t nCategory, float nVolume) override {
+    std::vector<DxcaXactCue*> toRefresh;
     EnterCriticalSection(&cs_);
     if (nCategory < kMaxCategories) {
       categoryVolumes_[nCategory] = std::clamp(nVolume, 0.0f, 4.0f);
     }
+    for (auto* c : cues_) {
+      if (c && (nCategory == 0u || c->category() == nCategory)) {
+        toRefresh.push_back(c);
+      }
+    }
     LeaveCriticalSection(&cs_);
+    for (auto* c : toRefresh) {
+      c->refreshVoiceParams();
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Pause(uint16_t nCategory, BOOL fPause) override {
@@ -965,9 +1043,16 @@ class DxcaXactEngine final : public IXact3EngineCom {
   }
   HRESULT STDMETHODCALLTYPE SetGlobalVariable(uint16_t nIndex, float nValue) override {
     if (nIndex >= kMaxVariables) return E_INVALIDARG;
+    std::vector<DxcaXactCue*> toRefresh;
     EnterCriticalSection(&cs_);
     globalVars_[nIndex] = nValue;
+    if (!xgs_.rpcCurves.empty()) {
+      toRefresh = cues_;
+    }
     LeaveCriticalSection(&cs_);
+    for (auto* c : toRefresh) {
+      if (c) c->refreshVoiceParams();
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetGlobalVariable(uint16_t nIndex, float* nValue) override {
@@ -1060,17 +1145,47 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return (cat < kMaxCategories) ? categoryVolumes_[cat] : 1.0f;
   }
 
-  bool decodeWaveFromBanks(uint8_t wbIdx,
+  void computeRpcDeltas(float& outVolDb, float& outPitchCents) {
+    outVolDb = 0.0f;
+    outPitchCents = 0.0f;
+    EnterCriticalSection(&cs_);
+    for (const auto& curve : xgs_.rpcCurves) {
+      if (curve.variableIndex < kMaxVariables) {
+        const float val = evaluateRpcCurve(curve, globalVars_[curve.variableIndex]);
+        if (curve.property == 0u) {
+          outVolDb += val;
+        } else if (curve.property == 1u) {
+          outPitchCents += val;
+        }
+      }
+    }
+    LeaveCriticalSection(&cs_);
+  }
+
+  bool decodeWaveFromBanks(const std::string& preferredBankName,
+                           uint8_t wbIdx,
                            uint16_t waveIdx,
                            std::vector<int16_t>& outPcm,
                            uint16_t* outChannels,
-                           uint32_t* outRate) {
+                           uint32_t* outRate,
+                           bool* outHasLoop = nullptr) {
     EnterCriticalSection(&cs_);
-    if (wbIdx >= waveBanks_.size()) {
+    DxcaXactWaveBank* wb = nullptr;
+    if (!preferredBankName.empty()) {
+      for (auto* cand : waveBanks_) {
+        if (cand && _stricmp(cand->parsed().name.c_str(), preferredBankName.c_str()) == 0) {
+          wb = cand;
+          break;
+        }
+      }
+    }
+    if (!wb && wbIdx < waveBanks_.size()) {
+      wb = waveBanks_[wbIdx];
+    }
+    if (!wb) {
       LeaveCriticalSection(&cs_);
       return false;
     }
-    DxcaXactWaveBank* wb = waveBanks_[wbIdx];
     const ParsedWaveBank& parsed = wb->parsed();
     if (waveIdx >= parsed.entries.size()) {
       LeaveCriticalSection(&cs_);
@@ -1078,9 +1193,26 @@ class DxcaXactEngine final : public IXact3EngineCom {
     }
     *outChannels = parsed.entries[waveIdx].format.channels;
     *outRate = parsed.entries[waveIdx].format.sampleRate;
+    if (outHasLoop) {
+      *outHasLoop = (parsed.entries[waveIdx].loopLength > 0u);
+    }
     const bool ok = decodeWaveEntryPcm16(wb->rawBytes(), parsed, waveIdx, outPcm);
     LeaveCriticalSection(&cs_);
     return ok;
+  }
+
+  void stopWavesForBank(DxcaXactWaveBank* wb, uint16_t waveIndex, DWORD flags) {
+    std::vector<DxcaXactWave*> matching;
+    EnterCriticalSection(&cs_);
+    for (auto* w : waves_) {
+      if (w && w->waveBank() == wb && (waveIndex == 0xFFFFu || w->waveIndex() == waveIndex)) {
+        matching.push_back(w);
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    for (auto* w : matching) {
+      w->Stop(flags);
+    }
   }
 
   void trackWave(DxcaXactWave* w) {
@@ -1153,8 +1285,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
                         void* pCue,
                         void* pWave) {
     if (!notifyCb_) return;
-    void* ctx = nullptr;
-    bool matched = false;
+    std::vector<void*> matchedContexts;
     EnterCriticalSection(&cs_);
     for (const auto& h : notifHooks_) {
       if (h.type == type &&
@@ -1163,17 +1294,37 @@ class DxcaXactEngine final : public IXact3EngineCom {
           (!h.pWaveBank || h.pWaveBank == pWaveBank) &&
           (!h.pWave || h.pWave == pWave) &&
           (h.cueIndex == 0xFFFFu || h.cueIndex == cueIndex)) {
-        matched = true;
-        ctx = h.pvContext;
-        break;
+        matchedContexts.push_back(h.pvContext);
       }
     }
     LeaveCriticalSection(&cs_);
-    if (!matched) return;
+    if (matchedContexts.empty()) return;
+
     XactNotification notif{};
     notif.type = type;
-    notif.pvContext = ctx;
-    notifyCb_(&notif);
+    notif.timeStamp = static_cast<int32_t>(GetTickCount());
+    if (pCue != nullptr || type == kNotifyCueStop || type == kNotifyCueDestroyed) {
+      #pragma pack(push, 1)
+      struct CueNotifPayload {
+        uint16_t cueIndex;
+        void* pSoundBank;
+        void* pCue;
+      };
+      #pragma pack(pop)
+      CueNotifPayload cp{cueIndex, pSoundBank, pCue};
+      std::memcpy(notif.payload, &cp, std::min(sizeof(cp), sizeof(notif.payload)));
+    } else if (pWaveBank != nullptr) {
+      std::memcpy(notif.payload, &pWaveBank, sizeof(pWaveBank));
+    } else if (pSoundBank != nullptr) {
+      std::memcpy(notif.payload, &pSoundBank, sizeof(pSoundBank));
+    } else if (pWave != nullptr) {
+      std::memcpy(notif.payload, &pWave, sizeof(pWave));
+    }
+
+    for (void* ctx : matchedContexts) {
+      notif.pvContext = ctx;
+      notifyCb_(&notif);
+    }
   }
 
  private:
@@ -1254,10 +1405,80 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::SetVolume(float volume) {
   volume_ = std::clamp(volume, 0.0f, 4.0f);
   if (voiceId_ != 0u) {
     DxcaCmdVoiceParamsPayload vp{};
-    vp.gain = volume_;
-    vp.paramMask = DXCA_VPARAM_GAIN;
+    vp.gain = std::clamp(volume_ * matrixGain_, 0.0f, 4.0f);
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
   }
+  return S_OK;
+}
+
+static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat,
+                                float& outGain, float& outPan) noexcept {
+  outGain = 1.0f;
+  outPan = 0.0f;
+  if (!mat || srcCh == 0u || dstCh == 0u) return;
+  float sumL = 0.0f;
+  float sumR = 0.0f;
+  for (uint32_t s = 0u; s < srcCh; ++s) {
+    const float* row = mat + static_cast<size_t>(s) * dstCh;
+    sumL += std::fabs(row[0]);
+    sumR += std::fabs(dstCh >= 2u ? row[1] : row[0]);
+  }
+  const float invS = 1.0f / static_cast<float>(srcCh);
+  sumL *= invS;
+  sumR *= invS;
+  outGain = std::clamp(std::max(sumL, sumR), 0.0f, 4.0f);
+  const float total = sumL + sumR;
+  if (total > 1.0e-5f) {
+    outPan = std::clamp((sumR - sumL) / total, -1.0f, 1.0f);
+  }
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::SetMatrixCoefficients(
+    uint32_t srcCh, uint32_t dstCh, float* mat) {
+  if (!mat || srcCh == 0u || dstCh == 0u) return E_INVALIDARG;
+  xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
+  if (voiceId_ != 0u) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.gain = std::clamp(volume_ * matrixGain_, 0.0f, 4.0f);
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+  return S_OK;
+}
+
+#pragma pack(push, 1)
+struct XactWavePropertiesWire {
+  char friendlyName[64];
+  uint32_t formatMiniHeader;
+  uint32_t durationInSamples;
+  uint32_t loopStartSample;
+  uint32_t loopTotalSamples;
+};
+struct XactWaveInstancePropertiesWire {
+  XactWavePropertiesWire properties;
+  BOOL backgroundMusic;
+};
+#pragma pack(pop)
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::GetProperties(void* pProperties) {
+  if (!pProperties) return E_POINTER;
+  XactWaveInstancePropertiesWire wire{};
+  std::snprintf(wire.properties.friendlyName, sizeof(wire.properties.friendlyName), "%s",
+                waveName_.c_str());
+  wire.properties.formatMiniHeader = encodePackedWaveFormat(
+      fmtInfo_.codec, fmtInfo_.channels, fmtInfo_.sampleRate, fmtInfo_.blockAlign,
+      fmtInfo_.bitsPerSample >= 16u);
+  wire.properties.durationInSamples =
+      fmtInfo_.durationSamples != 0u
+          ? fmtInfo_.durationSamples
+          : static_cast<uint32_t>(pcm16_.size() / std::max<uint16_t>(1u, channels_));
+  wire.properties.loopStartSample = loopStart_;
+  wire.properties.loopTotalSamples = loopLength_;
+  wire.backgroundMusic = FALSE;
+  std::memcpy(pProperties, &wire, sizeof(wire));
   return S_OK;
 }
 
@@ -1278,15 +1499,40 @@ HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Destroy() {
   return S_OK;
 }
 
+#if !DXCA_XACT_LEGACY20
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::GetWaveProperties(uint16_t nWaveIndex,
+                                                              void* pWaveProperties) {
+  if (!pWaveProperties) return E_POINTER;
+  if (nWaveIndex >= parsed_.entries.size()) return E_INVALIDARG;
+  const WaveEntry& e = parsed_.entries[nWaveIndex];
+  XactWavePropertiesWire wire{};
+  std::snprintf(wire.friendlyName, sizeof(wire.friendlyName), "%s", e.name.c_str());
+  wire.formatMiniHeader = encodePackedWaveFormat(
+      e.format.codec, e.format.channels, e.format.sampleRate, e.format.blockAlign,
+      e.format.bitsPerSample >= 16u);
+  wire.durationInSamples = e.format.durationSamples;
+  wire.loopStartSample = e.loopStart;
+  wire.loopTotalSamples = e.loopLength;
+  std::memcpy(pWaveProperties, &wire, sizeof(wire));
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Stop(uint16_t nWaveIndex, DWORD dwFlags) {
+  engine_->stopWavesForBank(this, nWaveIndex, dwFlags);
+  return S_OK;
+}
+#endif
+
 HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Prepare(
     uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) {
   if (!ppWave) return E_POINTER;
   if (nWaveIndex >= parsed_.entries.size()) return E_INVALIDARG;
   std::vector<int16_t> pcm;
   (void)decodeWaveEntryPcm16(raw_, parsed_, nWaveIndex, pcm);
-  const WaveFormatInfo& fmt = parsed_.entries[nWaveIndex].format;
-  auto* w = new (std::nothrow)
-      DxcaXactWave(engine_, std::move(pcm), fmt.channels, fmt.sampleRate, nLoopCount);
+  const WaveEntry& entry = parsed_.entries[nWaveIndex];
+  auto* w = new (std::nothrow) DxcaXactWave(
+      engine_, this, nWaveIndex, entry.name, entry.format, entry.loopStart, entry.loopLength,
+      std::move(pcm), nLoopCount);
   if (!w) return E_OUTOFMEMORY;
   engine_->trackWave(w);
   *ppWave = w;
@@ -1312,10 +1558,17 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
     return S_OK;
   }
   const SoundVariation& v = meta_.variations.front();
+  std::string preferredWb;
+  if (soundBank_ && v.waveBankIndex < soundBank_->parsed().waveBankNames.size()) {
+    preferredWb = soundBank_->parsed().waveBankNames[v.waveBankIndex];
+  }
   std::vector<int16_t> pcm;
   uint16_t ch = 1u;
   uint32_t rate = 48000u;
-  if (!engine_->decodeWaveFromBanks(v.waveBankIndex, v.waveIndex, pcm, &ch, &rate) || pcm.empty()) {
+  bool hasLoop = false;
+  if (!engine_->decodeWaveFromBanks(preferredWb, v.waveBankIndex, v.waveIndex, pcm, &ch, &rate,
+                                    &hasLoop) ||
+      pcm.empty()) {
     state_ = kXactStateStopped;
     return S_OK;
   }
@@ -1325,13 +1578,48 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
   if (voiceId_ == 0u) {
     return E_FAIL;
   }
-  const float gain = xactDbToLinear(meta_.volumeDb) * engine_->categoryVolume(meta_.category);
-  const float pitchRatio = xactPitchCentsToRatio(meta_.pitchCents);
+  float rpcVolDb = 0.0f;
+  float rpcPitchCents = 0.0f;
+  engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents);
+  const float gain = xactDbToLinear(meta_.volumeDb + rpcVolDb) *
+                     engine_->categoryVolume(meta_.category) * matrixGain_;
+  const float pitchRatio = xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents);
   if (!engine_->submitPcmToVoice(voiceId_, pcm.data(), pcm.size(), ch, rate, gain, pitchRatio,
-                                 false)) {
+                                 hasLoop)) {
     return E_FAIL;
   }
+  if (pan_ != 0.0f) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_PAN;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
   state_ = kXactStatePlaying;
+  return S_OK;
+}
+
+void DxcaXactCue::refreshVoiceParams() {
+  if (voiceId_ == 0u || (state_ != kXactStatePlaying && state_ != kXactStatePaused)) {
+    return;
+  }
+  float rpcVolDb = 0.0f;
+  float rpcPitchCents = 0.0f;
+  engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents);
+  DxcaCmdVoiceParamsPayload vp{};
+  vp.gain = std::clamp(xactDbToLinear(meta_.volumeDb + rpcVolDb) *
+                           engine_->categoryVolume(meta_.category) * matrixGain_,
+                       0.0f, 4.0f);
+  vp.pitch = std::clamp(xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents), 0.25f, 4.0f);
+  vp.pan = pan_;
+  vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_PAN;
+  winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::SetMatrixCoefficients(
+    uint32_t srcCh, uint32_t dstCh, float* mat) {
+  if (!mat || srcCh == 0u || dstCh == 0u) return E_INVALIDARG;
+  xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
+  refreshVoiceParams();
   return S_OK;
 }
 
@@ -1355,7 +1643,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Destroy() {
   return S_OK;
 }
 
-uint16_t STDMETHODCALLTYPE DxcaXactCue::GetVariableIndex(const char*) { return 0xFFFFu; }
+uint16_t STDMETHODCALLTYPE DxcaXactCue::GetVariableIndex(const char* szFriendlyName) {
+  return engine_ ? engine_->GetGlobalVariableIndex(szFriendlyName) : 0xFFFFu;
+}
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::SetVariable(uint16_t nIndex, float nValue) {
   if (nIndex >= 8u) return E_INVALIDARG;
