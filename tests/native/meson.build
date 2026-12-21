@@ -77,7 +77,11 @@ test(
 bridge_abi_exe = executable(
   'dxca-bridge-abi-spec',
   [files('bridge/bridge_abi_spec.cpp'), dxca_bridge_codegen],
-  include_directories: [dxca_inc, dxca_bridge_gen_inc],
+  include_directories: [
+    dxca_inc,
+    dxca_bridge_gen_inc,
+    include_directories('../../src/winedxca'),
+  ],
 )
 
 test(

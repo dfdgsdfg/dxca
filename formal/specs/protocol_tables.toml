@@ -1,0 +1,107 @@
+# Canonical formal specification for bidirectional C++ (.generated.inc) <-> TLA+ (.tla)
+# protocol tables in dxca.
+#
+# Single Source of Truth (SSOT): `formal/generator/gen_protocol_tables.py`
+# forward-generates BOTH:
+#   - `formal/tla/generated/*.tla`
+#   - `src/dxca/generated/*.generated.inc`
+# in lockstep. Never hand-edit generated outputs.
+
+[meta]
+schema = "dxca.protocol-tables.v1"
+
+# 1. SharedControlRing doorbell transition table (SharedControlRing.tla <-> control_ring_state.cpp)
+[[control_ring.transition]]
+from_pc = "Running"
+event = "TrySleep"
+safe_next = "SetSleep"
+unsafe_next = "SetSleep"
+
+[[control_ring.transition]]
+from_pc = "SetSleep"
+event = "CommitSleep"
+safe_next = "Recheck"
+unsafe_next = "Asleep"
+
+[[control_ring.transition]]
+from_pc = "Recheck"
+event = "QueueNonEmpty"
+safe_next = "Running"
+unsafe_next = "Running"
+
+[[control_ring.transition]]
+from_pc = "Recheck"
+event = "QueueEmpty"
+safe_next = "Asleep"
+unsafe_next = "Asleep"
+
+[[control_ring.transition]]
+from_pc = "Asleep"
+event = "ProdWake"
+safe_next = "Running"
+unsafe_next = "Running"
+
+# 2. AudioEpochLifetime slab retirement & reclaim table (AudioEpochLifetime.tla <-> control_ring_state.cpp)
+[[epoch_lifetime.transition]]
+from_state = "InUse"
+event = "Retire"
+next_state = "Retired"
+
+[[epoch_lifetime.transition]]
+from_state = "Retired"
+event = "Reclaim"
+next_state = "Freed"
+
+[epoch_lifetime.reclaim_guard]
+# Safe reclaim requires retiredAtEpoch < completedEpoch (strict margin >= 1).
+# Mutant unsafe reclaim allows retiredAtEpoch <= completedEpoch + 1 (early UAF window).
+safe_strict_less = true
+unsafe_lead_allowance = 1
+
+# 3. ComLifecycleAndCallback transition & guard table (ComLifecycleAndCallback.tla <-> com_lifecycle.hpp)
+[[com_lifecycle.transition]]
+from_state = "Alive"
+event = "ReleaseToZero"
+next_state = "Destroying"
+requires_unlocked = false
+requires_worker_stopped = false
+mutant_only = false
+
+[[com_lifecycle.transition]]
+from_state = "Destroying"
+event = "FinishDestroy"
+next_state = "Freed"
+requires_unlocked = true
+requires_worker_stopped = true
+mutant_only = false
+
+[[com_lifecycle.transition]]
+from_state = "Destroying"
+event = "UnsafeResurrect"
+next_state = "Destroying"
+requires_unlocked = false
+requires_worker_stopped = false
+mutant_only = true
+
+[[com_lifecycle.worker_transition]]
+from_state = "Running"
+event = "BeginJoin"
+next_state = "Joining"
+
+[[com_lifecycle.worker_transition]]
+from_state = "Joining"
+event = "WorkerExits"
+next_state = "Stopped"
+
+# 4. LockHierarchy strict descending lock-level table (LockHierarchy.tla <-> com_lifecycle.hpp)
+[[lock_hierarchy.level]]
+name = "Xapo"
+rank = 1
+
+[[lock_hierarchy.level]]
+name = "Voice"
+rank = 2
+
+[[lock_hierarchy.level]]
+name = "Lifecycle"
+rank = 3

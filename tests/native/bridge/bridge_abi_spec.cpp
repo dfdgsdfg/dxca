@@ -2,6 +2,8 @@
 #include "dxca/shared_planes.h"
 #include "dxca_bridge_ops.generated.h"
 #include "dxca_bridge_table.generated.h"
+#include "dxca_wine_pe_dispatch.generated.h"
+#include "winedxca_bridge_args.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -141,6 +143,48 @@ int main() {
   if (opCount != DXCA_BRIDGE_OP_COUNT) {
     return 1;
   }
+
+  uint32_t bindingCount = 0u;
+#define CHECK_BINDING(ENUM_NAME, FUNC_NAME, HANDLER_NAME, ARGS_TYPE)                         \
+  static_assert(std::is_standard_layout_v<ARGS_TYPE> && std::is_trivially_copyable_v<ARGS_TYPE>); \
+  ++bindingCount;
+  DXCA_BRIDGE_OP_BINDINGS(CHECK_BINDING)
+#undef CHECK_BINDING
+  if (bindingCount != DXCA_BRIDGE_OP_COUNT) {
+    return 1;
+  }
+
+  // Exercise generated type-safe PE dispatchers against mock dispatcher callback.
+  auto mockDispatch = [](uint32_t op, void* rawArgs) noexcept -> uint32_t {
+    return rawArgs ? (op + 100u) : 0u;
+  };
+  DxcaArgsHandshake hsArgs{};
+  DxcaArgsSessionCreate scArgs{};
+  DxcaArgsSessionDestroy sdArgs{};
+  DxcaArgsRingDoorbell rdArgs{};
+  DxcaArgsSlabAlloc saArgs{};
+  DxcaArgsSlabRetire srArgs{};
+  DxcaArgsDeviceEnumerate deArgs{};
+  DxcaArgsBufferUploadSync buArgs{};
+  DxcaArgsSessionGetMetrics gmArgs{};
+  DxcaArgsMidiCommand mcArgs{};
+  DxcaArgsSetThreadQos qosArgs{};
+  DxcaArgsTtsCommand ttsArgs{};
+  if (dxcaBridgeCallHandshake(mockDispatch, &hsArgs) != DXCA_OP_HANDSHAKE + 100u ||
+      dxcaBridgeCallSessionCreate(mockDispatch, &scArgs) != DXCA_OP_SESSION_CREATE + 100u ||
+      dxcaBridgeCallSessionDestroy(mockDispatch, &sdArgs) != DXCA_OP_SESSION_DESTROY + 100u ||
+      dxcaBridgeCallRingDoorbell(mockDispatch, &rdArgs) != DXCA_OP_RING_DOORBELL + 100u ||
+      dxcaBridgeCallSlabAlloc(mockDispatch, &saArgs) != DXCA_OP_SLAB_ALLOC + 100u ||
+      dxcaBridgeCallSlabRetire(mockDispatch, &srArgs) != DXCA_OP_SLAB_RETIRE + 100u ||
+      dxcaBridgeCallDeviceEnumerate(mockDispatch, &deArgs) != DXCA_OP_DEVICE_ENUMERATE + 100u ||
+      dxcaBridgeCallBufferUploadSync(mockDispatch, &buArgs) != DXCA_OP_BUFFER_UPLOAD_SYNC + 100u ||
+      dxcaBridgeCallSessionGetMetrics(mockDispatch, &gmArgs) != DXCA_OP_SESSION_GET_METRICS + 100u ||
+      dxcaBridgeCallMidiCommand(mockDispatch, &mcArgs) != DXCA_OP_MIDI_COMMAND + 100u ||
+      dxcaBridgeCallSetThreadQos(mockDispatch, &qosArgs) != DXCA_OP_SET_THREAD_QOS + 100u ||
+      dxcaBridgeCallTtsCommand(mockDispatch, &ttsArgs) != DXCA_OP_TTS_COMMAND + 100u) {
+    return 1;
+  }
+
   if (std::strcmp(dxcaBridgeOpName(DXCA_OP_HANDSHAKE), "dxcac_handshake") != 0) {
     return 1;
   }

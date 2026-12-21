@@ -1,5 +1,5 @@
 ------------------------- MODULE AudioEpochLifetime -------------------------
-EXTENDS Naturals
+EXTENDS Naturals, EpochLifetimeTransitionTable
 
 CONSTANTS MaxEpoch, AllowUnsafeEarlyReclaim, BlockReclaim
 
@@ -42,16 +42,14 @@ RetireSlab ==
   /\ publishedEpoch < MaxEpoch
   /\ retiredAtEpoch' = publishedEpoch
   /\ publishedEpoch' = publishedEpoch + 1
-  /\ slabState' = "Retired"
+  /\ slabState' = EpochSlabNextState(slabState, "Retire")
   /\ UNCHANGED <<completedEpoch, ioState, ioEpoch>>
 
 ReclaimSlab ==
   /\ slabState = "Retired"
   /\ ~BlockReclaim
-  /\ IF AllowUnsafeEarlyReclaim
-       THEN retiredAtEpoch <= completedEpoch + 1
-       ELSE retiredAtEpoch < completedEpoch
-  /\ slabState' = "Freed"
+  /\ EpochCanReclaim(retiredAtEpoch, completedEpoch, AllowUnsafeEarlyReclaim)
+  /\ slabState' = EpochSlabNextState(slabState, "Reclaim")
   /\ UNCHANGED <<publishedEpoch, completedEpoch, ioState, ioEpoch, retiredAtEpoch>>
 
 Done ==

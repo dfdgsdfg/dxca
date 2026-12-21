@@ -79,6 +79,7 @@ winedxca_dll = shared_library(
   [
     files('main.c', 'winedxca_bridge.cpp'),
     dxca_bridge_codegen[0],
+    dxca_bridge_codegen[3],
   ],
   name_prefix: '',
   name_suffix: 'dll',

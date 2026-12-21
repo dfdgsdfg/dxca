@@ -43,9 +43,10 @@ dxca uses a **four-binary runtime split** across the Wine PE/Unix boundary:
 - **The CoreAudio `AUHAL` IOProc is hard real-time:** zero heap allocation/free, zero blocking locks, zero Objective-C messaging, zero syscalls, zero PE memory waits.
 - **Resource reclamation is epoch-waterline gated:** Unix never frees PCM slabs or voice slots until `completedRenderEpoch` passes their retirement epoch.
 
-### Generated Bridge (Planned)
+### Generated Bridge & Bidirectional Formal Tables
 
-Once `include/dxca/audio_c.h` and its bridge codegen exist, PE<->Unix dispatch tables will be Meson-generated and protected by `DXCA_WINEDXCA_CALL_ABI_HASH`. Never hand-edit `*.generated.{h,cpp}` files; edit the schema/header/generator and rebuild both PE and Unix build dirs in lockstep.
+- **Build-time PE<->Unix bridge codegen** (`scripts/codegen/gen_wine_bridge.py`, Meson `dxca_bridge_codegen`): parses `include/dxca/shared_planes.h`, `include/dxca/audio_c.h`, and `src/winedxca/winedxca_bridge_args.h` to emit `dxca_bridge_ops.generated.h`, `dxca_bridge_table.generated.h`, `dxca_wine_unix_entries.generated.h`, and `dxca_wine_pe_dispatch.generated.h`, protected by `DXCA_WINEDXCA_CALL_ABI_HASH`. Never hand-edit `*.generated.{h,hpp,inc,cpp}` files; edit the schema/header/spec/generator and rebuild PE and Unix build dirs in lockstep.
+- **Formal generators** (`scripts/run_python.sh formal/generator/generate.py --write|--check`): forward-generates both Lean 4 -> C++23 headers (`src/dxca/generated/*.generated.hpp`) and bidirectional protocol tables (`formal/specs/protocol_tables.toml` -> `formal/tla/generated/*.tla` + `src/dxca/generated/*.generated.inc`).
 
 ## Build & Test
 

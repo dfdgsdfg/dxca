@@ -37,9 +37,49 @@ ConsPc lookupConsNextPc(const char* fromPc, const char* evt, bool allowUnsafe) n
   if (strEqRt(FROM_PC, fromPc) && strEqRt(EVENT, evt)) {                 \
     return parseConsPcRt(allowUnsafe ? (UNSAFE_NEXT) : (SAFE_NEXT));     \
   }
-#include "dxca/protocol/control_ring_table.inc"
+#include "dxca/generated/control_ring_transition_table.generated.inc"
 #undef DXCA_DOORBELL_TRANSITION
   return parseConsPcRt(fromPc);
+}
+
+constexpr SlabState parseSlabStateRt(const char* name) noexcept {
+  if (strEqRt(name, "InUse")) {
+    return SlabState::InUse;
+  }
+  if (strEqRt(name, "Retired")) {
+    return SlabState::Retired;
+  }
+  return SlabState::Freed;
+}
+
+SlabState lookupSlabNextState(const char* fromState, const char* evt) noexcept {
+#define DXCA_EPOCH_SLAB_TRANSITION(FROM_STATE, EVENT, NEXT_STATE) \
+  if (strEqRt(FROM_STATE, fromState) && strEqRt(EVENT, evt)) {    \
+    return parseSlabStateRt(NEXT_STATE);                          \
+  }
+#define DXCA_EPOCH_RECLAIM_GUARD(SAFE_STRICT, UNSAFE_LEAD)
+#include "dxca/generated/epoch_lifetime_transition_table.generated.inc"
+#undef DXCA_EPOCH_RECLAIM_GUARD
+#undef DXCA_EPOCH_SLAB_TRANSITION
+  return parseSlabStateRt(fromState);
+}
+
+bool canReclaimSlabFromTable(uint32_t retiredAt,
+                             uint32_t completed,
+                             bool allowUnsafe) noexcept {
+  bool safeStrict = true;
+  uint32_t unsafeLead = 1u;
+#define DXCA_EPOCH_SLAB_TRANSITION(FROM_STATE, EVENT, NEXT_STATE)
+#define DXCA_EPOCH_RECLAIM_GUARD(SAFE_STRICT, UNSAFE_LEAD) \
+  safeStrict = (SAFE_STRICT);                              \
+  unsafeLead = (UNSAFE_LEAD);
+#include "dxca/generated/epoch_lifetime_transition_table.generated.inc"
+#undef DXCA_EPOCH_RECLAIM_GUARD
+#undef DXCA_EPOCH_SLAB_TRANSITION
+  if (allowUnsafe) {
+    return retiredAt <= completed + unsafeLead;
+  }
+  return safeStrict ? (retiredAt < completed) : (retiredAt <= completed);
 }
 
 }  // namespace
@@ -149,7 +189,7 @@ bool EpochLifetimeModel::retireSlab() noexcept {
   }
   retiredAtEpoch = publishedEpoch;
   ++publishedEpoch;
-  slabState = SlabState::Retired;
+  slabState = lookupSlabNextState("InUse", "Retire");
   return true;
 }
 
@@ -157,12 +197,10 @@ bool EpochLifetimeModel::reclaimSlab() noexcept {
   if (slabState != SlabState::Retired || blockReclaim) {
     return false;
   }
-  const bool canReclaim = allowUnsafeEarlyReclaim ? (retiredAtEpoch <= completedEpoch + 1u)
-                                                  : (retiredAtEpoch < completedEpoch);
-  if (!canReclaim) {
+  if (!canReclaimSlabFromTable(retiredAtEpoch, completedEpoch, allowUnsafeEarlyReclaim)) {
     return false;
   }
-  slabState = SlabState::Freed;
+  slabState = lookupSlabNextState("Retired", "Reclaim");
   return true;
 }
 

@@ -613,53 +613,6 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
 
 }  // namespace
 
-static_assert(DXCA_OP_HANDSHAKE == 0u);
-static_assert(DXCA_OP_SESSION_CREATE == 1u);
-static_assert(DXCA_OP_SESSION_DESTROY == 2u);
-static_assert(DXCA_OP_RING_DOORBELL == 3u);
-static_assert(DXCA_OP_SLAB_ALLOC == 4u);
-static_assert(DXCA_OP_SLAB_RETIRE == 5u);
-static_assert(DXCA_OP_DEVICE_ENUMERATE == 6u);
-static_assert(DXCA_OP_BUFFER_UPLOAD_SYNC == 7u);
-static_assert(DXCA_OP_SESSION_GET_METRICS == 8u);
-static_assert(DXCA_OP_MIDI_COMMAND == 9u);
-static_assert(DXCA_OP_SET_THREAD_QOS == 10u);
-static_assert(DXCA_OP_TTS_COMMAND == 11u);
-static_assert(DXCA_BRIDGE_OP_COUNT == 12u);
-
-extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_funcs[] = {
-    &unixHandshake,
-    &unixSessionCreate,
-    &unixSessionDestroy,
-    &unixRingDoorbell,
-    &unixSlabAlloc,
-    &unixSlabRetire,
-    &unixDeviceEnumerate,
-    &unixBufferUploadSync,
-    &unixSessionGetMetrics,
-    &unixMidiCommand,
-    &unixSetThreadQos,
-    &unixTtsCommand,
-};
-
-extern "C" DECLSPEC_EXPORT const unixlib_entry_t __wine_unix_call_wow64_funcs[] = {
-    &unixHandshake,
-    &unixSessionCreate,
-    &unixSessionDestroy,
-    &unixRingDoorbell,
-    &unixSlabAlloc,
-    &unixSlabRetire,
-    &unixDeviceEnumerate,
-    &unixBufferUploadSync,
-    &unixSessionGetMetrics,
-    &unixMidiCommand,
-    &unixSetThreadQos,
-    &unixTtsCommand,
-};
-
-static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) ==
-              DXCA_BRIDGE_OP_COUNT);
-static_assert(sizeof(__wine_unix_call_wow64_funcs) / sizeof(__wine_unix_call_wow64_funcs[0]) ==
-              DXCA_BRIDGE_OP_COUNT);
+#include "dxca_wine_unix_entries.generated.h"
 
 #endif

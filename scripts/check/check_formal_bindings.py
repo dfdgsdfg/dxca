@@ -394,6 +394,47 @@ def main() -> int:
         for m in direct_void_re.finditer(cleaned):
             errors.append(f"{rel}: direct void-discard of dxca::generated:: call")
 
+    # 9. (#5f) Audit bidirectional TLA+ <-> C++ generated tables (`formal/tla/generated/*.tla`
+    #    and `src/dxca/generated/*.generated.inc`): zero orphans, every `.generated.inc` included
+    #    by non-generated C++ `src/`, and every `formal/tla/generated/*.tla` EXTENDS-imported by a
+    #    TLA+ model in `formal/tla/`.
+    tla_cfg = manifest.get("tla", {})
+    reg_tla_tables = set(tla_cfg.get("generated_tables", []))
+    reg_tla_incs = set(tla_cfg.get("generated_incs", []))
+    tla_gen_dir = REPO_ROOT / tla_cfg.get("generated_dir", "formal/tla/generated")
+    actual_tla_tables = (
+        {p.relative_to(REPO_ROOT).as_posix() for p in sorted(tla_gen_dir.glob("*.tla"))}
+        if tla_gen_dir.is_dir()
+        else set()
+    )
+    actual_tla_incs = {
+        p.relative_to(REPO_ROOT).as_posix() for p in sorted(src_root.rglob("*.generated.inc"))
+    }
+    for orphan in sorted(actual_tla_tables - reg_tla_tables):
+        errors.append(f"orphan generated TLA+ table not listed in formal/MANIFEST.toml: {orphan}")
+    for missing in sorted(reg_tla_tables - actual_tla_tables):
+        errors.append(f"manifest-listed generated TLA+ table missing on disk: {missing}")
+    for orphan in sorted(actual_tla_incs - reg_tla_incs):
+        errors.append(f"orphan generated .inc table not listed in formal/MANIFEST.toml: {orphan}")
+    for missing in sorted(reg_tla_incs - actual_tla_incs):
+        errors.append(f"manifest-listed generated .inc table missing on disk: {missing}")
+
+    tla_model_corpus = "\n".join(
+        p.read_text(encoding="utf-8", errors="ignore")
+        for p in sorted(TLA_DIR.glob("*.tla"))
+    )
+    for rel_tbl in sorted(reg_tla_tables):
+        mod_name = Path(rel_tbl).stem
+        if not re.search(rf"\bEXTENDS\b[^\n]*\b{re.escape(mod_name)}\b", tla_model_corpus):
+            errors.append(
+                f"generated TLA+ table {rel_tbl} is not imported via EXTENDS by any model in formal/tla/"
+            )
+    for rel_inc in sorted(reg_tla_incs):
+        if Path(rel_inc).name not in included_basenames:
+            errors.append(
+                f"generated .inc table {rel_inc} has 0 #include consumers in include/ or src/"
+            )
+
     if errors:
         for e in errors:
             print(f"check_formal_bindings: ERROR: {e}", file=sys.stderr)
@@ -403,7 +444,8 @@ def main() -> int:
         f"check_formal_bindings: ok ({binding_count} @formal-binding directives across "
         f"{len(bound_files)} files, {len(declared_f)}/{len(declared_f)} F-* obligations bound, "
         f"{len(semantic_required_domains)}/{len(semantic_required_domains)} API semantic domains covered, "
-        f"{len(registered_gen_headers)} generated headers, {extracted_total} @lean-extracted functions)"
+        f"{len(registered_gen_headers)} generated headers, {extracted_total} @lean-extracted functions, "
+        f"{len(reg_tla_tables)} bidirectional TLA+<->C++ tables)"
     )
     return 0
 

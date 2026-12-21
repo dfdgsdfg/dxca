@@ -1,5 +1,5 @@
 ----------------------- MODULE ComLifecycleAndCallback -----------------------
-EXTENDS Naturals
+EXTENDS Naturals, ComLifecycleTransitionTable
 
 CONSTANTS AllowUnsafeResurrection, AllowLockHeldCallback, AllowTimedOutJoin
 
@@ -59,7 +59,7 @@ ReleaseToZero ==
   /\ objState = "Alive"
   /\ ~inCallback
   /\ refCount' = 0
-  /\ objState' = "Destroying"
+  /\ objState' = ComObjNextState(objState, "ReleaseToZero")
   /\ UNCHANGED <<registryLock, inCallback, workerState>>
 
 ReleaseNonZero ==
@@ -71,20 +71,18 @@ ReleaseNonZero ==
 BeginJoinWorker ==
   /\ objState = "Destroying"
   /\ workerState = "Running"
-  /\ workerState' = "Joining"
+  /\ workerState' = ComWorkerNextState(workerState, "BeginJoin")
   /\ UNCHANGED <<refCount, objState, registryLock, inCallback>>
 
 WorkerExits ==
   /\ workerState = "Joining"
-  /\ workerState' = "Stopped"
+  /\ workerState' = ComWorkerNextState(workerState, "WorkerExits")
   /\ UNCHANGED <<refCount, objState, registryLock, inCallback>>
 
 FinishDestroy ==
   /\ objState = "Destroying"
-  /\ ~registryLock
-  /\ ~inCallback
-  /\ (AllowTimedOutJoin \/ workerState = "Stopped")
-  /\ objState' = "Freed"
+  /\ ComFinishDestroyAllowed(registryLock, inCallback, workerState, AllowTimedOutJoin)
+  /\ objState' = ComObjNextState(objState, "FinishDestroy")
   /\ UNCHANGED <<refCount, registryLock, inCallback, workerState>>
 
 EnterCallbackSafe ==

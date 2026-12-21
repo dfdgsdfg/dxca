@@ -458,8 +458,15 @@ evidence = [
   "formal/tla/AsioDoubleBufferPump.tla",
   "formal/tla/MidiInFifo.tla",
   "formal/tla/XAudio2VoiceGraph.tla",
-  "formal/specs/control_ring_table.toml",
-  "formal/generator/gen_control_ring_table.py",
+  "formal/tla/ComLifecycleAndCallback.tla",
+  "formal/tla/LockHierarchy.tla",
+  "formal/tla/generated/ControlRingTransitionTable.tla",
+  "formal/tla/generated/EpochLifetimeTransitionTable.tla",
+  "formal/tla/generated/ComLifecycleTransitionTable.tla",
+  "formal/tla/generated/LockHierarchyTable.tla",
+  "formal/specs/protocol_tables.toml",
+  "formal/generator/gen_protocol_tables.py",
+  "formal/generator/generate.py",
   "scripts/check/verify_tla_prop_binding.py",
 ]
 next = ["Maintain TLA+ model parity as new transport features are introduced."]

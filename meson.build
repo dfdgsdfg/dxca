@@ -69,18 +69,27 @@ python3 = find_program(
 
 dxca_bridge_codegen = custom_target(
   'dxca_wine_bridge_codegen',
-  input: files('include/dxca/shared_planes.h', 'include/dxca/audio_c.h'),
+  input: files(
+    'include/dxca/shared_planes.h',
+    'include/dxca/audio_c.h',
+    'src/winedxca/winedxca_bridge_args.h',
+  ),
   output: [
     'dxca_bridge_ops.generated.h',
     'dxca_bridge_table.generated.h',
+    'dxca_wine_unix_entries.generated.h',
+    'dxca_wine_pe_dispatch.generated.h',
   ],
   command: [
     python3,
     files('scripts/codegen/gen_wine_bridge.py'),
     '--schema-header', '@INPUT0@',
     '--schema-header', '@INPUT1@',
+    '--args-header', '@INPUT2@',
     '--ops-header', '@OUTPUT0@',
     '--table-header', '@OUTPUT1@',
+    '--unix-entries-header', '@OUTPUT2@',
+    '--pe-dispatch-header', '@OUTPUT3@',
   ],
   depend_files: files('scripts/codegen/gen_wine_bridge.py'),
 )

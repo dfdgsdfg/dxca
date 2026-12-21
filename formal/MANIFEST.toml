@@ -8,6 +8,7 @@
 schema = "dxca.formal-manifest.v1"
 lean_dir = "formal/lean"
 tla_dir = "formal/tla"
+unified_generator = "formal/generator/generate.py"
 generator_script = "formal/generator/gen_lean_tables.sh"
 generated_dir = "src/dxca/generated"
 
@@ -74,10 +75,21 @@ progress_configs = [
   "WasapiEventRing.progress",
 ]
 counterexample_count = 14
-transition_table_spec = "formal/specs/control_ring_table.toml"
-transition_table_generator = "formal/generator/gen_control_ring_table.py"
-transition_table_inc = "src/dxca/protocol/control_ring_table.inc"
-transition_table_tla = "formal/tla/ControlRingTransitionTable.tla"
+generated_dir = "formal/tla/generated"
+transition_table_spec = "formal/specs/protocol_tables.toml"
+transition_table_generator = "formal/generator/gen_protocol_tables.py"
+generated_tables = [
+  "formal/tla/generated/ControlRingTransitionTable.tla",
+  "formal/tla/generated/EpochLifetimeTransitionTable.tla",
+  "formal/tla/generated/ComLifecycleTransitionTable.tla",
+  "formal/tla/generated/LockHierarchyTable.tla",
+]
+generated_incs = [
+  "src/dxca/generated/control_ring_transition_table.generated.inc",
+  "src/dxca/generated/epoch_lifetime_transition_table.generated.inc",
+  "src/dxca/generated/com_lifecycle_transition_table.generated.inc",
+  "src/dxca/generated/lock_hierarchy_table.generated.inc",
+]
 
 [verification]
 differential_spec = "tests/verification/property/core_lean_differential_spec.cpp"

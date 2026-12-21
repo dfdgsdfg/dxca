@@ -10,6 +10,7 @@ winedxca_unix_module = shared_library(
   [
     files('winedxca_unix.cpp'),
     dxca_bridge_codegen[0],
+    dxca_bridge_codegen[2],
   ],
   name_prefix: '',
   name_suffix: 'so',

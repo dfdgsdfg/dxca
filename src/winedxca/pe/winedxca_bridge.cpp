@@ -9,6 +9,7 @@
 #include "dxca/protocol/wire_validate.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
+#include "dxca_wine_pe_dispatch.generated.h"
 #include "winedxca_bridge_args.h"
 #include "winedxca_pe.h"
 
@@ -252,7 +253,7 @@ void ringDoorbellUnixLocked(uint32_t reason) {
   args.session = gState.sessionHandle;
   args.wakeReason = reason;
   gState.doorbellWakes.fetch_add(1u, std::memory_order_relaxed);
-  (void)callUnix(DXCA_OP_RING_DOORBELL, &args);
+  (void)dxcaBridgeCallRingDoorbell(callUnix, &args);
 }
 
 int32_t submitPacketLocked(uint16_t opcode,
@@ -356,7 +357,7 @@ void cleanupSessionResourcesLocked() {
   if (gState.sessionOpen && gState.sessionHandle != 0u) {
     DxcaArgsSessionDestroy args{};
     args.session = gState.sessionHandle;
-    (void)callUnix(DXCA_OP_SESSION_DESTROY, &args);
+    (void)dxcaBridgeCallSessionDestroy(callUnix, &args);
     gState.sessionHandle = 0u;
     gState.sessionOpen = false;
   }
@@ -420,7 +421,7 @@ int winedxca_pe_attach(HINSTANCE instance) {
   DxcaArgsHandshake hs{};
   hs.clientInfo.abiHash = DXCA_WINEDXCA_CALL_ABI_HASH;
   hs.clientInfo.abiVersion = DXCA_ABI_VERSION;
-  const NTSTATUS hsStatus = callUnix(DXCA_OP_HANDSHAKE, &hs);
+  const NTSTATUS hsStatus = dxcaBridgeCallHandshake(callUnix, &hs);
   if (hsStatus != DXCA_STATUS_SUCCESS || hs.result != 0) {
     bridgeLog("abi-hash handshake failed ntstatus=0x%08lx result=%d serverHash=0x%llx",
               static_cast<unsigned long>(hsStatus), hs.result,
@@ -481,7 +482,7 @@ void winedxca_pe_detach(int processTerminating) {
       if (gState.sessionOpen && gState.sessionHandle != 0u) {
         DxcaArgsSessionDestroy args{};
         args.session = gState.sessionHandle;
-        (void)callUnix(DXCA_OP_SESSION_DESTROY, &args);
+        (void)dxcaBridgeCallSessionDestroy(callUnix, &args);
         gState.sessionHandle = 0u;
         gState.sessionOpen = false;
       }
@@ -569,7 +570,7 @@ int32_t winedxca_session_open(void) {
   std::memcpy(args.desc.headTrackingSocketUtf8, gState.headTrackingSocket,
               sizeof(args.desc.headTrackingSocketUtf8));
 
-  const NTSTATUS status = callUnix(DXCA_OP_SESSION_CREATE, &args);
+  const NTSTATUS status = dxcaBridgeCallSessionCreate(callUnix, &args);
   if (status != DXCA_STATUS_SUCCESS || args.result != 0 || args.outSession == 0u) {
     cleanupSessionResourcesLocked();
     LeaveCriticalSection(&gState.cs);
@@ -703,7 +704,7 @@ int32_t winedxca_upload_buffer_sync(uint32_t bufferId,
   args.desc.format = format;
   args.desc.sampleRate = sampleRate;
   args.desc.byteSize = byteSize;
-  const NTSTATUS status = callUnix(DXCA_OP_BUFFER_UPLOAD_SYNC, &args);
+  const NTSTATUS status = dxcaBridgeCallBufferUploadSync(callUnix, &args);
   LeaveCriticalSection(&gState.cs);
   return (status == DXCA_STATUS_SUCCESS && args.result == 0) ? 1 : 0;
 }
@@ -748,7 +749,7 @@ void winedxca_report_metrics(void) {
   DxcaArgsSessionGetMetrics args{};
   args.inOutMetrics.sessionHandle = handle;
   if (isOpen) {
-    (void)callUnix(DXCA_OP_SESSION_GET_METRICS, &args);
+    (void)dxcaBridgeCallSessionGetMetrics(callUnix, &args);
   }
   const auto& c = args.inOutMetrics.counters;
   std::fprintf(stderr,
@@ -772,7 +773,7 @@ int32_t winedxca_enumerate_device(uint32_t isCapture, uint32_t index, char* outN
   DxcaArgsDeviceEnumerate args{};
   args.isCapture = isCapture;
   args.index = index;
-  const NTSTATUS status = callUnix(DXCA_OP_DEVICE_ENUMERATE, &args);
+  const NTSTATUS status = dxcaBridgeCallDeviceEnumerate(callUnix, &args);
   if (status != DXCA_STATUS_SUCCESS || args.result != 0) {
     return 0;
   }
@@ -810,7 +811,7 @@ static void ensureConfigAndTtsSocketSynced() {
     sockArgs.cmd.peTextAddr =
         static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ttsIpcSocket));
     sockArgs.cmd.textBytes = static_cast<uint32_t>(std::strlen(gState.ttsIpcSocket));
-    (void)callUnix(DXCA_OP_TTS_COMMAND, &sockArgs);
+    (void)dxcaBridgeCallTtsCommand(callUnix, &sockArgs);
     gState.ttsSocketSynced = true;
   }
   LeaveCriticalSection(&gState.cs);
@@ -847,7 +848,7 @@ int32_t winedxca_midi_command(uint32_t action,
     }
   }
   args.cmd.outValue = 0u;
-  const NTSTATUS status = callUnix(DXCA_OP_MIDI_COMMAND, &args);
+  const NTSTATUS status = dxcaBridgeCallMidiCommand(callUnix, &args);
   if (status != DXCA_STATUS_SUCCESS || args.result != 0) {
     return 0;
   }
@@ -865,7 +866,7 @@ int32_t winedxca_set_thread_qos(uint32_t qosClass, int32_t relativePriority, uin
   args.desc.qosClass = qosClass;
   args.desc.relativePriority = relativePriority;
   args.desc.periodUs = periodUs;
-  const NTSTATUS status = callUnix(DXCA_OP_SET_THREAD_QOS, &args);
+  const NTSTATUS status = dxcaBridgeCallSetThreadQos(callUnix, &args);
   return (status == DXCA_STATUS_SUCCESS && args.result == 0) ? 1 : 0;
 }
 
@@ -883,7 +884,7 @@ int32_t winedxca_tts_command(DxcaTtsCommandDesc* inOutCmd) {
     args.cmd.peVoiceAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ttsVoice));
     args.cmd.voiceBytes = static_cast<uint32_t>(std::strlen(gState.ttsVoice));
   }
-  const NTSTATUS status = callUnix(DXCA_OP_TTS_COMMAND, &args);
+  const NTSTATUS status = dxcaBridgeCallTtsCommand(callUnix, &args);
   if (status != DXCA_STATUS_SUCCESS) {
     return 0;
   }

@@ -1,21 +1,21 @@
 ---------------------------- MODULE LockHierarchy ----------------------------
-EXTENDS Naturals
+EXTENDS Naturals, LockHierarchyTable
 
 CONSTANTS AllowInversion
 
-\* Lock levels: 3 = Lifecycle, 2 = Voice, 1 = Xapo (0 = none).
+\* Lock levels sourced from formal/tla/generated/LockHierarchyTable.tla.
 \* Strict descending acquisition order prevents AB-BA deadlock across all pairs.
 VARIABLES held1, wait1, held2, wait2
 
 vars == <<held1, wait1, held2, wait2>>
 
-Locks == {1, 2, 3}
+Locks == LockLevelSet
 
 TypeOK ==
   /\ held1 \subseteq Locks
   /\ held2 \subseteq Locks
-  /\ wait1 \in {0, 1, 2, 3}
-  /\ wait2 \in {0, 1, 2, 3}
+  /\ wait1 \in LockWaitSet
+  /\ wait2 \in LockWaitSet
 
 Init ==
   /\ held1 = {}
@@ -24,7 +24,7 @@ Init ==
   /\ wait2 = 0
 
 CanOrder(held, L) ==
-  \A h \in held : L < h
+  LockAcquireOrdered(held, L)
 
 Request1(L) ==
   /\ wait1 = 0

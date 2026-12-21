@@ -25,9 +25,23 @@ if (( strict_mode )) && (( inventory_only || skip_if_missing )); then
   exit 2
 fi
 
-# Always verify C++ transition-table -> TLA+ codegen parity first.
+# Always verify bidirectional formal/specs/protocol_tables.toml -> .generated.inc + formal/tla/generated/*.tla parity first.
 bash "$repo_root/scripts/run_python.sh" \
-  "$repo_root/scripts/codegen/gen_tla_transition_table.py" --check
+  "$repo_root/formal/generator/gen_protocol_tables.py" --check
+
+tla_gen_dir="$tla_dir/generated"
+expected_tla_tables=(
+  ControlRingTransitionTable.tla
+  EpochLifetimeTransitionTable.tla
+  ComLifecycleTransitionTable.tla
+  LockHierarchyTable.tla
+)
+for tbl in "${expected_tla_tables[@]}"; do
+  if [[ ! -f "$tla_gen_dir/$tbl" ]]; then
+    echo "missing generated TLA table: $tla_gen_dir/$tbl" >&2
+    exit 1
+  fi
+done
 
 normal_models=(
   SharedControlRing
@@ -130,11 +144,11 @@ if (( inventory_only )); then
 fi
 
 if command -v tlc >/dev/null 2>&1; then
-  tlc_cmd=(tlc)
+  tlc_cmd=(env "TLA_LIBRARY=$tla_gen_dir" tlc)
 elif [[ -n "${TLA2TOOLS_JAR:-}" && -f "${TLA2TOOLS_JAR}" ]]; then
-  tlc_cmd=(java -cp "$TLA2TOOLS_JAR" tlc2.TLC)
+  tlc_cmd=(java "-DTLA-Library=$tla_gen_dir" -cp "$TLA2TOOLS_JAR" tlc2.TLC)
 elif [[ -f "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" ]]; then
-  tlc_cmd=(java -cp "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" tlc2.TLC)
+  tlc_cmd=(java "-DTLA-Library=$tla_gen_dir" -cp "/Applications/TLA+ Toolbox.app/Contents/Eclipse/tla2tools.jar" tlc2.TLC)
 elif (( strict_mode )); then
   echo "verify_tla: --strict set and neither tlc nor local TLA2TOOLS_JAR is installed" >&2
   exit 1
@@ -145,7 +159,7 @@ else
   jar_path="$inventory_dir/tla2tools.jar"
   curl -fsSL -o "$jar_path" \
     https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
-  tlc_cmd=(java -cp "$jar_path" tlc2.TLC)
+  tlc_cmd=(java "-DTLA-Library=$tla_gen_dir" -cp "$jar_path" tlc2.TLC)
 fi
 
 for model in "${normal_models[@]}"; do
