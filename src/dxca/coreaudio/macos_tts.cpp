@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs
+// @formal-binding: F-SAPI-1.1, F-SAPI-2.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.PeripheralSemantics
 #include "dxca/coreaudio/macos_tts.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <fcntl.h>
@@ -469,7 +470,8 @@ void MacosTtsEngine::resampleFloatToMono22050(const float* srcMono,
   auto clampFinite = [](float x) noexcept -> float {
     return std::isfinite(x) ? std::clamp(x, -1.0f, 1.0f) : 0.0f;
   };
-  const float volGain = static_cast<float>(std::min<uint32_t>(volume, 100u)) / 100.0f;
+  const float volGain =
+      static_cast<float>(dxca::generated::peripheral_sem::sapiVolumeToGainMilli(volume)) * 0.001f;
   if (srcRate == kOutputRate) {
     outPcm.resize(srcFrames);
     for (size_t i = 0; i < srcFrames; ++i) {
@@ -661,10 +663,8 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
     }
   }
 
-  const int32_t clampedRate = std::clamp(req.rate, -10, 10);
-  const int32_t wpm = static_cast<int32_t>(
-      std::lround(175.0 * std::pow(1.09, static_cast<double>(clampedRate))));
-  const std::string rateArg = std::to_string(std::clamp(wpm, 80, 420));
+  const uint32_t wpm = dxca::generated::peripheral_sem::sapiRateToSayWpm(req.rate);
+  const std::string rateArg = std::to_string(wpm);
 
   std::vector<std::string> argsStorage;
   argsStorage.emplace_back("/usr/bin/say");

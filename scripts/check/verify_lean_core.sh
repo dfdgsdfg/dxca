@@ -59,6 +59,7 @@ required_files=(
   "DxcaCore/EfxSchema.lean"
   "DxcaCore/EaxLowering.lean"
   "DxcaCore/SpatialAndCoreAudio.lean"
+  "DxcaCore/PeripheralSemantics.lean"
   "DxcaCore/AxiomAudit.lean"
   "DxcaCore/OracleMain.lean"
   "DxcaCore/CodegenMain.lean"
@@ -232,4 +233,4 @@ else
   bash "$repo_root/formal/generator/gen_lean_tables.sh" --check
 fi
 
-echo "verify_lean_core: PASS (15 DxcaCore modules + oracle smoke + reflection tables)"
+echo "verify_lean_core: PASS (19 DxcaCore modules + oracle smoke + reflection tables)"

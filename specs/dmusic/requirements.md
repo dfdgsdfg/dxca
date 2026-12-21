@@ -30,3 +30,5 @@ Defines contracts for clean-room LGPL-2.1-or-later **DirectMusic** COM frontends
 ## 4. Formal Obligations (`F-DMUS-*`)
 
 **F-DMUS-1.1** *(Traces to `R-DMUS-2.1`, `R-DMUS-2.2`)* DirectMusic SMF header (`MThd`), 28-bit VLQ accumulator, RIFF chunk traversal (`stepRiffChunk` strict progress), and `DmusTimelinePlayer` repeat-loop stepping (including `loopDur == 0` guard) MUST stay in bounds and terminate cleanly (`DxcaCore.AssetCodecs`, `DxcaCore.UpperStateMachines`). *Exclusions:* musical tempo rubato timing and `DLSSynth` SoundFont synthesis.
+
+**F-DMUS-2.1** *(Traces to `R-DMUS-2.2`, `R-DMUS-3.1`)* DirectMusic master tempo scale clamping (`clampDmusTempoMilli ∈ [250, 4000]`), master attenuation mB -> WinMM stereo volume word (`dmusAttenMbToWinmmVol`, muted at `<= -9600 mB`, `0xFFFFFFFF` at `0 mB`), and overflow-safe `MUSIC_TIME` (768 PPQ) -> microseconds conversion (`dmusMusicTimeToMicros`, monotonic and exact `500000 us` per quarter note at 120 BPM) MUST satisfy `DxcaCore.PeripheralSemantics`. *Exclusions:* Win32 QPC timer drift.

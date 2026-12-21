@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-ASIO-1.1 | lean: DxcaCore.FrontendProtocols | tla: AsioDoubleBufferPump.tla
+// @formal-binding: F-ASIO-1.1, F-ASIO-2.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.PeripheralSemantics | tla: AsioDoubleBufferPump.tla
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 
 #include <algorithm>
 #include <array>
@@ -201,12 +202,13 @@ inline AsioPanelSettings sanitizePanelSettings(long bufferFrames, double sampleR
 }
 
 inline void computeLatencies(long bufferFrames, long* outInputLat, long* outOutputLat) noexcept {
-  const long eff = clampBufferFrames(bufferFrames);
+  const uint32_t req = (bufferFrames <= 0) ? 0u : static_cast<uint32_t>(bufferFrames);
+  const auto lat = dxca::generated::peripheral_sem::computeAsioLatencies(req);
   if (outInputLat) {
-    *outInputLat = eff;
+    *outInputLat = static_cast<long>(lat.inputLatency);
   }
   if (outOutputLat) {
-    *outOutputLat = eff * 2;
+    *outOutputLat = static_cast<long>(lat.outputLatency);
   }
 }
 
@@ -223,16 +225,22 @@ inline void interleaveOutputPlanarInt32ToFloat32(const int32_t* ch0,
   }
 }
 
+inline int32_t scaleFloatSampleToInt32Bounded(float sample) noexcept {
+  if (!std::isfinite(sample)) return 0;
+  if (sample <= -1.0f) return dxca::generated::peripheral_sem::asioScaleSampleMilliToInt32(-1000);
+  if (sample >= 1.0f) return dxca::generated::peripheral_sem::asioScaleSampleMilliToInt32(1000);
+  return static_cast<int32_t>(std::llround(static_cast<double>(sample) * 2147483647.0));
+}
+
 inline void deinterleaveFloat32ToPlanarInt32(const float* inInterleaved,
                                              int32_t* ch0,
                                              int32_t* ch1,
                                              uint32_t frames) noexcept {
-  constexpr double kScale = 2147483647.0;
   for (uint32_t i = 0u; i < frames; ++i) {
-    const float fl = inInterleaved ? std::clamp(inInterleaved[i * 2u], -1.0f, 1.0f) : 0.0f;
-    const float fr = inInterleaved ? std::clamp(inInterleaved[i * 2u + 1u], -1.0f, 1.0f) : 0.0f;
-    if (ch0) ch0[i] = static_cast<int32_t>(std::llround(static_cast<double>(fl) * kScale));
-    if (ch1) ch1[i] = static_cast<int32_t>(std::llround(static_cast<double>(fr) * kScale));
+    const float fl = inInterleaved ? inInterleaved[i * 2u] : 0.0f;
+    const float fr = inInterleaved ? inInterleaved[i * 2u + 1u] : 0.0f;
+    if (ch0) ch0[i] = scaleFloatSampleToInt32Bounded(fl);
+    if (ch1) ch1[i] = scaleFloatSampleToInt32Bounded(fr);
   }
 }
 

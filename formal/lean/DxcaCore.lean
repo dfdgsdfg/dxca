@@ -16,3 +16,4 @@ import DxcaCore.OpenAlAndDspBounds
 import DxcaCore.EfxSchema
 import DxcaCore.EaxLowering
 import DxcaCore.SpatialAndCoreAudio
+import DxcaCore.PeripheralSemantics

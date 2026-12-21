@@ -131,6 +131,7 @@ def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = Fal
                         "dxca-rt-symbols-audit",
                         "dxca-core-lean-differential-spec",
                         "dxca-dsp-differential-spec",
+                        "dxca-semantic-lowering-spec",
                         "dxca-parser-adversarial-spec",
                         "dxca-frontends-prop-spec",
                         "dxca-test-hunt-temporal",

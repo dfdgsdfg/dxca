@@ -36,3 +36,5 @@ Defines contracts for clean-room LGPL-2.1-or-later **SAPI 5** (`sapi.dll`) text-
 ## 4. Formal Obligations (`F-SAPI-*`)
 
 **F-SAPI-1.1** *(Traces to `R-SAPI-2.1`, `R-SAPI-3.3`, `R-SAPI-3.4`)* `DTTS` v1 Unix-socket TTS response framing MUST reject invalid magic/version/status or payloads `> 32 MiB`, `SapiQueueState` MUST keep `streamNumber` strictly monotone and bump `generation` while idling on `purgeAll`, and SAPI Voice/Buffer IDs MUST stay within their disjoint `id_space.h` slices (`DxcaCore.WireValidate`, `DxcaCore.UpperStateMachines`, `DxcaCore.IdSpace`). *Exclusions:* `AVSpeechSynthesizer`/`say` prosody and external HTTP TTS server availability.
+
+**F-SAPI-2.1** *(Traces to `R-SAPI-2.2`, `R-SAPI-3.1`)* SAPI 5 voice parameter sanitization (`sanitizeSapiVoiceParams`: `rate ∈ [-10, 10]`, `pitch ∈ [-10, 10]`, `volume ∈ [0, 100]`), monotonic macOS `say` WPM lowering (`sapiRateToSayWpm ∈ [80, 420]`), and linear volume scaling (`sapiVolumeToGainMilli ∈ [0, 1000]`, zero at `volume = 0`) MUST satisfy `DxcaCore.PeripheralSemantics`. *Exclusions:* `AVSpeechSynthesizer` acoustic voice timbre.

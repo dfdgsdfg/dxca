@@ -337,6 +337,35 @@ def main() -> int:
     if extracted_total == 0:
         errors.append("no @lean-extracted kernel-compiled functions found across generated headers")
 
+    # 7. (#5d) Per-API semantic lowering obligation coverage gate:
+    # Every audio-lowering API domain must declare & bind at least one F-<PREFIX>-2.* obligation.
+    semantic_required_domains = {
+        "backend",
+        "dsound",
+        "openal",
+        "xaudio2",
+        "wasapi",
+        "xact",
+        "winmm",
+        "dmusic",
+        "sapi",
+        "asio",
+    }
+    for dom in manifest.get("domain", []):
+        name = dom.get("name", "")
+        prefix = dom.get("prefix", "")
+        if name not in semantic_required_domains:
+            continue
+        sem_ids = [
+            fid
+            for fid in referenced_f
+            if fid.startswith(f"{prefix}-2.")
+        ]
+        if not sem_ids:
+            errors.append(
+                f"domain '{name}' ({prefix}) is missing a bound semantic lowering obligation ({prefix}-2.*)"
+            )
+
     if errors:
         for e in errors:
             print(f"check_formal_bindings: ERROR: {e}", file=sys.stderr)
@@ -345,6 +374,7 @@ def main() -> int:
     print(
         f"check_formal_bindings: ok ({binding_count} @formal-binding directives across "
         f"{len(bound_files)} files, {len(declared_f)}/{len(declared_f)} F-* obligations bound, "
+        f"{len(semantic_required_domains)}/{len(semantic_required_domains)} API semantic domains covered, "
         f"{len(registered_gen_headers)} generated headers, {extracted_total} @lean-extracted functions)"
     )
     return 0

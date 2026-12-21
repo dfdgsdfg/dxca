@@ -1,5 +1,6 @@
-// @formal-binding: F-WINMM-1.1 | lean: DxcaCore.RtPeripherals
+// @formal-binding: F-WINMM-1.1, F-WINMM-2.1 | lean: DxcaCore.RtPeripherals, DxcaCore.PeripheralSemantics
 #include "dxca/coreaudio/dlssynth_midi.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -41,9 +42,8 @@ AudioStreamBasicDescription makeStereoFloatNonInterleavedAsbd() noexcept {
 }
 
 float winmmVolumeToDb(uint32_t winmmVolume) noexcept {
-  const float left = static_cast<float>(winmmVolume & 0xFFFFu) / 65535.0f;
-  const float right = static_cast<float>((winmmVolume >> 16u) & 0xFFFFu) / 65535.0f;
-  const float linear = std::clamp(0.5f * (left + right), 0.0f, 1.0f);
+  const uint32_t linMilli = dxca::generated::peripheral_sem::winmmVolWordToMilli(winmmVolume);
+  const float linear = static_cast<float>(linMilli) * 0.001f;
   if (linear <= 1.0e-5f) {
     return -120.0f;
   }
@@ -212,7 +212,10 @@ bool DlsSynthMidi::openLocked(bool offlineGenericOutput,
   outputUnit_ = outUnit;
   offline_ = offlineGenericOutput;
   open_ = true;
-  gainDb_ = std::isfinite(gainDb) ? std::clamp(gainDb, -48.0f, 12.0f) : 0.0f;
+  const int32_t rawGainCenti = std::isfinite(gainDb)
+                                   ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
+                                   : 0;
+  gainDb_ = static_cast<float>(dxca::generated::peripheral_sem::clampDlsSynthGainCenti(rawGainCenti)) * 0.01f;
   loadedSoundFontPath_ = loadedSf;
   sampleCursor_ = 0u;
   applyVolumeLocked();
@@ -231,7 +234,10 @@ bool DlsSynthMidi::isOpen() const {
 
 void DlsSynthMidi::setGainDb(float gainDb) {
   std::lock_guard<std::mutex> lock(mu_);
-  gainDb_ = std::isfinite(gainDb) ? std::clamp(gainDb, -48.0f, 12.0f) : 0.0f;
+  const int32_t rawGainCenti = std::isfinite(gainDb)
+                                   ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
+                                   : 0;
+  gainDb_ = static_cast<float>(dxca::generated::peripheral_sem::clampDlsSynthGainCenti(rawGainCenti)) * 0.01f;
   if (open_ && synthUnit_) {
     applyVolumeLocked();
   }
@@ -415,8 +421,11 @@ void DlsSynthMidi::applyVolumeLocked() {
   if (!synthUnit_) {
     return;
   }
-  const Float32 db =
-      std::clamp(winmmVolumeToDb(winmmVolume_) + static_cast<Float32>(gainDb_), -120.0f, 12.0f);
+  const int32_t winmmCenti =
+      static_cast<int32_t>(std::lround(winmmVolumeToDb(winmmVolume_) * 100.0f));
+  const int32_t gainCenti = static_cast<int32_t>(std::lround(gainDb_ * 100.0f));
+  const Float32 db = static_cast<Float32>(
+      dxca::generated::peripheral_sem::clampDlsSynthVolumeCenti(winmmCenti, gainCenti)) * 0.01f;
   (void)AudioUnitSetParameter(synthUnit_, kMusicDeviceParam_Volume, kAudioUnitScope_Global, 0u, db,
                               0u);
 }

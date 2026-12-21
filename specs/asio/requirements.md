@@ -28,3 +28,5 @@ Defines the clean-room LGPL-2.1-or-later **dxca ASIO** COM driver (`dxcaasio.dll
 ## 3. Formal Obligations (`F-ASIO-*`)
 
 **F-ASIO-1.1** *(Traces to `R-ASIO-2.1`, `R-ASIO-2.2`)* `AsioDoubleBufferPump` MUST reject `disposeBuffers` while a host `bufferSwitch` callback is active, `encodeSplit64`/`decodeSplit64` MUST round-trip every 64-bit counter without loss, `clampBufferFrames` MUST map arbitrary requests into `[64, 2048]` aligned to `64`, and ASIO Voice/Buffer IDs MUST stay within their disjoint `id_space.h` slices (`DxcaCore.FrontendProtocols`, `DxcaCore.IdSpace`, `AsioDoubleBufferPump.tla`, 9/9 tri-oracle replay). *Exclusions:* Win32 QPC host thread scheduling jitter and `Int32LSB` DAW plugin DSP.
+
+**F-ASIO-2.1** *(Traces to `R-ASIO-2.1`, `R-ASIO-2.2`)* ASIO latency calculation (`computeAsioLatencies`: `inputLatency ∈ [64, 2048]` 64-aligned, `outputLatency = 2 * inputLatency`) and planar `float32 <-> Int32LSB` sample scaling bounds (`asioScaleSampleMilliToInt32 ∈ [-2147483647, +2147483647]`, exact zero preservation) MUST satisfy `DxcaCore.PeripheralSemantics`. *Exclusions:* host DAW plugin internal processing latency.

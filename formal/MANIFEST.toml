@@ -15,7 +15,7 @@ generated_dir = "src/dxca/generated"
 package = "DxcaCore"
 oracle_binary = "formal/lean/.lake/build/bin/dxca-core-lean-oracle"
 codegen_binary = "formal/lean/.lake/build/bin/dxca-core-lean-codegen"
-min_theorems = 213
+min_theorems = 350
 modules = [
   "ControlRing",
   "CircularCursor",
@@ -35,6 +35,7 @@ modules = [
   "EfxSchema",
   "EaxLowering",
   "SpatialAndCoreAudio",
+  "PeripheralSemantics",
 ]
 generated_headers = [
   "src/dxca/generated/id_space.generated.hpp",
@@ -44,6 +45,7 @@ generated_headers = [
   "src/dxca/generated/frontend_math.generated.hpp",
   "src/dxca/generated/efx_schema.generated.hpp",
   "src/dxca/generated/spatial_ca.generated.hpp",
+  "src/dxca/generated/peripheral_sem.generated.hpp",
 ]
 support_files = [
   "Codegen/CppExtract.lean",
@@ -180,7 +182,7 @@ bound_sources = [
   "src/dxca/coreaudio/coremidi_output.cpp",
   "src/dxca/coreaudio/dlssynth_midi.cpp",
 ]
-lean_modules = ["FrontendProtocols", "RtPeripherals"]
+lean_modules = ["FrontendProtocols", "RtPeripherals", "PeripheralSemantics"]
 tla_models = ["MidiInFifo"]
 
 [[domain]]
@@ -192,7 +194,7 @@ bound_sources = [
   "src/asio/dxcaasio.cpp",
   "src/asio/asio_core.hpp",
 ]
-lean_modules = ["FrontendProtocols", "IdSpace", "SpatialAndCoreAudio"]
+lean_modules = ["FrontendProtocols", "IdSpace", "PeripheralSemantics"]
 tla_models = ["AsioDoubleBufferPump"]
 
 [[domain]]
@@ -204,7 +206,7 @@ bound_sources = [
   "src/dmusic/dmusic_com.cpp",
   "src/dmusic/dmusic_core.hpp",
 ]
-lean_modules = ["AssetCodecs", "UpperStateMachines"]
+lean_modules = ["AssetCodecs", "UpperStateMachines", "PeripheralSemantics"]
 tla_models = []
 
 [[domain]]
@@ -229,7 +231,7 @@ bound_sources = [
   "src/sapi/sapi_core.hpp",
   "src/dxca/coreaudio/macos_tts.cpp",
 ]
-lean_modules = ["WireValidate", "UpperStateMachines", "IdSpace"]
+lean_modules = ["WireValidate", "UpperStateMachines", "IdSpace", "PeripheralSemantics"]
 tla_models = []
 
 [[domain]]

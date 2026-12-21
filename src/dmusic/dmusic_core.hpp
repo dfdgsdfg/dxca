@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-DMUS-1.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines
+// @formal-binding: F-DMUS-1.1, F-DMUS-2.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.PeripheralSemantics
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -82,9 +83,9 @@ inline int32_t readI32Le(std::span<const uint8_t> s, size_t off) noexcept {
 inline uint64_t musicTimeToMicros(int64_t musicTime, double bpm) noexcept {
   if (musicTime <= 0) return 0ull;
   const double safeBpm = std::clamp(std::isfinite(bpm) ? bpm : 120.0, 10.0, 1000.0);
-  const double usPerBeat = 60000000.0 / safeBpm;
-  const double us = (static_cast<double>(musicTime) / static_cast<double>(kDmusPpq)) * usPerBeat;
-  return static_cast<uint64_t>(std::llround(std::max(0.0, us)));
+  const uint64_t bpmMilli = static_cast<uint64_t>(std::llround(safeBpm * 1000.0));
+  return dxca::generated::peripheral_sem::dmusMusicTimeToMicros(
+      static_cast<uint64_t>(musicTime), bpmMilli);
 }
 
 inline int64_t microsToMusicTime(int64_t micros, double bpm) noexcept {
@@ -103,9 +104,7 @@ inline float dmusAttenuationMbToLinear(int32_t millibels) noexcept {
 }
 
 inline uint32_t dmusAttenuationMbToWinmmVol(int32_t millibels) noexcept {
-  const float lin = std::clamp(dmusAttenuationMbToLinear(millibels), 0.0f, 1.0f);
-  const uint32_t ch = static_cast<uint32_t>(std::lround(lin * 65535.0f));
-  return (ch << 16u) | ch;
+  return dxca::generated::peripheral_sem::dmusAttenMbToWinmmVol(millibels);
 }
 
 inline bool readVlq(std::span<const uint8_t> s, size_t& cursor, uint32_t& outVal) noexcept {

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Offline Semantic Lowering & MixerRt PCM Oracle Spec (Phases S1-S3).
 
+#include "asio/asio_core.hpp"
+#include "dmusic/dmusic_core.hpp"
 #include "dsound/dsound_math.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/efx_ir.hpp"
+#include "sapi/sapi_core.hpp"
 #include "wasapi/wasapi_math.hpp"
 #include "xact/xact_core.hpp"
 #include "xaudio2/xaudio2_math.hpp"
@@ -483,6 +487,66 @@ bool testMultichannelDownmixPcmOracle() {
   return true;
 }
 
+bool testPeripheralSemanticsMidiDmusSapiAsio() {
+  namespace ps = dxca::generated::peripheral_sem;
+
+  // 1. WinMM / DLSSynth volume word & dB bounds.
+  if (!require(ps::winmmVolWordToMilli(0u) == 0u &&
+                   ps::winmmVolWordToMilli(0xFFFFFFFFu) == 1000u &&
+                   ps::winmmVolWordToMilli(0x80008000u) <= 1000u &&
+                   ps::clampDlsSynthGainCenti(-99999) == -4800 &&
+                   ps::clampDlsSynthGainCenti(99999) == 1200 &&
+                   ps::clampDlsSynthVolumeCenti(-12000, -4800) == -12000 &&
+                   ps::clampDlsSynthVolumeCenti(0, 1200) == 1200,
+               "WinMM / DLSSynth volume & dB bounds mismatch")) {
+    return false;
+  }
+
+  // 2. DirectMusic tempo, attenuation -> WinMM volume word, and MUSIC_TIME -> microseconds.
+  if (!require(ps::clampDmusTempoMilli(10) == 250u &&
+                   ps::clampDmusTempoMilli(99999) == 4000u &&
+                   dxca::dmusic::dmusAttenuationMbToWinmmVol(-10000) == 0u &&
+                   dxca::dmusic::dmusAttenuationMbToWinmmVol(0) == 0xFFFFFFFFu &&
+                   dxca::dmusic::musicTimeToMicros(768, 120.0) == 500000ull &&
+                   dxca::dmusic::musicTimeToMicros(0, 120.0) == 0ull,
+               "DirectMusic tempo / volume / musicTime lowering mismatch")) {
+    return false;
+  }
+
+  // 3. SAPI 5 rate/pitch/volume sanitization & monotonic say WPM.
+  uint32_t prevWpm = 0u;
+  for (int32_t r = -15; r <= 15; ++r) {
+    const uint32_t wpm = ps::sapiRateToSayWpm(r);
+    if (!require(wpm >= 80u && wpm <= 420u && wpm >= prevWpm,
+                 "SAPI say WPM must be monotonic and bounded in [80, 420]")) {
+      return false;
+    }
+    prevWpm = wpm;
+  }
+  const auto sp = ps::sanitizeSapiVoiceParams(-50, 50, 250u);
+  if (!require(sp.rate == -10 && sp.pitch == 10 && sp.volume == 100u &&
+                   ps::sapiVolumeToGainMilli(0u) == 0u &&
+                   ps::sapiVolumeToGainMilli(100u) == 1000u,
+               "SAPI voice parameter sanitization bounds mismatch")) {
+    return false;
+  }
+
+  // 4. ASIO latencies & Int32LSB sample scaling bounds.
+  long inLat = 0, outLat = 0;
+  dxca::asio::computeLatencies(100, &inLat, &outLat);
+  if (!require(inLat >= 64 && inLat <= 2048 && (inLat % 64) == 0 && outLat == inLat * 2,
+               "ASIO latencies must be 64-aligned with output == 2 * input")) {
+    return false;
+  }
+  const float testFloats[6] = {-2.0f, -1.0f, 0.0f, 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN()};
+  int32_t ch0[3]{}, ch1[3]{};
+  dxca::asio::deinterleaveFloat32ToPlanarInt32(testFloats, ch0, ch1, 3u);
+  return require(ch0[0] == -2147483647 && ch1[0] == -2147483647 &&
+                     ch0[1] == 0 && ch1[1] == 2147483647 &&
+                     ch0[2] == 2147483647 && ch1[2] == 0,
+                 "ASIO planar float32 -> Int32LSB clamping/NaN bounds mismatch");
+}
+
 }  // namespace
 
 int main() {
@@ -504,6 +568,9 @@ int main() {
   if (!testMultichannelDownmixPcmOracle()) {
     return 1;
   }
-  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2 EFX/EAX/Spatial/Downmix/AUHAL/WASAPI/XACT oracles)\n");
+  if (!testPeripheralSemanticsMidiDmusSapiAsio()) {
+    return 1;
+  }
+  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 full per-API semantic & PCM oracles)\n");
   return 0;
 }

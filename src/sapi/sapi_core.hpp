@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.UpperStateMachines
+// @formal-binding: F-SAPI-1.1, F-SAPI-2.1 | lean: DxcaCore.WireValidate, DxcaCore.UpperStateMachines, DxcaCore.PeripheralSemantics
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -251,9 +252,11 @@ inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
                                                 uint32_t speakFlags,
                                                 const SapiParseContext& ctx) {
   std::vector<SapiSegment> out;
-  const int32_t initRate = std::clamp(ctx.baseRate, -10, 10);
-  const int32_t initPitch = std::clamp(ctx.basePitch, -10, 10);
-  const uint32_t initVol = std::min<uint32_t>(ctx.baseVolume, 100u);
+  const auto initParams = dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(
+      ctx.baseRate, ctx.basePitch, ctx.baseVolume);
+  const int32_t initRate = static_cast<int32_t>(initParams.rate);
+  const int32_t initPitch = static_cast<int32_t>(initParams.pitch);
+  const uint32_t initVol = static_cast<uint32_t>(initParams.volume);
 
   if (!shouldParseXml(utf8, speakFlags)) {
     std::string trimmed = detail::trimWs(utf8);

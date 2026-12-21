@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-DMUS-1.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.IdSpace
+// @formal-binding: F-DMUS-1.1, F-DMUS-2.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.IdSpace, DxcaCore.PeripheralSemantics
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <objbase.h>
@@ -1150,8 +1150,11 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       if (dwSize < sizeof(float)) return E_INVALIDARG;
       float scale = 1.0f;
       std::memcpy(&scale, pParam, sizeof(scale));
-      masterTempoScale_.store(std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f),
-                              std::memory_order_release);
+      const int64_t scaleMilli = std::isfinite(scale)
+                                     ? static_cast<int64_t>(std::llround(std::clamp(scale, -1000.0f, 1000.0f) * 1000.0f))
+                                     : 1000;
+      const uint32_t clampedMilli = dxca::generated::peripheral_sem::clampDmusTempoMilli(scaleMilli);
+      masterTempoScale_.store(static_cast<float>(clampedMilli) * 0.001f, std::memory_order_release);
       return S_OK;
     }
     if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
