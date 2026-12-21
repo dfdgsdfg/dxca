@@ -2150,4 +2150,93 @@ theorem computeEax50SpeakerGainPanMilli_balanced_stereo :
   simp only [hc0, hcM, hm0, hmM]
   decide
 
+/-- Independent L/R bus attenuation combination for DirectSound secondary + primary `SetPan`.
+    Unlike algebraic `secPanMb + priPanMb` (which falsely cancels `-10000 + +10000 = 0`),
+    each pan independently attenuates its opposite channel in mB, producing exact
+    `(gainScaleMilli ∈ [0, 1000], panMilli ∈ [-1000, 1000])`. -/
+def combineDsPanGainMilli (secPanMb priPanMb : Int) : Eax50SpeakerMixFlat :=
+  let sp := clampInt secPanMb (-10000) 10000
+  let pp := clampInt priPanMb (-10000) 10000
+  let sL : Int := if sp > 0 then -sp else 0
+  let sR : Int := if sp < 0 then sp else 0
+  let pL : Int := if pp > 0 then -pp else 0
+  let pR : Int := if pp < 0 then pp else 0
+  let totL := clampInt (sL + pL) (-10000) 0
+  let totR := clampInt (sR + pR) (-10000) 0
+  let gL := mbToGainMilli totL 1000
+  let gR := mbToGainMilli totR 1000
+  let peak := max gL gR
+  if peak == 0 then
+    { gainMilli := 0, panMilli := 0 }
+  else if gR < gL then
+    let ratio := (gR * 1000) / gL
+    let pMag := if ratio ≤ 1000 then 1000 - ratio else 0
+    { gainMilli := min peak 1000, panMilli := clampInt (-(Int.ofNat pMag)) (-1000) 1000 }
+  else if gL < gR then
+    let ratio := (gL * 1000) / gR
+    let pMag := if ratio ≤ 1000 then 1000 - ratio else 0
+    { gainMilli := min peak 1000, panMilli := clampInt (Int.ofNat pMag) (-1000) 1000 }
+  else
+    { gainMilli := min peak 1000, panMilli := 0 }
+
+private theorem combineDsPan_core_bounds (gL gR : Nat) :
+    let peak := max gL gR
+    let m : Eax50SpeakerMixFlat :=
+      if peak == 0 then
+        { gainMilli := 0, panMilli := 0 }
+      else if gR < gL then
+        let ratio := (gR * 1000) / gL
+        let pMag := if ratio ≤ 1000 then 1000 - ratio else 0
+        { gainMilli := min peak 1000, panMilli := clampInt (-(Int.ofNat pMag)) (-1000) 1000 }
+      else if gL < gR then
+        let ratio := (gL * 1000) / gR
+        let pMag := if ratio ≤ 1000 then 1000 - ratio else 0
+        { gainMilli := min peak 1000, panMilli := clampInt (Int.ofNat pMag) (-1000) 1000 }
+      else
+        { gainMilli := min peak 1000, panMilli := 0 }
+    m.gainMilli ≤ 1000 ∧ -1000 ≤ m.panMilli ∧ m.panMilli ≤ 1000 := by
+  dsimp only
+  split
+  · dsimp; omega
+  · split
+    · dsimp only
+      exact ⟨Nat.min_le_right _ _, (clampInt_bounds _ (-1000) 1000 (by omega)).1,
+             (clampInt_bounds _ (-1000) 1000 (by omega)).2⟩
+    · split
+      · dsimp only
+        exact ⟨Nat.min_le_right _ _, (clampInt_bounds _ (-1000) 1000 (by omega)).1,
+               (clampInt_bounds _ (-1000) 1000 (by omega)).2⟩
+      · exact ⟨Nat.min_le_right _ _, by dsimp; omega, by dsimp; omega⟩
+
+theorem combineDsPanGainMilli_bounds (secPanMb priPanMb : Int) :
+    let m := combineDsPanGainMilli secPanMb priPanMb
+    m.gainMilli ≤ 1000 ∧ -1000 ≤ m.panMilli ∧ m.panMilli ≤ 1000 := by
+  unfold combineDsPanGainMilli
+  exact combineDsPan_core_bounds _ _
+
+theorem combineDsPanGainMilli_opposite_extremes_mute :
+    combineDsPanGainMilli (-10000) 10000 = ⟨0, 0⟩ := by
+  unfold combineDsPanGainMilli
+  have h1 : clampInt (-10000) (-10000) 10000 = -10000 := by decide
+  have h2 : clampInt 10000 (-10000) 10000 = 10000 := by decide
+  have h3 : clampInt (-10000) (-10000) 0 = -10000 := by decide
+  have hm : mbToGainMilli (-10000) 1000 = 0 := mbToGainMilli_mute (-10000) 1000 (by omega)
+  simp only [h1, h2]
+  have ha : (0 : Int) + -10000 = -10000 := by decide
+  have hb : (-10000 : Int) + 0 = -10000 := by decide
+  simp only [show ¬ ((-10000 : Int) > 0) by decide, show ((-10000 : Int) < 0) by decide,
+             show ((10000 : Int) > 0) by decide, show ¬ ((10000 : Int) < 0) by decide,
+             ↓reduceIte, ha, hb, h3, hm]
+  decide
+
+theorem combineDsPanGainMilli_center_unity :
+    combineDsPanGainMilli 0 0 = ⟨1000, 0⟩ := by
+  unfold combineDsPanGainMilli
+  have h0 : clampInt 0 (-10000) 10000 = 0 := by decide
+  have h00 : clampInt 0 (-10000) 0 = 0 := by decide
+  have hm : mbToGainMilli 0 1000 = 1000 := by rw [mbToGainMilli_zero]; decide
+  simp only [h0, show ¬ ((0 : Int) > 0) by decide,
+             ↓reduceIte, Int.add_zero, h00, hm]
+  decide
+
 end DxcaCore.EaxLowering

@@ -488,9 +488,16 @@ bool isValidWaveFormat(const WAVEFORMATEX* wfx,
 class DsGlobalState {
  public:
   void ensureInit() {
-    if (!csReady_) {
+    if (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) == 2) {
+      return;
+    }
+    if (InterlockedCompareExchange(&csInitState_, 1, 0) == 0) {
       InitializeCriticalSection(&cs_);
-      csReady_ = true;
+      __atomic_store_n(&csInitState_, 2, __ATOMIC_RELEASE);
+    } else {
+      while (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) != 2) {
+        Sleep(0);
+      }
     }
   }
 
@@ -513,7 +520,7 @@ class DsGlobalState {
   }
 
   void releaseSession() {
-    if (!csReady_) {
+    if (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) != 2) {
       return;
     }
     EnterCriticalSection(&cs_);
@@ -527,6 +534,7 @@ class DsGlobalState {
   }
 
   uint32_t allocVoice() {
+    ensureInit();
     EnterCriticalSection(&cs_);
     uint32_t found = 0u;
     for (uint32_t i = kDsVoiceBase; i < kDsVoiceEnd; ++i) {
@@ -541,7 +549,8 @@ class DsGlobalState {
   }
 
   void freeVoice(uint32_t id) {
-    if (!csReady_ || id < kDsVoiceBase || id >= kDsVoiceEnd) {
+    if (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) != 2 ||
+        id < kDsVoiceBase || id >= kDsVoiceEnd) {
       return;
     }
     EnterCriticalSection(&cs_);
@@ -550,6 +559,7 @@ class DsGlobalState {
   }
 
   uint32_t allocBuffer() {
+    ensureInit();
     EnterCriticalSection(&cs_);
     uint32_t found = 0u;
     for (uint32_t i = kDsBufferBase; i < kDsBufferEnd; ++i) {
@@ -564,7 +574,8 @@ class DsGlobalState {
   }
 
   void freeBuffer(uint32_t id) {
-    if (!csReady_ || id < kDsBufferBase || id >= kDsBufferEnd) {
+    if (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) != 2 ||
+        id < kDsBufferBase || id >= kDsBufferEnd) {
       return;
     }
     EnterCriticalSection(&cs_);
@@ -577,7 +588,7 @@ class DsGlobalState {
   LONG objCount() const noexcept { return activeObjects_; }
 
   CRITICAL_SECTION cs_{};
-  bool csReady_ = false;
+  LONG csInitState_ = 0;
   uint32_t sessionRefs_ = 0u;
   LONG activeObjects_ = 0;
   std::array<bool, kMaxVoices> voicesUsed_{};
@@ -585,6 +596,15 @@ class DsGlobalState {
 };
 
 DsGlobalState gState;
+
+struct ActiveLock {
+  void* p1 = nullptr;
+  DWORD len1 = 0u;
+  void* p2 = nullptr;
+  DWORD len2 = 0u;
+  uint32_t off1 = 0u;
+  uint32_t off2 = 0u;
+};
 
 struct DsBufferSlab {
   LONG refCount = 1;
@@ -595,6 +615,7 @@ struct DsBufferSlab {
   uint32_t bytesPerFrame = 0u;
   bool uploadedOnce = false;
   std::vector<uint8_t> pcmBytes{};
+  std::vector<ActiveLock> activeLocks{};
   CRITICAL_SECTION cs{};
 
   DsBufferSlab() { InitializeCriticalSection(&cs); }
@@ -628,15 +649,6 @@ class DxcaFxNode {
   virtual void pushToUnix() = 0;
   virtual void processInPlace(uint8_t*, uint32_t, uint64_t) {}
   virtual void detachOwner() noexcept = 0;
-};
-
-struct ActiveLock {
-  void* p1 = nullptr;
-  DWORD len1 = 0u;
-  void* p2 = nullptr;
-  DWORD len2 = 0u;
-  uint32_t off1 = 0u;
-  uint32_t off2 = 0u;
 };
 
 class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
@@ -760,7 +772,9 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   ULONG addRefInterface(uint32_t& ifaceRef) noexcept;
   ULONG releaseInterface(uint32_t& ifaceRef);
   bool tryAddRefInternal() noexcept;
+  bool tryAddRefPrimaryExternal() noexcept;
   void releaseInternal();
+  void readCursorAndStateLocked(DWORD& outPlay, DWORD& outWrite, bool& outPlaying) noexcept;
   HRESULT WINAPI GetCaps(LPDSBCAPS lpDSBufferCaps) override;
   HRESULT WINAPI GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
                                     LPDWORD lpdwCurrentWriteCursor) override;
@@ -839,7 +853,6 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   bool notifyWasPlaying_ = false;
 
   WAVEFORMATEXTENSIBLE primaryFmt_{};
-  std::vector<ActiveLock> activeLocks_{};
   std::vector<DSBPOSITIONNOTIFY> notifies_{};
   std::vector<DxcaFxNode*> fxChain_{};
 
@@ -1177,35 +1190,40 @@ inline float flipZFloat(float z) noexcept {
 }
 
 void DxcaDirectSound::pushListenerToUnix() {
-  DxcaCmdListenerPayload lp{};
-  lp.pos[0] = listenerCommitted_.vPosition.x;
-  lp.pos[1] = listenerCommitted_.vPosition.y;
-  lp.pos[2] = flipZFloat(listenerCommitted_.vPosition.z);
-  lp.vel[0] = listenerCommitted_.vVelocity.x;
-  lp.vel[1] = listenerCommitted_.vVelocity.y;
-  lp.vel[2] = flipZFloat(listenerCommitted_.vVelocity.z);
-  lp.at[0] = listenerCommitted_.vOrientFront.x;
-  lp.at[1] = listenerCommitted_.vOrientFront.y;
-  lp.at[2] = flipZFloat(listenerCommitted_.vOrientFront.z);
-  lp.up[0] = listenerCommitted_.vOrientTop.x;
-  lp.up[1] = listenerCommitted_.vOrientTop.y;
-  lp.up[2] = flipZFloat(listenerCommitted_.vOrientTop.z);
+  DS3DLISTENER lisSnap{};
   LONG primaryVolMb = 0;
   EnterCriticalSection(&cs_);
+  lisSnap = listenerCommitted_;
   if (primaryBuffer_) {
+    EnterCriticalSection(&primaryBuffer_->cs_);
     primaryVolMb = primaryBuffer_->volumeMb_;
+    LeaveCriticalSection(&primaryBuffer_->cs_);
   }
   LeaveCriticalSection(&cs_);
+
+  DxcaCmdListenerPayload lp{};
+  lp.pos[0] = lisSnap.vPosition.x;
+  lp.pos[1] = lisSnap.vPosition.y;
+  lp.pos[2] = flipZFloat(lisSnap.vPosition.z);
+  lp.vel[0] = lisSnap.vVelocity.x;
+  lp.vel[1] = lisSnap.vVelocity.y;
+  lp.vel[2] = flipZFloat(lisSnap.vVelocity.z);
+  lp.at[0] = lisSnap.vOrientFront.x;
+  lp.at[1] = lisSnap.vOrientFront.y;
+  lp.at[2] = flipZFloat(lisSnap.vOrientFront.z);
+  lp.up[0] = lisSnap.vOrientTop.x;
+  lp.up[1] = lisSnap.vOrientTop.y;
+  lp.up[2] = flipZFloat(lisSnap.vOrientTop.z);
   lp.gain = dxca::dsound::dsoundVolumeMbToGain(primaryVolMb);
   winedxca_submit_packet(DXCA_CMD_SET_LISTENER, 0u, &lp, sizeof(lp), 0, nullptr);
 
   const DxcaRuntimeConfig* cfg = winedxca_get_config();
   DxcaCmdGlobalModelPayload gm{};
   gm.distanceModel = DXCA_DIST_INVERSE_CLAMPED;
-  gm.dopplerFactor = listenerCommitted_.flDopplerFactor;
+  gm.dopplerFactor = lisSnap.flDopplerFactor;
   gm.dopplerVelocity = 1.0f;
-  gm.speedOfSound = 343.3f * (listenerCommitted_.flDistanceFactor > 0.0f
-                                  ? (1.0f / listenerCommitted_.flDistanceFactor)
+  gm.speedOfSound = 343.3f * (lisSnap.flDistanceFactor > 0.0f
+                                  ? (1.0f / lisSnap.flDistanceFactor)
                                   : 1.0f);
   gm.resamplerMode = cfg ? cfg->resamplerMode : DXCA_RESAMPLER_LINEAR;
   gm.eaxEnabled = cfg ? cfg->eaxEnabled : 1u;
@@ -1451,25 +1469,30 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
 
 void DxcaDirectSound::commitAllDeferred3D() {
   DxcaBatchGuard batch;
+  bool pubEax10 = false;
+  bool pubEax20 = false;
+  bool pubEax30 = false;
+  bool pubEax45Slot[4] = {false, false, false, false};
+
+  EnterCriticalSection(&cs_);
   if (listenerDirty_) {
     listenerCommitted_ = listenerDeferred_;
     listenerDirty_ = false;
   }
-  pushListenerToUnix();
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eax10Dirty_, "Commit"); tr.publishesLive) {
     eax10Committed_ = eax10Deferred_;
     eax10Dirty_ = tr.nextDirty;
-    commitEax10ToUnix();
+    pubEax10 = true;
   }
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eax20Dirty_, "Commit"); tr.publishesLive) {
     eaxCommitted_ = eaxDeferred_;
     eax20Dirty_ = tr.nextDirty;
-    commitEaxListenerToUnix();
+    pubEax20 = true;
   }
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eax30Dirty_, "Commit"); tr.publishesLive) {
     eax30Committed_ = eax30Deferred_;
     eax30Dirty_ = tr.nextDirty;
-    commitEax30ToUnix();
+    pubEax30 = true;
   }
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eax45ContextDirty_, "Commit"); tr.publishesLive) {
     eax45Context_ = eax45ContextDeferred_;
@@ -1480,11 +1503,9 @@ void DxcaDirectSound::commitAllDeferred3D() {
         tr.publishesLive) {
       eax45Slots_[s] = eax45SlotsDeferred_[s];
       eax45SlotDirty_[s] = tr.nextDirty;
-      commitEax45SlotToUnix(s);
+      pubEax45Slot[s] = true;
     }
   }
-
-  EnterCriticalSection(&cs_);
   std::vector<DxcaDirectSoundBuffer*> snapshot;
   snapshot.reserve(buffers_.size());
   for (auto* b : buffers_) {
@@ -1493,6 +1514,14 @@ void DxcaDirectSound::commitAllDeferred3D() {
     }
   }
   LeaveCriticalSection(&cs_);
+
+  pushListenerToUnix();
+  if (pubEax10) commitEax10ToUnix();
+  if (pubEax20) commitEaxListenerToUnix();
+  if (pubEax30) commitEax30ToUnix();
+  for (uint32_t s = 0u; s < 4u; ++s) {
+    if (pubEax45Slot[s]) commitEax45SlotToUnix(s);
+  }
 
   for (auto* b : snapshot) {
     b->flushDeferred3D();
@@ -1511,10 +1540,9 @@ void DxcaDirectSound::refresh3DBuffers() {
   }
   LeaveCriticalSection(&cs_);
 
+  // Strict lock hierarchy: pushVoiceParams() acquires device_->cs_ then b->cs_.
   for (auto* b : snapshot) {
-    EnterCriticalSection(&b->cs_);
     b->pushVoiceParams();
-    LeaveCriticalSection(&b->cs_);
     b->releaseInternal();
   }
 }
@@ -1544,12 +1572,40 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
         (lpcDSBufferDesc->dwFlags & (DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLPOSITIONNOTIFY)) != 0u) {
       return DSERR_INVALIDPARAM;
     }
+    // Windows DirectSound maintains a single primary buffer per IDirectSound device.
+    EnterCriticalSection(&cs_);
+    if (primaryBuffer_ && primaryBuffer_->tryAddRefPrimaryExternal()) {
+      DxcaDirectSoundBuffer* existing = primaryBuffer_;
+      EnterCriticalSection(&existing->cs_);
+      existing->flags_ |= lpcDSBufferDesc->dwFlags;
+      LeaveCriticalSection(&existing->cs_);
+      LeaveCriticalSection(&cs_);
+      *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
+          reinterpret_cast<IDirectSoundBuffer*>(existing));
+      return DS_OK;
+    }
+    LeaveCriticalSection(&cs_);
+
     auto* buf = new (std::nothrow)
         DxcaDirectSoundBuffer(this, true, lpcDSBufferDesc->dwFlags, nullptr, 0u);
     if (!buf) {
       return DSERR_OUTOFMEMORY;
     }
-    registerBuffer(buf);
+    EnterCriticalSection(&cs_);
+    if (primaryBuffer_ && primaryBuffer_->tryAddRefPrimaryExternal()) {
+      DxcaDirectSoundBuffer* existing = primaryBuffer_;
+      EnterCriticalSection(&existing->cs_);
+      existing->flags_ |= lpcDSBufferDesc->dwFlags;
+      LeaveCriticalSection(&existing->cs_);
+      LeaveCriticalSection(&cs_);
+      delete buf;
+      *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
+          reinterpret_cast<IDirectSoundBuffer*>(existing));
+      return DS_OK;
+    }
+    buffers_.push_back(buf);
+    primaryBuffer_ = buf;
+    LeaveCriticalSection(&cs_);
     *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
         reinterpret_cast<IDirectSoundBuffer*>(buf));
     return DS_OK;
@@ -1631,16 +1687,32 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
   }
   *lplpDsbDuplicate = nullptr;
 
-  auto* orig = static_cast<DxcaDirectSoundBuffer*>(
-      reinterpret_cast<DxcaDirectSoundBuffer*>(lpDsbOriginal));
+  // Verify lpDsbOriginal belongs to this DirectSound device before dereferencing.
+  DxcaDirectSoundBuffer* orig = nullptr;
+  EnterCriticalSection(&cs_);
+  for (DxcaDirectSoundBuffer* b : buffers_) {
+    if (reinterpret_cast<IDirectSoundBuffer*>(b) == lpDsbOriginal) {
+      if (b->tryAddRefInternal()) {
+        orig = b;
+      }
+      break;
+    }
+  }
+  LeaveCriticalSection(&cs_);
+  if (!orig) {
+    return DSERR_INVALIDPARAM;
+  }
   if (orig->isPrimary_ || !orig->slab_) {
+    orig->releaseInternal();
     return DSERR_INVALIDPARAM;
   }
   if ((orig->flags_ & DSBCAPS_CTRLFX) != 0u) {
+    orig->releaseInternal();
     return DSERR_INVALIDCALL;
   }
   const uint32_t newVoiceId = gState.allocVoice();
   if (newVoiceId == 0u) {
+    orig->releaseInternal();
     return DSERR_OUTOFMEMORY;
   }
 
@@ -1650,11 +1722,13 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
   if (!dup) {
     orig->slab_->release();
     gState.freeVoice(newVoiceId);
+    orig->releaseInternal();
     return DSERR_OUTOFMEMORY;
   }
   EnterCriticalSection(&orig->cs_);
   dup->copyPlayStateFrom(*orig);
   LeaveCriticalSection(&orig->cs_);
+  orig->releaseInternal();
   winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, newVoiceId, nullptr, 0u, 1,
                          &dup->lastLifecycleSeq_);
   dup->bindSlabToVoice();
@@ -1731,7 +1805,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::QueryInterface(REFIID riid, void** ppv) {
     addRefInterface(refBuf_);
     return S_OK;
   }
-  if (isPrimary_ && IsEqualGUID(riid, IID_IDirectSound3DListener)) {
+  if (isPrimary_ && (flags_ & DSBCAPS_CTRL3D) != 0u &&
+      IsEqualGUID(riid, IID_IDirectSound3DListener)) {
     *ppv = &listenerTearoff_;
     addRefInterface(refListener_);
     return S_OK;
@@ -1794,6 +1869,17 @@ bool DxcaDirectSoundBuffer::tryAddRefInternal() noexcept {
   EnterCriticalSection(&refCs_);
   const bool ok = (refTotal_ > 0u);
   if (ok) {
+    ++refTotal_;
+  }
+  LeaveCriticalSection(&refCs_);
+  return ok;
+}
+
+bool DxcaDirectSoundBuffer::tryAddRefPrimaryExternal() noexcept {
+  EnterCriticalSection(&refCs_);
+  const bool ok = (refTotal_ > 0u);
+  if (ok) {
+    ++refBuf_;
     ++refTotal_;
   }
   LeaveCriticalSection(&refCs_);
@@ -1880,14 +1966,17 @@ void DxcaDirectSoundBuffer::copyPlayStateFrom(const DxcaDirectSoundBuffer& src) 
   panMb_ = src.panMb_;
   frequency_ = src.frequency_;
   ds3dCommitted_ = src.ds3dCommitted_;
-  ds3dDeferred_ = src.ds3dDeferred_;
+  ds3dDeferred_ = src.ds3dCommitted_;
+  ds3dDirty_ = false;
   eaxBufCommitted_ = src.eaxBufCommitted_;
-  eaxBufDeferred_ = src.eaxBufDeferred_;
+  eaxBufDeferred_ = src.eaxBufCommitted_;
+  eaxBufDirty_ = false;
   eax30BufCommitted_ = src.eax30BufCommitted_;
-  eax30BufDeferred_ = src.eax30BufDeferred_;
+  eax30BufDeferred_ = src.eax30BufCommitted_;
+  eax30BufDirty_ = false;
   eax45Source_ = src.eax45Source_;
-  eax45SourceDeferred_ = src.eax45SourceDeferred_;
-  eax45SourceDirty_ = src.eax45SourceDirty_;
+  eax45SourceDeferred_ = src.eax45Source_;
+  eax45SourceDirty_ = false;
   activeEaxVersion_ = src.activeEaxVersion_;
   eax10ReverbMix_ = src.eax10ReverbMix_;
   voiceManagerMode_ = src.voiceManagerMode_;
@@ -1907,7 +1996,9 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   if (device_) {
     EnterCriticalSection(&device_->cs_);
     if (device_->primaryBuffer_) {
+      EnterCriticalSection(&device_->primaryBuffer_->cs_);
       primaryPanMb = device_->primaryBuffer_->panMb_;
+      LeaveCriticalSection(&device_->primaryBuffer_->cs_);
     }
     listenerRolloff = device_->listenerCommitted_.flRolloffFactor;
     listenerDoppler = device_->listenerCommitted_.flDopplerFactor;
@@ -1990,12 +2081,13 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   const uint32_t eax10MixMilli = dxca::efx_ir::lowerEax10BufferMixMilli(
       dxca::efx_ir::quantizeFiniteI64(eax10ReverbMix_, 1000.0, 0));
   const float eaxScale = static_cast<float>(eaxLowered.directGainMicro) * 1.0e-6f;
-  vp.gain = dxca::dsound::dsoundVolumeMbToGain(volumeMb_) * eaxScale;
+  const auto panMix = dxca::dsound::combineDsPanGainMilli(panMb_, primaryPanMb);
+  vp.gain = dxca::dsound::dsoundVolumeMbToGain(volumeMb_) * eaxScale *
+            (static_cast<float>(panMix.gainMilli) * 0.001f);
   const uint32_t baseRate = slab_->fmt.Format.nSamplesPerSec;
   vp.pitch = baseRate > 0u ? (static_cast<float>(frequency_) / static_cast<float>(baseRate)) : 1.0f;
   vp.looping = looping_ ? 1u : 0u;
-  const LONG effectivePanMb = std::clamp<LONG>(panMb_ + primaryPanMb, DSBPAN_LEFT, DSBPAN_RIGHT);
-  vp.pan = dxca::dsound::dsoundPanMbToNormalized(effectivePanMb);
+  vp.pan = static_cast<float>(panMix.panMilli) * 0.001f;
   const bool use3D = (flags_ & DSBCAPS_CTRL3D) && (ds3dCommitted_.dwMode != DS3DMODE_DISABLE);
   if (!use3D && activeEaxVersion_ == 4u && eax45Source_.hasCustomSpeakerLevels) {
     const auto spMix = dxca::efx_ir::computeEax50SpeakerGainPanMilli(
@@ -2135,16 +2227,23 @@ void DxcaDirectSoundBuffer::flushDeferred3D() {
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eaxBufDirty_, "Commit"); tr.publishesLive) {
     eaxBufCommitted_ = eaxBufDeferred_;
     eaxBufDirty_ = tr.nextDirty;
+    if (activeEaxVersion_ < 2u) {
+      activeEaxVersion_ = 2u;
+    }
     needPush = true;
   }
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eax30BufDirty_, "Commit"); tr.publishesLive) {
     eax30BufCommitted_ = eax30BufDeferred_;
     eax30BufDirty_ = tr.nextDirty;
+    if (activeEaxVersion_ < 3u) {
+      activeEaxVersion_ = 3u;
+    }
     needPush = true;
   }
   if (const auto tr = dxca::efx_ir::stepEaxDeferred(eax45SourceDirty_, "Commit"); tr.publishesLive) {
     eax45Source_ = eax45SourceDeferred_;
     eax45SourceDirty_ = tr.nextDirty;
+    activeEaxVersion_ = 4u;
     needPush = true;
   }
   LeaveCriticalSection(&cs_);
@@ -2187,6 +2286,39 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetCaps(LPDSBCAPS lpDSBufferCaps) {
   return DS_OK;
 }
 
+void DxcaDirectSoundBuffer::readCursorAndStateLocked(DWORD& outPlay,
+                                                     DWORD& outWrite,
+                                                     bool& outPlaying) noexcept {
+  outPlay = trackedPlayByte_;
+  outWrite = trackedPlayByte_;
+  outPlaying = playing_;
+  if (!slab_ || slab_->byteSize == 0u) {
+    return;
+  }
+  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
+  if (slot != nullptr) {
+    const uint32_t epochSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
+    if (epochSeq >= lastLifecycleSeq_) {
+      outPlay = static_cast<DWORD>(
+          __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED) % slab_->byteSize);
+      outWrite = static_cast<DWORD>(
+          __atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED) % slab_->byteSize);
+      const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
+      outPlaying = (st == DXCA_VOICE_PLAYING);
+      trackedPlayByte_ = outPlay;
+      playing_ = outPlaying;
+    } else if (outPlaying && slab_->byteSize > slab_->bytesPerFrame) {
+      const uint32_t lead = std::min<uint32_t>(slab_->byteSize - slab_->bytesPerFrame,
+                                               slab_->bytesPerFrame * 256u);
+      outWrite = (outPlay + lead) % slab_->byteSize;
+    }
+  } else if (outPlaying && slab_->byteSize > slab_->bytesPerFrame) {
+    const uint32_t lead = std::min<uint32_t>(slab_->byteSize - slab_->bytesPerFrame,
+                                             slab_->bytesPerFrame * 256u);
+    outWrite = (outPlay + lead) % slab_->byteSize;
+  }
+}
+
 HRESULT WINAPI DxcaDirectSoundBuffer::GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
                                                          LPDWORD lpdwCurrentWriteCursor) {
   if (isPrimary_) {
@@ -2226,32 +2358,10 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetCurrentPosition(LPDWORD lpdwCurrentPlay
 
   winedxca_inc_cursor_poll();
   EnterCriticalSection(&cs_);
-  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
-  DWORD playPos = trackedPlayByte_;
-  DWORD writePos = trackedPlayByte_;
-  bool curPlaying = playing_;
-
-  if (slot != nullptr) {
-    const uint32_t epochSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-    if (epochSeq >= lastLifecycleSeq_) {
-      playPos = static_cast<DWORD>(
-          __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED) % slab_->byteSize);
-      writePos = static_cast<DWORD>(
-          __atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED) % slab_->byteSize);
-      const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-      curPlaying = (st == DXCA_VOICE_PLAYING);
-      trackedPlayByte_ = playPos;
-      playing_ = curPlaying;
-    } else if (curPlaying && slab_->byteSize > slab_->bytesPerFrame) {
-      const uint32_t lead = std::min<uint32_t>(slab_->byteSize - slab_->bytesPerFrame,
-                                               slab_->bytesPerFrame * 256u);
-      writePos = (playPos + lead) % slab_->byteSize;
-    }
-  } else if (curPlaying && slab_->byteSize > slab_->bytesPerFrame) {
-    const uint32_t lead = std::min<uint32_t>(slab_->byteSize - slab_->bytesPerFrame,
-                                             slab_->bytesPerFrame * 256u);
-    writePos = (playPos + lead) % slab_->byteSize;
-  }
+  DWORD playPos = 0u;
+  DWORD writePos = 0u;
+  bool curPlaying = false;
+  readCursorAndStateLocked(playPos, writePos, curPlaying);
   LeaveCriticalSection(&cs_);
 
   if (lpdwCurrentPlayCursor) {
@@ -2266,9 +2376,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetCurrentPosition(LPDWORD lpdwCurrentPlay
 HRESULT WINAPI DxcaDirectSoundBuffer::GetFormat(LPWAVEFORMATEX lpwfxFormat,
                                                 DWORD dwSizeAllocated,
                                                 LPDWORD lpdwSizeWritten) {
-  const WAVEFORMATEX& src = isPrimary_ ? primaryFmt_.Format : slab_->fmt.Format;
-  const DWORD need =
-      (src.wFormatTag == WAVE_FORMAT_EXTENSIBLE) ? sizeof(WAVEFORMATEXTENSIBLE) : sizeof(WAVEFORMATEX);
+  EnterCriticalSection(&cs_);
+  const WAVEFORMATEXTENSIBLE fmtSnap = isPrimary_ ? primaryFmt_ : slab_->fmt;
+  LeaveCriticalSection(&cs_);
+  const DWORD need = (fmtSnap.Format.wFormatTag == WAVE_FORMAT_EXTENSIBLE)
+                         ? static_cast<DWORD>(sizeof(WAVEFORMATEXTENSIBLE))
+                         : static_cast<DWORD>(sizeof(WAVEFORMATEX));
   if (lpdwSizeWritten) {
     *lpdwSizeWritten = need;
   }
@@ -2279,7 +2392,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetFormat(LPWAVEFORMATEX lpwfxFormat,
     return DSERR_INVALIDPARAM;
   }
   const DWORD copyBytes = std::min(dwSizeAllocated, need);
-  std::memcpy(lpwfxFormat, &src, copyBytes);
+  std::memcpy(lpwfxFormat, &fmtSnap, copyBytes);
   return DS_OK;
 }
 
@@ -2298,29 +2411,42 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFormat(LPCWAVEFORMATEX lpcfxFormat) {
   if (!isValidWaveFormat(lpcfxFormat, &ext, &fmt)) {
     return DSERR_BADFORMAT;
   }
+  EnterCriticalSection(&cs_);
+  if (playing_) {
+    // Rebase virtual clock so changing nAvgBytesPerSec does not retroactively jump cursor.
+    primaryAccumMs_ = 0u;
+    primaryStartMs_ = monotonicTimeMs();
+  } else {
+    primaryAccumMs_ = 0u;
+  }
   primaryFmt_ = ext;
+  LeaveCriticalSection(&cs_);
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::GetVolume(LPLONG lplVolume) {
-  if (!isPrimary_ && !(flags_ & DSBCAPS_CTRLVOLUME)) {
+  if ((flags_ & DSBCAPS_CTRLVOLUME) == 0u) {
     return DSERR_CONTROLUNAVAIL;
   }
   if (!lplVolume) {
     return DSERR_INVALIDPARAM;
   }
+  EnterCriticalSection(&cs_);
   *lplVolume = volumeMb_;
+  LeaveCriticalSection(&cs_);
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::SetVolume(LONG lVolume) {
-  if (!isPrimary_ && !(flags_ & DSBCAPS_CTRLVOLUME)) {
+  if ((flags_ & DSBCAPS_CTRLVOLUME) == 0u) {
     return DSERR_CONTROLUNAVAIL;
   }
   if (lVolume < DSBVOLUME_MIN || lVolume > DSBVOLUME_MAX) {
     return DSERR_INVALIDPARAM;
   }
+  EnterCriticalSection(&cs_);
   volumeMb_ = lVolume;
+  LeaveCriticalSection(&cs_);
   if (isPrimary_) {
     if (device_) device_->pushListenerToUnix();
   } else {
@@ -2330,24 +2456,28 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetVolume(LONG lVolume) {
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::GetPan(LPLONG lplpan) {
-  if (!isPrimary_ && !(flags_ & DSBCAPS_CTRLPAN)) {
+  if ((flags_ & DSBCAPS_CTRLPAN) == 0u) {
     return DSERR_CONTROLUNAVAIL;
   }
   if (!lplpan) {
     return DSERR_INVALIDPARAM;
   }
+  EnterCriticalSection(&cs_);
   *lplpan = panMb_;
+  LeaveCriticalSection(&cs_);
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::SetPan(LONG lPan) {
-  if (!isPrimary_ && !(flags_ & DSBCAPS_CTRLPAN)) {
+  if ((flags_ & DSBCAPS_CTRLPAN) == 0u) {
     return DSERR_CONTROLUNAVAIL;
   }
   if (lPan < DSBPAN_LEFT || lPan > DSBPAN_RIGHT) {
     return DSERR_INVALIDPARAM;
   }
+  EnterCriticalSection(&cs_);
   panMb_ = lPan;
+  LeaveCriticalSection(&cs_);
   if (isPrimary_) {
     if (device_) {
       std::vector<DxcaDirectSoundBuffer*> snap;
@@ -2377,7 +2507,9 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetFrequency(LPDWORD lpdwFrequency) {
   if (!lpdwFrequency) {
     return DSERR_INVALIDPARAM;
   }
+  EnterCriticalSection(&cs_);
   *lpdwFrequency = frequency_;
+  LeaveCriticalSection(&cs_);
   return DS_OK;
 }
 
@@ -2385,13 +2517,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFrequency(DWORD dwFrequency) {
   if (isPrimary_ || !slab_ || !(flags_ & DSBCAPS_CTRLFREQUENCY)) {
     return DSERR_CONTROLUNAVAIL;
   }
+  DWORD nextFreq = 0u;
   if (dwFrequency == DSBFREQUENCY_ORIGINAL) {
-    frequency_ = slab_->fmt.Format.nSamplesPerSec;
+    nextFreq = slab_->fmt.Format.nSamplesPerSec;
   } else if (dwFrequency < DSBFREQUENCY_MIN || dwFrequency > DSBFREQUENCY_MAX) {
     return DSERR_INVALIDPARAM;
   } else {
-    frequency_ = dwFrequency;
+    nextFreq = dwFrequency;
   }
+  EnterCriticalSection(&cs_);
+  frequency_ = nextFreq;
+  LeaveCriticalSection(&cs_);
   pushVoiceParams();
   return DS_OK;
 }
@@ -2441,7 +2577,9 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Lock(DWORD dwOffset,
   if (isPrimary_ || !slab_) {
     return DSERR_INVALIDCALL;
   }
-  if (!ppvAudioPtr1 || !pdwAudioBytes1) {
+  if (!ppvAudioPtr1 || !pdwAudioBytes1 ||
+      (dwFlags & ~(DSBLOCK_FROMWRITECURSOR | DSBLOCK_ENTIREBUFFER)) != 0u ||
+      (ppvAudioPtr2 != nullptr && pdwAudioBytes2 == nullptr)) {
     return DSERR_INVALIDPARAM;
   }
   const bool entire = (dwFlags & DSBLOCK_ENTIREBUFFER) != 0u;
@@ -2455,18 +2593,23 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Lock(DWORD dwOffset,
   uint32_t len1 = 0u;
   uint32_t off2 = 0u;
   uint32_t len2 = 0u;
-  const bool sliceOk = (fromWrite && entire)
-                           ? dxca::dsound::computeCircularLockSlices(
-                                 slab_->byteSize, startOff, slab_->byteSize, false, &off1, &len1,
-                                 &off2, &len2)
-                           : dxca::dsound::computeCircularLockSlices(
-                                 slab_->byteSize, startOff, dwBytes, entire, &off1, &len1, &off2,
-                                 &len2);
-  if (!sliceOk) {
+  if (!dxca::dsound::computeCircularLockSlices(slab_->byteSize, startOff, dwBytes, entire, &off1,
+                                               &len1, &off2, &len2)) {
+    return DSERR_INVALIDPARAM;
+  }
+  if (len2 > 0u && (!ppvAudioPtr2 || !pdwAudioBytes2)) {
     return DSERR_INVALIDPARAM;
   }
 
-  EnterCriticalSection(&cs_);
+  EnterCriticalSection(&slab_->cs);
+  const uint32_t totalLen = len1 + len2;
+  for (const auto& existing : slab_->activeLocks) {
+    if (dxca::dsound::locksOverlapCircular(slab_->byteSize, off1, totalLen, existing.off1,
+                                           existing.len1 + existing.len2)) {
+      LeaveCriticalSection(&slab_->cs);
+      return DSERR_INVALIDPARAM;
+    }
+  }
   uint8_t* base = slab_->pcmBytes.data();
   ActiveLock al{};
   al.off1 = off1;
@@ -2475,8 +2618,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Lock(DWORD dwOffset,
   al.len2 = len2;
   al.p1 = base + off1;
   al.p2 = len2 > 0u ? (base + off2) : nullptr;
-  activeLocks_.push_back(al);
-  LeaveCriticalSection(&cs_);
+  slab_->activeLocks.push_back(al);
+  LeaveCriticalSection(&slab_->cs);
 
   *ppvAudioPtr1 = al.p1;
   *pdwAudioBytes1 = al.len1;
@@ -2496,20 +2639,6 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1,
   if (isPrimary_ || !slab_) {
     return DSERR_INVALIDCALL;
   }
-  EnterCriticalSection(&cs_);
-  ActiveLock matched{};
-  bool found = false;
-  for (auto it = activeLocks_.begin(); it != activeLocks_.end(); ++it) {
-    if (it->p1 == pvAudioPtr1 && dwAudioBytes1 <= it->len1 &&
-        ((pvAudioPtr2 == nullptr && dwAudioBytes2 == 0u) ||
-         (it->p2 == pvAudioPtr2 && dwAudioBytes2 <= it->len2))) {
-      matched = *it;
-      activeLocks_.erase(it);
-      found = true;
-      break;
-    }
-  }
-  LeaveCriticalSection(&cs_);
   std::vector<DxcaFxNode*> fxSnapshot;
   EnterCriticalSection(&cs_);
   for (DxcaFxNode* node : fxChain_) {
@@ -2519,7 +2648,22 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1,
     }
   }
   LeaveCriticalSection(&cs_);
+
+  EnterCriticalSection(&slab_->cs);
+  ActiveLock matched{};
+  bool found = false;
+  for (auto it = slab_->activeLocks.begin(); it != slab_->activeLocks.end(); ++it) {
+    if (it->p1 == pvAudioPtr1 && dwAudioBytes1 <= it->len1 &&
+        ((pvAudioPtr2 == nullptr && dwAudioBytes2 == 0u) ||
+         (it->p2 == pvAudioPtr2 && dwAudioBytes2 <= it->len2))) {
+      matched = *it;
+      slab_->activeLocks.erase(it);
+      found = true;
+      break;
+    }
+  }
   if (!found) {
+    LeaveCriticalSection(&slab_->cs);
     for (DxcaFxNode* n : fxSnapshot) {
       n->ReleaseFx();
     }
@@ -2536,10 +2680,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1,
     n->ReleaseFx();
   }
 
-  EnterCriticalSection(&slab_->cs);
   if (dwAudioBytes1 > 0u || dwAudioBytes2 > 0u) {
     if (!slab_->uploadedOnce && dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
       uploadFullSlabLocked();
+    } else if (dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
+      DxcaBatchGuard batch;
+      patchSlabSliceLocked(matched.off1, dwAudioBytes1);
+      patchSlabSliceLocked(matched.off2, dwAudioBytes2);
     } else {
       if (dwAudioBytes1 > 0u) {
         patchSlabSliceLocked(matched.off1, dwAudioBytes1);
@@ -2576,13 +2723,21 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
   looping_ = (dwFlags & DSBPLAY_LOOPING) != 0u;
   playing_ = true;
   notifyWasPlaying_ = true;
+  LeaveCriticalSection(&cs_);
+
+  // Strict lock hierarchy: call pushVoiceParams() without holding cs_.
   pushVoiceParams();
-  winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, &lastLifecycleSeq_);
+
+  EnterCriticalSection(&cs_);
+  if (playing_) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, &lastLifecycleSeq_);
+  }
   LeaveCriticalSection(&cs_);
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Stop() {
+  std::vector<HANDLE> toSignal;
   EnterCriticalSection(&cs_);
   if (isPrimary_) {
     if (playing_) {
@@ -2596,19 +2751,34 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Stop() {
     return DS_OK;
   }
   DWORD tmpPlay = 0u;
-  GetCurrentPosition(&tmpPlay, nullptr);
+  DWORD tmpWrite = 0u;
+  bool curPlaying = false;
+  readCursorAndStateLocked(tmpPlay, tmpWrite, curPlaying);
+  const uint32_t prevPos = lastNotifyPos_;
+  const bool hadPlaying = notifyWasPlaying_ || curPlaying;
   trackedPlayByte_ = static_cast<uint32_t>(tmpPlay);
+  lastNotifyPos_ = static_cast<uint32_t>(tmpPlay);
   playing_ = false;
+  notifyWasPlaying_ = false;
   winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, &lastLifecycleSeq_);
 
-  const bool hadPlaying = notifyWasPlaying_;
-  notifyWasPlaying_ = false;
-  for (const auto& n : notifies_) {
-    if (n.dwOffset == static_cast<DWORD>(DSBPN_OFFSETSTOP) && hadPlaying && n.hEventNotify) {
-      SetEvent(n.hEventNotify);
+  if (hadPlaying && slab_) {
+    for (const auto& n : notifies_) {
+      if (!n.hEventNotify) continue;
+      if (n.dwOffset == static_cast<DWORD>(DSBPN_OFFSETSTOP)) {
+        toSignal.push_back(n.hEventNotify);
+      } else if (tmpPlay != prevPos &&
+                 dxca::dsound::notifyOffsetCrossedSafe(prevPos, tmpPlay, n.dwOffset,
+                                                       slab_->byteSize, looping_, false)) {
+        toSignal.push_back(n.hEventNotify);
+      }
     }
   }
   LeaveCriticalSection(&cs_);
+
+  for (HANDLE ev : toSignal) {
+    SetEvent(ev);
+  }
   return DS_OK;
 }
 
@@ -3412,7 +3582,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
   }
 
   EnterCriticalSection(&cs_);
-  if (!activeLocks_.empty()) {
+  bool hasLocks = false;
+  if (slab_) {
+    EnterCriticalSection(&slab_->cs);
+    hasLocks = !slab_->activeLocks.empty();
+    LeaveCriticalSection(&slab_->cs);
+  }
+  if (hasLocks) {
     LeaveCriticalSection(&cs_);
     return DSERR_INVALIDCALL;
   }
@@ -3513,42 +3689,44 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetObjectInPath(REFGUID rguidObject,
 }
 
 void DxcaDirectSoundBuffer::pollNotifyTick() {
+  std::vector<HANDLE> toSignal;
   EnterCriticalSection(&cs_);
   if (notifies_.empty() || !slab_ || isPrimary_) {
     LeaveCriticalSection(&cs_);
     return;
   }
-  const std::vector<DSBPOSITIONNOTIFY> list = notifies_;
   const uint32_t prevPos = lastNotifyPos_;
   const bool wasPlaying = notifyWasPlaying_;
-  LeaveCriticalSection(&cs_);
 
   DWORD curPos = prevPos;
-  DWORD st = 0u;
-  GetCurrentPosition(&curPos, nullptr);
-  GetStatus(&st);
-  const bool curPlaying = (st & DSBSTATUS_PLAYING) != 0u;
+  DWORD curWrite = prevPos;
+  bool curPlaying = false;
+  readCursorAndStateLocked(curPos, curWrite, curPlaying);
 
   if (wasPlaying || curPlaying) {
-    for (const auto& n : list) {
+    for (const auto& n : notifies_) {
       if (!n.hEventNotify) {
         continue;
       }
       if (n.dwOffset == static_cast<DWORD>(DSBPN_OFFSETSTOP)) {
         if (wasPlaying && !curPlaying) {
-          SetEvent(n.hEventNotify);
+          toSignal.push_back(n.hEventNotify);
         }
       } else if (curPos != prevPos &&
-                 dxca::dsound::circularOffsetCrossed(prevPos, curPos, n.dwOffset, slab_->byteSize)) {
-        SetEvent(n.hEventNotify);
+                 dxca::dsound::notifyOffsetCrossedSafe(prevPos, curPos, n.dwOffset,
+                                                       slab_->byteSize, looping_, curPlaying)) {
+        toSignal.push_back(n.hEventNotify);
       }
     }
   }
 
-  EnterCriticalSection(&cs_);
   lastNotifyPos_ = curPos;
   notifyWasPlaying_ = curPlaying;
   LeaveCriticalSection(&cs_);
+
+  for (HANDLE ev : toSignal) {
+    SetEvent(ev);
+  }
 }
 
 // --- COM tearoffs forwarding to DxcaDirectSoundBuffer / DxcaDirectSound ---
@@ -3569,38 +3747,59 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetAllParameters(LPDS3DLI
                                           static_cast<uint32_t>(sizeof(DS3DLISTENER)))) {
     return DSERR_INVALIDPARAM;
   }
-  *lp = owner_->device_->listenerCommitted_;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  *lp = ds->listenerCommitted_;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetDistanceFactor(LPD3DVALUE v) {
   if (!v) return DSERR_INVALIDPARAM;
-  *v = owner_->device_->listenerCommitted_.flDistanceFactor;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  *v = ds->listenerCommitted_.flDistanceFactor;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetDopplerFactor(LPD3DVALUE v) {
   if (!v) return DSERR_INVALIDPARAM;
-  *v = owner_->device_->listenerCommitted_.flDopplerFactor;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  *v = ds->listenerCommitted_.flDopplerFactor;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetOrientation(LPD3DVECTOR f,
                                                                       LPD3DVECTOR t) {
-  if (f) *f = owner_->device_->listenerCommitted_.vOrientFront;
-  if (t) *t = owner_->device_->listenerCommitted_.vOrientTop;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  if (f) *f = ds->listenerCommitted_.vOrientFront;
+  if (t) *t = ds->listenerCommitted_.vOrientTop;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetPosition(LPD3DVECTOR p) {
   if (!p) return DSERR_INVALIDPARAM;
-  *p = owner_->device_->listenerCommitted_.vPosition;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  *p = ds->listenerCommitted_.vPosition;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetRolloffFactor(LPD3DVALUE v) {
   if (!v) return DSERR_INVALIDPARAM;
-  *v = owner_->device_->listenerCommitted_.flRolloffFactor;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  *v = ds->listenerCommitted_.flRolloffFactor;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::GetVelocity(LPD3DVECTOR v) {
   if (!v) return DSERR_INVALIDPARAM;
-  *v = owner_->device_->listenerCommitted_.vVelocity;
+  auto* ds = owner_->device_;
+  EnterCriticalSection(&ds->cs_);
+  *v = ds->listenerCommitted_.vVelocity;
+  LeaveCriticalSection(&ds->cs_);
   return DS_OK;
 }
 
@@ -3612,14 +3811,20 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetAllParameters(LPCDS3DL
     return DSERR_INVALIDPARAM;
   }
   auto* ds = owner_->device_;
+  bool needPush = false;
+  bool rolloffChanged = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_ = *lp;
   if (dwApply == DS3D_DEFERRED) {
     ds->listenerDirty_ = true;
   } else {
-    const bool rolloffChanged =
-        (ds->listenerCommitted_.flRolloffFactor != lp->flRolloffFactor);
+    rolloffChanged = (ds->listenerCommitted_.flRolloffFactor != lp->flRolloffFactor);
     ds->listenerCommitted_ = *lp;
     ds->listenerDirty_ = false;
+    needPush = true;
+  }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) {
     ds->pushListenerToUnix();
     if (rolloffChanged) {
       ds->refresh3DBuffers();
@@ -3630,34 +3835,46 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetAllParameters(LPCDS3DL
 
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetDistanceFactor(D3DVALUE v,
                                                                          DWORD dwApply) {
-  if (v <= 0.0f) return DSERR_INVALIDPARAM;
+  if (!std::isfinite(v) || v <= 0.0f) return DSERR_INVALIDPARAM;
   auto* ds = owner_->device_;
+  bool needPush = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_.flDistanceFactor = v;
   if (dwApply == DS3D_DEFERRED) {
     ds->listenerDirty_ = true;
   } else {
     ds->listenerCommitted_.flDistanceFactor = v;
-    ds->pushListenerToUnix();
+    needPush = true;
   }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) ds->pushListenerToUnix();
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetDopplerFactor(D3DVALUE v, DWORD dwApply) {
-  if (v < DS3D_MINDOPPLERFACTOR || v > DS3D_MAXDOPPLERFACTOR) return DSERR_INVALIDPARAM;
+  if (!std::isfinite(v) || v < DS3D_MINDOPPLERFACTOR || v > DS3D_MAXDOPPLERFACTOR) {
+    return DSERR_INVALIDPARAM;
+  }
   auto* ds = owner_->device_;
+  bool needPush = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_.flDopplerFactor = v;
   if (dwApply == DS3D_DEFERRED) {
     ds->listenerDirty_ = true;
   } else {
     ds->listenerCommitted_.flDopplerFactor = v;
-    ds->pushListenerToUnix();
+    needPush = true;
   }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) ds->pushListenerToUnix();
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetOrientation(
     D3DVALUE xf, D3DVALUE yf, D3DVALUE zf, D3DVALUE xt, D3DVALUE yt, D3DVALUE zt, DWORD dwApply) {
   auto* ds = owner_->device_;
+  bool needPush = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_.vOrientFront = {xf, yf, zf};
   ds->listenerDeferred_.vOrientTop = {xt, yt, zt};
   if (dwApply == DS3D_DEFERRED) {
@@ -3665,8 +3882,10 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetOrientation(
   } else {
     ds->listenerCommitted_.vOrientFront = {xf, yf, zf};
     ds->listenerCommitted_.vOrientTop = {xt, yt, zt};
-    ds->pushListenerToUnix();
+    needPush = true;
   }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) ds->pushListenerToUnix();
   return DS_OK;
 }
 
@@ -3676,13 +3895,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetPosition(D3DVALUE x,
                                                                    DWORD dwApply) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return DSERR_INVALIDPARAM;
   auto* ds = owner_->device_;
+  bool needPush = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_.vPosition = {x, y, z};
   if (dwApply == DS3D_DEFERRED) {
     ds->listenerDirty_ = true;
   } else {
     ds->listenerCommitted_.vPosition = {x, y, z};
-    ds->pushListenerToUnix();
+    needPush = true;
   }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) ds->pushListenerToUnix();
   return DS_OK;
 }
 
@@ -3691,11 +3914,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetRolloffFactor(D3DVALUE
     return DSERR_INVALIDPARAM;
   }
   auto* ds = owner_->device_;
+  bool needPush = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_.flRolloffFactor = v;
   if (dwApply == DS3D_DEFERRED) {
     ds->listenerDirty_ = true;
   } else {
     ds->listenerCommitted_.flRolloffFactor = v;
+    needPush = true;
+  }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) {
     ds->pushListenerToUnix();
     ds->refresh3DBuffers();
   }
@@ -3708,13 +3937,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::ListenerTearoff::SetVelocity(D3DVALUE x,
                                                                    DWORD dwApply) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return DSERR_INVALIDPARAM;
   auto* ds = owner_->device_;
+  bool needPush = false;
+  EnterCriticalSection(&ds->cs_);
   ds->listenerDeferred_.vVelocity = {x, y, z};
   if (dwApply == DS3D_DEFERRED) {
     ds->listenerDirty_ = true;
   } else {
     ds->listenerCommitted_.vVelocity = {x, y, z};
-    ds->pushListenerToUnix();
+    needPush = true;
   }
+  LeaveCriticalSection(&ds->cs_);
+  if (needPush) ds->pushListenerToUnix();
   return DS_OK;
 }
 
@@ -3740,47 +3973,65 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetAllParameters(LPDS3DBU
       !dxca::dsound::validateDsStructSize(lp->dwSize, static_cast<uint32_t>(sizeof(DS3DBUFFER)))) {
     return DSERR_INVALIDPARAM;
   }
+  EnterCriticalSection(&owner_->cs_);
   *lp = owner_->ds3dCommitted_;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetConeAngles(LPDWORD i, LPDWORD o) {
+  EnterCriticalSection(&owner_->cs_);
   if (i) *i = owner_->ds3dCommitted_.dwInsideConeAngle;
   if (o) *o = owner_->ds3dCommitted_.dwOutsideConeAngle;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetConeOrientation(LPD3DVECTOR v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.vConeOrientation;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetConeOutsideVolume(LPLONG v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.lConeOutsideVolume;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetMaxDistance(LPD3DVALUE v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.flMaxDistance;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetMinDistance(LPD3DVALUE v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.flMinDistance;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetMode(LPDWORD v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.dwMode;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetPosition(LPD3DVECTOR v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.vPosition;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::GetVelocity(LPD3DVECTOR v) {
   if (!v) return DSERR_INVALIDPARAM;
+  EnterCriticalSection(&owner_->cs_);
   *v = owner_->ds3dCommitted_.vVelocity;
+  LeaveCriticalSection(&owner_->cs_);
   return DS_OK;
 }
 
@@ -3790,14 +4041,18 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetAllParameters(LPCDS3DB
       !dxca::dsound::validateDsStructSize(lp->dwSize, static_cast<uint32_t>(sizeof(DS3DBUFFER)))) {
     return DSERR_INVALIDPARAM;
   }
+  bool needPush = false;
+  EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_ = *lp;
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_ = *lp;
     owner_->ds3dDirty_ = false;
-    owner_->pushVoiceParams();
+    needPush = true;
   }
+  LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
@@ -3805,6 +4060,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetConeAngles(DWORD inDeg
                                                                      DWORD outDeg,
                                                                      DWORD dwApply) {
   if (inDeg > 360u || outDeg > 360u) return DSERR_INVALIDPARAM;
+  bool needPush = false;
+  EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.dwInsideConeAngle = inDeg;
   owner_->ds3dDeferred_.dwOutsideConeAngle = outDeg;
   if (dwApply == DS3D_DEFERRED) {
@@ -3812,8 +4069,10 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetConeAngles(DWORD inDeg
   } else {
     owner_->ds3dCommitted_.dwInsideConeAngle = inDeg;
     owner_->ds3dCommitted_.dwOutsideConeAngle = outDeg;
-    owner_->pushVoiceParams();
+    needPush = true;
   }
+  LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
@@ -3822,71 +4081,81 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetConeOrientation(D3DVAL
                                                                           D3DVALUE z,
                                                                           DWORD dwApply) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.vConeOrientation = {x, y, z};
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.vConeOrientation = {x, y, z};
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetConeOutsideVolume(LONG v, DWORD dwApply) {
   if (v < DSBVOLUME_MIN || v > DSBVOLUME_MAX) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.lConeOutsideVolume = v;
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.lConeOutsideVolume = v;
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetMaxDistance(D3DVALUE v, DWORD dwApply) {
   if (!std::isfinite(v) || v <= 0.0f) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.flMaxDistance = v;
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.flMaxDistance = v;
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetMinDistance(D3DVALUE v, DWORD dwApply) {
   if (!std::isfinite(v) || v <= 0.0f) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.flMinDistance = v;
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.flMinDistance = v;
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
 HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetMode(DWORD m, DWORD dwApply) {
   if (m > DS3DMODE_DISABLE) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.dwMode = m;
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.dwMode = m;
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
@@ -3895,15 +4164,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetPosition(D3DVALUE x,
                                                                    D3DVALUE z,
                                                                    DWORD dwApply) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.vPosition = {x, y, z};
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.vPosition = {x, y, z};
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
@@ -3912,15 +4183,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Buffer3DTearoff::SetVelocity(D3DVALUE x,
                                                                    D3DVALUE z,
                                                                    DWORD dwApply) {
   if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) return DSERR_INVALIDPARAM;
+  bool needPush = false;
   EnterCriticalSection(&owner_->cs_);
   owner_->ds3dDeferred_.vVelocity = {x, y, z};
   if (dwApply == DS3D_DEFERRED) {
     owner_->ds3dDirty_ = true;
   } else {
     owner_->ds3dCommitted_.vVelocity = {x, y, z};
-    owner_->pushVoiceParams();
+    needPush = true;
   }
   LeaveCriticalSection(&owner_->cs_);
+  if (needPush) owner_->pushVoiceParams();
   return DS_OK;
 }
 
@@ -3941,22 +4214,36 @@ HRESULT WINAPI DxcaDirectSoundBuffer::NotifyTearoff::SetNotificationPositions(
   if (!owner_->slab_) {
     return DSERR_INVALIDCALL;
   }
-  DWORD st = 0u;
-  owner_->GetStatus(&st);
-  if (st & DSBSTATUS_PLAYING) {
-    return DSERR_INVALIDCALL;
-  }
-  if (cPositionNotifies > 0u && !lpcPositionNotifies) {
+  if ((cPositionNotifies > 0u && !lpcPositionNotifies) ||
+      (cPositionNotifies == 0u && lpcPositionNotifies != nullptr)) {
     return DSERR_INVALIDPARAM;
   }
   for (DWORD i = 0u; i < cPositionNotifies; ++i) {
     const DWORD off = lpcPositionNotifies[i].dwOffset;
+    if (!lpcPositionNotifies[i].hEventNotify) {
+      return DSERR_INVALIDPARAM;
+    }
     if (off != static_cast<DWORD>(DSBPN_OFFSETSTOP) && off >= owner_->slab_->byteSize) {
+      return DSERR_INVALIDPARAM;
+    }
+    if (i > 0u && off <= lpcPositionNotifies[i - 1u].dwOffset) {
       return DSERR_INVALIDPARAM;
     }
   }
   EnterCriticalSection(&owner_->cs_);
-  owner_->notifies_.assign(lpcPositionNotifies, lpcPositionNotifies + cPositionNotifies);
+  DWORD curPlay = 0u;
+  DWORD curWrite = 0u;
+  bool curPlaying = false;
+  owner_->readCursorAndStateLocked(curPlay, curWrite, curPlaying);
+  if (curPlaying) {
+    LeaveCriticalSection(&owner_->cs_);
+    return DSERR_INVALIDCALL;
+  }
+  if (cPositionNotifies > 0u) {
+    owner_->notifies_.assign(lpcPositionNotifies, lpcPositionNotifies + cPositionNotifies);
+  } else {
+    owner_->notifies_.clear();
+  }
   owner_->lastNotifyPos_ = owner_->trackedPlayByte_;
   owner_->notifyWasPlaying_ = false;
   LeaveCriticalSection(&owner_->cs_);
@@ -5371,7 +5658,8 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
       if (n.dwOffset == static_cast<DWORD>(DSBPN_OFFSETSTOP) && !capturing_) {
         SetEvent(n.hEventNotify);
       } else if (n.dwOffset != static_cast<DWORD>(DSBPN_OFFSETSTOP) &&
-                 dxca::dsound::circularOffsetCrossed(prevPos, readCursor_, n.dwOffset, bufBytes_)) {
+                 dxca::dsound::notifyOffsetCrossedSafe(prevPos, readCursor_, n.dwOffset, bufBytes_,
+                                                       looping_, capturing_)) {
         SetEvent(n.hEventNotify);
       }
     }
@@ -5380,14 +5668,11 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   HRESULT WINAPI GetCurrentPosition(LPDWORD lpdwCapturePos, LPDWORD lpdwReadPos) override {
     EnterCriticalSection(&cs_);
     pumpRingLocked();
-    const DWORD rp = readCursor_;
-    const DWORD cp = capturing_ ? ((rp + std::min<DWORD>(fmt_.Format.nBlockAlign * 64u,
-                                                         bufBytes_ / 4u)) %
-                                   bufBytes_)
-                                : rp;
+    const auto cur = dxca::dsound::computeCaptureCursors(readCursor_, fmt_.Format.nBlockAlign,
+                                                         bufBytes_, capturing_);
     LeaveCriticalSection(&cs_);
-    if (lpdwCapturePos) *lpdwCapturePos = cp;
-    if (lpdwReadPos) *lpdwReadPos = rp;
+    if (lpdwCapturePos) *lpdwCapturePos = static_cast<DWORD>(cur.capturePos);
+    if (lpdwReadPos) *lpdwReadPos = static_cast<DWORD>(cur.readPos);
     return DS_OK;
   }
 
@@ -5427,7 +5712,10 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
                       LPVOID* pp2,
                       LPDWORD pb2,
                       DWORD dwFlags) override {
-    if (!pp1 || !pb1) return DSERR_INVALIDPARAM;
+    if (!pp1 || !pb1 || (dwFlags & ~0x00000001u) != 0u ||
+        (pp2 != nullptr && pb2 == nullptr)) {
+      return DSERR_INVALIDPARAM;
+    }
     EnterCriticalSection(&cs_);
     uint32_t o1 = 0u;
     uint32_t l1 = 0u;
@@ -5439,16 +5727,49 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
       LeaveCriticalSection(&cs_);
       return DSERR_INVALIDPARAM;
     }
-    *pp1 = pcmBytes_.data() + o1;
-    *pb1 = l1;
-    if (pp2) *pp2 = l2 > 0u ? (pcmBytes_.data() + o2) : nullptr;
-    if (pb2) *pb2 = l2;
+    if (l2 > 0u && (!pp2 || !pb2)) {
+      LeaveCriticalSection(&cs_);
+      return DSERR_INVALIDPARAM;
+    }
+    const uint32_t totalLen = l1 + l2;
+    for (const auto& existing : activeLocks_) {
+      if (dxca::dsound::locksOverlapCircular(bufBytes_, o1, totalLen, existing.off1,
+                                             existing.len1 + existing.len2)) {
+        LeaveCriticalSection(&cs_);
+        return DSERR_INVALIDPARAM;
+      }
+    }
+    ActiveLock al{};
+    al.off1 = o1;
+    al.len1 = l1;
+    al.off2 = o2;
+    al.len2 = l2;
+    al.p1 = pcmBytes_.data() + o1;
+    al.p2 = l2 > 0u ? (pcmBytes_.data() + o2) : nullptr;
+    activeLocks_.push_back(al);
+    *pp1 = al.p1;
+    *pb1 = al.len1;
+    if (pp2) *pp2 = al.p2;
+    if (pb2) *pb2 = al.len2;
     LeaveCriticalSection(&cs_);
     return DS_OK;
   }
 
   HRESULT WINAPI Start(DWORD dwFlags) override {
+    if ((dwFlags & ~DSCBSTART_LOOPING) != 0u) {
+      return DSERR_INVALIDPARAM;
+    }
     EnterCriticalSection(&cs_);
+    if (capturing_) {
+      looping_ = (dwFlags & DSCBSTART_LOOPING) != 0u;
+      LeaveCriticalSection(&cs_);
+      return DS_OK;
+    }
+    // Flush any stale unread capture ring bytes from a previous capture session.
+    if (DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr()) {
+      const uint64_t w = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
+      __atomic_store_n(&hdr->readByteOffset, w, __ATOMIC_RELEASE);
+    }
     looping_ = (dwFlags & DSCBSTART_LOOPING) != 0u;
     capturing_ = true;
     DxcaCmdCaptureControlPayload cfgCmd{DXCA_CAPTURE_ACT_CONFIGURE, fmt_.Format.nSamplesPerSec,
@@ -5480,7 +5801,20 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     return DS_OK;
   }
 
-  HRESULT WINAPI Unlock(LPVOID, DWORD, LPVOID, DWORD) override { return DS_OK; }
+  HRESULT WINAPI Unlock(LPVOID pv1, DWORD cb1, LPVOID pv2, DWORD cb2) override {
+    EnterCriticalSection(&cs_);
+    bool found = false;
+    for (auto it = activeLocks_.begin(); it != activeLocks_.end(); ++it) {
+      if (it->p1 == pv1 && cb1 <= it->len1 &&
+          ((pv2 == nullptr && cb2 == 0u) || (it->p2 == pv2 && cb2 <= it->len2))) {
+        activeLocks_.erase(it);
+        found = true;
+        break;
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    return found ? DS_OK : DSERR_INVALIDPARAM;
+  }
   HRESULT WINAPI GetObjectInPath(REFGUID rguidObject,
                                  DWORD dwIndex,
                                  REFGUID rguidInterface,
@@ -5545,6 +5879,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   HANDLE notifyStopEvent_ = nullptr;
   HANDLE notifyThread_ = nullptr;
   std::vector<uint8_t> pcmBytes_{};
+  std::vector<ActiveLock> activeLocks_{};
   std::vector<DSBPOSITIONNOTIFY> notifies_{};
   std::vector<DxcaCaptureFxNode*> fxChain_{};
   DWORD writeCursor_ = 0u;
@@ -6203,10 +6538,23 @@ HRESULT WINAPI DirectSoundFullDuplexCreate(LPCGUID pcGuidCapture,
     capBuf->Release();
     return hr;
   }
-  capBuf->QueryInterface(IID_IDirectSoundCaptureBuffer8, reinterpret_cast<void**>(ppDSCBuffer8));
+  const HRESULT hrCapQi =
+      capBuf->QueryInterface(IID_IDirectSoundCaptureBuffer8, reinterpret_cast<void**>(ppDSCBuffer8));
   capBuf->Release();
-  dsBuf->QueryInterface(IID_IDirectSoundBuffer8, reinterpret_cast<void**>(ppDSBuffer8));
+  const HRESULT hrDsQi =
+      dsBuf->QueryInterface(IID_IDirectSoundBuffer8, reinterpret_cast<void**>(ppDSBuffer8));
   dsBuf->Release();
+  if (FAILED(hrCapQi) || FAILED(hrDsQi) || !*ppDSCBuffer8 || !*ppDSBuffer8) {
+    if (*ppDSCBuffer8) {
+      (*ppDSCBuffer8)->Release();
+      *ppDSCBuffer8 = nullptr;
+    }
+    if (*ppDSBuffer8) {
+      (*ppDSBuffer8)->Release();
+      *ppDSBuffer8 = nullptr;
+    }
+    return FAILED(hrCapQi) ? hrCapQi : (FAILED(hrDsQi) ? hrDsQi : DSERR_INVALIDPARAM);
+  }
   if (ppDSFD) {
     auto* fd = new (std::nothrow) DxcaDirectSoundFullDuplex(true);
     if (!fd) {

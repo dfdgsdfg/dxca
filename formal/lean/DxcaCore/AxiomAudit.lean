@@ -35,6 +35,14 @@ import DxcaCore
 #print axioms DxcaCore.CircularCursor.validateDsVersionedStructSize_rejects_other
 #print axioms DxcaCore.CircularCursor.validateDsSecondaryFlags_ds7_allows_all
 #print axioms DxcaCore.CircularCursor.validateDsSecondaryFlags_ds8_rejects_ctrl3d_ctrlpan
+#print axioms DxcaCore.CircularCursor.lockSlices_entire_offset_wrap
+#print axioms DxcaCore.CircularCursor.locksOverlapCircular_symm
+#print axioms DxcaCore.CircularCursor.locksOverlapCircular_empty_false
+#print axioms DxcaCore.CircularCursor.locksOverlapCircular_self_true
+#print axioms DxcaCore.CircularCursor.notifyOffsetCrossedSafe_oneshot_eob_no_zero
+#print axioms DxcaCore.CircularCursor.notifyOffsetCrossedSafe_looping_eq
+#print axioms DxcaCore.CircularCursor.computeCaptureCursorsFlat_bounds
+#print axioms DxcaCore.CircularCursor.computeCaptureCursorsFlat_aligned
 
 -- Area 1c: Epoch Lifetime & SharedCaptureRing
 #print axioms DxcaCore.EpochLifetime.init_inv
@@ -433,6 +441,9 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli_bounds
 #print axioms DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli_all_muted
 #print axioms DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli_balanced_stereo
+#print axioms DxcaCore.EaxLowering.combineDsPanGainMilli_bounds
+#print axioms DxcaCore.EaxLowering.combineDsPanGainMilli_opposite_extremes_mute
+#print axioms DxcaCore.EaxLowering.combineDsPanGainMilli_center_unity
 
 -- Area 17: Phase S2 Spatial 3D, Multichannel Downmix, CoreAudio AUHAL, WASAPI & XACT Semantics
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits_involutive

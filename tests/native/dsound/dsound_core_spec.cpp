@@ -176,7 +176,7 @@ int main() {
         got[off2 + i] = payload[len1 + i];
       }
       for (uint32_t i = 0u; i < total; ++i) {
-        const uint32_t start = entire ? 0u : offset;
+        const uint32_t start = offset;
         const uint32_t idx = (start + i) % bufBytes;
         if (got[idx] != payload[i] || got[idx] != ref[idx]) {
           rec.dumpFailure(kSeed, c, i, "circular_copy_mismatch");
@@ -221,6 +221,49 @@ int main() {
                               "wrap_miss"}),
              "PBT coverage missing")) {
     return 1;
+  }
+
+  // 2d. Phase D1 DirectSound P0 invariants: DSBLOCK_ENTIREBUFFER wrap-from-offset,
+  //     circular lock overlap detection, one-shot EOB offset-0 suppression, independent L/R pan,
+  //     and block-aligned capture cursors.
+  {
+    uint32_t o1 = 0u, l1 = 0u, o2 = 0u, l2 = 0u;
+    if (!check(dxca::dsound::computeCircularLockSlices(1024u, 256u, 0u, true, &o1, &l1, &o2, &l2) &&
+                   o1 == 256u && l1 == 768u && o2 == 0u && l2 == 256u &&
+                   !dxca::dsound::computeCircularLockSlices(1024u, 1024u, 0u, true, &o1, &l1, &o2, &l2),
+               "DSBLOCK_ENTIREBUFFER non-zero offset wrap & OOB rejection mismatch")) {
+      return 1;
+    }
+    if (!check(dxca::dsound::locksOverlapCircular(1024u, 100u, 200u, 250u, 100u) &&
+                   !dxca::dsound::locksOverlapCircular(1024u, 100u, 200u, 300u, 100u) &&
+                   dxca::dsound::locksOverlapCircular(1024u, 900u, 300u, 50u, 100u) &&
+                   !dxca::dsound::locksOverlapCircular(1024u, 900u, 300u, 176u, 724u),
+               "locksOverlapCircular boundary mismatch")) {
+      return 1;
+    }
+    if (!check(!dxca::dsound::notifyOffsetCrossedSafe(3000u, 0u, 0u, 4096u, false, false) &&
+                   dxca::dsound::notifyOffsetCrossedSafe(3000u, 0u, 0u, 4096u, true, true) &&
+                   dxca::dsound::notifyOffsetCrossedSafe(1000u, 3000u, 2000u, 4096u, false, false),
+               "notifyOffsetCrossedSafe one-shot EOB suppression mismatch")) {
+      return 1;
+    }
+    const auto panMute = dxca::dsound::combineDsPanGainMilli(-10000, 10000);
+    const auto panUnity = dxca::dsound::combineDsPanGainMilli(0, 0);
+    const auto panHalf = dxca::dsound::combineDsPanGainMilli(-600, 600);
+    if (!check(panMute.gainMilli == 0u && panMute.panMilli == 0 &&
+                   panUnity.gainMilli == 1000u && panUnity.panMilli == 0 &&
+                   panHalf.gainMilli > 490u && panHalf.gainMilli < 520u && panHalf.panMilli == 0,
+               "combineDsPanGainMilli independent L/R bus attenuation mismatch")) {
+      return 1;
+    }
+    const auto capCur = dxca::dsound::computeCaptureCursors(120u, 6u, 6000u, true);
+    const auto capStop = dxca::dsound::computeCaptureCursors(120u, 6u, 6000u, false);
+    if (!check((capCur.capturePos % 6u) == 0u && (capCur.readPos % 6u) == 0u &&
+                   capCur.capturePos != capCur.readPos && capCur.capturePos < 6000u &&
+                   capStop.capturePos == capStop.readPos && capStop.readPos == 120u,
+               "computeCaptureCursors block alignment mismatch")) {
+      return 1;
+    }
   }
 
   // 3. DirectSound SetFX (all 9 DMO effects) & EAX 1.0/3.0-5.0 lowering invariants.

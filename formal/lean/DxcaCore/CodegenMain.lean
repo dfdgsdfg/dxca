@@ -523,6 +523,11 @@ private def renderFrontendMathHeader : String :=
     "  std::uint64_t writeCursor = 0u;",
     "};",
     "",
+    "struct CaptureCursorFlat {",
+    "  std::uint64_t capturePos = 0u;",
+    "  std::uint64_t readPos = 0u;",
+    "};",
+    "",
     "struct Xa2LoopPlanFlat {",
     "  bool hasLoop = false;",
     "  bool infinite = false;",
@@ -571,6 +576,27 @@ private def renderFrontendMathHeader : String :=
     dxca_cpp_fn% DxcaCore.CircularCursor.circularOffsetCrossed
       as "circularOffsetCrossed"
       (prevPos : "std::uint32_t", curPos : "std::uint32_t", targetPos : "std::uint32_t", bufBytes : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.locksOverlapCircular
+      as "locksOverlapCircular"
+      (bufBytes : "std::uint32_t", offA : "std::uint32_t", lenA : "std::uint32_t",
+       offB : "std::uint32_t", lenB : "std::uint32_t") -> "bool"
+      using (DxcaCore.CircularCursor.inRangeCircular => "inRangeCircular")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.notifyOffsetCrossedSafe
+      as "notifyOffsetCrossedSafe"
+      (prevPos : "std::uint32_t", curPos : "std::uint32_t", targetPos : "std::uint32_t",
+       bufBytes : "std::uint32_t", looping : "bool", curPlaying : "bool") -> "bool"
+      using (DxcaCore.CircularCursor.circularOffsetCrossed => "circularOffsetCrossed")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeCaptureCursorsFlat
+      as "computeCaptureCursors"
+      (readCursor : "std::uint32_t", blockAlign : "std::uint32_t", bufBytes : "std::uint32_t",
+       capturing : "bool") -> "CaptureCursorFlat"
+      structs (DxcaCore.CircularCursor.CaptureCursorFlat.mk => "CaptureCursorFlat")
+      wide64,
     "",
     dxca_cpp_fn% DxcaCore.CircularCursor.validateDsStructSize
       as "validateDsStructSize"
@@ -1386,6 +1412,14 @@ private def renderEfxSchemaHeader : String :=
        hfRefHz : "std::int64_t", sevenDotOneReverb : "bool") -> "Xa2ReverbNativeParamsFlat"
       using (DxcaCore.EfxSchema.clampInt => "clampInt")
       structs (DxcaCore.EaxLowering.Xa2ReverbNativeParamsFlat.mk => "Xa2ReverbNativeParamsFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.combineDsPanGainMilli
+      as "combineDsPanGainMilli"
+      (secPanMb : "std::int32_t", priPanMb : "std::int32_t") -> "Eax50SpeakerMixFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      structs (DxcaCore.EaxLowering.Eax50SpeakerMixFlat.mk => "Eax50SpeakerMixFlat")
       wide64,
     "",
     "}  // namespace dxca::generated::efx_schema",

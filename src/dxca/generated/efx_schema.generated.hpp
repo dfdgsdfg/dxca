@@ -1389,4 +1389,36 @@ struct Xa2ReverbNativeParamsFlat {
   return Xa2ReverbNativeParamsFlat{wetM_0, reflDelayMs_1, revDelayMs_2, 5ull, sideD_15, diffStep_4, diffStep_4, 8ull, 4ull, hiEqG_7, hiEqCut_8, rfHz_14, mainCenti_9, hfCenti_10, reflCenti_11, revCenti_12, decayMs_5, densM_13, 100000ull, false};
 }
 
+// @lean-extracted: DxcaCore.EaxLowering.combineDsPanGainMilli
+[[nodiscard]] inline constexpr Eax50SpeakerMixFlat combineDsPanGainMilli(std::int32_t secPanMb, std::int32_t priPanMb) noexcept {
+  const auto sp_0 = clampInt(secPanMb, (-10000ll), 10000ll);
+  const auto pp_1 = clampInt(priPanMb, (-10000ll), 10000ll);
+  const auto sL_2 = ((((sp_0) > (0ll))) ? ((-(sp_0))) : (0ll));
+  const auto sR_3 = ((((sp_0) < (0ll))) ? (sp_0) : (0ll));
+  const auto pL_4 = ((((pp_1) > (0ll))) ? ((-(pp_1))) : (0ll));
+  const auto pR_5 = ((((pp_1) < (0ll))) ? (pp_1) : (0ll));
+  const auto totL_6 = clampInt(((sL_2) + (pL_4)), (-10000ll), 0ll);
+  const auto totR_7 = clampInt(((sR_3) + (pR_5)), (-10000ll), 0ll);
+  const auto gL_8 = mbToGainMilli(totL_6, 1000ull);
+  const auto gR_9 = mbToGainMilli(totR_7, 1000ull);
+  const auto peak_10 = ((gL_8) > (gR_9) ? (gL_8) : (gR_9));
+  if ((peak_10) == (0ull)) {
+    return Eax50SpeakerMixFlat{0ull, 0ll};
+  } else {
+    if ((gR_9) < (gL_8)) {
+      const auto ratio_11 = ((gL_8) == 0ull ? 0ull : ((((gR_9) * (1000ull))) / (gL_8)));
+      const auto pMag_12 = ((((ratio_11) <= (1000ull))) ? (((1000ull) > (ratio_11) ? ((1000ull) - (ratio_11)) : 0ull)) : (0ull));
+      return Eax50SpeakerMixFlat{((peak_10) < (1000ull) ? (peak_10) : (1000ull)), clampInt((-(static_cast<std::int64_t>(pMag_12))), (-1000ll), 1000ll)};
+    } else {
+      if ((gL_8) < (gR_9)) {
+        const auto ratio_11 = ((gR_9) == 0ull ? 0ull : ((((gL_8) * (1000ull))) / (gR_9)));
+        const auto pMag_12 = ((((ratio_11) <= (1000ull))) ? (((1000ull) > (ratio_11) ? ((1000ull) - (ratio_11)) : 0ull)) : (0ull));
+        return Eax50SpeakerMixFlat{((peak_10) < (1000ull) ? (peak_10) : (1000ull)), clampInt(static_cast<std::int64_t>(pMag_12), (-1000ll), 1000ll)};
+      } else {
+        return Eax50SpeakerMixFlat{((peak_10) < (1000ull) ? (peak_10) : (1000ull)), 0ll};
+      }
+    }
+  }
+}
+
 }  // namespace dxca::generated::efx_schema

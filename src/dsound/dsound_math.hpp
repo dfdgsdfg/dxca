@@ -74,6 +74,39 @@ inline bool circularOffsetCrossed(uint32_t prevPos,
                                                                bufBytes);
 }
 
+inline bool locksOverlapCircular(uint32_t bufBytes,
+                                 uint32_t offA,
+                                 uint32_t lenA,
+                                 uint32_t offB,
+                                 uint32_t lenB) noexcept {
+  return dxca::generated::frontend_math::locksOverlapCircular(bufBytes, offA, lenA, offB, lenB);
+}
+
+inline bool notifyOffsetCrossedSafe(uint32_t prevPos,
+                                    uint32_t curPos,
+                                    uint32_t targetPos,
+                                    uint32_t bufBytes,
+                                    bool looping,
+                                    bool curPlaying) noexcept {
+  return dxca::generated::frontend_math::notifyOffsetCrossedSafe(
+      prevPos, curPos, targetPos, bufBytes, looping, curPlaying);
+}
+
+inline dxca::generated::frontend_math::CaptureCursorFlat computeCaptureCursors(
+    uint32_t readCursor,
+    uint32_t blockAlign,
+    uint32_t bufBytes,
+    bool capturing) noexcept {
+  return dxca::generated::frontend_math::computeCaptureCursors(readCursor, blockAlign, bufBytes,
+                                                               capturing);
+}
+
+inline dxca::generated::efx_schema::Eax50SpeakerMixFlat combineDsPanGainMilli(
+    int32_t secPanMb,
+    int32_t priPanMb) noexcept {
+  return dxca::generated::efx_schema::combineDsPanGainMilli(secPanMb, priPanMb);
+}
+
 inline bool validateDsStructSize(uint32_t actualSize, uint32_t expectedSize) noexcept {
   return dxca::generated::frontend_math::validateDsStructSize(actualSize, expectedSize);
 }

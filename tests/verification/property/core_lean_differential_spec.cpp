@@ -2971,6 +2971,58 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       << nd << ' ' << spd << ' ' << ptrBits;
     if (!expectEq("x3d_glue", cpp.str(), oracle.query(q.str()))) return false;
   }
+
+  // 11. DirectSound Phase D1: circular lock overlap, one-shot safe notify, capture cursors, pan combine.
+  for (int i = 0; i < 40; ++i) {
+    const uint32_t buf = (i == 0) ? 0u : (6u * (10u + rng.range(0u, 400u)));
+    const uint32_t oa = rng.range(0u, buf + 16u);
+    const uint32_t la = rng.range(0u, buf + 16u);
+    const uint32_t ob = rng.range(0u, buf + 16u);
+    const uint32_t lb = rng.range(0u, buf + 16u);
+    std::ostringstream q;
+    q << "ds_lock_overlap " << buf << ' ' << oa << ' ' << la << ' ' << ob << ' ' << lb;
+    if (!expectEq("ds_lock_overlap",
+                  dxca::dsound::locksOverlapCircular(buf, oa, la, ob, lb) ? "1" : "0",
+                  oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (int i = 0; i < 32; ++i) {
+    const uint32_t buf = 4096u;
+    const uint32_t prev = (i < 4) ? 3000u : rng.range(0u, buf);
+    const uint32_t cur = (i < 4) ? 0u : rng.range(0u, buf);
+    const uint32_t tgt = (i < 4) ? 0u : rng.range(0u, buf + 8u);
+    const bool lp = (i & 1) != 0;
+    const bool pl = (i & 2) != 0;
+    std::ostringstream q;
+    q << "ds_notify_safe " << prev << ' ' << cur << ' ' << tgt << ' ' << buf << ' '
+      << (lp ? 1 : 0) << ' ' << (pl ? 1 : 0);
+    if (!expectEq("ds_notify_safe",
+                  dxca::dsound::notifyOffsetCrossedSafe(prev, cur, tgt, buf, lp, pl) ? "1" : "0",
+                  oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (int i = 0; i < 24; ++i) {
+    const uint32_t ba = (i == 0) ? 0u : std::array<uint32_t, 5>{1u, 2u, 4u, 6u, 12u}[i % 5];
+    const uint32_t buf = (i == 1) ? 0u : (ba * (16u + rng.range(0u, 400u)));
+    const uint32_t rc = rng.range(0u, buf + 32u);
+    const bool cap = (i & 1) != 0;
+    const auto c = dxca::dsound::computeCaptureCursors(rc, ba, buf, cap);
+    std::ostringstream cpp, q;
+    cpp << c.capturePos << ' ' << c.readPos;
+    q << "ds_cap_cursors " << rc << ' ' << ba << ' ' << buf << ' ' << (cap ? 1 : 0);
+    if (!expectEq("ds_cap_cursors", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int32_t sp : {-12000, -10000, -3000, -600, 0, 600, 3000, 10000, 12000}) {
+    for (int32_t pp : {-10000, -600, 0, 600, 10000}) {
+      const auto m = dxca::dsound::combineDsPanGainMilli(sp, pp);
+      std::ostringstream cpp, q;
+      cpp << m.gainMilli << ' ' << m.panMilli;
+      q << "ds_combine_pan " << sp << ' ' << pp;
+      if (!expectEq("ds_combine_pan", cpp.str(), oracle.query(q.str()))) return false;
+    }
+  }
   return true;
 }
 

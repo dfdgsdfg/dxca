@@ -56,6 +56,11 @@ struct PrimaryCursorFlat {
   std::uint64_t writeCursor = 0u;
 };
 
+struct CaptureCursorFlat {
+  std::uint64_t capturePos = 0u;
+  std::uint64_t readPos = 0u;
+};
+
 struct Xa2LoopPlanFlat {
   bool hasLoop = false;
   bool infinite = false;
@@ -92,21 +97,18 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
 
 // @lean-extracted: DxcaCore.CircularCursor.computeCircularLockSlicesFlat
 [[nodiscard]] inline constexpr LockSlicesFlat computeCircularLockSlices(std::uint32_t bufBytes, std::uint32_t offset, std::uint32_t reqBytes, bool entireBuffer) noexcept {
-  if ((static_cast<std::uint64_t>(bufBytes)) == (0ull)) {
+  if ((((static_cast<std::uint64_t>(bufBytes)) == (0ull))) || (((static_cast<std::uint64_t>(offset)) >= (static_cast<std::uint64_t>(bufBytes))))) {
     return LockSlicesFlat{false, 0ull, 0ull, 0ull, 0ull};
   } else {
-    if (entireBuffer) {
-      return LockSlicesFlat{true, 0ull, static_cast<std::uint64_t>(bufBytes), 0ull, 0ull};
+    const auto effReq_0 = ((entireBuffer) ? (static_cast<std::uint64_t>(bufBytes)) : (static_cast<std::uint64_t>(reqBytes)));
+    if ((((effReq_0) == (0ull))) || (((effReq_0) > (static_cast<std::uint64_t>(bufBytes))))) {
+      return LockSlicesFlat{false, 0ull, 0ull, 0ull, 0ull};
     } else {
-      if ((((static_cast<std::uint64_t>(offset)) >= (static_cast<std::uint64_t>(bufBytes)))) || (((((static_cast<std::uint64_t>(reqBytes)) == (0ull))) || (((static_cast<std::uint64_t>(reqBytes)) > (static_cast<std::uint64_t>(bufBytes))))))) {
-        return LockSlicesFlat{false, 0ull, 0ull, 0ull, 0ull};
+      const auto tail_1 = ((static_cast<std::uint64_t>(bufBytes)) > (static_cast<std::uint64_t>(offset)) ? ((static_cast<std::uint64_t>(bufBytes)) - (static_cast<std::uint64_t>(offset))) : 0ull);
+      if ((effReq_0) <= (tail_1)) {
+        return LockSlicesFlat{true, static_cast<std::uint64_t>(offset), effReq_0, 0ull, 0ull};
       } else {
-        const auto tail_0 = ((static_cast<std::uint64_t>(bufBytes)) > (static_cast<std::uint64_t>(offset)) ? ((static_cast<std::uint64_t>(bufBytes)) - (static_cast<std::uint64_t>(offset))) : 0ull);
-        if ((static_cast<std::uint64_t>(reqBytes)) <= (tail_0)) {
-          return LockSlicesFlat{true, static_cast<std::uint64_t>(offset), static_cast<std::uint64_t>(reqBytes), 0ull, 0ull};
-        } else {
-          return LockSlicesFlat{true, static_cast<std::uint64_t>(offset), tail_0, 0ull, ((static_cast<std::uint64_t>(reqBytes)) > (tail_0) ? ((static_cast<std::uint64_t>(reqBytes)) - (tail_0)) : 0ull)};
-        }
+        return LockSlicesFlat{true, static_cast<std::uint64_t>(offset), tail_1, 0ull, ((effReq_0) > (tail_1) ? ((effReq_0) - (tail_1)) : 0ull)};
       }
     }
   }
@@ -145,6 +147,47 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
       } else {
         return ((((targetPos) > (p_0))) || (((targetPos) <= (c_1))));
       }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.locksOverlapCircular
+[[nodiscard]] inline constexpr bool locksOverlapCircular(std::uint32_t bufBytes, std::uint32_t offA, std::uint32_t lenA, std::uint32_t offB, std::uint32_t lenB) noexcept {
+  if ((((static_cast<std::uint64_t>(bufBytes)) == (0ull))) || (((((static_cast<std::uint64_t>(lenA)) == (0ull))) || (((static_cast<std::uint64_t>(lenB)) == (0ull)))))) {
+    return false;
+  } else {
+    const auto a_0 = ((static_cast<std::uint64_t>(bufBytes)) == 0ull ? (static_cast<std::uint64_t>(offA)) : ((static_cast<std::uint64_t>(offA)) % (static_cast<std::uint64_t>(bufBytes))));
+    const auto b_1 = ((static_cast<std::uint64_t>(bufBytes)) == 0ull ? (static_cast<std::uint64_t>(offB)) : ((static_cast<std::uint64_t>(offB)) % (static_cast<std::uint64_t>(bufBytes))));
+    return ((inRangeCircular(static_cast<std::uint64_t>(bufBytes), a_0, b_1, static_cast<std::uint64_t>(lenB))) || (inRangeCircular(static_cast<std::uint64_t>(bufBytes), b_1, a_0, static_cast<std::uint64_t>(lenA))));
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.notifyOffsetCrossedSafe
+[[nodiscard]] inline constexpr bool notifyOffsetCrossedSafe(std::uint32_t prevPos, std::uint32_t curPos, std::uint32_t targetPos, std::uint32_t bufBytes, bool looping, bool curPlaying) noexcept {
+  if ((((static_cast<std::uint64_t>(bufBytes)) == (0ull))) || (((static_cast<std::uint64_t>(targetPos)) >= (static_cast<std::uint64_t>(bufBytes))))) {
+    return false;
+  } else {
+    if (((((((!(looping))) && ((!(curPlaying))))) && (((((static_cast<std::uint64_t>(bufBytes)) == 0ull ? (static_cast<std::uint64_t>(curPos)) : ((static_cast<std::uint64_t>(curPos)) % (static_cast<std::uint64_t>(bufBytes))))) == (0ull))))) && (((static_cast<std::uint64_t>(targetPos)) == (0ull)))) {
+      return false;
+    } else {
+      return circularOffsetCrossed(static_cast<std::uint64_t>(prevPos), static_cast<std::uint64_t>(curPos), static_cast<std::uint64_t>(targetPos), static_cast<std::uint64_t>(bufBytes));
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.computeCaptureCursorsFlat
+[[nodiscard]] inline constexpr CaptureCursorFlat computeCaptureCursors(std::uint32_t readCursor, std::uint32_t blockAlign, std::uint32_t bufBytes, bool capturing) noexcept {
+  if ((((static_cast<std::uint64_t>(bufBytes)) == (0ull))) || (((static_cast<std::uint64_t>(blockAlign)) == (0ull)))) {
+    return CaptureCursorFlat{0ull, 0ull};
+  } else {
+    const auto rp_0 = ((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? 0ull : ((((static_cast<std::uint64_t>(bufBytes)) == 0ull ? (static_cast<std::uint64_t>(readCursor)) : ((static_cast<std::uint64_t>(readCursor)) % (static_cast<std::uint64_t>(bufBytes))))) / (static_cast<std::uint64_t>(blockAlign))))) * (static_cast<std::uint64_t>(blockAlign)));
+    if (!(capturing)) {
+      return CaptureCursorFlat{rp_0, rp_0};
+    } else {
+      const auto maxLead_1 = ((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? 0ull : ((((4ull) == 0ull ? 0ull : ((static_cast<std::uint64_t>(bufBytes)) / (4ull)))) / (static_cast<std::uint64_t>(blockAlign))))) * (static_cast<std::uint64_t>(blockAlign)));
+      const auto lead_2 = ((((static_cast<std::uint64_t>(blockAlign)) * (64ull))) < (maxLead_1) ? (((static_cast<std::uint64_t>(blockAlign)) * (64ull))) : (maxLead_1));
+      const auto cp_3 = ((static_cast<std::uint64_t>(bufBytes)) == 0ull ? (((rp_0) + (lead_2))) : ((((rp_0) + (lead_2))) % (static_cast<std::uint64_t>(bufBytes))));
+      return CaptureCursorFlat{cp_3, rp_0};
     }
   }
 }

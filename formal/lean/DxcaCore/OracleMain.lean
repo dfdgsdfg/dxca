@@ -1301,6 +1301,37 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{sur} {isL} {isR} {lfeSlot} {scW} {segM} {sanS} {initV} {calcV}")
         | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "ds_lock_overlap" =>
+      if toks.size == 6 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!, parseNat? toks[5]! with
+        | some b, some oa, some la, some ob, some lb =>
+          (sess, some (boolTo01 (CircularCursor.locksOverlapCircular b oa la ob lb)))
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_notify_safe" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]! with
+        | some pr, some cu, some tg, some b, some lp, some pl =>
+          (sess, some (boolTo01 (CircularCursor.notifyOffsetCrossedSafe pr cu tg b (lp != 0) (pl != 0))))
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_cap_cursors" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some rc, some ba, some b, some cap =>
+          let c := CircularCursor.computeCaptureCursorsFlat rc ba b (cap != 0)
+          (sess, some s!"{c.capturePos} {c.readPos}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_combine_pan" =>
+      if toks.size == 3 then
+        match parseInt? toks[1]!, parseInt? toks[2]! with
+        | some sp, some pp =>
+          let m := EaxLowering.combineDsPanGainMilli sp pp
+          (sess, some s!"{m.gainMilli} {m.panMilli}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 
