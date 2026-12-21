@@ -366,7 +366,7 @@ inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
         if (detail::findXmlAttrInt(attrs, "absspeed", v)) {
           cur.rate = std::clamp(v, -10, 10);
         } else if (detail::findXmlAttrInt(attrs, "speed", v)) {
-          cur.rate = std::clamp(cur.rate + v, -10, 10);
+          cur.rate = dxca::generated::peripheral_sem::applySapiXmlDelta(cur.rate, v, -10, 10);
         }
       } else if (tagName == "volume") {
         int32_t v = 0;
@@ -378,7 +378,7 @@ inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
         if (detail::findXmlAttrInt(attrs, "absmiddle", v)) {
           cur.pitch = std::clamp(v, -10, 10);
         } else if (detail::findXmlAttrInt(attrs, "middle", v)) {
-          cur.pitch = std::clamp(cur.pitch + v, -10, 10);
+          cur.pitch = dxca::generated::peripheral_sem::applySapiXmlDelta(cur.pitch, v, -10, 10);
         }
       }
       continue;
@@ -391,7 +391,7 @@ inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
       if (detail::findXmlAttrInt(attrs, "absspeed", v)) {
         next.rate = std::clamp(v, -10, 10);
       } else if (detail::findXmlAttrInt(attrs, "speed", v)) {
-        next.rate = std::clamp(next.rate + v, -10, 10);
+        next.rate = dxca::generated::peripheral_sem::applySapiXmlDelta(next.rate, v, -10, 10);
       }
     } else if (tagName == "volume") {
       int32_t v = 0;
@@ -403,10 +403,10 @@ inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
       if (detail::findXmlAttrInt(attrs, "absmiddle", v)) {
         next.pitch = std::clamp(v, -10, 10);
       } else if (detail::findXmlAttrInt(attrs, "middle", v)) {
-        next.pitch = std::clamp(next.pitch + v, -10, 10);
+        next.pitch = dxca::generated::peripheral_sem::applySapiXmlDelta(next.pitch, v, -10, 10);
       }
     } else if (tagName == "emph") {
-      next.pitch = std::clamp(next.pitch + 2, -10, 10);
+      next.pitch = dxca::generated::peripheral_sem::applySapiXmlDelta(next.pitch, 2, -10, 10);
     }
     stack.push_back(std::move(next));
   }

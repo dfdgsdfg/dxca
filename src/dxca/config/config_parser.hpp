@@ -144,16 +144,20 @@ inline void applyKeyValue(
       out.warnings.push_back(std::string(origin) + ": invalid number '" + val + "' for " + key);
       return fallback;
     }
-    const double scaled = std::llround(parsed * scale);
-    if (scaled < static_cast<double>(minVal)) {
+    const double prod = parsed * scale;
+    if (!std::isfinite(prod)) {
+      out.warnings.push_back(std::string(origin) + ": invalid number '" + val + "' for " + key);
+      return fallback;
+    }
+    if (prod < static_cast<double>(minVal)) {
       out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min");
       return minVal;
     }
-    if (scaled > static_cast<double>(maxVal)) {
+    if (prod > static_cast<double>(maxVal)) {
       out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max");
       return maxVal;
     }
-    return static_cast<int32_t>(scaled);
+    return static_cast<int32_t>(std::llround(prod));
   };
 
   if (key == "period_frames" || key == "dxca_period_frames") {

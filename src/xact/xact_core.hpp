@@ -180,10 +180,9 @@ inline std::string readNullTerminatedAscii(std::span<const uint8_t> s, size_t of
 }
 
 inline float xactDbToLinear(float db) noexcept {
-  if (!std::isfinite(db)) return 1.0f;
-  if (db <= -96.0f) return 0.0f;
-  const float clamped = std::clamp(db, -96.0f, 12.0f);
-  return std::pow(10.0f, clamped / 20.0f);
+  if (std::isnan(db) || db <= -96.0f) return 0.0f;
+  if (db >= 12.0f) return std::pow(10.0f, 12.0f / 20.0f);
+  return std::pow(10.0f, db / 20.0f);
 }
 
 inline float xactPitchCentsToRatio(float cents) noexcept {

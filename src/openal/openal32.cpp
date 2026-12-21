@@ -728,14 +728,17 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
       p.roomRolloffFactor = e.roomRolloffFactor;
       p.decayHfLimit = e.decayHfLimit ? 1u : 0u;
       break;
-    case AL_EFFECT_ECHO:
-      p.effectType = DXCA_EFX_EFFECT_ECHO;
-      p.reflectionsDelay = e.echoDelay;
-      p.lateReverbDelay = e.echoLrDelay;
-      p.decayHfRatio = e.echoDamping;
-      p.reflectionsGain = e.echoFeedback;
-      p.diffusion = e.echoSpread;
+    case AL_EFFECT_ECHO: {
+      const auto ir = dxca::efx_ir::sanitizeEchoIr(
+          dxca::efx_ir::quantizeFiniteI64(e.echoDelay, 1.0e6, 100000),
+          dxca::efx_ir::quantizeFiniteI64(e.echoLrDelay, 1.0e6, 100000),
+          dxca::efx_ir::quantizeFiniteI64(e.echoDamping, 1000.0, 500),
+          dxca::efx_ir::quantizeFiniteI64(e.echoFeedback, 1000.0, 500),
+          dxca::efx_ir::quantizeFiniteI64(e.echoSpread, 1000.0, -1000),
+          1000);
+      p = dxca::efx_ir::packEchoPayload(eid, ir);
       break;
+    }
     case AL_EFFECT_CHORUS:
       p.effectType = DXCA_EFX_EFFECT_CHORUS;
       p.decayHfLimit = e.chorusWaveform ? 1u : 0u;
@@ -777,11 +780,12 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
       p.gainHf = e.eqHighGain;
       p.airAbsorptionGainHf = e.eqHighCutoff;
       break;
-    case AL_EFFECT_COMPRESSOR:
-      p.effectType = DXCA_EFX_EFFECT_COMPRESSOR;
-      p.decayHfLimit = e.compressorOnOff ? 1u : 0u;
-      p.gain = 1.0f;
+    case AL_EFFECT_COMPRESSOR: {
+      const auto ir = dxca::efx_ir::sanitizeCompressorIr(
+          e.compressorOnOff ? 1u : 0u, 10000, 200000, -1200, 300, 1000);
+      p = dxca::efx_ir::packCompressorPayload(eid, ir);
       break;
+    }
     case AL_EFFECT_AUTOWAH:
       p.effectType = DXCA_EFX_EFFECT_AUTOWAH;
       p.reflectionsDelay = e.autowahAttack;
@@ -913,8 +917,14 @@ void commitEax20ListenerLocked() {
 }
 
 void applyEax20SourceLocked(ALuint sid, SourceMeta& s) {
-  s.roomRolloffFactor = std::clamp(s.eaxCommitted.flRoomRolloffFactor, 0.0f, 10.0f);
-  s.airAbsorptionFactor = std::clamp(s.eaxCommitted.flAirAbsorptionFactor, 0.0f, 10.0f);
+  const float rr = std::isfinite(s.eaxCommitted.flRoomRolloffFactor)
+                       ? s.eaxCommitted.flRoomRolloffFactor
+                       : 0.0f;
+  const float aa = std::isfinite(s.eaxCommitted.flAirAbsorptionFactor)
+                       ? s.eaxCommitted.flAirAbsorptionFactor
+                       : 1.0f;
+  s.roomRolloffFactor = std::clamp(rr, 0.0f, 10.0f);
+  s.airAbsorptionFactor = std::clamp(aa, 0.0f, 10.0f);
   if (gEaxActive && s.auxSlotId[0] == 0u) {
     s.auxSlotId[0] = kEax20SlotId;
   }

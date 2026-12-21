@@ -371,10 +371,56 @@ uint32_t mapEaxEffectGuid(REFGUID g) noexcept {
 }
 
 float eaxMbToGain(int32_t mb) noexcept {
-  if (mb <= -10000) {
-    return 0.0f;
+  return dxca::efx_ir::mbToGainFloat(mb, 10000000u);
+}
+
+void initEax45EffectDefaults(Eax45SlotProps& sl) noexcept {
+  sl.fxRawWords.fill(0u);
+  auto putF32 = [&sl](size_t idx, float v) noexcept {
+    std::memcpy(&sl.fxRawWords[idx], &v, sizeof(float));
+  };
+  auto putI32 = [&sl](size_t idx, int32_t v) noexcept {
+    std::memcpy(&sl.fxRawWords[idx], &v, sizeof(int32_t));
+  };
+  auto putU32 = [&sl](size_t idx, uint32_t v) noexcept { sl.fxRawWords[idx] = v; };
+  switch (mapEaxEffectGuid(sl.guidLoadEffect)) {
+    case DXCA_EFX_EFFECT_ECHO:
+      putF32(0u, 0.1f); putF32(1u, 0.1f); putF32(2u, 0.5f); putF32(3u, 0.5f); putF32(4u, -1.0f);
+      break;
+    case DXCA_EFX_EFFECT_CHORUS:
+      putU32(0u, 1u); putI32(1u, 90); putF32(2u, 1.1f); putF32(3u, 0.1f); putF32(4u, 0.25f); putF32(5u, 0.016f);
+      break;
+    case DXCA_EFX_EFFECT_FLANGER:
+      putU32(0u, 1u); putI32(1u, 0); putF32(2u, 0.27f); putF32(3u, 1.0f); putF32(4u, -0.5f); putF32(5u, 0.002f);
+      break;
+    case DXCA_EFX_EFFECT_DISTORTION:
+      putF32(0u, 0.2f); putI32(1u, -2600); putF32(2u, 8000.0f); putF32(3u, 3600.0f); putF32(4u, 3600.0f);
+      break;
+    case DXCA_EFX_EFFECT_EQUALIZER:
+      putI32(0u, 0); putF32(1u, 200.0f); putI32(2u, 0); putF32(3u, 500.0f); putF32(4u, 1.0f);
+      putI32(5u, 0); putF32(6u, 3000.0f); putF32(7u, 1.0f); putI32(8u, 0); putF32(9u, 6000.0f);
+      break;
+    case DXCA_EFX_EFFECT_COMPRESSOR:
+      putU32(0u, 1u);
+      break;
+    case DXCA_EFX_EFFECT_AUTOWAH:
+      putF32(0u, 0.06f); putF32(1u, 0.06f); putI32(2u, 6000); putI32(3u, 2100);
+      break;
+    case DXCA_EFX_EFFECT_RING_MODULATOR:
+      putF32(0u, 440.0f); putF32(1u, 800.0f); putU32(2u, 0u);
+      break;
+    case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER:
+      putF32(0u, 0.0f); putU32(1u, 0u); putU32(2u, 0u);
+      break;
+    case DXCA_EFX_EFFECT_VOCAL_MORPHER:
+      putU32(0u, 0u); putI32(1u, 0); putU32(2u, 10u); putI32(3u, 0); putU32(4u, 0u); putF32(5u, 1.41f);
+      break;
+    case DXCA_EFX_EFFECT_PITCH_SHIFTER:
+      putI32(0u, 12); putI32(1u, 0);
+      break;
+    default:
+      break;
   }
-  return std::pow(10.0f, static_cast<float>(mb) / 2000.0f);
 }
 
 bool stagePoolSlice(const void* srcBytes, uint32_t byteLength, uint32_t* outPoolOffset) {
@@ -1243,12 +1289,7 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
     const auto readFxF32 = [&st](size_t idx, float def) noexcept -> float {
       float v = 0.0f;
       std::memcpy(&v, &st.fxRawWords[idx], sizeof(float));
-      return (std::isfinite(v) && v != 0.0f) ? v : def;
-    };
-    const auto readFxF32Any = [&st](size_t idx) noexcept -> float {
-      float v = 0.0f;
-      std::memcpy(&v, &st.fxRawWords[idx], sizeof(float));
-      return std::isfinite(v) ? v : 0.0f;
+      return std::isfinite(v) ? v : def;
     };
     const auto readFxI32 = [&st](size_t idx) noexcept -> int32_t {
       int32_t v = 0;
@@ -1259,85 +1300,107 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
       return st.fxRawWords[idx];
     };
     switch (effType) {
-      case DXCA_EFX_EFFECT_ECHO:
+      case DXCA_EFX_EFFECT_ECHO: {
         // EAX Echo: [0]=flDelay, [1]=flLRDelay, [2]=flDamping, [3]=flFeedback, [4]=flSpread
-        eff.reflectionsDelay = readFxF32(0u, 0.1f);
-        eff.lateReverbDelay = readFxF32(1u, 0.1f);
-        eff.decayHfRatio = readFxF32(2u, 0.5f);
-        eff.reflectionsGain = readFxF32(3u, 0.5f);
-        eff.diffusion = readFxF32Any(4u);
+        const auto ir = dxca::efx_ir::sanitizeEchoIr(
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.1f), 1.0e6, 100000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 0.1f), 1.0e6, 100000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(2u, 0.5f), 1000.0, 500),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(3u, 0.5f), 1000.0, 500),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, -1.0f), 1000.0, -1000),
+            1000);
+        eff = dxca::efx_ir::packEchoPayload(effId, ir);
         break;
+      }
       case DXCA_EFX_EFFECT_CHORUS:
       case DXCA_EFX_EFFECT_FLANGER: {
         // EAX Chorus/Flanger: [0]=ulWaveform(u32), [1]=lPhase(i32), [2]=flRate, [3]=flDepth, [4]=flFeedback, [5]=flDelay
         const bool isFlanger = (effType == DXCA_EFX_EFFECT_FLANGER);
-        eff.decayHfLimit = (readFxU32(0u) != 0u) ? 1u : 0u;
-        eff.density = static_cast<float>(readFxI32(1u));
-        eff.decayTime = readFxF32(2u, isFlanger ? 0.27f : 1.1f);
-        eff.diffusion = readFxF32(3u, isFlanger ? 1.0f : 0.1f);
-        eff.reflectionsGain = readFxF32Any(4u);
-        eff.reflectionsDelay = readFxF32(5u, isFlanger ? 0.002f : 0.016f);
-        eff.gain = 1.0f;
+        const auto ir = dxca::efx_ir::sanitizeModIr(
+            isFlanger,
+            (readFxU32(0u) != 0u) ? 1u : 0u,
+            readFxI32(1u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(2u, isFlanger ? 0.27f : 1.1f), 1000.0, isFlanger ? 270 : 1100),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(3u, isFlanger ? 1.0f : 0.1f), 1000.0, isFlanger ? 1000 : 100),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, 0.0f), 1000.0, 0),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(5u, isFlanger ? 0.002f : 0.016f), 1.0e6, isFlanger ? 2000 : 16000),
+            1000);
+        eff = dxca::efx_ir::packModPayload(effId, isFlanger, ir);
         break;
       }
       case DXCA_EFX_EFFECT_DISTORTION: {
         // EAX Distortion: [0]=flEdge, [1]=lGain(i32 mB), [2]=flLowPassCutOff, [3]=flEQCenter, [4]=flEQBandWidth
-        eff.density = readFxF32(0u, 0.2f);
-        const int32_t gainMb = readFxI32(1u);
-        eff.gain = (gainMb != 0) ? eaxMbToGain(gainMb) : 0.25f;
-        eff.gainHf = readFxF32(2u, 8000.0f);
-        eff.reflectionsDelay = readFxF32(3u, 3600.0f);
-        eff.diffusion = readFxF32(4u, 3600.0f);
+        const uint32_t gainMilli = dxca::efx_ir::mbToGainMilli(readFxI32(1u), 1000u);
+        const auto ir = dxca::efx_ir::sanitizeDistortionIr(
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.2f), 1000.0, 200),
+            static_cast<int64_t>(gainMilli),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(2u, 8000.0f), 1.0, 8000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(3u, 3600.0f), 1.0, 3600),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, 3600.0f), 1.0, 3600));
+        eff = dxca::efx_ir::packDistortionPayload(effId, ir);
         break;
       }
-      case DXCA_EFX_EFFECT_EQUALIZER:
-        // EAX Equalizer: [0]=lLowGain(i32 mB), [1]=flLowCutOff, [2]=lMid1Gain(i32 mB), [3]=flMid1Center,
-        //   [4]=flMid1Width, [5]=lMid2Gain(i32 mB), [6]=flMid2Center, [7]=flMid2Width, [8]=lHighGain(i32 mB), [9]=flHighCutOff
-        eff.gainLf = std::pow(10.0f, static_cast<float>(readFxI32(0u)) / 2000.0f);
-        eff.reflectionsDelay = readFxF32(1u, 200.0f);
-        eff.gain = std::pow(10.0f, static_cast<float>(readFxI32(2u)) / 2000.0f);
-        eff.decayTime = readFxF32(3u, 500.0f);
-        eff.density = readFxF32(4u, 1.0f);
-        eff.lateReverbGain = std::pow(10.0f, static_cast<float>(readFxI32(5u)) / 2000.0f);
-        eff.lateReverbDelay = readFxF32(6u, 3000.0f);
-        eff.diffusion = readFxF32(7u, 1.0f);
-        eff.gainHf = std::pow(10.0f, static_cast<float>(readFxI32(8u)) / 2000.0f);
-        eff.airAbsorptionGainHf = readFxF32(9u, 6000.0f);
+      case DXCA_EFX_EFFECT_EQUALIZER: {
+        // EAX Equalizer: [0]=lLowGain(mB), [1]=flLowCutOff, [2]=lMid1Gain(mB), [3]=flMid1Center,
+        //   [4]=flMid1Width, [5]=lMid2Gain(mB), [6]=flMid2Center, [7]=flMid2Width, [8]=lHighGain(mB), [9]=flHighCutOff
+        auto eqBandGain = [](int32_t mb) noexcept -> float {
+          return std::clamp(dxca::efx_ir::mbToGainFloat(std::clamp(mb, -1800, 1800), 7943282u),
+                            0.126f, 7.943f);
+        };
+        eff.gainLf = eqBandGain(readFxI32(0u));
+        eff.reflectionsDelay = std::clamp(readFxF32(1u, 200.0f), 50.0f, 800.0f);
+        eff.gain = eqBandGain(readFxI32(2u));
+        eff.decayTime = std::clamp(readFxF32(3u, 500.0f), 200.0f, 3000.0f);
+        eff.density = std::clamp(readFxF32(4u, 1.0f), 0.01f, 1.0f);
+        eff.lateReverbGain = eqBandGain(readFxI32(5u));
+        eff.lateReverbDelay = std::clamp(readFxF32(6u, 3000.0f), 1000.0f, 8000.0f);
+        eff.diffusion = std::clamp(readFxF32(7u, 1.0f), 0.01f, 1.0f);
+        eff.gainHf = eqBandGain(readFxI32(8u));
+        eff.airAbsorptionGainHf = std::clamp(readFxF32(9u, 6000.0f), 4000.0f, 16000.0f);
         break;
-      case DXCA_EFX_EFFECT_COMPRESSOR:
-        eff.decayHfLimit = (readFxU32(0u) != 0u) ? 1u : 0u;
-        eff.gain = 1.0f;
+      }
+      case DXCA_EFX_EFFECT_COMPRESSOR: {
+        const auto ir = dxca::efx_ir::sanitizeCompressorIr(
+            (readFxU32(0u) != 0u) ? 1u : 0u, 10000, 200000, -1200, 300, 1000);
+        eff = dxca::efx_ir::packCompressorPayload(effId, ir);
         break;
+      }
       case DXCA_EFX_EFFECT_AUTOWAH: {
-        // EAX AutoWah: [0]=flAttackTime, [1]=flReleaseTime, [2]=lResonance(i32 mB), [3]=lPeakLevel(i32 mB)
-        eff.reflectionsDelay = readFxF32(0u, 0.06f);
-        eff.lateReverbDelay = readFxF32(1u, 0.06f);
-        const int32_t resMb = readFxI32(2u);
-        eff.density = (resMb != 0) ? std::clamp(eaxMbToGain(resMb) * 100.0f, 2.0f, 1000.0f) : 100.0f;
-        const int32_t peakMb = readFxI32(3u);
-        eff.gain = (peakMb != 0) ? eaxMbToGain(peakMb) : 1.0f;
+        // EAX AutoWah: [0]=flAttackTime, [1]=flReleaseTime, [2]=lResonance(mB in [200, 6000]), [3]=lPeakLevel(mB)
+        eff.reflectionsDelay = std::clamp(readFxF32(0u, 0.06f), 0.0001f, 1.0f);
+        eff.lateReverbDelay = std::clamp(readFxF32(1u, 0.06f), 0.0001f, 1.0f);
+        const int32_t resMb = std::clamp(readFxI32(2u), 200, 6000);
+        eff.density = std::clamp(std::pow(10.0f, static_cast<float>(resMb) / 2000.0f), 2.0f, 1000.0f);
+        const int32_t peakMb = std::clamp(readFxI32(3u), -9000, 9000);
+        eff.gain = std::clamp(std::pow(10.0f, static_cast<float>(peakMb) / 2000.0f), 0.00003f, 31621.0f);
         break;
       }
       case DXCA_EFX_EFFECT_RING_MODULATOR:
         // EAX RingMod: [0]=flFrequency, [1]=flHighPassCutOff, [2]=ulWaveform(u32)
-        eff.decayTime = readFxF32(0u, 440.0f);
-        eff.gainHf = readFxF32(1u, 800.0f);
-        eff.decayHfLimit = readFxU32(2u);
+        eff.decayTime = std::clamp(readFxF32(0u, 440.0f), 0.0f, 8000.0f);
+        eff.gainHf = std::clamp(readFxF32(1u, 800.0f), 0.0f, 24000.0f);
+        eff.decayHfLimit = std::min<uint32_t>(readFxU32(2u), 2u);
         break;
       case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER:
-        eff.decayTime = readFxF32(0u, 0.0f);
+        eff.decayTime = std::clamp(readFxF32(0u, 0.0f), 0.0f, 24000.0f);
         eff.decayHfLimit = dxca::efx_ir::packFreqShifterDirs(readFxU32(1u), readFxU32(2u));
         break;
-      case DXCA_EFX_EFFECT_VOCAL_MORPHER:
-        eff.density = static_cast<float>(readFxU32(0u));
-        eff.diffusion = static_cast<float>(readFxU32(2u));
-        eff.decayHfLimit = readFxU32(4u);
-        eff.decayTime = readFxF32(5u, 1.41f);
+      case DXCA_EFX_EFFECT_VOCAL_MORPHER: {
+        const auto ir = dxca::efx_ir::sanitizeVocalMorphIr(
+            readFxU32(0u), readFxU32(2u), readFxU32(4u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(5u, 1.41f), 1000.0, 1410));
+        eff.density = static_cast<float>(ir.phonemeA);
+        eff.diffusion = static_cast<float>(ir.phonemeB);
+        eff.decayHfLimit = static_cast<uint32_t>(ir.waveform);
+        eff.decayTime = static_cast<float>(ir.rateMilliHz) * 0.001f;
         break;
-      case DXCA_EFX_EFFECT_PITCH_SHIFTER:
-        eff.density = static_cast<float>(readFxI32(0u));
-        eff.diffusion = static_cast<float>(readFxI32(1u));
+      }
+      case DXCA_EFX_EFFECT_PITCH_SHIFTER: {
+        const auto ir = dxca::efx_ir::sanitizePitchShiftIr(readFxI32(0u), readFxI32(1u));
+        eff.density = static_cast<float>(ir.coarseSemitones);
+        eff.diffusion = static_cast<float>(ir.fineCents);
         break;
+      }
       default:
         eff.gain = 0.5f;
         break;
@@ -4456,13 +4519,18 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         case 1u:
           if (cbPropData < sizeof(GUID) + 12u) return DSERR_INVALIDPARAM;
           std::memcpy(&sl.guidLoadEffect, pPropData, sizeof(GUID));
+          initEax45EffectDefaults(sl);
           std::memcpy(&sl.lVolume, static_cast<const uint8_t*>(pPropData) + sizeof(GUID), 12u);
           if (cbPropData >= sizeof(GUID) + 20u) {
             std::memcpy(&sl.lOcclusion,
                         static_cast<const uint8_t*>(pPropData) + sizeof(GUID) + 12u, 8u);
           }
           break;
-        case 2u: if (cbPropData < sizeof(GUID)) return DSERR_INVALIDPARAM; std::memcpy(&sl.guidLoadEffect, pPropData, sizeof(GUID)); break;
+        case 2u:
+          if (cbPropData < sizeof(GUID)) return DSERR_INVALIDPARAM;
+          std::memcpy(&sl.guidLoadEffect, pPropData, sizeof(GUID));
+          initEax45EffectDefaults(sl);
+          break;
         case 3u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&sl.lVolume, pPropData, 4u); break;
         case 4u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&sl.lLock, pPropData, 4u); break;
         case 5u: if (cbPropData < 4u) return DSERR_INVALIDPARAM; std::memcpy(&sl.ulFlags, pPropData, 4u); break;

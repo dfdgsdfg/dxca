@@ -68,17 +68,25 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
     if (!protocol::validateDxhrV2Header(magic, version, flags, got, sr, azBins, elBins, taps)) {
       return nullptr;
     }
-    if (azBins > dsp::kHrirAzBins || elBins > dsp::kHrirElBins) {
+    if (azBins > dsp::kHrirAzBins || elBins > dsp::kHrirElBins || taps > dsp::kHrirTaps) {
       return nullptr;
     }
     auto table = std::make_unique<dsp::HrirTable>();
     table->sampleRate = (sr >= 8000u && sr <= 192000u) ? sr : targetSampleRate;
     table->azBins = azBins;
     table->elBins = elBins;
-    table->taps = std::min<uint32_t>(taps, dsp::kHrirTaps);
+    table->taps = taps;
+    // Validate elevation angle table entries are finite.
+    for (uint32_t ei = 0u; ei < elBins; ++ei) {
+      const float elAngle = readF32(24u + static_cast<size_t>(ei) * sizeof(float));
+      if (!std::isfinite(elAngle) || elAngle < -90.0f || elAngle > 90.0f) {
+        return nullptr;
+      }
+    }
     size_t off = 24u + static_cast<size_t>(elBins) * sizeof(float);
     const size_t entryCount = static_cast<size_t>(azBins) * elBins;
     const uint8_t maxDelay = static_cast<uint8_t>(table->taps > 0u ? (table->taps - 1u) : 0u);
+    const float maxDelayF = static_cast<float>(maxDelay);
     for (size_t i = 0u; i < entryCount; ++i) {
       const float dL = readF32(off);
       const float dR = readF32(off + 4u);
@@ -87,10 +95,8 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
         return nullptr;
       }
       auto& e = table->entries[i];
-      e.delayL = static_cast<uint8_t>(
-          std::clamp<int>(static_cast<int>(std::lround(dL)), 0, static_cast<int>(maxDelay)));
-      e.delayR = static_cast<uint8_t>(
-          std::clamp<int>(static_cast<int>(std::lround(dR)), 0, static_cast<int>(maxDelay)));
+      e.delayL = static_cast<uint8_t>(std::lround(std::clamp(dL, 0.0f, maxDelayF)));
+      e.delayR = static_cast<uint8_t>(std::lround(std::clamp(dR, 0.0f, maxDelayF)));
       const size_t leftOff = off;
       const size_t rightOff = off + static_cast<size_t>(taps) * sizeof(float);
       off = rightOff + static_cast<size_t>(taps) * sizeof(float);
@@ -100,10 +106,8 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
         if (!std::isfinite(lv) || !std::isfinite(rv)) {
           return nullptr;
         }
-        if (k < dsp::kHrirTaps) {
-          e.left[k] = lv;
-          e.right[k] = rv;
-        }
+        e.left[k] = lv;
+        e.right[k] = rv;
       }
     }
     return table;

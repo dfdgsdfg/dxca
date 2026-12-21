@@ -86,12 +86,13 @@ theorem dmusTempoMilli_bounds (scaleMilli : Int) :
   omega
 
 /-- Converts DirectMusic attenuation millibels (`0` = 0 dB, `<= -9600` = muted) into a
-    stereo 16-bit WinMM volume word `0xRRRRLLLL`. -/
+    stereo 16-bit WinMM volume word `0xRRRRLLLL` using high-resolution `mbToGainMicro`
+    (eliminating the -60 dB cliff). -/
 def dmusAttenMbToWinmmVol (mb : Int) : Nat :=
   if mb ≤ -9600 then 0
   else
-    let g := mbToGainMilli mb 1000
-    let ch := (g * 65535) / 1000
+    let g := mbToGainMicro mb 1000000
+    let ch := (g * 65535) / 1000000
     (ch <<< 16) ||| ch
 
 theorem dmusAttenMbToWinmmVol_mute (mb : Int) (h : mb ≤ -9600) :
@@ -103,11 +104,27 @@ theorem dmusAttenMbToWinmmVol_unity :
     dmusAttenMbToWinmmVol 0 = 4294967295 := by
   unfold dmusAttenMbToWinmmVol
   have hNot : ¬ ((0 : Int) ≤ -9600) := by omega
-  simp only [hNot, ↓reduceIte, mbToGainMilli_zero]
-  have hmin : min 1000 1000 = 1000 := by decide
+  simp only [hNot, ↓reduceIte, mbToGainMicro_zero]
+  have hmin : min 1000000 1000000 = 1000000 := by decide
   rw [hmin]
-  have hch : (1000 * 65535) / 1000 = 65535 := by omega
+  have hch : (1000000 * 65535) / 1000000 = 65535 := by omega
   rw [hch]
+  decide
+
+theorem dmusAttenMbToWinmmVol_minus70db_nonzero :
+    dmusAttenMbToWinmmVol (-7000) > 0 := by
+  unfold dmusAttenMbToWinmmVol mbToGainMicro negAttenToGainMicro negDecadeGainMicro
+  have h1 : ¬ ((-7000 : Int) ≤ -9600) := by omega
+  have h2 : ¬ ((-7000 : Int) ≤ -10000) := by omega
+  have h3 : (-7000 : Int) < 0 := by omega
+  simp only [h1, h2, h3, ↓reduceIte]
+  have hAtt : (0 - (-7000 : Int)).toNat = 7000 := by omega
+  rw [hAtt]
+  have hDec : 7000 / 2000 = 3 := by omega
+  have hRem : 7000 % 2000 = 1000 := by omega
+  simp only [hDec, hRem]
+  have hFr : 1000 % 100 = 0 := by omega
+  simp only [hFr]
   decide
 
 /-- Exact integer `MUSIC_TIME` (768 PPQ) -> microseconds conversion (`60,000,000,000 / 768 = 78,125,000`),
@@ -159,6 +176,44 @@ theorem dmusMusicTimeToMicros_quarter_120bpm :
   rw [hClamp]
   have hMin : min 768 200000000000 = 768 := by omega
   rw [hMin]
+
+/-- Overflow-safe inverse conversion: microseconds -> `MUSIC_TIME` (768 PPQ), clamped to `INT32_MAX`. -/
+def dmusMicrosToMusicTime (us bpmMilli : Nat) : Nat :=
+  let u := min us 200000000000000
+  let effBpm := clampNat bpmMilli 10000 1000000
+  let q := u / 78125000
+  let r := u % 78125000
+  min (q * effBpm + (r * effBpm) / 78125000) 2147483647
+
+theorem dmusMicrosToMusicTime_bounds (us bpmMilli : Nat) :
+    dmusMicrosToMusicTime us bpmMilli ≤ 2147483647 := by
+  unfold dmusMicrosToMusicTime
+  dsimp only
+  omega
+
+theorem dmusMicrosToMusicTime_quarter_120bpm :
+    dmusMicrosToMusicTime 500000 120000 = 768 := by
+  unfold dmusMicrosToMusicTime
+  have hClamp : clampNat 120000 10000 1000000 = 120000 := by
+    unfold clampNat
+    have h1 : ¬ (120000 < 10000) := by omega
+    have h2 : ¬ (120000 > 1000000) := by omega
+    simp [h1, h2]
+  dsimp only
+  rw [hClamp]
+  have hMin : min 500000 200000000000000 = 500000 := by omega
+  rw [hMin]
+  omega
+
+/-- Overflow-safe SAPI 5 XML relative attribute delta (`base + delta`, clamped into `[lo, hi]`). -/
+def applySapiXmlDelta (base delta lo hi : Int) : Int :=
+  let b := clampInt base (-1000000) 1000000
+  let d := clampInt delta (-1000000) 1000000
+  clampInt (b + d) lo hi
+
+theorem applySapiXmlDelta_bounds (base delta lo hi : Int) (h : lo ≤ hi) :
+    lo ≤ applySapiXmlDelta base delta lo hi ∧ applySapiXmlDelta base delta lo hi ≤ hi :=
+  clampInt_bounds _ lo hi h
 
 /-- Sanitized SAPI 5 voice parameters (`rate ∈ [-10, 10]`, `pitch ∈ [-10, 10]`, `volume ∈ [0, 100]`). -/
 structure SapiVoiceParamsFlat where

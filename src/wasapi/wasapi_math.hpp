@@ -228,10 +228,12 @@ inline bool isValidLoopbackRequest(bool isRenderEndpoint, uint32_t streamFlags) 
 }
 
 inline float computeSampleRatePitchRatio(float targetRate, uint32_t baseRate) noexcept {
-  if (targetRate < 100.0f || targetRate > 200000.0f || baseRate == 0u) {
+  if (!std::isfinite(targetRate) || targetRate < 100.0f || targetRate > 200000.0f || baseRate == 0u) {
     return 0.0f;
   }
-  return std::clamp(targetRate / static_cast<float>(baseRate), 0.0625f, 16.0f);
+  const uint64_t rateMilli = static_cast<uint64_t>(std::llround(static_cast<double>(targetRate) * 1000.0));
+  const uint32_t ratioMicro = dxca::generated::spatial_ca::computeWasapiPitchRatioMicro(rateMilli, baseRate);
+  return static_cast<float>(ratioMicro) * 1.0e-6f;
 }
 
 inline void spatialObjectTypeToPosition(uint32_t objTypeMask,

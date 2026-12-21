@@ -613,6 +613,8 @@ void AuxEffectState::processBlock(const float* inStereo,
       const float damp = static_cast<float>(ir.dampingMilli) * 0.001f;
       const float fb = static_cast<float>(ir.feedbackMilli) * 0.001f;
       const float spread = static_cast<float>(ir.spreadMilli) * 0.001f;
+      const float effGain = static_cast<float>(ir.gainMilli) * 0.001f;
+      const float outGain = sGain * effGain;
       const float cross = 0.5f * (1.0f - std::fabs(spread));
       const float direct = 1.0f - cross;
       for (uint32_t i = 0u; i < frameCount; ++i) {
@@ -625,8 +627,8 @@ void AuxEffectState::processBlock(const float* inStereo,
         delayL[writeIdx] = flushDenormal(inL + lpStateR * fb);
         delayR[writeIdx] = flushDenormal(inR + lpStateL * fb);
         writeIdx = (writeIdx + 1u) & kMask;
-        const float pL = (tapL * direct + tapR * cross) * sGain;
-        const float pR = (tapR * direct + tapL * cross) * sGain;
+        const float pL = (tapL * direct + tapR * cross) * outGain;
+        const float pR = (tapR * direct + tapL * cross) * outGain;
         outStereo[i * 2u] += (spread < 0.0f) ? pR : pL;
         outStereo[i * 2u + 1u] += (spread < 0.0f) ? pL : pR;
       }
@@ -1925,9 +1927,10 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
     float dryR = rawR * (buf->channels == 1u ? gainR : stGainR);
 
     if (useHrir) {
+      // Feed unpanned mono signal into HRIR convolution; balL/balR applies balance once at output.
       const float monoIn = (buf->channels == 1u)
-                               ? (rawL * totalGain * 0.5f * (balL + balR))
-                               : (0.5f * (rawL * stGainL + rawR * stGainR));
+                               ? (rawL * totalGain)
+                               : (0.5f * (rawL + rawR) * totalGain);
       constexpr uint32_t kHistSize = kHrirTaps * 2u;
       constexpr uint32_t kHistMask = kHistSize - 1u;
       const uint32_t wIdx = voice.hrirHistIdx_;
@@ -2054,6 +2057,8 @@ void MixerRt::renderBlock(float* outStereo,
   float listenerUp[3] = {listener_.up[0], listener_.up[1], listener_.up[2]};
   normalizeVec3(listenerForward, 0.0f, 0.0f, -1.0f);
   normalizeVec3(listenerUp, 0.0f, 1.0f, 0.0f);
+  float listenerRight[3] = {1.0f, 0.0f, 0.0f};
+  computeListenerRight(listenerForward, listenerUp, listenerRight);
   {
     float qw = 1.0f;
     float qx = 0.0f;
@@ -2079,7 +2084,7 @@ void MixerRt::renderBlock(float* outStereo,
       }
     }
     const float qNormSq = qw * qw + qx * qx + qy * qy + qz * qz;
-    if (qNormSq > 1.0e-6f &&
+    if (std::isfinite(qNormSq) && qNormSq > 1.0e-6f &&
         (std::fabs(qw - 1.0f) > 1.0e-5f || std::fabs(qx) > 1.0e-5f ||
          std::fabs(qy) > 1.0e-5f || std::fabs(qz) > 1.0e-5f)) {
       const float invQ = 1.0f / std::sqrt(qNormSq);
@@ -2087,12 +2092,25 @@ void MixerRt::renderBlock(float* outStereo,
       qx *= invQ;
       qy *= invQ;
       qz *= invQ;
-      rotateVecByQuat(qw, qx, qy, qz, listenerForward);
-      rotateVecByQuat(qw, qx, qy, qz, listenerUp);
+      // Rotate head in the listener's local orthonormal basis (R0, U0, B0 = -F0)
+      // so head yaw/pitch/roll stay body-relative regardless of world facing.
+      const float b0[3] = {-listenerForward[0], -listenerForward[1], -listenerForward[2]};
+      const float u0[3] = {
+          listenerRight[1] * listenerForward[2] - listenerRight[2] * listenerForward[1],
+          listenerRight[2] * listenerForward[0] - listenerRight[0] * listenerForward[2],
+          listenerRight[0] * listenerForward[1] - listenerRight[1] * listenerForward[0],
+      };
+      float fLoc[3] = {0.0f, 0.0f, -1.0f};
+      float uLoc[3] = {0.0f, 1.0f, 0.0f};
+      rotateVecByQuat(qw, qx, qy, qz, fLoc);
+      rotateVecByQuat(qw, qx, qy, qz, uLoc);
+      for (int c = 0; c < 3; ++c) {
+        listenerForward[c] = fLoc[0] * listenerRight[c] + fLoc[1] * u0[c] + fLoc[2] * b0[c];
+        listenerUp[c] = uLoc[0] * listenerRight[c] + uLoc[1] * u0[c] + uLoc[2] * b0[c];
+      }
+      computeListenerRight(listenerForward, listenerUp, listenerRight);
     }
   }
-  float listenerRight[3] = {1.0f, 0.0f, 0.0f};
-  computeListenerRight(listenerForward, listenerUp, listenerRight);
 
   std::array<bool, kMaxAuxSlots> auxActive{};
   if (eaxEnabled_ != 0u) {

@@ -27,10 +27,16 @@ struct HeadTracker::Impl {
   NSOperationQueue* queue = nil;
 #endif
   bool hasRef = false;
+  bool ipcRecenterPending = false;
+  bool hasLastIpcRaw = false;
   double refW = 1.0;
   double refX = 0.0;
   double refY = 0.0;
   double refZ = 0.0;
+  double lastIpcW = 1.0;
+  double lastIpcX = 0.0;
+  double lastIpcY = 0.0;
+  double lastIpcZ = 0.0;
 
   int ipcFd = -1;
   std::string ipcPath{};
@@ -41,8 +47,16 @@ struct HeadTracker::Impl {
 namespace {
 
 void normalizeQuat(double& w, double& x, double& y, double& z) noexcept {
-  const double len = std::sqrt(w * w + x * x + y * y + z * z);
-  if (len > 1.0e-9) {
+  if (!std::isfinite(w) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+    w = 1.0;
+    x = 0.0;
+    y = 0.0;
+    z = 0.0;
+    return;
+  }
+  const double lenSq = w * w + x * x + y * y + z * z;
+  const double len = std::sqrt(lenSq);
+  if (std::isfinite(len) && len > 1.0e-9) {
     w /= len;
     x /= len;
     y /= len;
@@ -134,13 +148,32 @@ void HeadTracker::setSyntheticQuaternionForTest(float w, float x, float y, float
 }
 
 void HeadTracker::recenter() {
-  {
-    std::lock_guard<std::mutex> lock(writeMu_);
-    if (impl_) {
+  std::lock_guard<std::mutex> lock(writeMu_);
+  if (impl_) {
+    if (ipcActive_.load(std::memory_order_acquire)) {
+      if (impl_->hasLastIpcRaw) {
+        impl_->refW = impl_->lastIpcW;
+        impl_->refX = impl_->lastIpcX;
+        impl_->refY = impl_->lastIpcY;
+        impl_->refZ = impl_->lastIpcZ;
+        impl_->hasRef = true;
+        impl_->ipcRecenterPending = false;
+      } else {
+        impl_->hasRef = false;
+        impl_->ipcRecenterPending = true;
+      }
+    } else {
       impl_->hasRef = false;
     }
   }
-  publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
+  const uint32_t s = seq_.load(std::memory_order_relaxed);
+  seq_.store(s + 1u, std::memory_order_relaxed);
+  std::atomic_thread_fence(std::memory_order_release);
+  quat_[0].store(1.0f, std::memory_order_relaxed);
+  quat_[1].store(0.0f, std::memory_order_relaxed);
+  quat_[2].store(0.0f, std::memory_order_relaxed);
+  quat_[3].store(0.0f, std::memory_order_relaxed);
+  seq_.store(s + 2u, std::memory_order_release);
 }
 
 bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSocketPath) {
@@ -215,10 +248,51 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
           continue;
         }
         const float nsq = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-        if (nsq < 1.0e-8f) {
+        if (!std::isfinite(nsq) || nsq < 1.0e-8f) {
           continue;
         }
-        publishQuaternion(q[0], q[1], q[2], q[3]);
+        double rw = q[0];
+        double rx = q[1];
+        double ry = q[2];
+        double rz = q[3];
+        normalizeQuat(rw, rx, ry, rz);
+        double relW = rw;
+        double relX = rx;
+        double relY = ry;
+        double relZ = rz;
+        {
+          std::lock_guard<std::mutex> lock(writeMu_);
+          impl_->lastIpcW = rw;
+          impl_->lastIpcX = rx;
+          impl_->lastIpcY = ry;
+          impl_->lastIpcZ = rz;
+          impl_->hasLastIpcRaw = true;
+          if (impl_->ipcRecenterPending) {
+            impl_->refW = rw;
+            impl_->refX = rx;
+            impl_->refY = ry;
+            impl_->refZ = rz;
+            impl_->hasRef = true;
+            impl_->ipcRecenterPending = false;
+            relW = 1.0;
+            relX = 0.0;
+            relY = 0.0;
+            relZ = 0.0;
+          } else if (impl_->hasRef) {
+            // Conjugate(ref) * cur
+            const double cw = impl_->refW;
+            const double cx = -impl_->refX;
+            const double cy = -impl_->refY;
+            const double cz = -impl_->refZ;
+            relW = cw * rw - cx * rx - cy * ry - cz * rz;
+            relX = cw * rx + cx * rw + cy * rz - cz * ry;
+            relY = cw * ry - cx * rz + cy * rw + cz * rx;
+            relZ = cw * rz + cx * ry - cy * rx + cz * rw;
+            normalizeQuat(relW, relX, relY, relZ);
+          }
+        }
+        publishQuaternion(static_cast<float>(relW), static_cast<float>(relX),
+                          static_cast<float>(relY), static_cast<float>(relZ));
       }
     });
     return true;

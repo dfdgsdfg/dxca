@@ -2280,6 +2280,10 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     std::ostringstream q;
     q << "eax_mb_gain " << mb << " 10000";
     if (!expectEq("eax_mb_gain", std::to_string(g), oracle.query(q.str()))) return false;
+    const uint32_t gm = efx::mbToGainMicro(mb, 10000000u);
+    std::ostringstream qm;
+    qm << "eax_mb_gain_micro " << mb << " 10000000";
+    if (!expectEq("eax_mb_gain_micro", std::to_string(gm), oracle.query(qm.str()))) return false;
   }
   for (int i = 0; i < 40; ++i) {
     const int64_t d = static_cast<int64_t>(rng.range(0u, 2000u)) - 200;
@@ -2299,10 +2303,11 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       << " 830 50 " << rd << " 1260 " << ld << " 994 0 " << (i & 3u);
     if (!expectEq("efx_sanitize_reverb", cpp.str(), oracle.query(q.str()))) return false;
 
-    const auto ec = efx::sanitizeEchoIr(rd, ld, df, g, d - 1000);
+    const auto ec = efx::sanitizeEchoIr(rd, ld, df, g, d - 1000, g);
     std::ostringstream ecCpp, ecQ;
-    ecCpp << ec.delayUs << ' ' << ec.lrDelayUs << ' ' << ec.dampingMilli << ' ' << ec.feedbackMilli << ' ' << ec.spreadMilli;
-    ecQ << "efx_sanitize_echo " << rd << ' ' << ld << ' ' << df << ' ' << g << ' ' << (d - 1000);
+    ecCpp << ec.delayUs << ' ' << ec.lrDelayUs << ' ' << ec.dampingMilli << ' ' << ec.feedbackMilli
+          << ' ' << ec.spreadMilli << ' ' << ec.gainMilli;
+    ecQ << "efx_sanitize_echo " << rd << ' ' << ld << ' ' << df << ' ' << g << ' ' << (d - 1000) << ' ' << g;
     if (!expectEq("efx_sanitize_echo", ecCpp.str(), oracle.query(ecQ.str()))) return false;
 
     const auto md = efx::sanitizeModIr((i & 1) != 0, i & 3u, d - 500, dt, df, g - 1000, rd, g);
@@ -2391,6 +2396,21 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       << ((i & 1) != 0 ? 1 : 0) << ' ' << ((i & 2) != 0 ? 1 : 0) << ' ' << ((i & 4) != 0 ? 1 : 0);
     if (!expectEq("sp_wasapi_gp", cpp.str(), oracle.query(q.str()))) return false;
   }
+  for (uint64_t l : {0ull, 200ull, 1000ull, 2500ull, 200000000ull}) {
+    for (uint64_t r : {0ull, 800ull, 1000ull, 4000ull}) {
+      const auto gp = sp::computeMatrixGainPanMilli(l, r, 4000u);
+      std::ostringstream cpp, q;
+      cpp << gp.gainMilli << ' ' << gp.panMilli;
+      q << "sp_mat_gp " << l << ' ' << r << " 4000";
+      if (!expectEq("sp_mat_gp", cpp.str(), oracle.query(q.str()))) return false;
+    }
+  }
+  for (uint64_t tr : {0ull, 99999ull, 100000ull, 48000000ull, 96000000ull, 200000001ull}) {
+    const uint32_t pr = sp::computeWasapiPitchRatioMicro(tr, 48000u);
+    std::ostringstream q;
+    q << "sp_wasapi_pitch " << tr << " 48000";
+    if (!expectEq("sp_wasapi_pitch", std::to_string(pr), oracle.query(q.str()))) return false;
+  }
 
   // 3. PeripheralSemantics differential checks (including INT32_MIN/MAX & UINT64_MAX overflow edges).
   const int32_t dlsEdges[] = {std::numeric_limits<int32_t>::min(), -12000, -1000, 0, 1200, std::numeric_limits<int32_t>::max()};
@@ -2408,6 +2428,18 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     std::ostringstream q;
     q << "periph_dmus_time " << mt << " 120000";
     if (!expectEq("periph_dmus_time", std::to_string(us), oracle.query(q.str()))) return false;
+    const uint32_t back = ps::dmusMicrosToMusicTime(us, 120000u);
+    std::ostringstream qb;
+    qb << "periph_dmus_inv_time " << us << " 120000";
+    if (!expectEq("periph_dmus_inv_time", std::to_string(back), oracle.query(qb.str()))) return false;
+  }
+  for (int32_t base : {std::numeric_limits<int32_t>::min(), -10, 0, 10, std::numeric_limits<int32_t>::max()}) {
+    for (int32_t delta : {std::numeric_limits<int32_t>::min(), -5, 5, std::numeric_limits<int32_t>::max()}) {
+      const int32_t res = ps::applySapiXmlDelta(base, delta, -10, 10);
+      std::ostringstream q;
+      q << "periph_sapi_delta " << base << ' ' << delta << " -10 10";
+      if (!expectEq("periph_sapi_delta", std::to_string(res), oracle.query(q.str()))) return false;
+    }
   }
   for (int32_t mb : {-12000, -9600, -6000, -2000, -600, 0, 1000}) {
     const uint32_t vw = ps::dmusAttenMbToWinmmVol(mb);

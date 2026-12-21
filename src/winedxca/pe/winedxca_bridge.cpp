@@ -445,14 +445,28 @@ void winedxca_pe_detach(int processTerminating) {
     }
     return;
   }
-  // Even on explicit FreeLibrary, avoid WaitForSingleObject under the PE loader lock.
+  // On explicit FreeLibrary, never block under the PE loader lock. If focusThread is still
+  // present (not already joined by winedxca_session_close), signal stop and check exit code
+  // without waiting; never call VirtualFree(sharedRegion) while the thread may still write it.
+  bool focusThreadStillAlive = false;
   if (gState.focusStopEvent) {
     SetEvent(gState.focusStopEvent);
-    gState.focusStopEvent = nullptr;
   }
   if (gState.focusThread) {
-    CloseHandle(gState.focusThread);
-    gState.focusThread = nullptr;
+    DWORD exitCode = STILL_ACTIVE;
+    if (GetExitCodeThread(gState.focusThread, &exitCode) && exitCode != STILL_ACTIVE) {
+      CloseHandle(gState.focusThread);
+      gState.focusThread = nullptr;
+      if (gState.focusStopEvent) {
+        CloseHandle(gState.focusStopEvent);
+        gState.focusStopEvent = nullptr;
+      }
+    } else {
+      focusThreadStillAlive = true;
+    }
+  } else if (gState.focusStopEvent) {
+    CloseHandle(gState.focusStopEvent);
+    gState.focusStopEvent = nullptr;
   }
   if (TryEnterCriticalSection(&gState.cs)) {
     if (gState.config.metricsEnabled && gState.sessionOpen) {
@@ -460,11 +474,24 @@ void winedxca_pe_detach(int processTerminating) {
       winedxca_report_metrics();
       EnterCriticalSection(&gState.cs);
     }
-    cleanupSessionResourcesLocked();
+    if (!focusThreadStillAlive) {
+      cleanupSessionResourcesLocked();
+    } else {
+      // Tear down Unix session handle safely without unmapping sharedRegion while worker exits.
+      if (gState.sessionOpen && gState.sessionHandle != 0u) {
+        DxcaArgsSessionDestroy args{};
+        args.session = gState.sessionHandle;
+        (void)callUnix(DXCA_OP_SESSION_DESTROY, &args);
+        gState.sessionHandle = 0u;
+        gState.sessionOpen = false;
+      }
+    }
     gState.sessionRefCount = 0u;
     LeaveCriticalSection(&gState.cs);
-    DeleteCriticalSection(&gState.cs);
-    gState.csInitialized = false;
+    if (!focusThreadStillAlive) {
+      DeleteCriticalSection(&gState.cs);
+      gState.csInitialized = false;
+    }
   }
 }
 

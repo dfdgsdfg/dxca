@@ -243,23 +243,26 @@ structure EchoIrFlat where
   dampingMilli : Nat
   feedbackMilli : Nat
   spreadMilli : Int
+  gainMilli : Nat
   deriving Repr, DecidableEq
 
-/-- Sanitizes Echo IR into BIBO-stable delay/feedback bounds (`feedback ≤ 0.98`). -/
-def sanitizeEchoIr (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli : Int) : EchoIrFlat :=
+/-- Sanitizes Echo IR into BIBO-stable delay/feedback/gain bounds (`feedback ≤ 0.98`, `gain ≤ 1.0`). -/
+def sanitizeEchoIr (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gainMilli : Int) : EchoIrFlat :=
   { delayUs := (clampInt delayUs 0 250000).toNat
     lrDelayUs := (clampInt lrDelayUs 0 404000).toNat
     dampingMilli := (clampInt dampingMilli 0 990).toNat
     feedbackMilli := (clampInt feedbackMilli 0 980).toNat
-    spreadMilli := clampInt spreadMilli (-1000) 1000 }
+    spreadMilli := clampInt spreadMilli (-1000) 1000
+    gainMilli := (clampInt gainMilli 0 1000).toNat }
 
-theorem sanitizeEchoIr_stable (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli : Int) :
-    let e := sanitizeEchoIr delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli
+theorem sanitizeEchoIr_stable (delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gainMilli : Int) :
+    let e := sanitizeEchoIr delayUs lrDelayUs dampingMilli feedbackMilli spreadMilli gainMilli
     e.delayUs ≤ 250000 ∧
     e.lrDelayUs ≤ 404000 ∧
     e.dampingMilli ≤ 990 ∧
     e.feedbackMilli ≤ 980 ∧
-    (-1000 : Int) ≤ e.spreadMilli ∧ e.spreadMilli ≤ 1000 := by
+    (-1000 : Int) ≤ e.spreadMilli ∧ e.spreadMilli ≤ 1000 ∧
+    e.gainMilli ≤ 1000 := by
   unfold sanitizeEchoIr
   simp only
   have h1 := clampInt_toNat_le delayUs 0 250000 (by omega)
@@ -267,7 +270,8 @@ theorem sanitizeEchoIr_stable (delayUs lrDelayUs dampingMilli feedbackMilli spre
   have h3 := clampInt_toNat_le dampingMilli 0 990 (by omega)
   have h4 := clampInt_toNat_le feedbackMilli 0 980 (by omega)
   have h5 := clampInt_bounds spreadMilli (-1000) 1000 (by omega)
-  exact ⟨h1.2, h2.2, h3.2, h4.2, h5.1, h5.2⟩
+  have h6 := clampInt_toNat_le gainMilli 0 1000 (by omega)
+  exact ⟨h1.2, h2.2, h3.2, h4.2, h5.1, h5.2, h6.2⟩
 
 /-- Flat fixed-point Chorus / Flanger IR payload. -/
 structure ModIrFlat where

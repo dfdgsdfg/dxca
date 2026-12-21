@@ -31,6 +31,7 @@ struct EchoIrFlat {
   std::uint64_t dampingMilli = 500u;
   std::uint64_t feedbackMilli = 500u;
   std::int64_t spreadMilli = 0;
+  std::uint64_t gainMilli = 1000u;
 };
 
 struct ModIrFlat {
@@ -152,8 +153,8 @@ struct Xa2EchoIrFlat {
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeEchoIr
-[[nodiscard]] inline constexpr EchoIrFlat sanitizeEchoIr(std::int64_t delayUs, std::int64_t lrDelayUs, std::int64_t dampingMilli, std::int64_t feedbackMilli, std::int64_t spreadMilli) noexcept {
-  return EchoIrFlat{((clampInt(delayUs, 0ll, 250000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(delayUs, 0ll, 250000ll))), ((clampInt(lrDelayUs, 0ll, 404000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(lrDelayUs, 0ll, 404000ll))), ((clampInt(dampingMilli, 0ll, 990ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(dampingMilli, 0ll, 990ll))), ((clampInt(feedbackMilli, 0ll, 980ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(feedbackMilli, 0ll, 980ll))), clampInt(spreadMilli, (-1000ll), 1000ll)};
+[[nodiscard]] inline constexpr EchoIrFlat sanitizeEchoIr(std::int64_t delayUs, std::int64_t lrDelayUs, std::int64_t dampingMilli, std::int64_t feedbackMilli, std::int64_t spreadMilli, std::int64_t gainMilli) noexcept {
+  return EchoIrFlat{((clampInt(delayUs, 0ll, 250000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(delayUs, 0ll, 250000ll))), ((clampInt(lrDelayUs, 0ll, 404000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(lrDelayUs, 0ll, 404000ll))), ((clampInt(dampingMilli, 0ll, 990ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(dampingMilli, 0ll, 990ll))), ((clampInt(feedbackMilli, 0ll, 980ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(feedbackMilli, 0ll, 980ll))), clampInt(spreadMilli, (-1000ll), 1000ll), ((clampInt(gainMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 0ll, 1000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeModIr
@@ -405,6 +406,233 @@ struct Xa2EchoIrFlat {
   return static_cast<std::uint64_t>(((g0_3) + (((100ull) == 0ull ? 0ull : ((((((g1_4) > (g0_3) ? ((g1_4) - (g0_3)) : 0ull)) * (frac_2))) / (100ull))))));
 }
 
+// @lean-extracted: DxcaCore.EaxLowering.negDecadeGainMicro
+[[nodiscard]] inline constexpr std::uint64_t negDecadeGainMicro(std::uint64_t d) noexcept {
+  if ((d) == (0ull)) {
+    return static_cast<std::uint64_t>(1000000ull);
+  } else {
+    if ((d) == (1ull)) {
+      return static_cast<std::uint64_t>(891251ull);
+    } else {
+      if ((d) == (2ull)) {
+        return static_cast<std::uint64_t>(794328ull);
+      } else {
+        if ((d) == (3ull)) {
+          return static_cast<std::uint64_t>(707946ull);
+        } else {
+          if ((d) == (4ull)) {
+            return static_cast<std::uint64_t>(630957ull);
+          } else {
+            if ((d) == (5ull)) {
+              return static_cast<std::uint64_t>(562341ull);
+            } else {
+              if ((d) == (6ull)) {
+                return static_cast<std::uint64_t>(501187ull);
+              } else {
+                if ((d) == (7ull)) {
+                  return static_cast<std::uint64_t>(446684ull);
+                } else {
+                  if ((d) == (8ull)) {
+                    return static_cast<std::uint64_t>(398107ull);
+                  } else {
+                    if ((d) == (9ull)) {
+                      return static_cast<std::uint64_t>(354813ull);
+                    } else {
+                      if ((d) == (10ull)) {
+                        return static_cast<std::uint64_t>(316228ull);
+                      } else {
+                        if ((d) == (11ull)) {
+                          return static_cast<std::uint64_t>(281838ull);
+                        } else {
+                          if ((d) == (12ull)) {
+                            return static_cast<std::uint64_t>(251189ull);
+                          } else {
+                            if ((d) == (13ull)) {
+                              return static_cast<std::uint64_t>(223872ull);
+                            } else {
+                              if ((d) == (14ull)) {
+                                return static_cast<std::uint64_t>(199526ull);
+                              } else {
+                                if ((d) == (15ull)) {
+                                  return static_cast<std::uint64_t>(177828ull);
+                                } else {
+                                  if ((d) == (16ull)) {
+                                    return static_cast<std::uint64_t>(158489ull);
+                                  } else {
+                                    if ((d) == (17ull)) {
+                                      return static_cast<std::uint64_t>(141254ull);
+                                    } else {
+                                      if ((d) == (18ull)) {
+                                        return static_cast<std::uint64_t>(125893ull);
+                                      } else {
+                                        if ((d) == (19ull)) {
+                                          return static_cast<std::uint64_t>(112202ull);
+                                        } else {
+                                          return static_cast<std::uint64_t>(100000ull);
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.posDecadeGainMicro
+[[nodiscard]] inline constexpr std::uint64_t posDecadeGainMicro(std::uint64_t d) noexcept {
+  if ((d) == (0ull)) {
+    return static_cast<std::uint64_t>(1000000ull);
+  } else {
+    if ((d) == (1ull)) {
+      return static_cast<std::uint64_t>(1122018ull);
+    } else {
+      if ((d) == (2ull)) {
+        return static_cast<std::uint64_t>(1258925ull);
+      } else {
+        if ((d) == (3ull)) {
+          return static_cast<std::uint64_t>(1412538ull);
+        } else {
+          if ((d) == (4ull)) {
+            return static_cast<std::uint64_t>(1584893ull);
+          } else {
+            if ((d) == (5ull)) {
+              return static_cast<std::uint64_t>(1778279ull);
+            } else {
+              if ((d) == (6ull)) {
+                return static_cast<std::uint64_t>(1995262ull);
+              } else {
+                if ((d) == (7ull)) {
+                  return static_cast<std::uint64_t>(2238721ull);
+                } else {
+                  if ((d) == (8ull)) {
+                    return static_cast<std::uint64_t>(2511886ull);
+                  } else {
+                    if ((d) == (9ull)) {
+                      return static_cast<std::uint64_t>(2818383ull);
+                    } else {
+                      if ((d) == (10ull)) {
+                        return static_cast<std::uint64_t>(3162278ull);
+                      } else {
+                        if ((d) == (11ull)) {
+                          return static_cast<std::uint64_t>(3548134ull);
+                        } else {
+                          if ((d) == (12ull)) {
+                            return static_cast<std::uint64_t>(3981072ull);
+                          } else {
+                            if ((d) == (13ull)) {
+                              return static_cast<std::uint64_t>(4466836ull);
+                            } else {
+                              if ((d) == (14ull)) {
+                                return static_cast<std::uint64_t>(5011872ull);
+                              } else {
+                                if ((d) == (15ull)) {
+                                  return static_cast<std::uint64_t>(5623413ull);
+                                } else {
+                                  if ((d) == (16ull)) {
+                                    return static_cast<std::uint64_t>(6309573ull);
+                                  } else {
+                                    if ((d) == (17ull)) {
+                                      return static_cast<std::uint64_t>(7079458ull);
+                                    } else {
+                                      if ((d) == (18ull)) {
+                                        return static_cast<std::uint64_t>(7943282ull);
+                                      } else {
+                                        if ((d) == (19ull)) {
+                                          return static_cast<std::uint64_t>(8912509ull);
+                                        } else {
+                                          return static_cast<std::uint64_t>(10000000ull);
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.negAttenToGainMicro
+[[nodiscard]] inline constexpr std::uint64_t negAttenToGainMicro(std::uint64_t att) noexcept {
+  const auto decade_0 = ((2000ull) == 0ull ? 0ull : ((att) / (2000ull)));
+  const auto rem_1 = ((2000ull) == 0ull ? (att) : ((att) % (2000ull)));
+  const auto idx_2 = ((100ull) == 0ull ? 0ull : ((rem_1) / (100ull)));
+  const auto frac_3 = ((100ull) == 0ull ? (rem_1) : ((rem_1) % (100ull)));
+  const auto g0_4 = negDecadeGainMicro(idx_2);
+  const auto g1_5 = negDecadeGainMicro(((idx_2) + (1ull)));
+  const auto interp_6 = ((g0_4) > (((100ull) == 0ull ? 0ull : ((((((g0_4) > (g1_5) ? ((g0_4) - (g1_5)) : 0ull)) * (frac_3))) / (100ull)))) ? ((g0_4) - (((100ull) == 0ull ? 0ull : ((((((g0_4) > (g1_5) ? ((g0_4) - (g1_5)) : 0ull)) * (frac_3))) / (100ull))))) : 0ull);
+  if ((decade_0) == (0ull)) {
+    return static_cast<std::uint64_t>(interp_6);
+  } else {
+    if ((decade_0) == (1ull)) {
+      return static_cast<std::uint64_t>(((10ull) == 0ull ? 0ull : ((interp_6) / (10ull))));
+    } else {
+      if ((decade_0) == (2ull)) {
+        return static_cast<std::uint64_t>(((100ull) == 0ull ? 0ull : ((interp_6) / (100ull))));
+      } else {
+        if ((decade_0) == (3ull)) {
+          return static_cast<std::uint64_t>(((1000ull) == 0ull ? 0ull : ((interp_6) / (1000ull))));
+        } else {
+          if ((decade_0) == (4ull)) {
+            return static_cast<std::uint64_t>(((10000ull) == 0ull ? 0ull : ((interp_6) / (10000ull))));
+          } else {
+            return static_cast<std::uint64_t>(0ull);
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.posBoostToGainMicro
+[[nodiscard]] inline constexpr std::uint64_t posBoostToGainMicro(std::uint64_t boost) noexcept {
+  const auto b_0 = ((boost) < (2000ull) ? (boost) : (2000ull));
+  const auto idx_1 = ((100ull) == 0ull ? 0ull : ((b_0) / (100ull)));
+  const auto frac_2 = ((100ull) == 0ull ? (b_0) : ((b_0) % (100ull)));
+  const auto g0_3 = posDecadeGainMicro(idx_1);
+  const auto g1_4 = posDecadeGainMicro(((idx_1) + (1ull)));
+  return static_cast<std::uint64_t>(((g0_3) + (((100ull) == 0ull ? 0ull : ((((((g1_4) > (g0_3) ? ((g1_4) - (g0_3)) : 0ull)) * (frac_2))) / (100ull))))));
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.mbToGainMicro
+[[nodiscard]] inline constexpr std::uint32_t mbToGainMicro(std::int32_t mb, std::uint32_t maxMicro) noexcept {
+  if ((mb) <= ((-10000ll))) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    if ((mb) < (0ll)) {
+      const auto att_0 = ((((0ll) - (mb))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (mb))));
+      return static_cast<std::uint32_t>(((negAttenToGainMicro(att_0)) < (static_cast<std::uint64_t>(maxMicro)) ? (negAttenToGainMicro(att_0)) : (static_cast<std::uint64_t>(maxMicro))));
+    } else {
+      const auto boost_0 = ((mb) < 0ll ? 0ull : static_cast<std::uint64_t>(mb));
+      return static_cast<std::uint32_t>(((posBoostToGainMicro(boost_0)) < (static_cast<std::uint64_t>(maxMicro)) ? (posBoostToGainMicro(boost_0)) : (static_cast<std::uint64_t>(maxMicro))));
+    }
+  }
+}
+
 // @lean-extracted: DxcaCore.EaxLowering.mbToGainMilli
 [[nodiscard]] inline constexpr std::uint32_t mbToGainMilli(std::int32_t mb, std::uint32_t maxMilli) noexcept {
   if ((mb) <= ((-10000ll))) {
@@ -599,12 +827,12 @@ struct Xa2EchoIrFlat {
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerDsfxEchoIr
-[[nodiscard]] inline constexpr EchoIrFlat lowerDsfxEchoIr(std::int64_t leftDelayUs, std::int64_t rightDelayUs, std::int64_t feedbackMilli, std::int32_t panDelay) noexcept {
+[[nodiscard]] inline constexpr EchoIrFlat lowerDsfxEchoIr(std::int64_t leftDelayUs, std::int64_t rightDelayUs, std::int64_t feedbackMilli, std::int32_t panDelay, std::int64_t wetDryMilli) noexcept {
   const auto lUs_0 = clampInt(leftDelayUs, 1000ll, 250000ll);
   const auto rUs_1 = clampInt(rightDelayUs, 1000ll, 650000ll);
   const auto diffUs_2 = ((((rUs_1) > (lUs_0))) ? (((rUs_1) - (lUs_0))) : (0ll));
   const auto spreadM_3 = ((((panDelay) == (0ll))) ? (0ll) : (1000ll));
-  return sanitizeEchoIr(lUs_0, diffUs_2, 250ll, feedbackMilli, spreadM_3);
+  return sanitizeEchoIr(lUs_0, diffUs_2, 250ll, feedbackMilli, spreadM_3, wetDryMilli);
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerDsfxGargleIr
@@ -635,7 +863,7 @@ struct Xa2EchoIrFlat {
   const auto totalUs_0 = clampInt(delayUs, 1000ll, 2000000ll);
   const auto firstUs_1 = ((totalUs_0) < (250000ll) ? (totalUs_0) : (250000ll));
   const auto remUs_2 = clampInt(((totalUs_0) - (firstUs_1)), 0ll, 350000ll);
-  return Xa2EchoIrFlat{sanitizeEchoIr(firstUs_1, remUs_2, 150ll, feedbackMilli, 150ll), ((clampInt(wetDryMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(wetDryMilli, 0ll, 1000ll)))};
+  return Xa2EchoIrFlat{sanitizeEchoIr(firstUs_1, remUs_2, 150ll, feedbackMilli, 150ll, 1000ll), ((clampInt(wetDryMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(wetDryMilli, 0ll, 1000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerXa2FxLimiterIr

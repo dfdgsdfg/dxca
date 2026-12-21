@@ -901,6 +901,7 @@ int main() {
     echo.decayHfRatio = 0.3f;
     echo.reflectionsGain = 0.5f;
     echo.diffusion = 0.5f;
+    echo.gain = 1.0f;
     if (!check(runAuxEffectTest(echo, 4u) > 0.01, "EFX Echo must produce RT-clean delayed output")) {
       return 1;
     }

@@ -805,7 +805,9 @@ TtsSynthResult MacosTtsEngine::synthesizeIpc(const TtsSynthRequest& req) const {
   uint32_t sr = 0u;
   uint32_t ch = 1u;
   std::vector<uint8_t> payload;
-  if (!dttsExchange(ipcSocketPath(), kDttsOpSynthesize, req.rate, req.pitch, req.volume,
+  // Send unity volume (100) to the IPC daemon and apply req.volume once locally in
+  // resampleFloatToMono22050 to avoid double-attenuating (v^2) the synthesized speech.
+  if (!dttsExchange(ipcSocketPath(), kDttsOpSynthesize, req.rate, req.pitch, 100u,
                     req.voiceNameOrId, req.textUtf8, sr, ch, payload)) {
     return res;
   }

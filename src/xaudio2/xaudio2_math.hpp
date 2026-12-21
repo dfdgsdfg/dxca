@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/efx_ir.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
@@ -810,13 +811,16 @@ inline void computeMatrixGainPan(
     outPan = 0.0f;
     return;
   }
-  auto safePos = [](float v) noexcept -> float { return (std::isfinite(v) && v > 0.0f) ? v : 0.0f; };
+  auto safeMag = [](float v) noexcept -> float { return std::isfinite(v) ? std::fabs(v) : 0.0f; };
   if (dstChannels == 1u) {
     float sum = 0.0f;
     for (uint32_t s = 0; s < srcChannels; ++s) {
-      sum += safePos(matrix[s]);
+      sum += safeMag(matrix[s]);
     }
-    outLinearGain = clampedVol * (sum / static_cast<float>(srcChannels));
+    const uint64_t sumM = static_cast<uint64_t>(
+        std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(sum, 1000.0, 0)));
+    const auto gp = dxca::generated::spatial_ca::computeMatrixGainPanMilli(sumM, sumM, 16000u);
+    outLinearGain = clampedVol * (static_cast<float>(gp.gainMilli) * 0.001f);
     outPan = 0.0f;
     return;
   }
@@ -824,44 +828,42 @@ inline void computeMatrixGainPan(
   float rightSum = 0.0f;
   for (uint32_t s = 0; s < srcChannels; ++s) {
     const float* row = matrix + static_cast<size_t>(s) * dstChannels;
-    leftSum += safePos(row[0]);
-    rightSum += safePos(row[1]);
+    leftSum += safeMag(row[0]);
+    rightSum += safeMag(row[1]);
     if (dstChannels == 3u) {
-      const float c = safePos(row[2]) * 0.70710678f;
+      const float c = safeMag(row[2]) * 0.70710678f;
       leftSum += c;
       rightSum += c;
     } else if (dstChannels == 4u) {
-      leftSum += safePos(row[2]) * 0.70710678f;
-      rightSum += safePos(row[3]) * 0.70710678f;
+      leftSum += safeMag(row[2]) * 0.70710678f;
+      rightSum += safeMag(row[3]) * 0.70710678f;
     } else if (dstChannels >= 5u) {
-      const float c = safePos(row[2]) * 0.70710678f;
+      const float c = safeMag(row[2]) * 0.70710678f;
       leftSum += c;
       rightSum += c;
       if (dstChannels >= 6u) {
-        const float lfe = safePos(row[3]) * 0.5f;
+        const float lfe = safeMag(row[3]) * 0.5f;
         leftSum += lfe;
         rightSum += lfe;
-        leftSum += safePos(row[4]) * 0.70710678f;
-        rightSum += safePos(row[5]) * 0.70710678f;
+        leftSum += safeMag(row[4]) * 0.70710678f;
+        rightSum += safeMag(row[5]) * 0.70710678f;
         if (dstChannels >= 8u) {
-          leftSum += safePos(row[6]) * 0.70710678f;
-          rightSum += safePos(row[7]) * 0.70710678f;
+          leftSum += safeMag(row[6]) * 0.70710678f;
+          rightSum += safeMag(row[7]) * 0.70710678f;
         }
       } else {
-        leftSum += safePos(row[3]) * 0.70710678f;
-        rightSum += safePos(row[4]) * 0.70710678f;
+        leftSum += safeMag(row[3]) * 0.70710678f;
+        rightSum += safeMag(row[4]) * 0.70710678f;
       }
     }
   }
-  const float peakLR = std::max(leftSum, rightSum);
-  const float energy = std::sqrt(0.5f * (leftSum * leftSum + rightSum * rightSum)) / static_cast<float>(srcChannels);
-  outLinearGain = clampedVol * std::max(energy, peakLR / static_cast<float>(srcChannels) * 0.70710678f);
-  const float total = leftSum + rightSum;
-  if (total > 1e-6f) {
-    outPan = std::clamp((rightSum - leftSum) / total, -1.0f, 1.0f);
-  } else {
-    outPan = 0.0f;
-  }
+  const uint64_t lM = static_cast<uint64_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(leftSum, 1000.0, 0)));
+  const uint64_t rM = static_cast<uint64_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(rightSum, 1000.0, 0)));
+  const auto gp = dxca::generated::spatial_ca::computeMatrixGainPanMilli(lM, rM, 16000u);
+  outLinearGain = clampedVol * (static_cast<float>(gp.gainMilli) * 0.001f);
+  outPan = static_cast<float>(gp.panMilli) * 0.001f;
 }
 
 struct XaQueuedBufferDesc {
@@ -1158,7 +1160,7 @@ inline FxEffectEfxMapping fxEchoParamsToEfx(const DxcaFxEchoParams& in) {
       dxca::efx_ir::quantizeFiniteI64(in.feedback, 1000.0, 500),
       dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 500));
   FxEffectEfxMapping out{};
-  out.effect = dxca::efx_ir::packEchoPayload(0u, xe.echo, 1.0f);
+  out.effect = dxca::efx_ir::packEchoPayload(0u, xe.echo);
   out.wetGain = static_cast<float>(xe.wetGainMilli) * 0.001f;
   return out;
 }

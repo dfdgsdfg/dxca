@@ -19,6 +19,238 @@ namespace DxcaCore.EaxLowering
 
 open DxcaCore.EfxSchema
 
+/-- 1 dB (100 mB) decade attenuation table in micro-units: `round(1000000 * 10^(-d/20))`. -/
+def negDecadeGainMicro (d : Nat) : Nat :=
+  match d with
+  | 0 => 1000000 | 1 => 891251 | 2 => 794328 | 3 => 707946 | 4 => 630957
+  | 5 => 562341 | 6 => 501187 | 7 => 446684 | 8 => 398107 | 9 => 354813
+  | 10 => 316228 | 11 => 281838 | 12 => 251189 | 13 => 223872 | 14 => 199526
+  | 15 => 177828 | 16 => 158489 | 17 => 141254 | 18 => 125893 | 19 => 112202
+  | _ => 100000
+
+/-- 1 dB (100 mB) decade boost table in micro-units: `round(1000000 * 10^(d/20))`. -/
+def posDecadeGainMicro (d : Nat) : Nat :=
+  match d with
+  | 0 => 1000000 | 1 => 1122018 | 2 => 1258925 | 3 => 1412538 | 4 => 1584893
+  | 5 => 1778279 | 6 => 1995262 | 7 => 2238721 | 8 => 2511886 | 9 => 2818383
+  | 10 => 3162278 | 11 => 3548134 | 12 => 3981072 | 13 => 4466836 | 14 => 5011872
+  | 15 => 5623413 | 16 => 6309573 | 17 => 7079458 | 18 => 7943282 | 19 => 8912509
+  | _ => 10000000
+
+private theorem negDecadeGainMicro_antitone_step (d : Nat) :
+    negDecadeGainMicro (d + 1) ≤ negDecadeGainMicro d := by
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+  | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 => decide
+  | n + 20 => simp [negDecadeGainMicro]
+
+private theorem negDecadeGainMicro_antitone (a b : Nat) (h : a ≤ b) :
+    negDecadeGainMicro b ≤ negDecadeGainMicro a := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => exact Nat.le_trans (negDecadeGainMicro_antitone_step _) ih
+
+private theorem negDecadeGainMicro_bounds (d : Nat) :
+    100000 ≤ negDecadeGainMicro d ∧ negDecadeGainMicro d ≤ 1000000 := by
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+  | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 => decide
+  | n + 20 => simp [negDecadeGainMicro]
+
+private theorem posDecadeGainMicro_mono_step (d : Nat) :
+    posDecadeGainMicro d ≤ posDecadeGainMicro (d + 1) := by
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+  | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 => decide
+  | n + 20 => simp [posDecadeGainMicro]
+
+private theorem posDecadeGainMicro_mono (a b : Nat) (h : a ≤ b) :
+    posDecadeGainMicro a ≤ posDecadeGainMicro b := by
+  induction h with
+  | refl => exact Nat.le_refl _
+  | step _ ih => exact Nat.le_trans ih (posDecadeGainMicro_mono_step _)
+
+private theorem posDecadeGainMicro_bounds (d : Nat) :
+    1000000 ≤ posDecadeGainMicro d ∧ posDecadeGainMicro d ≤ 10000000 := by
+  match d with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+  | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 => decide
+  | n + 20 => simp [posDecadeGainMicro]
+
+/-- High-resolution linear micro-gain (`1000000 = 1.0x`) for attenuation `att ∈ [0, 9999]` mB
+    (`-99.99 dB` to `0 dB` with zero `-60 dB` cliff: `-80 dB = 100`, `-96 dB = 15`). -/
+def negAttenToGainMicro (att : Nat) : Nat :=
+  let decade := att / 2000
+  let rem := att % 2000
+  let idx := rem / 100
+  let frac := rem % 100
+  let g0 := negDecadeGainMicro idx
+  let g1 := negDecadeGainMicro (idx + 1)
+  let interp := g0 - ((g0 - g1) * frac) / 100
+  if decade == 0 then interp
+  else if decade == 1 then interp / 10
+  else if decade == 2 then interp / 100
+  else if decade == 3 then interp / 1000
+  else if decade == 4 then interp / 10000
+  else 0
+
+/-- High-resolution linear micro-gain for positive boost `boost ∈ [0, 2000]` mB (`1.0x .. 10.0x`). -/
+def posBoostToGainMicro (boost : Nat) : Nat :=
+  let b := min boost 2000
+  let idx := b / 100
+  let frac := b % 100
+  let g0 := posDecadeGainMicro idx
+  let g1 := posDecadeGainMicro (idx + 1)
+  g0 + ((g1 - g0) * frac) / 100
+
+/-- Canonical millibel (`mB`, 1/100 dB) to linear micro-gain (`1000000 = 1.0x`),
+    strictly muted for `mb ≤ -10000`, continuous across `-60..-99.99 dB`, and clamped to `maxMicro`. -/
+def mbToGainMicro (mb : Int) (maxMicro : Nat) : Nat :=
+  if mb ≤ -10000 then 0
+  else if mb < 0 then
+    let att := (0 - mb).toNat
+    min (negAttenToGainMicro att) maxMicro
+  else
+    let boost := mb.toNat
+    min (posBoostToGainMicro boost) maxMicro
+
+theorem mbToGainMicro_mute (mb : Int) (maxMicro : Nat) (h : mb ≤ -10000) :
+    mbToGainMicro mb maxMicro = 0 := by
+  unfold mbToGainMicro; simp [h]
+
+theorem mbToGainMicro_zero (maxMicro : Nat) :
+    mbToGainMicro 0 maxMicro = min 1000000 maxMicro := by
+  unfold mbToGainMicro posBoostToGainMicro posDecadeGainMicro; simp
+
+theorem mbToGainMicro_le_max (mb : Int) (maxMicro : Nat) :
+    mbToGainMicro mb maxMicro ≤ maxMicro := by
+  unfold mbToGainMicro
+  split
+  · omega
+  · split <;> (dsimp only; omega)
+
+theorem mbToGainMicro_minus80db_nonzero :
+    mbToGainMicro (-8000) 1000000 = 100 := by
+  unfold mbToGainMicro negAttenToGainMicro negDecadeGainMicro
+  have h1 : ¬ ((-8000 : Int) ≤ -10000) := by omega
+  have h2 : (-8000 : Int) < 0 := by omega
+  simp only [h1, h2, ↓reduceIte]
+  have hAtt : (0 - (-8000 : Int)).toNat = 8000 := by omega
+  rw [hAtt]
+  have hDiv : 8000 / 2000 = 4 := by omega
+  have hMod : 8000 % 2000 = 0 := by omega
+  simp only [hDiv, hMod]
+  decide
+
+theorem negAttenToGainMicro_le_1000000 (att : Nat) :
+    negAttenToGainMicro att ≤ 1000000 := by
+  unfold negAttenToGainMicro
+  dsimp only
+  have hb := negDecadeGainMicro_bounds ((att % 2000) / 100)
+  repeat (first | split | omega)
+
+theorem posBoostToGainMicro_ge_1000000 (boost : Nat) :
+    1000000 ≤ posBoostToGainMicro boost := by
+  unfold posBoostToGainMicro
+  dsimp only
+  have hb := posDecadeGainMicro_bounds ((min boost 2000) / 100)
+  omega
+
+theorem negAttenToGainMicro_antitone (a b : Nat) (h : a ≤ b) :
+    negAttenToGainMicro b ≤ negAttenToGainMicro a := by
+  unfold negAttenToGainMicro
+  dsimp only
+  have hRange : ∀ (r : Nat),
+      let idx := r / 100
+      let frac := r % 100
+      let g0 := negDecadeGainMicro idx
+      let g1 := negDecadeGainMicro (idx + 1)
+      100000 ≤ g0 - ((g0 - g1) * frac) / 100 ∧ g0 - ((g0 - g1) * frac) / 100 ≤ 1000000 := by
+    intro r; dsimp only
+    have hb0 := negDecadeGainMicro_bounds (r / 100)
+    have hb1 := negDecadeGainMicro_bounds (r / 100 + 1)
+    have hstep := negDecadeGainMicro_antitone_step (r / 100)
+    have hfrac : r % 100 < 100 := Nat.mod_lt r (by omega)
+    have hmul : (negDecadeGainMicro (r / 100) - negDecadeGainMicro (r / 100 + 1)) * (r % 100) ≤
+                (negDecadeGainMicro (r / 100) - negDecadeGainMicro (r / 100 + 1)) * 100 :=
+      Nat.mul_le_mul_left _ (by omega)
+    have hdiv : ((negDecadeGainMicro (r / 100) - negDecadeGainMicro (r / 100 + 1)) * (r % 100)) / 100 ≤
+                negDecadeGainMicro (r / 100) - negDecadeGainMicro (r / 100 + 1) := by omega
+    omega
+  have haR := hRange (a % 2000)
+  have hbR := hRange (b % 2000)
+  dsimp only at haR hbR
+  by_cases hDec : a / 2000 = b / 2000
+  · have hRem : a % 2000 ≤ b % 2000 := by omega
+    have hInterp :
+        negDecadeGainMicro (b % 2000 / 100) -
+          (negDecadeGainMicro (b % 2000 / 100) - negDecadeGainMicro (b % 2000 / 100 + 1)) * (b % 2000 % 100) / 100 ≤
+        negDecadeGainMicro (a % 2000 / 100) -
+          (negDecadeGainMicro (a % 2000 / 100) - negDecadeGainMicro (a % 2000 / 100 + 1)) * (a % 2000 % 100) / 100 := by
+      by_cases hIdx : a % 2000 / 100 = b % 2000 / 100
+      · rw [hIdx]
+        have hFr : a % 2000 % 100 ≤ b % 2000 % 100 := by omega
+        have hM := Nat.mul_le_mul_left
+          (negDecadeGainMicro (b % 2000 / 100) - negDecadeGainMicro (b % 2000 / 100 + 1)) hFr
+        have hD := Nat.div_le_div_right (c := 100) hM
+        omega
+      · have hIdxLt : a % 2000 / 100 + 1 ≤ b % 2000 / 100 := by omega
+        have hA1 := negDecadeGainMicro_antitone _ _ hIdxLt
+        have hStepA := negDecadeGainMicro_antitone_step (a % 2000 / 100)
+        have hFracA : a % 2000 % 100 < 100 := Nat.mod_lt _ (by omega)
+        have hMulA : (negDecadeGainMicro (a % 2000 / 100) - negDecadeGainMicro (a % 2000 / 100 + 1)) * (a % 2000 % 100) ≤
+                     (negDecadeGainMicro (a % 2000 / 100) - negDecadeGainMicro (a % 2000 / 100 + 1)) * 100 :=
+          Nat.mul_le_mul_left _ (by omega)
+        omega
+    rw [hDec]
+    repeat (first | split | (simp only [beq_iff_eq] at *; omega))
+  · have hDecLt : a / 2000 < b / 2000 := by omega
+    repeat (first | split | (simp only [beq_iff_eq] at *; omega))
+
+theorem posBoostToGainMicro_mono (a b : Nat) (h : a ≤ b) :
+    posBoostToGainMicro a ≤ posBoostToGainMicro b := by
+  unfold posBoostToGainMicro
+  dsimp only
+  have hMin : min a 2000 ≤ min b 2000 := by omega
+  by_cases hIdx : min a 2000 / 100 = min b 2000 / 100
+  · rw [hIdx]
+    have hFr : min a 2000 % 100 ≤ min b 2000 % 100 := by omega
+    have hM := Nat.mul_le_mul_left
+      (posDecadeGainMicro (min b 2000 / 100 + 1) - posDecadeGainMicro (min b 2000 / 100)) hFr
+    have hD := Nat.div_le_div_right (c := 100) hM
+    omega
+  · have hIdxLt : min a 2000 / 100 + 1 ≤ min b 2000 / 100 := by omega
+    have hA1 := posDecadeGainMicro_mono _ _ hIdxLt
+    have hStepA := posDecadeGainMicro_mono_step (min a 2000 / 100)
+    have hFracA : min a 2000 % 100 < 100 := Nat.mod_lt _ (by omega)
+    have hMulA : (posDecadeGainMicro (min a 2000 / 100 + 1) - posDecadeGainMicro (min a 2000 / 100)) * (min a 2000 % 100) ≤
+                 (posDecadeGainMicro (min a 2000 / 100 + 1) - posDecadeGainMicro (min a 2000 / 100)) * 100 :=
+      Nat.mul_le_mul_left _ (by omega)
+    omega
+
+theorem mbToGainMicro_mono (a b : Int) (maxMicro : Nat) (h : a ≤ b) :
+    mbToGainMicro a maxMicro ≤ mbToGainMicro b maxMicro := by
+  unfold mbToGainMicro
+  by_cases haM : a ≤ -10000
+  · simp [haM]
+  · have hbM : ¬ (b ≤ -10000) := by omega
+    simp only [haM, hbM, ↓reduceIte]
+    by_cases haN : a < 0
+    · by_cases hbN : b < 0
+      · simp only [haN, hbN, ↓reduceIte]
+        have hAtt : (0 - b).toNat ≤ (0 - a).toNat := by omega
+        have hAnt := negAttenToGainMicro_antitone _ _ hAtt
+        omega
+      · simp only [haN, hbN, ↓reduceIte]
+        have hLe := negAttenToGainMicro_le_1000000 (0 - a).toNat
+        have hGe := posBoostToGainMicro_ge_1000000 b.toNat
+        omega
+    · have hbN : ¬ (b < 0) := by omega
+      simp only [haN, hbN, ↓reduceIte]
+      have hNat : a.toNat ≤ b.toNat := by omega
+      have hM := posBoostToGainMicro_mono _ _ hNat
+      omega
+
 /-- 1 dB (100 mB) decade attenuation table: `round(1000 * 10^(-d/20))` for `d ∈ 0..20`. -/
 def negDecadeGainMilli (d : Nat) : Nat :=
   match d with
@@ -483,25 +715,25 @@ theorem dsfxChorusPhaseDeg_bounds (phaseIdx : Int) :
   unfold dsfxChorusPhaseDeg
   repeat (split <;> try omega)
 
-/-- DirectSound DSFX Echo lowering -> canonical `EchoIrFlat`. -/
-def lowerDsfxEchoIr (leftDelayUs rightDelayUs feedbackMilli : Int) (panDelay : Int) : EchoIrFlat :=
+/-- DirectSound DSFX Echo lowering -> canonical `EchoIrFlat` (preserving `wetDryMilli` in `gainMilli`). -/
+def lowerDsfxEchoIr (leftDelayUs rightDelayUs feedbackMilli : Int) (panDelay : Int) (wetDryMilli : Int) : EchoIrFlat :=
   let lUs : Int := clampInt leftDelayUs 1000 250000
   let rUs : Int := clampInt rightDelayUs 1000 650000
   let diffUs : Int := if rUs > lUs then rUs - lUs else 0
   let spreadM : Int := if panDelay == 0 then 0 else 1000
-  sanitizeEchoIr lUs diffUs 250 feedbackMilli spreadM
+  sanitizeEchoIr lUs diffUs 250 feedbackMilli spreadM wetDryMilli
 
-theorem lowerDsfxEchoIr_stable (leftDelayUs rightDelayUs feedbackMilli panDelay : Int) :
-    let e := lowerDsfxEchoIr leftDelayUs rightDelayUs feedbackMilli panDelay
-    e.delayUs ≤ 250000 ∧ e.lrDelayUs ≤ 404000 ∧ e.feedbackMilli ≤ 980 := by
+theorem lowerDsfxEchoIr_stable (leftDelayUs rightDelayUs feedbackMilli panDelay wetDryMilli : Int) :
+    let e := lowerDsfxEchoIr leftDelayUs rightDelayUs feedbackMilli panDelay wetDryMilli
+    e.delayUs ≤ 250000 ∧ e.lrDelayUs ≤ 404000 ∧ e.feedbackMilli ≤ 980 ∧ e.gainMilli ≤ 1000 := by
   unfold lowerDsfxEchoIr
   have h := sanitizeEchoIr_stable
     (clampInt leftDelayUs 1000 250000)
     (if clampInt rightDelayUs 1000 650000 > clampInt leftDelayUs 1000 250000
      then clampInt rightDelayUs 1000 650000 - clampInt leftDelayUs 1000 250000 else 0)
-    250 feedbackMilli (if panDelay == 0 then 0 else 1000)
+    250 feedbackMilli (if panDelay == 0 then 0 else 1000) wetDryMilli
   dsimp only at h ⊢
-  exact ⟨h.1, h.2.1, h.2.2.2.1⟩
+  exact ⟨h.1, h.2.1, h.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- DirectSound DSFX Gargle lowering -> Ring Modulator parameters (`rateHz`, `waveform`). -/
 structure GargleIrFlat where
@@ -605,7 +837,7 @@ def lowerXa2FxEchoIr (delayUs feedbackMilli wetDryMilli : Int) : Xa2EchoIrFlat :
   let totalUs : Int := clampInt delayUs 1000 2000000
   let firstUs : Int := min totalUs 250000
   let remUs : Int := clampInt (totalUs - firstUs) 0 350000
-  { echo := sanitizeEchoIr firstUs remUs 150 feedbackMilli 150
+  { echo := sanitizeEchoIr firstUs remUs 150 feedbackMilli 150 1000
     wetGainMilli := (clampInt wetDryMilli 0 1000).toNat }
 
 theorem lowerXa2FxEchoIr_split_bounds (delayUs feedbackMilli wetDryMilli : Int) :

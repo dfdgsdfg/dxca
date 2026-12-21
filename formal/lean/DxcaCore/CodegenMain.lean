@@ -725,6 +725,7 @@ private def renderEfxSchemaHeader : String :=
     "  std::uint64_t dampingMilli = 500u;",
     "  std::uint64_t feedbackMilli = 500u;",
     "  std::int64_t spreadMilli = 0;",
+    "  std::uint64_t gainMilli = 1000u;",
     "};",
     "",
     "struct ModIrFlat {",
@@ -830,7 +831,7 @@ private def renderEfxSchemaHeader : String :=
     dxca_cpp_fn% DxcaCore.EfxSchema.sanitizeEchoIr
       as "sanitizeEchoIr"
       (delayUs : "std::int64_t", lrDelayUs : "std::int64_t", dampingMilli : "std::int64_t",
-       feedbackMilli : "std::int64_t", spreadMilli : "std::int64_t") -> "EchoIrFlat"
+       feedbackMilli : "std::int64_t", spreadMilli : "std::int64_t", gainMilli : "std::int64_t") -> "EchoIrFlat"
       using (DxcaCore.EfxSchema.clampInt => "clampInt")
       structs (DxcaCore.EfxSchema.EchoIrFlat.mk => "EchoIrFlat")
       wide64,
@@ -902,6 +903,30 @@ private def renderEfxSchemaHeader : String :=
       using (DxcaCore.EaxLowering.posDecadeGainMilli => "posDecadeGainMilli")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.negDecadeGainMicro
+      as "negDecadeGainMicro" (d : "std::uint64_t") -> "std::uint64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.posDecadeGainMicro
+      as "posDecadeGainMicro" (d : "std::uint64_t") -> "std::uint64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.negAttenToGainMicro
+      as "negAttenToGainMicro" (att : "std::uint64_t") -> "std::uint64_t"
+      using (DxcaCore.EaxLowering.negDecadeGainMicro => "negDecadeGainMicro")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.posBoostToGainMicro
+      as "posBoostToGainMicro" (boost : "std::uint64_t") -> "std::uint64_t"
+      using (DxcaCore.EaxLowering.posDecadeGainMicro => "posDecadeGainMicro")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.mbToGainMicro
+      as "mbToGainMicro" (mb : "std::int32_t", maxMicro : "std::uint32_t") -> "std::uint32_t"
+      using (DxcaCore.EaxLowering.negAttenToGainMicro => "negAttenToGainMicro",
+             DxcaCore.EaxLowering.posBoostToGainMicro => "posBoostToGainMicro")
+      wide64,
+    "",
     dxca_cpp_fn% DxcaCore.EaxLowering.mbToGainMilli
       as "mbToGainMilli" (mb : "std::int32_t", maxMilli : "std::uint32_t") -> "std::uint32_t"
       using (DxcaCore.EaxLowering.negAttenToGainMilli => "negAttenToGainMilli",
@@ -953,7 +978,8 @@ private def renderEfxSchemaHeader : String :=
     dxca_cpp_fn% DxcaCore.EaxLowering.lowerDsfxEchoIr
       as "lowerDsfxEchoIr"
       (leftDelayUs : "std::int64_t", rightDelayUs : "std::int64_t",
-       feedbackMilli : "std::int64_t", panDelay : "std::int32_t") -> "EchoIrFlat"
+       feedbackMilli : "std::int64_t", panDelay : "std::int32_t",
+       wetDryMilli : "std::int64_t") -> "EchoIrFlat"
       using (DxcaCore.EfxSchema.clampInt => "clampInt",
              DxcaCore.EfxSchema.sanitizeEchoIr => "sanitizeEchoIr")
       wide64,
@@ -1093,6 +1119,19 @@ private def renderSpatialCaHeader : String :=
     dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.clampXactGainMilli
       as "clampXactGainMilli" (gainMilli : "std::uint32_t") -> "std::uint32_t",
     "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.computeMatrixGainPanMilli
+      as "computeMatrixGainPanMilli"
+      (leftSumMilli : "std::uint64_t", rightSumMilli : "std::uint64_t",
+       maxGainMilli : "std::uint64_t") -> "WasapiGainPanFlat"
+      structs (DxcaCore.SpatialAndCoreAudio.WasapiGainPanFlat.mk => "WasapiGainPanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.computeWasapiPitchRatioMicro
+      as "computeWasapiPitchRatioMicro"
+      (targetRateMilli : "std::uint64_t", baseRate : "std::uint32_t") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampNat => "clampNat")
+      wide64,
+    "",
     "}  // namespace dxca::generated::spatial_ca",
     ""
   ]
@@ -1115,7 +1154,7 @@ private def renderPeripheralSemHeader : String :=
     "",
     "using dxca::generated::efx_schema::clampInt;",
     "using dxca::generated::efx_schema::clampNat;",
-    "using dxca::generated::efx_schema::mbToGainMilli;",
+    "using dxca::generated::efx_schema::mbToGainMicro;",
     "using dxca::generated::frontend_math::clampBufferFrames;",
     "",
     "struct SapiVoiceParamsFlat {",
@@ -1150,13 +1189,26 @@ private def renderPeripheralSemHeader : String :=
     "",
     dxca_cpp_fn% DxcaCore.PeripheralSemantics.dmusAttenMbToWinmmVol
       as "dmusAttenMbToWinmmVol" (mb : "std::int32_t") -> "std::uint32_t"
-      using (DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      using (DxcaCore.EaxLowering.mbToGainMicro => "mbToGainMicro")
       wide64,
     "",
     dxca_cpp_fn% DxcaCore.PeripheralSemantics.dmusMusicTimeToMicros
       as "dmusMusicTimeToMicros"
       (mtTime : "std::uint64_t", bpmMilli : "std::uint64_t") -> "std::uint64_t"
       using (DxcaCore.EfxSchema.clampNat => "clampNat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.PeripheralSemantics.dmusMicrosToMusicTime
+      as "dmusMicrosToMusicTime"
+      (us : "std::uint64_t", bpmMilli : "std::uint64_t") -> "std::uint32_t"
+      using (DxcaCore.EfxSchema.clampNat => "clampNat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.PeripheralSemantics.applySapiXmlDelta
+      as "applySapiXmlDelta"
+      (base : "std::int32_t", delta : "std::int32_t",
+       lo : "std::int32_t", hi : "std::int32_t") -> "std::int32_t"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
       wide64,
     "",
     dxca_cpp_fn% DxcaCore.PeripheralSemantics.sanitizeSapiVoiceParams

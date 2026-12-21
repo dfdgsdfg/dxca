@@ -321,6 +321,15 @@ import DxcaCore
 #print axioms DxcaCore.EfxSchema.sanitizePitchShiftIr_bounds
 #print axioms DxcaCore.EfxSchema.freqShifterDirs_roundtrip
 #print axioms DxcaCore.EfxSchema.unpackFreqShifterDirs_bounded
+#print axioms DxcaCore.EaxLowering.mbToGainMicro_mute
+#print axioms DxcaCore.EaxLowering.mbToGainMicro_zero
+#print axioms DxcaCore.EaxLowering.mbToGainMicro_le_max
+#print axioms DxcaCore.EaxLowering.mbToGainMicro_minus80db_nonzero
+#print axioms DxcaCore.EaxLowering.negAttenToGainMicro_le_1000000
+#print axioms DxcaCore.EaxLowering.posBoostToGainMicro_ge_1000000
+#print axioms DxcaCore.EaxLowering.negAttenToGainMicro_antitone
+#print axioms DxcaCore.EaxLowering.posBoostToGainMicro_mono
+#print axioms DxcaCore.EaxLowering.mbToGainMicro_mono
 #print axioms DxcaCore.EaxLowering.mbToGainMilli_mute
 #print axioms DxcaCore.EaxLowering.mbToGainMilli_zero
 #print axioms DxcaCore.EaxLowering.mbToGainMilli_le_max
@@ -378,6 +387,10 @@ import DxcaCore
 #print axioms DxcaCore.SpatialAndCoreAudio.wasapiGainPan_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.xactPitchCents_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.xactGainMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.matrixGainPan_identity_unity
+#print axioms DxcaCore.SpatialAndCoreAudio.matrixGainPan_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.wasapiPitchRatio_invalid_zero
+#print axioms DxcaCore.SpatialAndCoreAudio.wasapiPitchRatio_valid_bounds
 
 -- Area 18: Phase S3 Peripheral Audio Semantics (WinMM/DLSSynth, DirectMusic, SAPI 5, ASIO)
 #print axioms DxcaCore.PeripheralSemantics.winmmVolWordToMilli_zero
@@ -389,9 +402,13 @@ import DxcaCore
 #print axioms DxcaCore.PeripheralSemantics.dmusTempoMilli_bounds
 #print axioms DxcaCore.PeripheralSemantics.dmusAttenMbToWinmmVol_mute
 #print axioms DxcaCore.PeripheralSemantics.dmusAttenMbToWinmmVol_unity
+#print axioms DxcaCore.PeripheralSemantics.dmusAttenMbToWinmmVol_minus70db_nonzero
 #print axioms DxcaCore.PeripheralSemantics.dmusMusicTimeToMicros_zero
 #print axioms DxcaCore.PeripheralSemantics.dmusMusicTimeToMicros_mono
 #print axioms DxcaCore.PeripheralSemantics.dmusMusicTimeToMicros_quarter_120bpm
+#print axioms DxcaCore.PeripheralSemantics.dmusMicrosToMusicTime_bounds
+#print axioms DxcaCore.PeripheralSemantics.dmusMicrosToMusicTime_quarter_120bpm
+#print axioms DxcaCore.PeripheralSemantics.applySapiXmlDelta_bounds
 #print axioms DxcaCore.PeripheralSemantics.sanitizeSapiVoiceParams_bounds
 #print axioms DxcaCore.PeripheralSemantics.sapiRateToSayWpm_bounds
 #print axioms DxcaCore.PeripheralSemantics.sapiRateToSayWpm_mono

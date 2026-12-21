@@ -435,13 +435,22 @@ struct WasapiGlobalState {
   void effectiveRenderGainPan(float& outGain, float& outPan) noexcept {
     ensureInit();
     EnterCriticalSection(&cs);
-    const float epMaster = endpointVol[0].muted ? 0.0f : endpointVol[0].masterScalar;
-    const float epL = std::clamp(endpointVol[0].channelScalar[0], 0.0f, 1.0f);
-    const float epR = std::clamp(endpointVol[0].channelScalar[1], 0.0f, 1.0f);
-    const float epChScale = std::max(epL, epR);
-    const float ses = sessionMuted ? 0.0f : sessionVolumeScalar;
-    outGain = epMaster * epChScale * ses;
-    outPan = (epL + epR > 1.0e-5f) ? std::clamp((epR - epL) / (epL + epR), -1.0f, 1.0f) : 0.0f;
+    const bool muted = endpointVol[0].muted || sessionMuted;
+    const float epCh[2] = {
+        std::isfinite(endpointVol[0].channelScalar[0]) ? std::clamp(endpointVol[0].channelScalar[0], 0.0f, 1.0f) : 1.0f,
+        std::isfinite(endpointVol[0].channelScalar[1]) ? std::clamp(endpointVol[0].channelScalar[1], 0.0f, 1.0f) : 1.0f,
+    };
+    const float ses = std::isfinite(sessionVolumeScalar) ? std::clamp(sessionVolumeScalar, 0.0f, 1.0f) : 1.0f;
+    LeaveCriticalSection(&cs);
+    dxca::wasapi::computeStereoGainPan(epCh, 2u, ses, muted, outGain, outPan);
+  }
+  void getEndpointAndSessionScalars(float& outEpL, float& outEpR, float& outSes, bool& outMuted) noexcept {
+    ensureInit();
+    EnterCriticalSection(&cs);
+    outMuted = endpointVol[0].muted || sessionMuted;
+    outEpL = std::isfinite(endpointVol[0].channelScalar[0]) ? std::clamp(endpointVol[0].channelScalar[0], 0.0f, 1.0f) : 1.0f;
+    outEpR = std::isfinite(endpointVol[0].channelScalar[1]) ? std::clamp(endpointVol[0].channelScalar[1], 0.0f, 1.0f) : 1.0f;
+    outSes = std::isfinite(sessionVolumeScalar) ? std::clamp(sessionVolumeScalar, 0.0f, 1.0f) : 1.0f;
     LeaveCriticalSection(&cs);
   }
   void refreshAllRenderClients();
@@ -2099,15 +2108,26 @@ class DxcaAudioClient final : public IAudioClient3 {
     if (!initialized_ || isCapturePathLocked() || voiceId_ == 0u) {
       return;
     }
+    float epL = 1.0f;
+    float epR = 1.0f;
+    float ses = 1.0f;
+    bool extMuted = false;
+    gState.getEndpointAndSessionScalars(epL, epR, ses, extMuted);
+    const uint32_t chCount = fmt_.Format.nChannels;
+    float combinedCh[2] = {epL, epR};
+    if (chCount == 1u && !channelVolumes_.empty()) {
+      const float s0 = std::isfinite(channelVolumes_[0]) ? std::clamp(channelVolumes_[0], 0.0f, 1.0f) : 1.0f;
+      combinedCh[0] = s0 * epL;
+      combinedCh[1] = s0 * epR;
+    } else if (chCount >= 2u && channelVolumes_.size() >= 2u) {
+      const float s0 = std::isfinite(channelVolumes_[0]) ? std::clamp(channelVolumes_[0], 0.0f, 1.0f) : 1.0f;
+      const float s1 = std::isfinite(channelVolumes_[1]) ? std::clamp(channelVolumes_[1], 0.0f, 1.0f) : 1.0f;
+      combinedCh[0] = s0 * epL;
+      combinedCh[1] = s1 * epR;
+    }
     float gain = 1.0f;
     float pan = 0.0f;
-    dxca::wasapi::computeStereoGainPan(channelVolumes_.data(), fmt_.Format.nChannels,
-                                       1.0f, false, gain, pan);
-    float extGain = 1.0f;
-    float extPan = 0.0f;
-    gState.effectiveRenderGainPan(extGain, extPan);
-    gain *= extGain;
-    pan = std::clamp(pan + extPan, -1.0f, 1.0f);
+    dxca::wasapi::computeStereoGainPan(combinedCh, 2u, ses, extMuted, gain, pan);
     DxcaCmdVoiceParamsPayload vp{};
     vp.gain = gain;
     vp.pan = pan;

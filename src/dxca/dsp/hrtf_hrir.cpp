@@ -24,14 +24,15 @@ void buildEarImpulse(float earSign,
   const float cosEl = std::cos(elRad);
   const float frontFactor = 0.5f * (1.0f + std::cos(azRad));  // 1.0 = straight ahead, 0.0 = behind
 
-  // Spherical head Woodworth ITD delay for contralateral ear.
+  // Spherical head Woodworth ITD delay for contralateral ear: (a / c) * (sin(theta) + theta),
+  // where theta = arcsin(|sin(az)| * cos(el)) ∈ [0, pi/2].
   const float sr = static_cast<float>(std::max<uint32_t>(sampleRate, 8000u));
   if (sinTheta < 0.0f) {
-    const float absAng = std::acos(std::clamp(std::cos(azRad) * cosEl, -1.0f, 1.0f));
-    const float effAng = std::min(absAng, kPi * 0.5f);
-    const float itdSec = (0.0875f / 343.3f) * (std::sin(effAng) + effAng) * (-sinTheta);
-    const int d = static_cast<int>(std::lround(itdSec * sr));
-    outDelay = static_cast<uint8_t>(std::clamp(d, 0, static_cast<int>(kHrirTaps - 1u)));
+    const float lateral = std::clamp((-sinTheta) * cosEl, 0.0f, 1.0f);
+    const float theta = std::asin(lateral);
+    const float itdSec = (0.0875f / 343.3f) * (lateral + theta);
+    const float maxD = static_cast<float>(kHrirTaps - 1u);
+    outDelay = static_cast<uint8_t>(std::lround(std::clamp(itdSec * sr, 0.0f, maxD)));
   } else {
     outDelay = 0u;
   }

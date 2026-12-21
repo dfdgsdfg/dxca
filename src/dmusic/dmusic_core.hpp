@@ -91,16 +91,15 @@ inline uint64_t musicTimeToMicros(int64_t musicTime, double bpm) noexcept {
 inline int64_t microsToMusicTime(int64_t micros, double bpm) noexcept {
   if (micros <= 0) return 0;
   const double safeBpm = std::clamp(std::isfinite(bpm) ? bpm : 120.0, 10.0, 1000.0);
-  const double usPerBeat = 60000000.0 / safeBpm;
-  const double mt = (static_cast<double>(micros) / usPerBeat) * static_cast<double>(kDmusPpq);
-  return static_cast<int64_t>(std::llround(mt));
+  const uint64_t bpmMilli = static_cast<uint64_t>(std::llround(safeBpm * 1000.0));
+  return static_cast<int64_t>(dxca::generated::peripheral_sem::dmusMicrosToMusicTime(
+      static_cast<uint64_t>(micros), bpmMilli));
 }
 
 inline float dmusAttenuationMbToLinear(int32_t millibels) noexcept {
   // Windows DirectMusic uses 1/100 dB (millibels) where 0 = 0 dB, -9600 = -96 dB.
-  const float db = std::clamp(static_cast<float>(millibels) * 0.01f, -96.0f, 12.0f);
-  if (db <= -96.0f) return 0.0f;
-  return std::pow(10.0f, db / 20.0f);
+  if (millibels <= -9600) return 0.0f;
+  return static_cast<float>(dxca::generated::efx_schema::mbToGainMicro(millibels, 4000000u)) * 1.0e-6f;
 }
 
 inline uint32_t dmusAttenuationMbToWinmmVol(int32_t millibels) noexcept {

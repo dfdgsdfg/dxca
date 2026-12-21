@@ -867,12 +867,13 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
         | _, _, _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
     | "efx_sanitize_echo" =>
-      if toks.size == 6 then
-        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!, parseInt? toks[5]! with
-        | some dl, some lrd, some dmp, some fb, some spr =>
-          let r := EfxSchema.sanitizeEchoIr dl lrd dmp fb spr
-          (sess, some s!"{r.delayUs} {r.lrDelayUs} {r.dampingMilli} {r.feedbackMilli} {r.spreadMilli}")
-        | _, _, _, _, _ => (sess, some "error bad_args")
+      if toks.size == 7 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]! with
+        | some dl, some lrd, some dmp, some fb, some spr, some g =>
+          let r := EfxSchema.sanitizeEchoIr dl lrd dmp fb spr g
+          (sess, some s!"{r.delayUs} {r.lrDelayUs} {r.dampingMilli} {r.feedbackMilli} {r.spreadMilli} {r.gainMilli}")
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
     | "efx_sanitize_mod" =>
       if toks.size == 9 then
@@ -896,6 +897,12 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
       if toks.size == 3 then
         match parseInt? toks[1]!, parseNat? toks[2]! with
         | some mb, some maxM => (sess, some s!"{EaxLowering.mbToGainMilli mb maxM}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_mb_gain_micro" =>
+      if toks.size == 3 then
+        match parseInt? toks[1]!, parseNat? toks[2]! with
+        | some mb, some maxM => (sess, some s!"{EaxLowering.mbToGainMicro mb maxM}")
         | _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
     | "eax_lower_reverb" =>
@@ -962,6 +969,20 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{gp.gainMilli} {gp.panMilli}")
         | _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "sp_mat_gp" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some l, some r, some mx =>
+          let gp := SpatialAndCoreAudio.computeMatrixGainPanMilli l r mx
+          (sess, some s!"{gp.gainMilli} {gp.panMilli}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "sp_wasapi_pitch" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some tr, some br => (sess, some s!"{SpatialAndCoreAudio.computeWasapiPitchRatioMicro tr br}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
     | "periph_dls_vol" =>
       if toks.size == 3 then
         match parseInt? toks[1]!, parseInt? toks[2]! with
@@ -973,6 +994,19 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
         match parseNat? toks[1]!, parseNat? toks[2]! with
         | some mt, some bpm => (sess, some s!"{PeripheralSemantics.dmusMusicTimeToMicros mt bpm}")
         | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "periph_dmus_inv_time" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some us, some bpm => (sess, some s!"{PeripheralSemantics.dmusMicrosToMusicTime us bpm}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "periph_sapi_delta" =>
+      if toks.size == 5 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]! with
+        | some b, some d, some lo, some hi =>
+          (sess, some s!"{PeripheralSemantics.applySapiXmlDelta b d lo hi}")
+        | _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
     | "periph_dmus_atten" =>
       match toks[1]? >>= parseInt? with

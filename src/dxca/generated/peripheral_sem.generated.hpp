@@ -13,7 +13,7 @@ namespace dxca::generated::peripheral_sem {
 
 using dxca::generated::efx_schema::clampInt;
 using dxca::generated::efx_schema::clampNat;
-using dxca::generated::efx_schema::mbToGainMilli;
+using dxca::generated::efx_schema::mbToGainMicro;
 using dxca::generated::frontend_math::clampBufferFrames;
 
 struct SapiVoiceParamsFlat {
@@ -57,8 +57,8 @@ struct AsioLatenciesFlat {
   if ((mb) <= ((-9600ll))) {
     return static_cast<std::uint32_t>(0ull);
   } else {
-    const auto g_0 = mbToGainMilli(mb, 1000ull);
-    const auto ch_1 = ((1000ull) == 0ull ? 0ull : ((((g_0) * (65535ull))) / (1000ull)));
+    const auto g_0 = mbToGainMicro(mb, 1000000ull);
+    const auto ch_1 = ((1000000ull) == 0ull ? 0ull : ((((g_0) * (65535ull))) / (1000000ull)));
     return static_cast<std::uint32_t>(((((ch_1) << (16ull))) | (ch_1)));
   }
 }
@@ -70,6 +70,22 @@ struct AsioLatenciesFlat {
   const auto q_2 = ((effBpm_1) == 0ull ? 0ull : ((mt_0) / (effBpm_1)));
   const auto r_3 = ((effBpm_1) == 0ull ? (mt_0) : ((mt_0) % (effBpm_1)));
   return static_cast<std::uint64_t>(((((q_2) * (78125000ull))) + (((effBpm_1) == 0ull ? 0ull : ((((r_3) * (78125000ull))) / (effBpm_1))))));
+}
+
+// @lean-extracted: DxcaCore.PeripheralSemantics.dmusMicrosToMusicTime
+[[nodiscard]] inline constexpr std::uint32_t dmusMicrosToMusicTime(std::uint64_t us, std::uint64_t bpmMilli) noexcept {
+  const auto u_0 = ((us) < (200000000000000ull) ? (us) : (200000000000000ull));
+  const auto effBpm_1 = clampNat(bpmMilli, 10000ull, 1000000ull);
+  const auto q_2 = ((78125000ull) == 0ull ? 0ull : ((u_0) / (78125000ull)));
+  const auto r_3 = ((78125000ull) == 0ull ? (u_0) : ((u_0) % (78125000ull)));
+  return static_cast<std::uint32_t>(((((((q_2) * (effBpm_1))) + (((78125000ull) == 0ull ? 0ull : ((((r_3) * (effBpm_1))) / (78125000ull)))))) < (2147483647ull) ? (((((q_2) * (effBpm_1))) + (((78125000ull) == 0ull ? 0ull : ((((r_3) * (effBpm_1))) / (78125000ull)))))) : (2147483647ull)));
+}
+
+// @lean-extracted: DxcaCore.PeripheralSemantics.applySapiXmlDelta
+[[nodiscard]] inline constexpr std::int32_t applySapiXmlDelta(std::int32_t base, std::int32_t delta, std::int32_t lo, std::int32_t hi) noexcept {
+  const auto b_0 = clampInt(base, (-1000000ll), 1000000ll);
+  const auto d_1 = clampInt(delta, (-1000000ll), 1000000ll);
+  return static_cast<std::int32_t>(clampInt(((b_0) + (d_1)), lo, hi));
 }
 
 // @lean-extracted: DxcaCore.PeripheralSemantics.sanitizeSapiVoiceParams

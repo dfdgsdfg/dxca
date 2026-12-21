@@ -380,7 +380,8 @@ bool testSpatialDistanceDopplerAndAuhal() {
     return false;
   }
 
-  // 5. WASAPI gain/pan & XACT pitch/gain clamps.
+  // 5. WASAPI gain/pan, NaN pitch rejection, XAudio2/XACT stereo identity unity, -inf dB silence,
+  //    -80 dB millibel resolution, Echo wet=0 silence, and SAPI XML saturating delta.
   float wGain = 1.0f;
   float wPan = 1.0f;
   const float chVols[2] = {0.25f, 1.0f};
@@ -392,6 +393,49 @@ bool testSpatialDistanceDopplerAndAuhal() {
   if (!require(wGain > 0.7f && wGain <= 0.81f && wPan > 0.7f && wPan <= 1.0f,
                "WASAPI unmuted stereo gain/pan mismatch")) {
     return false;
+  }
+  if (!require(dxca::wasapi::computeSampleRatePitchRatio(std::numeric_limits<float>::quiet_NaN(), 48000u) == 0.0f,
+               "WASAPI NaN sample rate must return 0.0f")) {
+    return false;
+  }
+  const float id2x2[4] = {1.0f, 0.0f, 0.0f, 1.0f};
+  const float negId2x2[4] = {-1.0f, 0.0f, 0.0f, -1.0f};
+  float mGain = 0.0f, mPan = 1.0f;
+  dxca::xaudio2::computeMatrixGainPan(2u, 2u, id2x2, 1.0f, mGain, mPan);
+  if (!require(std::fabs(mGain - 1.0f) < 1e-3f && std::fabs(mPan) < 1e-3f,
+               "2x2 stereo identity matrix must yield unity gain (no -6 dB drop)")) {
+    return false;
+  }
+  dxca::xaudio2::computeMatrixGainPan(2u, 2u, negId2x2, 1.0f, mGain, mPan);
+  if (!require(std::fabs(mGain - 1.0f) < 1e-3f && std::fabs(mPan) < 1e-3f,
+               "2x2 phase-inverted stereo matrix must preserve magnitude")) {
+    return false;
+  }
+  if (!require(dxca::xact::xactDbToLinear(-std::numeric_limits<float>::infinity()) == 0.0f &&
+                   dxca::xact::xactDbToLinear(std::numeric_limits<float>::quiet_NaN()) == 0.0f &&
+                   dxca::xact::clampXactLinearGain(std::numeric_limits<float>::quiet_NaN()) == 0.0f,
+               "XACT -inf/NaN dB and NaN gain must map cleanly to silence")) {
+    return false;
+  }
+  if (!require(dxca::efx_ir::mbToGainMicro(-8000, 1000000u) == 100u &&
+                   dxca::dmusic::dmusAttenuationMbToWinmmVol(-7000) > 0u,
+               "mbToGainMicro must preserve -70..-80 dB resolution without -60 dB cliff")) {
+    return false;
+  }
+  // Echo wet=0% and Chorus wet=0% must render strict silence (no sentinel override to 1.0).
+  {
+    constexpr size_t kF = 512u;
+    const auto burst = makeImpulseBurst(kF, 128u);
+    const auto echoZero = dxca::dsound::lowerDsfxEcho(1u, 0.0f, 50.0f, 20.0f, 20.0f, 0);
+    const auto chorusZero = dxca::dsound::lowerDsfxChorus(2u, 0.0f, 50.0f, 25.0f, 1.0f, 1, 10.0f, 2);
+    dxca::dsp::AuxEffectState stE{}, stC{};
+    std::vector<float> outE(kF * 2u, 0.0f), outC(kF * 2u, 0.0f);
+    stE.processBlock(burst.data(), outE.data(), kF, 48000u, echoZero, 1.0f);
+    stC.processBlock(burst.data(), outC.data(), kF, 48000u, chorusZero, 1.0f);
+    if (!require(computeRms(outE) == 0.0f && computeRms(outC) == 0.0f,
+                 "Echo and Chorus wet=0% must render strict silence")) {
+      return false;
+    }
   }
   return require(std::fabs(dxca::xact::xactPitchCentsToRatio(5000.0f) - 4.0f) < 1e-4f &&
                      std::fabs(dxca::xact::xactPitchCentsToRatio(-5000.0f) - 0.25f) < 1e-4f &&

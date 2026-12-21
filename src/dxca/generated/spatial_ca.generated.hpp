@@ -233,4 +233,30 @@ struct WasapiGainPanFlat {
   return static_cast<std::uint32_t>(((gainMilli) < (4000u) ? (gainMilli) : (4000u)));
 }
 
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.computeMatrixGainPanMilli
+[[nodiscard]] inline constexpr WasapiGainPanFlat computeMatrixGainPanMilli(std::uint64_t leftSumMilli, std::uint64_t rightSumMilli, std::uint64_t maxGainMilli) noexcept {
+  const auto l_0 = ((leftSumMilli) < (100000000ull) ? (leftSumMilli) : (100000000ull));
+  const auto r_1 = ((rightSumMilli) < (100000000ull) ? (rightSumMilli) : (100000000ull));
+  const auto lrMax_2 = ((l_0) > (r_1) ? (l_0) : (r_1));
+  const auto g_3 = ((lrMax_2) < (maxGainMilli) ? (lrMax_2) : (maxGainMilli));
+  if ((lrMax_2) == (0ull)) {
+    return WasapiGainPanFlat{0ull, 0ll};
+  } else {
+    if ((r_1) >= (l_0)) {
+      return WasapiGainPanFlat{g_3, static_cast<std::int64_t>(((lrMax_2) == 0ull ? 0ull : ((((((r_1) > (l_0) ? ((r_1) - (l_0)) : 0ull)) * (1000ull))) / (lrMax_2))))};
+    } else {
+      return WasapiGainPanFlat{g_3, (-(static_cast<std::int64_t>(((lrMax_2) == 0ull ? 0ull : ((((((l_0) > (r_1) ? ((l_0) - (r_1)) : 0ull)) * (1000ull))) / (lrMax_2))))))};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.computeWasapiPitchRatioMicro
+[[nodiscard]] inline constexpr std::uint32_t computeWasapiPitchRatioMicro(std::uint64_t targetRateMilli, std::uint32_t baseRate) noexcept {
+  if ((((((targetRateMilli) < (100000ull))) || (((targetRateMilli) > (200000000ull))))) || (((static_cast<std::uint64_t>(baseRate)) == (0ull)))) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    return static_cast<std::uint32_t>(clampNat(((static_cast<std::uint64_t>(baseRate)) == 0ull ? 0ull : ((((targetRateMilli) * (1000ull))) / (static_cast<std::uint64_t>(baseRate)))), 62500ull, 16000000ull));
+  }
+}
+
 }  // namespace dxca::generated::spatial_ca

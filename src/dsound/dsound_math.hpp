@@ -207,9 +207,9 @@ inline DxcaCmdEfxEffectPayload lowerDsfxEcho(uint32_t effectId,
       dxca::efx_ir::quantizeFiniteI64(leftDelayMs, 1000.0, 500000),
       dxca::efx_ir::quantizeFiniteI64(rightDelayMs, 1000.0, 500000),
       dxca::efx_ir::quantizeFiniteI64(feedbackPct, 10.0, 500),
-      panDelay);
-  const float gain = std::isfinite(wetDryPct) ? std::clamp(wetDryPct * 0.01f, 0.0f, 1.0f) : 0.5f;
-  return dxca::efx_ir::packEchoPayload(effectId, ir, gain);
+      panDelay,
+      dxca::efx_ir::quantizeFiniteI64(wetDryPct, 10.0, 500));
+  return dxca::efx_ir::packEchoPayload(effectId, ir);
 }
 
 inline DxcaCmdEfxEffectPayload lowerDsfxChorus(uint32_t effectId,
@@ -273,14 +273,17 @@ inline DxcaCmdEfxEffectPayload lowerDsfxParamEq(uint32_t effectId,
                                                 float centerHz,
                                                 float bwSemitones,
                                                 float gainDb) noexcept {
+  const float safeCenter = std::isfinite(centerHz) ? centerHz : 8000.0f;
+  const float safeBw = std::isfinite(bwSemitones) ? bwSemitones : 12.0f;
+  const float safeGain = std::isfinite(gainDb) ? gainDb : 0.0f;
   DxcaCmdEfxEffectPayload eff{};
   eff.effectId = effectId;
   eff.effectType = DXCA_EFX_EFFECT_EQUALIZER;
   eff.gainLf = 1.0f;
   eff.reflectionsDelay = 100.0f;
-  eff.decayTime = std::clamp(centerHz, 80.0f, 16000.0f);
-  eff.density = std::clamp(bwSemitones / 36.0f, 0.1f, 1.0f);
-  eff.gain = std::clamp(dsfxDbToGain(gainDb), 0.125f, 8.0f);
+  eff.decayTime = std::clamp(safeCenter, 80.0f, 16000.0f);
+  eff.density = std::clamp(safeBw / 36.0f, 0.1f, 1.0f);
+  eff.gain = std::clamp(dsfxDbToGain(safeGain), 0.125f, 8.0f);
   eff.lateReverbDelay = 3000.0f;
   eff.diffusion = 1.0f;
   eff.lateReverbGain = 1.0f;

@@ -642,4 +642,101 @@ theorem xactGainMilli_bounds (gainMilli : Nat) :
     clampXactGainMilli gainMilli ≤ 4000 := by
   unfold clampXactGainMilli; omega
 
+/-- Canonical multichannel output-matrix stereo gain/pan lowering (XAudio2 & XACT).
+    Uses peak-preserving `(max(L, R), (R - L) / max(L, R))` without dividing by `srcChannels`,
+    so a 2x2 stereo identity matrix (`L=1000, R=1000`) produces unity `(1000, 0)` (no -6 dB drop). -/
+def computeMatrixGainPanMilli (leftSumMilli rightSumMilli maxGainMilli : Nat) : WasapiGainPanFlat :=
+  let l := min leftSumMilli 100000000
+  let r := min rightSumMilli 100000000
+  let lrMax := max l r
+  let g := min lrMax maxGainMilli
+  if lrMax == 0 then
+    { gainMilli := 0, panMilli := 0 }
+  else if r ≥ l then
+    { gainMilli := g, panMilli := Int.ofNat (((r - l) * 1000) / lrMax) }
+  else
+    { gainMilli := g, panMilli := -Int.ofNat (((l - r) * 1000) / lrMax) }
+
+theorem matrixGainPan_identity_unity :
+    computeMatrixGainPanMilli 1000 1000 4000 = ⟨1000, 0⟩ := by
+  decide
+
+theorem matrixGainPan_bounds (leftSumMilli rightSumMilli maxGainMilli : Nat) :
+    let gp := computeMatrixGainPanMilli leftSumMilli rightSumMilli maxGainMilli
+    gp.gainMilli ≤ maxGainMilli ∧ (-1000 : Int) ≤ gp.panMilli ∧ gp.panMilli ≤ 1000 := by
+  unfold computeMatrixGainPanMilli
+  dsimp only
+  by_cases hz : max (min leftSumMilli 100000000) (min rightSumMilli 100000000) = 0
+  · simp [hz]
+  · have hzB : (max (min leftSumMilli 100000000) (min rightSumMilli 100000000) == 0) = false := by
+      simp [hz]
+    simp only [hzB, Bool.false_eq_true, ↓reduceIte]
+    have hPos : 0 < max (min leftSumMilli 100000000) (min rightSumMilli 100000000) := by omega
+    by_cases hrl : min rightSumMilli 100000000 ≥ min leftSumMilli 100000000
+    · simp only [hrl, ↓reduceIte]
+      have hDiff : min rightSumMilli 100000000 - min leftSumMilli 100000000 ≤
+                   max (min leftSumMilli 100000000) (min rightSumMilli 100000000) := by omega
+      have hDiv : ((min rightSumMilli 100000000 - min leftSumMilli 100000000) * 1000) /
+                  max (min leftSumMilli 100000000) (min rightSumMilli 100000000) ≤ 1000 := by
+        have hD := Nat.div_le_div_right
+          (c := max (min leftSumMilli 100000000) (min rightSumMilli 100000000))
+          (Nat.mul_le_mul_right 1000 hDiff)
+        rw [Nat.mul_div_cancel_left 1000 hPos] at hD
+        exact hD
+      have hDivI : Int.ofNat (((min rightSumMilli 100000000 - min leftSumMilli 100000000) * 1000) /
+                   max (min leftSumMilli 100000000) (min rightSumMilli 100000000)) ≤ 1000 :=
+        Int.ofNat_le.mpr hDiv
+      have hNn : (0 : Int) ≤ Int.ofNat (((min rightSumMilli 100000000 - min leftSumMilli 100000000) * 1000) /
+                 max (min leftSumMilli 100000000) (min rightSumMilli 100000000)) :=
+        Int.natCast_nonneg _
+      exact ⟨by omega, by omega, hDivI⟩
+    · simp only [hrl, ↓reduceIte]
+      have hDiff : min leftSumMilli 100000000 - min rightSumMilli 100000000 ≤
+                   max (min leftSumMilli 100000000) (min rightSumMilli 100000000) := by omega
+      have hDiv : ((min leftSumMilli 100000000 - min rightSumMilli 100000000) * 1000) /
+                  max (min leftSumMilli 100000000) (min rightSumMilli 100000000) ≤ 1000 := by
+        have hD := Nat.div_le_div_right
+          (c := max (min leftSumMilli 100000000) (min rightSumMilli 100000000))
+          (Nat.mul_le_mul_right 1000 hDiff)
+        rw [Nat.mul_div_cancel_left 1000 hPos] at hD
+        exact hD
+      have hDivI : Int.ofNat (((min leftSumMilli 100000000 - min rightSumMilli 100000000) * 1000) /
+                   max (min leftSumMilli 100000000) (min rightSumMilli 100000000)) ≤ 1000 :=
+        Int.ofNat_le.mpr hDiv
+      have hNn : (0 : Int) ≤ Int.ofNat (((min leftSumMilli 100000000 - min rightSumMilli 100000000) * 1000) /
+                 max (min leftSumMilli 100000000) (min rightSumMilli 100000000)) :=
+        Int.natCast_nonneg _
+      exact ⟨by omega, by omega, by omega⟩
+
+/-- WASAPI `IAudioClockAdjustment::SetSampleRate` pitch ratio in micro-units (`[62500, 16000000]`),
+    or `0` when `targetRateMilli ∉ [100000, 200000000]` or `baseRate == 0`. -/
+def computeWasapiPitchRatioMicro (targetRateMilli baseRate : Nat) : Nat :=
+  if targetRateMilli < 100000 || targetRateMilli > 200000000 || baseRate == 0 then
+    0
+  else
+    clampNat ((targetRateMilli * 1000) / baseRate) 62500 16000000
+
+theorem wasapiPitchRatio_invalid_zero (targetRateMilli baseRate : Nat)
+    (hBad : targetRateMilli < 100000 ∨ targetRateMilli > 200000000 ∨ baseRate = 0) :
+    computeWasapiPitchRatioMicro targetRateMilli baseRate = 0 := by
+  unfold computeWasapiPitchRatioMicro
+  rcases hBad with h | h | h
+  · simp [h]
+  · simp [h]
+  · subst h; simp
+
+theorem wasapiPitchRatio_valid_bounds (targetRateMilli baseRate : Nat)
+    (hLo : 100000 ≤ targetRateMilli) (hHi : targetRateMilli ≤ 200000000) (hBase : 0 < baseRate) :
+    62500 ≤ computeWasapiPitchRatioMicro targetRateMilli baseRate ∧
+    computeWasapiPitchRatioMicro targetRateMilli baseRate ≤ 16000000 := by
+  unfold computeWasapiPitchRatioMicro
+  have h1 : ¬ (targetRateMilli < 100000) := by omega
+  have h2 : ¬ (targetRateMilli > 200000000) := by omega
+  have h3 : (baseRate == 0) = false := by
+    cases hb : (baseRate == 0)
+    · rfl
+    · exfalso; have := beq_iff_eq.mp hb; omega
+  simp only [h1, h2, h3, decide_false, Bool.false_or, Bool.false_eq_true, ↓reduceIte]
+  exact clampNat_bounds _ 62500 16000000 (by omega)
+
 end DxcaCore.SpatialAndCoreAudio

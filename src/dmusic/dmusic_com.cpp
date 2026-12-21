@@ -1139,7 +1139,11 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&now);
     const int64_t rt =
-        (freq.QuadPart > 0) ? ((now.QuadPart * 10000000LL) / freq.QuadPart) : 0LL;
+        (freq.QuadPart > 0 && now.QuadPart >= 0)
+            ? static_cast<int64_t>(dxca::generated::frontend_math::framesToHns(
+                  static_cast<uint64_t>(now.QuadPart), static_cast<uint32_t>(
+                      std::min<int64_t>(freq.QuadPart, 0xFFFFFFFFLL))))
+            : 0LL;
     if (prtNow) *prtNow = rt;
     if (pmtNow) (void)ReferenceToMusicTime(rt, pmtNow);
     return S_OK;

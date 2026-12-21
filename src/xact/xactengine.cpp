@@ -1162,29 +1162,45 @@ class DxcaXactEngine final : public IXact3EngineCom {
     if (channels > 2u) {
       const size_t frames = sampleCount / channels;
       stereoDownmix.resize(frames * 2u, 0);
+      const auto w = dxca::generated::spatial_ca::lookupDownmixWeights(channels);
+      const float wFront = static_cast<float>(static_cast<double>(w.frontNano) * 1.0e-9);
+      const float wCenter = static_cast<float>(static_cast<double>(w.centerNano) * 1.0e-9);
+      const float wLfe = static_cast<float>(static_cast<double>(w.lfeNano) * 1.0e-9);
+      const float wRear = static_cast<float>(static_cast<double>(w.rearNano) * 1.0e-9);
+      const float wSide = static_cast<float>(static_cast<double>(w.sideNano) * 1.0e-9);
+      const float wBackC = static_cast<float>(static_cast<double>(w.backCenterNano) * 1.0e-9);
       for (size_t f = 0u; f < frames; ++f) {
         const int16_t* fr = pcm16 + f * channels;
-        float l = static_cast<float>(fr[0]) / 32768.0f;
-        float r = static_cast<float>(fr[1]) / 32768.0f;
-        if (channels >= 5u) {
-          const float c = (static_cast<float>(fr[2]) / 32768.0f) * 0.70710678f;
-          l += c;
-          r += c;
-          if (channels >= 6u) {
-            const float lfe = (static_cast<float>(fr[3]) / 32768.0f) * 0.5f;
-            l += lfe + (static_cast<float>(fr[4]) / 32768.0f) * 0.70710678f;
-            r += lfe + (static_cast<float>(fr[5]) / 32768.0f) * 0.70710678f;
-          } else {
-            l += (static_cast<float>(fr[3]) / 32768.0f) * 0.70710678f;
-            r += (static_cast<float>(fr[4]) / 32768.0f) * 0.70710678f;
-          }
-        } else if (channels == 4u) {
-          l += (static_cast<float>(fr[2]) / 32768.0f) * 0.70710678f;
-          r += (static_cast<float>(fr[3]) / 32768.0f) * 0.70710678f;
+        const auto sAt = [&](uint32_t c) noexcept -> float {
+          return static_cast<float>(fr[c]) / 32768.0f;
+        };
+        float l = 0.0f;
+        float r = 0.0f;
+        if (channels == 4u) {
+          l = sAt(0u) * wFront + sAt(2u) * wRear;
+          r = sAt(1u) * wFront + sAt(3u) * wRear;
+        } else if (channels == 6u) {
+          const float c = sAt(2u) * wCenter + sAt(3u) * wLfe;
+          l = sAt(0u) * wFront + c + sAt(4u) * wRear;
+          r = sAt(1u) * wFront + c + sAt(5u) * wRear;
+        } else if (channels == 7u) {
+          const float c = sAt(2u) * wCenter + sAt(3u) * wLfe + sAt(6u) * wBackC;
+          l = sAt(0u) * wFront + c + sAt(4u) * wSide;
+          r = sAt(1u) * wFront + c + sAt(5u) * wSide;
+        } else if (channels >= 8u) {
+          const float c = sAt(2u) * wCenter + sAt(3u) * wLfe;
+          l = sAt(0u) * wFront + c + sAt(4u) * wRear + sAt(6u) * wSide;
+          r = sAt(1u) * wFront + c + sAt(5u) * wRear + sAt(7u) * wSide;
+        } else if (channels == 5u) {
+          // 5.0 (FL, FR, FC, BL, BR): peak-normalized 1/(1 + 2*0.7071) = 0.41421356
+          const float c = sAt(2u) * 0.29289322f;
+          l = sAt(0u) * 0.41421356f + c + sAt(3u) * 0.29289322f;
+          r = sAt(1u) * 0.41421356f + c + sAt(4u) * 0.29289322f;
         } else {
-          const float c = (static_cast<float>(fr[2]) / 32768.0f) * 0.70710678f;
-          l += c;
-          r += c;
+          // 3.0 (FL, FR, FC): peak-normalized 1/(1 + 0.7071) = 0.58578644
+          const float c = sAt(2u) * 0.41421356f;
+          l = sAt(0u) * 0.58578644f + c;
+          r = sAt(1u) * 0.58578644f + c;
         }
         stereoDownmix[f * 2u] =
             static_cast<int16_t>(std::clamp(std::lround(std::clamp(l, -1.0f, 1.0f) * 32767.0f),
@@ -1531,10 +1547,10 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::SetPitch(int16_t pitch) {
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::SetVolume(float volume) {
-  volume_ = std::clamp(volume, 0.0f, 4.0f);
+  volume_ = dxca::xact::clampXactLinearGain(volume);
   if (voiceId_ != 0u) {
     DxcaCmdVoiceParamsPayload vp{};
-    vp.gain = std::clamp(volume_ * matrixGain_, 0.0f, 4.0f);
+    vp.gain = dxca::xact::clampXactLinearGain(volume_ * matrixGain_);
     vp.pan = pan_;
     vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
@@ -1547,21 +1563,21 @@ static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat
   outGain = 1.0f;
   outPan = 0.0f;
   if (!mat || srcCh == 0u || dstCh == 0u) return;
+  auto safeMag = [](float v) noexcept -> float { return std::isfinite(v) ? std::fabs(v) : 0.0f; };
   float sumL = 0.0f;
   float sumR = 0.0f;
   for (uint32_t s = 0u; s < srcCh; ++s) {
     const float* row = mat + static_cast<size_t>(s) * dstCh;
-    sumL += std::fabs(row[0]);
-    sumR += std::fabs(dstCh >= 2u ? row[1] : row[0]);
+    sumL += safeMag(row[0]);
+    sumR += safeMag(dstCh >= 2u ? row[1] : row[0]);
   }
-  const float invS = 1.0f / static_cast<float>(srcCh);
-  sumL *= invS;
-  sumR *= invS;
-  outGain = std::clamp(std::max(sumL, sumR), 0.0f, 4.0f);
-  const float total = sumL + sumR;
-  if (total > 1.0e-5f) {
-    outPan = std::clamp((sumR - sumL) / total, -1.0f, 1.0f);
-  }
+  const uint64_t lM = static_cast<uint64_t>(
+      std::llround(std::clamp(static_cast<double>(sumL) * 1000.0, 0.0, 1.0e8)));
+  const uint64_t rM = static_cast<uint64_t>(
+      std::llround(std::clamp(static_cast<double>(sumR) * 1000.0, 0.0, 1.0e8)));
+  const auto gp = dxca::generated::spatial_ca::computeMatrixGainPanMilli(lM, rM, 4000u);
+  outGain = static_cast<float>(gp.gainMilli) * 0.001f;
+  outPan = static_cast<float>(gp.panMilli) * 0.001f;
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::SetMatrixCoefficients(
@@ -1570,7 +1586,7 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::SetMatrixCoefficients(
   xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
   if (voiceId_ != 0u) {
     DxcaCmdVoiceParamsPayload vp{};
-    vp.gain = std::clamp(volume_ * matrixGain_, 0.0f, 4.0f);
+    vp.gain = dxca::xact::clampXactLinearGain(volume_ * matrixGain_);
     vp.pan = pan_;
     vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
@@ -1738,9 +1754,8 @@ void DxcaXactCue::refreshVoiceParams() {
   float rpcPitchCents = 0.0f;
   engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents, &localVars_, &localVarSet_);
   DxcaCmdVoiceParamsPayload vp{};
-  vp.gain = std::clamp(xactDbToLinear(meta_.volumeDb + rpcVolDb) *
-                           engine_->categoryVolume(meta_.category) * matrixGain_,
-                       0.0f, 4.0f);
+  vp.gain = dxca::xact::clampXactLinearGain(
+      xactDbToLinear(meta_.volumeDb + rpcVolDb) * engine_->categoryVolume(meta_.category) * matrixGain_);
   vp.pitch = std::clamp(xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents), 0.25f, 4.0f);
   vp.pan = pan_;
   vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_PAN;
