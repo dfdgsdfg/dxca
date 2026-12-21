@@ -2734,6 +2734,216 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
   return true;
 }
 
+bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
+  namespace sp = dxca::generated::spatial_ca;
+  namespace xa2 = dxca::xaudio2;
+
+  // 1. Default X3DAudio distance curves (Volume, LFE, LPFDirect, LPFReverb, Reverb).
+  for (uint64_t nd : {0ull, 1ull, 250ull, 500ull, 999ull, 1000ull, 1001ull, 2000ull, 10000ull, 1000000ull}) {
+    std::ostringstream cpp, q;
+    cpp << sp::x3dDefaultVolumeGainMilli(nd) << ' ' << sp::x3dDefaultLfeGainMilli(nd) << ' '
+        << sp::x3dDefaultLpfDirectMilli(nd) << ' ' << sp::x3dDefaultLpfReverbMilli(nd) << ' '
+        << sp::x3dDefaultReverbGainMilli(nd);
+    q << "x3d_defaults " << nd;
+    if (!expectEq("x3d_defaults", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 24; ++i) {
+    const uint64_t nd = rng.range(0u, 50000u);
+    std::ostringstream cpp, q;
+    cpp << sp::x3dDefaultVolumeGainMilli(nd) << ' ' << sp::x3dDefaultLfeGainMilli(nd) << ' '
+        << sp::x3dDefaultLpfDirectMilli(nd) << ' ' << sp::x3dDefaultLpfReverbMilli(nd) << ' '
+        << sp::x3dDefaultReverbGainMilli(nd);
+    q << "x3d_defaults " << nd;
+    if (!expectEq("x3d_defaults_rnd", cpp.str(), oracle.query(q.str()))) return false;
+  }
+
+  // 2. Custom distance curve segment interpolation + live evalCurve parity.
+  for (int i = 0; i < 40; ++i) {
+    const uint64_t d0 = (i == 0) ? 500ull : rng.range(0u, 2000u);
+    const uint64_t d1 = (i == 0) ? 500ull : ((i == 1) ? 200ull : rng.range(0u, 3000u));
+    const uint64_t v0 = rng.range(0u, 2500u);
+    const uint64_t v1 = rng.range(0u, 2500u);
+    const uint64_t nd = rng.range(0u, 3500u);
+    const uint64_t mv = (i % 2 == 0) ? 2000ull : 1000ull;
+    const uint32_t got = sp::x3dLerpCurveSegmentMilli(d0, v0, d1, v1, nd, mv);
+    std::ostringstream q;
+    q << "x3d_lerp_seg " << d0 << ' ' << v0 << ' ' << d1 << ' ' << v1 << ' ' << nd << ' ' << mv;
+    if (!expectEq("x3d_lerp_seg", std::to_string(got), oracle.query(q.str()))) return false;
+  }
+  {
+    const xa2::X3dDistancePoint pts[2] = {{0.2f, 1.0f}, {0.8f, 0.25f}};
+    const float live = xa2::evalCurve(pts, 2u, 0.5f, 0.0f, 2000u);
+    const uint32_t expected = static_cast<uint32_t>(std::stoul(oracle.query("x3d_lerp_seg 200 1000 800 250 500 2000")));
+    if (std::llround(static_cast<double>(live) * 1000.0) != static_cast<long long>(expected)) {
+      std::fprintf(stderr, "x3d_evalCurve live mismatch: got=%f expectedMilli=%u\n", live, expected);
+      return false;
+    }
+  }
+
+  // 3. Cone LPF combination & multiplicative gain combination.
+  for (uint64_t c : {0ull, 100ull, 500ull, 900ull, 1000ull, 2000ull}) {
+    std::ostringstream q;
+    q << "x3d_cone_lpf " << c;
+    if (!expectEq("x3d_cone_lpf", std::to_string(sp::x3dCombineConeLpfMilli(c)), oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (int i = 0; i < 24; ++i) {
+    const uint64_t b = rng.range(0u, 2500u);
+    const uint64_t f = rng.range(0u, 2500u);
+    const uint64_t m = (i % 2 == 0) ? 2000ull : 1000ull;
+    std::ostringstream q;
+    q << "x3d_combine_gain " << b << ' ' << f << ' ' << m;
+    if (!expectEq("x3d_combine_gain", std::to_string(sp::x3dCombineGainMilli(b, f, m)), oracle.query(q.str()))) {
+      return false;
+    }
+  }
+
+  // 4. Cone evaluator.
+  for (int i = 0; i < 32; ++i) {
+    const uint64_t a = rng.range(0u, 6500u);
+    const uint64_t inA = (i == 0) ? 0ull : rng.range(0u, 3200u);
+    const uint64_t outA = (i == 0) ? 0ull : rng.range(0u, 6500u);
+    const uint64_t iv = rng.range(0u, 2200u);
+    const uint64_t ov = rng.range(0u, 2200u);
+    const uint64_t mv = (i % 2 == 0) ? 2000ull : 1000ull;
+    std::ostringstream q;
+    q << "x3d_eval_cone " << a << ' ' << inA << ' ' << outA << ' ' << iv << ' ' << ov << ' ' << mv;
+    if (!expectEq("x3d_eval_cone", std::to_string(sp::x3dEvalConeMilli(a, inA, outA, iv, ov, mv)), oracle.query(q.str()))) {
+      return false;
+    }
+  }
+
+  // 5. Doppler factor & ITD relative delay.
+  for (int i = 0; i < 32; ++i) {
+    const int64_t c = (i == 0) ? 0ll : ((i == 1) ? -343500ll : static_cast<int64_t>(rng.range(1000u, 1000000u)));
+    const int64_t ds = (i == 2) ? 0ll : static_cast<int64_t>(rng.range(0u, 5000u)) - 500;
+    const int64_t vl = static_cast<int64_t>(rng.range(0u, 400000u)) - 200000;
+    const int64_t ve = static_cast<int64_t>(rng.range(0u, 400000u)) - 200000;
+    std::ostringstream q;
+    q << "x3d_doppler " << c << ' ' << ds << ' ' << vl << ' ' << ve;
+    if (!expectEq("x3d_doppler", std::to_string(sp::x3dComputeDopplerMilli(c, ds, vl, ve)), oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (int64_t pan : {-1500ll, -1000ll, -333ll, 0ll, 333ll, 1000ll, 1500ll}) {
+    for (uint32_t isL = 0u; isL <= 1u; ++isL) {
+      for (uint32_t isR = 0u; isR <= 1u; ++isR) {
+        std::ostringstream q;
+        q << "x3d_delay " << pan << ' ' << isL << ' ' << isR;
+        if (!expectEq("x3d_delay",
+                      std::to_string(sp::x3dComputeRelativeDelayMicro(pan, isL != 0u, isR != 0u)),
+                      oracle.query(q.str()))) {
+          return false;
+        }
+      }
+    }
+  }
+
+  // 6. Speaker role decoder across all standard Windows speaker masks.
+  for (uint32_t mask : {0x0u, 0x4u, 0x3u, 0xBu, 0x33u, 0x3Bu, 0x37u, 0x3Fu, 0x13Fu, 0x60Fu, 0x63Fu}) {
+    for (uint32_t dstCh : {1u, 2u, 3u, 5u, 6u, 8u}) {
+      for (uint32_t slot = 0u; slot < dstCh; ++slot) {
+        std::ostringstream q;
+        q << "x3d_role " << mask << ' ' << slot << ' ' << dstCh;
+        if (!expectEq("x3d_role",
+                      std::to_string(sp::x3dSpeakerRoleForSlot(mask, slot, dstCh)),
+                      oracle.query(q.str()))) {
+          return false;
+        }
+      }
+    }
+  }
+
+  // 7. InnerRadius spread, dedicated LFE azimuth, and multichannel channelRadius weight.
+  for (int i = 0; i < 24; ++i) {
+    const uint64_t d = (i == 0) ? 0ull : rng.range(0u, 10000u);
+    const uint64_t ir = (i == 1) ? 0ull : rng.range(0u, 10000u);
+    const uint64_t ia = rng.range(0u, 6500u);
+    std::ostringstream q;
+    q << "x3d_inner_spread " << d << ' ' << ir << ' ' << ia;
+    if (!expectEq("x3d_inner_spread",
+                  std::to_string(sp::x3dComputeInnerSpreadMilli(d, ir, ia)),
+                  oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (uint64_t az : {0ull, 1571ull, 3142ull, 6279ull, 6280ull, 6283ull, 9000ull}) {
+    std::ostringstream q;
+    q << "x3d_lfe_az " << az;
+    if (!expectEq("x3d_lfe_az",
+                  sp::x3dIsDedicatedLfeAzimuth(az) ? "1" : "0",
+                  oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (int i = 0; i < 20; ++i) {
+    const uint64_t d = (i == 0) ? 0ull : rng.range(0u, 10000u);
+    const uint64_t r = (i == 1) ? 0ull : rng.range(0u, 5000u);
+    std::ostringstream q;
+    q << "x3d_ch_rad_w " << d << ' ' << r;
+    if (!expectEq("x3d_ch_rad_w",
+                  std::to_string(sp::x3dComputeChannelRadiusWeightMilli(d, r)),
+                  oracle.query(q.str()))) {
+      return false;
+    }
+  }
+
+  // 8. Speaker-slot gain matrix synthesis (ZeroCenter, RedirectToLfe, explicit LFE, surround).
+  for (uint32_t role = 0u; role <= 10u; ++role) {
+    for (int i = 0; i < 8; ++i) {
+      const uint32_t fl = ((i & 1) ? 0x10000u : 0u) | ((i & 2) ? 0x20000u : 0u);
+      const bool hLfe = (i & 4) != 0;
+      const bool hSur = (i % 2) == 0;
+      const uint64_t dg = rng.range(0u, 2200u);
+      const uint64_t lb = rng.range(0u, 2200u);
+      const uint64_t rb = rng.range(0u, 2200u);
+      const uint64_t lfe = rng.range(0u, 2200u);
+      const int64_t pan = static_cast<int64_t>(rng.range(0u, 2400u)) - 1200;
+      const int64_t fdot = static_cast<int64_t>(rng.range(0u, 2400u)) - 1200;
+      const uint32_t got = sp::x3dComputeSpeakerSlotGainMilli(
+          role, fl, hLfe, hSur, dg, lb, rb, lfe, pan, fdot);
+      std::ostringstream q;
+      q << "x3d_slot_gain " << role << ' ' << fl << ' ' << (hLfe ? 1 : 0) << ' ' << (hSur ? 1 : 0)
+        << ' ' << dg << ' ' << lb << ' ' << rb << ' ' << lfe << ' ' << pan << ' ' << fdot;
+      if (!expectEq("x3d_slot_gain", std::to_string(got), oracle.query(q.str()))) return false;
+    }
+  }
+
+  // 9. Handle init validation & 0-channel / conditional output write guards + live x3dAudioInit check.
+  for (uint32_t mask : {0u, 0x3u, 0x3Fu, 0x63Fu}) {
+    for (int64_t spd : {-343500ll, 0ll, 1ll, 343500ll}) {
+      const uint32_t got = sp::x3dResolveInitMask(mask, spd);
+      std::ostringstream q;
+      q << "x3d_init_mask " << mask << ' ' << spd;
+      if (!expectEq("x3d_init_mask", std::to_string(got), oracle.query(q.str()))) return false;
+
+      xa2::X3dHandleState st{};
+      const bool ok = xa2::x3dAudioInit(mask, static_cast<float>(spd) * 0.001f, st);
+      if (ok != (got != 0u) || (ok && st.speakerChannelMask != got)) {
+        std::fprintf(stderr, "x3d_init live mismatch: mask=%u spd=%lld ok=%d got=%u st=%u\n",
+                     mask, static_cast<long long>(spd), ok ? 1 : 0, got, st.speakerChannelMask);
+        return false;
+      }
+    }
+  }
+  for (uint32_t fl : {0u, 0x1u, 0x2u, 0x40u, 0x43u}) {
+    for (uint32_t sc : {0u, 1u, 6u}) {
+      for (uint32_t dc : {0u, 2u, 6u}) {
+        for (uint32_t hc : {0u, 1u}) {
+          std::ostringstream cpp, q;
+          cpp << (sp::x3dShouldWriteMatrix(fl, sc, dc) ? "1" : "0") << ' '
+              << (sp::x3dShouldWriteDelay(fl, dc) ? "1" : "0") << ' '
+              << (sp::x3dShouldWriteEmitterAngle(fl, hc != 0u) ? "1" : "0");
+          q << "x3d_write_guards " << fl << ' ' << sc << ' ' << dc << ' ' << hc;
+          if (!expectEq("x3d_write_guards", cpp.str(), oracle.query(q.str()))) return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -2784,15 +2994,17 @@ int main(int argc, char** argv) {
   if (!checkOpenAlAndDspBounds(oracle, rng)) return 1;
   if (!checkProductionBinaryMutations(oracle, rng)) return 1;
   if (!checkSemanticLoweringOracle(oracle, rng)) return 1;
+  if (!checkX3dAudio(oracle, rng)) return 1;
 
   std::printf(
-      "dxca-core-lean-differential-spec: PASS (17 suites, %llu Lean oracle queries: ControlRing, "
+      "dxca-core-lean-differential-spec: PASS (18 suites, %llu Lean oracle queries: ControlRing, "
       "DrainStep, DirectSound Lock/Crossed, CircularCursor, EpochLifetime, CaptureRing, "
       "WireValidate, XAudio2Graph/DAG/QueueShadow, HotSwitch, WASAPI, ASIO, MidiInFifo, "
       "AssetCodecs, SharedPcmPool, RtRings/LiveMixerQueue, BridgeRoundTrip/LiveByteRing, "
       "UpperStateMachines, IdSpace, RtPeripherals, GraphAndHrir, OpenAlAndDspBounds, "
       "BinaryParserMutations[WBND/SDBK/XGSF/SMF/DXHRv1/DXH2v2], "
-      "SemanticLowering[EfxSchema/EaxLowering/SpatialAndCoreAudio/PeripheralSemantics])\n",
+      "SemanticLowering[EfxSchema/EaxLowering/SpatialAndCoreAudio/PeripheralSemantics], "
+      "X3DAudio[Defaults/Curves/Cones/Doppler/ITD/SpeakerRoles/InnerRadius/SlotGain/Guards])\n",
       static_cast<unsigned long long>(oracle.queryCount()));
   return 0;
 }

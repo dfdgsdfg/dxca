@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-XA2-1.2, F-XA2-1.3, F-XA2-2.1 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.SpatialAndCoreAudio | tla: Xa2OperationSet.tla
+// @formal-binding: F-XA2-1.2, F-XA2-1.3, F-XA2-2.1, F-XA2-2.2 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.SpatialAndCoreAudio | tla: Xa2OperationSet.tla
 #pragma once
 
 #include <algorithm>
@@ -401,22 +401,49 @@ inline X3dVec3 cross3(X3dVec3 a, X3dVec3 b) {
   };
 }
 
-inline float evalCurve(const X3dDistancePoint* pts, uint32_t count, float normDist, float fallback) {
+inline uint64_t x3dToNonnegMilli(float v, uint64_t fallback) noexcept {
+  if (!std::isfinite(v)) return fallback;
+  if (v <= 0.0f) return 0u;
+  const double scaled = std::min(static_cast<double>(v) * 1000.0, 1.0e9);
+  return static_cast<uint64_t>(std::llround(scaled));
+}
+
+inline float evalCurve(const X3dDistancePoint* pts,
+                       uint32_t count,
+                       float normDist,
+                       float fallback,
+                       uint64_t maxValMilli = 2000u) {
   if (!pts || count == 0u || !std::isfinite(normDist)) {
     return fallback;
   }
-  if (normDist <= pts[0].distance) {
-    return std::isfinite(pts[0].dspSetting) ? pts[0].dspSetting : fallback;
+  const uint64_t fbMilli = x3dToNonnegMilli(fallback, 0u);
+  const uint64_t ndMilli = x3dToNonnegMilli(normDist, 0u);
+  const uint64_t d0 = x3dToNonnegMilli(pts[0].distance, 0u);
+  const uint64_t v0 = x3dToNonnegMilli(pts[0].dspSetting, fbMilli);
+  if (count == 1u || normDist <= pts[0].distance) {
+    return static_cast<float>(
+               dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
+                   d0, v0, d0, v0, ndMilli, maxValMilli)) *
+           0.001f;
   }
   for (uint32_t i = 1; i < count; ++i) {
     if (normDist <= pts[i].distance) {
-      const float span = std::max(1e-6f, pts[i].distance - pts[i - 1].distance);
-      const float t = std::clamp((normDist - pts[i - 1].distance) / span, 0.0f, 1.0f);
-      const float v = pts[i - 1].dspSetting + t * (pts[i].dspSetting - pts[i - 1].dspSetting);
-      return std::isfinite(v) ? v : fallback;
+      const uint64_t segD0 = x3dToNonnegMilli(pts[i - 1].distance, 0u);
+      const uint64_t segV0 = x3dToNonnegMilli(pts[i - 1].dspSetting, fbMilli);
+      const uint64_t segD1 = x3dToNonnegMilli(pts[i].distance, segD0);
+      const uint64_t segV1 = x3dToNonnegMilli(pts[i].dspSetting, fbMilli);
+      return static_cast<float>(
+                 dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
+                     segD0, segV0, segD1, segV1, ndMilli, maxValMilli)) *
+             0.001f;
     }
   }
-  return std::isfinite(pts[count - 1].dspSetting) ? pts[count - 1].dspSetting : fallback;
+  const uint64_t dLast = x3dToNonnegMilli(pts[count - 1].distance, 0u);
+  const uint64_t vLast = x3dToNonnegMilli(pts[count - 1].dspSetting, fbMilli);
+  return static_cast<float>(
+             dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
+                 dLast, vLast, dLast, vLast, ndMilli, maxValMilli)) *
+         0.001f;
 }
 
 inline float evalConeGain(const X3dCone& cone, float cosAngle, bool isLpf, bool isReverb) {
@@ -425,27 +452,26 @@ inline float evalConeGain(const X3dCone& cone, float cosAngle, bool isLpf, bool 
   const float innerVal = isLpf ? cone.innerLpf : (isReverb ? cone.innerReverb : cone.innerVolume);
   const float outerVal = isLpf ? cone.outerLpf : (isReverb ? cone.outerReverb : cone.outerVolume);
   const uint64_t maxMilli = isLpf ? 1000u : 2000u;
-  auto toNonnegMilli = [](float v, uint64_t fallback) noexcept -> uint64_t {
-    if (!std::isfinite(v)) return fallback;
-    if (v <= 0.0f) return 0u;
-    const double scaled = std::min(static_cast<double>(v) * 1000.0, 1.0e9);
-    return static_cast<uint64_t>(std::llround(scaled));
-  };
   const uint32_t resMilli = dxca::generated::spatial_ca::x3dEvalConeMilli(
-      toNonnegMilli(angle, 0u),
-      toNonnegMilli(cone.innerAngle, 0u),
-      toNonnegMilli(cone.outerAngle, 0u),
-      toNonnegMilli(innerVal, isLpf ? 0u : 1000u),
-      toNonnegMilli(outerVal, isLpf ? 0u : 1000u),
+      x3dToNonnegMilli(angle, 0u),
+      x3dToNonnegMilli(cone.innerAngle, 0u),
+      x3dToNonnegMilli(cone.outerAngle, 0u),
+      x3dToNonnegMilli(innerVal, isLpf ? 0u : 1000u),
+      x3dToNonnegMilli(outerVal, isLpf ? 0u : 1000u),
       maxMilli);
   return static_cast<float>(resMilli) * 0.001f;
 }
 
 inline bool x3dAudioInit(uint32_t speakerChannelMask, float speedOfSound, X3dHandleState& outState) {
-  if (!std::isfinite(speedOfSound) || speedOfSound <= 0.0f) {
+  const int64_t speedMmPerSec = (std::isfinite(speedOfSound) && speedOfSound > 0.0f)
+      ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(speedOfSound, 1000.0, 1))
+      : 0;
+  const uint32_t resolvedMask =
+      dxca::generated::spatial_ca::x3dResolveInitMask(speakerChannelMask, speedMmPerSec);
+  if (resolvedMask == 0u) {
     return false;
   }
-  outState.speakerChannelMask = speakerChannelMask == 0u ? 0x3u : speakerChannelMask;
+  outState.speakerChannelMask = resolvedMask;
   outState.speedOfSound = speedOfSound;
   return true;
 }
@@ -470,8 +496,8 @@ inline void x3dAudioCalculate(
       ? emitter.curveDistanceScaler
       : 1.0f;
   const float normDist = dist / scaler;
-  const uint64_t normDistMilli = static_cast<uint64_t>(
-      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(normDist, 1000.0, 0)));
+  const uint64_t normDistMilli = x3dToNonnegMilli(normDist, 0u);
+  const uint64_t distMm = x3dToNonnegMilli(dist, 0u);
   const X3dVec3 forward = normalizeOr(listener.orientFront, {0.0f, 0.0f, 1.0f});
   const X3dVec3 top = normalizeOr(listener.orientTop, {0.0f, 1.0f, 0.0f});
   const X3dVec3 right = normalizeOr(cross3(top, forward), {1.0f, 0.0f, 0.0f});
@@ -492,61 +518,64 @@ inline void x3dAudioCalculate(
   out.listenerVelocityComponent = dot3(safeLisVel, toEmitter);
 
   float emitterAngle = 0.0f;
-  if (emitter.cone != nullptr || (flags & kX3dCalculateEmitterAngle) != 0u) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteEmitterAngle(flags, emitter.cone != nullptr)) {
     const X3dVec3 emFront = normalizeOr(emitter.orientFront, {0.0f, 0.0f, 1.0f});
     const X3dVec3 emToListener{-toEmitter.x, -toEmitter.y, -toEmitter.z};
     emitterAngle = std::acos(std::clamp(dot3(emFront, emToListener), -1.0f, 1.0f));
     out.emitterToListenerAngle = emitterAngle;
   }
 
-  // Lean-proved X3DAudio default curves: inverse-distance Volume, linear LFE, (0,1)->(1,0.75) LPFDirect, 0.75 LPFReverb.
+  // Lean-proved X3DAudio default curves: inverse-distance Volume, linear LFE,
+  // (0,1)->(1,0.75) LPFDirect, flat 0.75 LPFReverb, and (0,0)->(1,0.25) Reverb.
   const float defaultVol =
       static_cast<float>(dxca::generated::spatial_ca::x3dDefaultVolumeGainMilli(normDistMilli)) * 0.001f;
   const float defaultLfe =
       static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLfeGainMilli(normDistMilli)) * 0.001f;
   const float defaultLpfDirect =
       static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLpfDirectMilli(normDistMilli)) * 0.001f;
-  constexpr float kDefaultLpfReverb = 0.75f;
+  const float defaultLpfReverb =
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLpfReverbMilli(normDistMilli)) * 0.001f;
+  const float defaultReverb =
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultReverbGainMilli(normDistMilli)) * 0.001f;
 
-  float distGain = evalCurve(emitter.volumeCurve, emitter.volumeCurveCount, normDist, defaultVol);
-  distGain = std::clamp(distGain, 0.0f, 2.0f);
+  uint32_t distGainMilli = static_cast<uint32_t>(x3dToNonnegMilli(
+      evalCurve(emitter.volumeCurve, emitter.volumeCurveCount, normDist, defaultVol, 2000u), 0u));
+  uint32_t lpfDirectMilli = static_cast<uint32_t>(x3dToNonnegMilli(
+      evalCurve(emitter.lpfDirectCurve, emitter.lpfDirectCurveCount, normDist, defaultLpfDirect, 1000u), 1000u));
+  uint32_t lpfReverbMilli = static_cast<uint32_t>(x3dToNonnegMilli(
+      evalCurve(emitter.lpfReverbCurve, emitter.lpfReverbCurveCount, normDist, defaultLpfReverb, 1000u), 750u));
+  uint32_t reverbLevelMilli = static_cast<uint32_t>(x3dToNonnegMilli(
+      evalCurve(emitter.reverbCurve, emitter.reverbCurveCount, normDist, defaultReverb, 2000u), 0u));
 
-  float lpfDirect = evalCurve(emitter.lpfDirectCurve, emitter.lpfDirectCurveCount, normDist, defaultLpfDirect);
-  float lpfReverb = evalCurve(emitter.lpfReverbCurve, emitter.lpfReverbCurveCount, normDist, kDefaultLpfReverb);
-  float reverbLevel = evalCurve(
-      emitter.reverbCurve,
-      emitter.reverbCurveCount,
-      normDist,
-      std::clamp(0.25f * std::min(normDist, 1.0f), 0.0f, 1.0f));
+  auto applyCone = [&](const X3dCone& cone, float cosAngle) {
+    const uint64_t volConeM = x3dToNonnegMilli(evalConeGain(cone, cosAngle, false, false), 1000u);
+    const uint64_t lpfRawM = x3dToNonnegMilli(evalConeGain(cone, cosAngle, true, false), 0u);
+    const uint32_t lpfFactorM = dxca::generated::spatial_ca::x3dCombineConeLpfMilli(lpfRawM);
+    const uint64_t revConeM = x3dToNonnegMilli(evalConeGain(cone, cosAngle, false, true), 1000u);
+    distGainMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(distGainMilli, volConeM, 2000u);
+    lpfDirectMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(lpfDirectMilli, lpfFactorM, 1000u);
+    lpfReverbMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(lpfReverbMilli, lpfFactorM, 1000u);
+    reverbLevelMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(reverbLevelMilli, revConeM, 2000u);
+  };
 
   if (emitter.cone != nullptr) {
     const X3dVec3 emFront = normalizeOr(emitter.orientFront, {0.0f, 0.0f, 1.0f});
     const X3dVec3 emToListener{-toEmitter.x, -toEmitter.y, -toEmitter.z};
-    const float c = dot3(emFront, emToListener);
-    distGain *= evalConeGain(*emitter.cone, c, false, false);
-    const float coneLpf = std::clamp(1.0f - 0.5f * evalConeGain(*emitter.cone, c, true, false), 0.05f, 1.0f);
-    lpfDirect *= coneLpf;
-    lpfReverb *= coneLpf;
-    reverbLevel *= evalConeGain(*emitter.cone, c, false, true);
+    applyCone(*emitter.cone, dot3(emFront, emToListener));
   }
   if (listener.cone != nullptr) {
-    const float c = dot3(forward, toEmitter);
-    distGain *= evalConeGain(*listener.cone, c, false, false);
-    const float coneLpf = std::clamp(1.0f - 0.5f * evalConeGain(*listener.cone, c, true, false), 0.05f, 1.0f);
-    lpfDirect *= coneLpf;
-    lpfReverb *= coneLpf;
-    reverbLevel *= evalConeGain(*listener.cone, c, false, true);
+    applyCone(*listener.cone, dot3(forward, toEmitter));
   }
-  distGain = std::clamp(distGain, 0.0f, 2.0f);
+  const float distGain = static_cast<float>(std::min(distGainMilli, 2000u)) * 0.001f;
 
   if ((flags & kX3dCalculateLpfDirect) != 0u) {
-    out.lpfDirectCoefficient = std::clamp(lpfDirect, 0.0f, 1.0f);
+    out.lpfDirectCoefficient = static_cast<float>(std::min(lpfDirectMilli, 1000u)) * 0.001f;
   }
   if ((flags & kX3dCalculateLpfReverb) != 0u) {
-    out.lpfReverbCoefficient = std::clamp(lpfReverb, 0.0f, 1.0f);
+    out.lpfReverbCoefficient = static_cast<float>(std::min(lpfReverbMilli, 1000u)) * 0.001f;
   }
   if ((flags & kX3dCalculateReverb) != 0u) {
-    out.reverbLevel = std::clamp(reverbLevel, 0.0f, 2.0f);
+    out.reverbLevel = static_cast<float>(std::min(reverbLevelMilli, 2000u)) * 0.001f;
   }
 
   if ((flags & kX3dCalculateDoppler) != 0u) {
@@ -558,35 +587,35 @@ inline void x3dAudioCalculate(
     out.dopplerFactor = static_cast<float>(dopplerM) * 0.001f;
   }
 
-  // Strict 0-channel OOB guard: never write matrixCoefficients or delayTimes when channel count is 0.
+  // Strict Lean-proved 0-channel OOB guards for matrixCoefficients and delayTimes.
   const uint32_t srcCh = out.srcChannelCount;
   const uint32_t dstCh = out.dstChannelCount;
   const float basePan = dist > 1e-6f ? std::clamp(dot3(toEmitter, right), -1.0f, 1.0f) : 0.0f;
   const float baseFront = dist > 1e-6f ? std::clamp(dot3(toEmitter, forward), -1.0f, 1.0f) : 1.0f;
 
-  if ((flags & kX3dCalculateMatrix) != 0u && out.matrixCoefficients != nullptr &&
-      srcCh > 0u && dstCh > 0u) {
-    const float lfeGain = std::clamp(
-        evalCurve(emitter.lfeCurve, emitter.lfeCurveCount, normDist, defaultLfe), 0.0f, 2.0f);
-    float innerSpread = 1.0f;
-    if (std::isfinite(emitter.innerRadius) && emitter.innerRadius > 0.0f && dist < emitter.innerRadius) {
-      const float rFrac = std::clamp(dist / emitter.innerRadius, 0.0f, 1.0f);
-      const float angScale =
-          (std::isfinite(emitter.innerRadiusAngle) && emitter.innerRadiusAngle > 0.0f)
-              ? std::clamp(1.0f - (emitter.innerRadiusAngle / 3.14159265358979323846f) * 0.5f,
-                           0.0f, 1.0f)
-              : 1.0f;
-      innerSpread = rFrac * angScale;
-    }
+  if (dxca::generated::spatial_ca::x3dShouldWriteMatrix(flags, srcCh, dstCh) &&
+      out.matrixCoefficients != nullptr) {
+    const uint64_t lfeGainMilli = x3dToNonnegMilli(
+        evalCurve(emitter.lfeCurve, emitter.lfeCurveCount, normDist, defaultLfe, 2000u), 0u);
+    const float lfeGain = static_cast<float>(std::min<uint64_t>(lfeGainMilli, 2000u)) * 0.001f;
+    const uint32_t innerSpreadMilli = dxca::generated::spatial_ca::x3dComputeInnerSpreadMilli(
+        distMm,
+        x3dToNonnegMilli(emitter.innerRadius, 0u),
+        x3dToNonnegMilli(emitter.innerRadiusAngle, 0u));
+    const float innerSpread = static_cast<float>(innerSpreadMilli) * 0.001f;
+    const bool hasSurround =
+        (state.speakerChannelMask & (0x10u | 0x20u | 0x100u | 0x200u | 0x400u)) != 0u;
 
     for (uint32_t s = 0; s < srcCh; ++s) {
       float* row = out.matrixCoefficients + static_cast<size_t>(s) * dstCh;
       std::fill(row, row + dstCh, 0.0f);
 
-      // X3DAudio spec: channel azimuth == X3DAUDIO_2PI (~6.283185) marks a dedicated LFE source channel.
+      // X3DAudio spec: channel azimuth >= X3DAUDIO_2PI (~6.283 rad) marks a dedicated LFE source channel.
       const bool isDedicatedLfeSrc =
           (srcCh > 1u && emitter.channelAzimuths != nullptr &&
-           std::isfinite(emitter.channelAzimuths[s]) && emitter.channelAzimuths[s] >= 6.28f);
+           std::isfinite(emitter.channelAzimuths[s]) &&
+           dxca::generated::spatial_ca::x3dIsDedicatedLfeAzimuth(
+               x3dToNonnegMilli(emitter.channelAzimuths[s], 0u)));
       if (isDedicatedLfeSrc) {
         for (uint32_t d = 0u; d < dstCh; ++d) {
           const uint32_t role =
@@ -603,10 +632,10 @@ inline void x3dAudioCalculate(
       if (srcCh > 1u && emitter.channelAzimuths != nullptr) {
         const float az = emitter.channelAzimuths[s];
         if (std::isfinite(az)) {
-          const float radWeight =
-              (emitter.channelRadius > 0.0f && dist > 1e-6f)
-                  ? std::clamp(emitter.channelRadius / (dist + emitter.channelRadius), 0.0f, 1.0f)
-                  : 0.35f;
+          const uint32_t radWeightM =
+              dxca::generated::spatial_ca::x3dComputeChannelRadiusWeightMilli(
+                  distMm, x3dToNonnegMilli(emitter.channelRadius, 0u));
+          const float radWeight = static_cast<float>(radWeightM) * 0.001f;
           pan = std::clamp(pan * (1.0f - radWeight) + std::sin(az) * radWeight, -1.0f, 1.0f);
           frontDot =
               std::clamp(frontDot * (1.0f - radWeight) + std::cos(az) * radWeight, -1.0f, 1.0f);
@@ -614,61 +643,32 @@ inline void x3dAudioCalculate(
       }
 
       const float theta = (pan + 1.0f) * 0.25f * 3.14159265358979323846f;
-      const float lBase = std::cos(theta) * distGain;
-      const float rBase = std::sin(theta) * distGain;
-      const bool hasSurround =
-          (state.speakerChannelMask & (0x10u | 0x20u | 0x100u | 0x200u | 0x400u)) != 0u;
-      const float frontWeight = hasSurround ? std::clamp(0.5f + 0.5f * frontDot, 0.15f, 1.0f) : 1.0f;
-      const float backWeight = std::clamp(0.5f - 0.5f * frontDot, 0.0f, 0.85f);
-      const float sideWeight = std::clamp(1.0f - std::abs(frontDot), 0.0f, 1.0f) * 0.5f;
+      const uint64_t lBaseMilli = x3dToNonnegMilli(std::cos(theta) * distGain, 0u);
+      const uint64_t rBaseMilli = x3dToNonnegMilli(std::sin(theta) * distGain, 0u);
+      const int64_t panMilli = dxca::efx_ir::quantizeFiniteI64(pan, 1000.0, 0);
+      const int64_t frontDotMilli = dxca::efx_ir::quantizeFiniteI64(frontDot, 1000.0, 0);
 
       for (uint32_t d = 0u; d < dstCh; ++d) {
         const uint32_t role =
             dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(state.speakerChannelMask, d, dstCh);
-        switch (role) {
-          case 9u:  // Mono / fallback
-            row[d] = distGain;
-            break;
-          case 0u:  // Front Left
-            row[d] = lBase * frontWeight;
-            break;
-          case 1u:  // Front Right
-            row[d] = rBase * frontWeight;
-            break;
-          case 2u:  // Front Center
-            if ((flags & kX3dCalculateZeroCenter) == 0u) {
-              row[d] = distGain * std::max(0.0f, frontDot) * (1.0f - std::abs(pan)) * 0.5f;
-            }
-            break;
-          case 3u:  // LFE
-            if ((flags & kX3dCalculateRedirectToLfe) != 0u || emitter.lfeCurve != nullptr) {
-              row[d] = lfeGain;
-            }
-            break;
-          case 4u:  // Back Left
-            row[d] = lBase * backWeight;
-            break;
-          case 5u:  // Back Right
-            row[d] = rBase * backWeight;
-            break;
-          case 6u:  // Back Center
-            row[d] = distGain * std::max(0.0f, -frontDot) * (1.0f - std::abs(pan)) * 0.5f;
-            break;
-          case 7u:  // Side Left
-            row[d] = lBase * sideWeight;
-            break;
-          case 8u:  // Side Right
-            row[d] = rBase * sideWeight;
-            break;
-          default:
-            break;
-        }
+        const uint32_t slotGainM = dxca::generated::spatial_ca::x3dComputeSpeakerSlotGainMilli(
+            role,
+            flags,
+            emitter.lfeCurve != nullptr,
+            hasSurround,
+            distGainMilli,
+            lBaseMilli,
+            rBaseMilli,
+            lfeGainMilli,
+            panMilli,
+            frontDotMilli);
+        row[d] = static_cast<float>(slotGainM) * 0.001f;
       }
     }
   }
 
   // Relative inter-channel delay (ITD) in [0.0, 0.6] ms via Lean-proved x3dComputeRelativeDelayMicro.
-  if ((flags & kX3dCalculateDelay) != 0u && out.delayTimes != nullptr && dstCh > 0u) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteDelay(flags, dstCh) && out.delayTimes != nullptr) {
     const int64_t panMilli = dxca::efx_ir::quantizeFiniteI64(basePan, 1000.0, 0);
     for (uint32_t d = 0u; d < dstCh; ++d) {
       const uint32_t role =

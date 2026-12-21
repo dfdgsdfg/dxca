@@ -787,7 +787,105 @@ theorem x3dDefaultLpfDirectMilli_bounds (normDistMilli : Nat) :
   unfold x3dDefaultLpfDirectMilli; omega
 
 /-- X3DAudio default LPFReverb curve (flat `0.75` = `750` milli). -/
-def x3dDefaultLpfReverbMilli : Nat := 750
+def x3dDefaultLpfReverbMilli (normDistMilli : Nat) : Nat :=
+  if normDistMilli ≤ 1000 then 750 else 750
+
+theorem x3dDefaultLpfReverbMilli_const (normDistMilli : Nat) :
+    x3dDefaultLpfReverbMilli normDistMilli = 750 := by
+  unfold x3dDefaultLpfReverbMilli; split <;> rfl
+
+/-- X3DAudio default Reverb send curve (`(0, 0.0) -> (1.0, 0.25)` clamped),
+    strictly bounded in `[0, 250]` milli-units. -/
+def x3dDefaultReverbGainMilli (normDistMilli : Nat) : Nat :=
+  (min normDistMilli 1000) / 4
+
+theorem x3dDefaultReverbGainMilli_bounds (normDistMilli : Nat) :
+    x3dDefaultReverbGainMilli normDistMilli ≤ 250 := by
+  unfold x3dDefaultReverbGainMilli; omega
+
+/-- X3DAudio custom distance curve segment linear interpolation (`evalCurve`),
+    in milli-units. Clamps endpoints, guards degenerate/non-monotonic segments (`d1 ≤ d0`)
+    without division by zero, and bounds output to `[0, maxValMilli]`. -/
+def x3dLerpCurveSegmentMilli
+    (d0Milli v0Milli d1Milli v1Milli normDistMilli maxValMilli : Nat) : Nat :=
+  let v0 := min v0Milli maxValMilli
+  let v1 := min v1Milli maxValMilli
+  if normDistMilli ≤ d0Milli then
+    v0
+  else if normDistMilli ≥ d1Milli ∨ d1Milli ≤ d0Milli then
+    v1
+  else
+    let span := d1Milli - d0Milli
+    let delta := normDistMilli - d0Milli
+    if v1 ≥ v0 then
+      min (v0 + ((v1 - v0) * delta) / span) maxValMilli
+    else
+      v0 - min (((v0 - v1) * delta) / span) v0
+
+theorem x3dLerpCurveSegmentMilli_bounds
+    (d0 v0 d1 v1 nd mv : Nat) :
+    x3dLerpCurveSegmentMilli d0 v0 d1 v1 nd mv ≤ mv := by
+  unfold x3dLerpCurveSegmentMilli
+  dsimp only
+  split
+  · exact Nat.min_le_right _ _
+  · split
+    · exact Nat.min_le_right _ _
+    · split
+      · exact Nat.min_le_right _ _
+      · exact Nat.le_trans (Nat.sub_le _ _) (Nat.min_le_right _ _)
+
+theorem x3dLerpCurveSegmentMilli_left_exact
+    (d0 v0 d1 v1 nd mv : Nat) (h : nd ≤ d0) :
+    x3dLerpCurveSegmentMilli d0 v0 d1 v1 nd mv = min v0 mv := by
+  unfold x3dLerpCurveSegmentMilli; simp [h]
+
+theorem x3dLerpCurveSegmentMilli_right_exact
+    (d0 v0 d1 v1 nd mv : Nat) (h1 : d0 < nd) (h2 : d1 ≤ nd) :
+    x3dLerpCurveSegmentMilli d0 v0 d1 v1 nd mv = min v1 mv := by
+  unfold x3dLerpCurveSegmentMilli
+  have hna : ¬ (nd ≤ d0) := by omega
+  have hr : nd ≥ d1 ∨ d1 ≤ d0 := Or.inl h2
+  simp [hna, hr]
+
+theorem x3dLerpCurveSegmentMilli_zero_span_safe
+    (d0 v0 d1 v1 nd mv : Nat) (h1 : d0 < nd) (h2 : d1 ≤ d0) :
+    x3dLerpCurveSegmentMilli d0 v0 d1 v1 nd mv = min v1 mv := by
+  unfold x3dLerpCurveSegmentMilli
+  have hna : ¬ (nd ≤ d0) := by omega
+  have hr : nd ≥ d1 ∨ d1 ≤ d0 := Or.inr h2
+  simp [hna, hr]
+
+/-- X3DAudio cone LPF attenuation multiplier: maps cone LPF value `[0, 1000]` to
+    multiplicative LPF factor `clamp(1.0 - 0.5 * coneLpf, 0.05, 1.0)` in `[50, 1000]`. -/
+def x3dCombineConeLpfMilli (coneLpfMilli : Nat) : Nat :=
+  clampNat (1000 - (min coneLpfMilli 1000) / 2) 50 1000
+
+theorem x3dCombineConeLpfMilli_bounds (coneLpfMilli : Nat) :
+    50 ≤ x3dCombineConeLpfMilli coneLpfMilli ∧
+    x3dCombineConeLpfMilli coneLpfMilli ≤ 1000 := by
+  unfold x3dCombineConeLpfMilli
+  exact clampNat_bounds _ 50 1000 (by omega)
+
+theorem x3dCombineConeLpfMilli_antitone (a b : Nat) (h : a ≤ b) :
+    x3dCombineConeLpfMilli b ≤ x3dCombineConeLpfMilli a := by
+  unfold x3dCombineConeLpfMilli clampNat
+  split
+  · omega
+  · split
+    · omega
+    · split
+      · omega
+      · split <;> omega
+
+/-- Combines two X3DAudio milli-unit gain factors `(base * factor) / 1000`, clamped to `maxMilli`. -/
+def x3dCombineGainMilli (baseMilli factorMilli maxMilli : Nat) : Nat :=
+  min ((baseMilli * factorMilli) / 1000) maxMilli
+
+theorem x3dCombineGainMilli_bounds (baseMilli factorMilli maxMilli : Nat) :
+    x3dCombineGainMilli baseMilli factorMilli maxMilli ≤ maxMilli := by
+  unfold x3dCombineGainMilli
+  exact Nat.min_le_right _ _
 
 /-- X3DAudio cone attenuation evaluator (`innerAngle..outerAngle` in milli-radians, values in milli-units).
     Supports `[0, 2000]` for volume/reverb (`[0.0, 2.0]`) and `[0, 1000]` for LPF (`[0.0, 1.0]`),
@@ -1009,5 +1107,201 @@ theorem x3dSpeakerRoleForSlotFlat_layouts :
     x3dSpeakerRoleForSlotFlat 0x63F 6 8 = 7 ∧
     x3dSpeakerRoleForSlotFlat 0x63F 7 8 = 8 := by
   decide
+
+/-- X3DAudio `InnerRadius` / `InnerRadiusAngle` stereo-collapse spread factor in `[0, 1000]`.
+    Outside `innerRadius` (or when `innerRadius == 0`), returns `1000` (full directional panning).
+    Inside `innerRadius`, linearly collapses panning toward `0` as `dist -> 0`, scaled by `innerRadiusAngle`. -/
+def x3dComputeInnerSpreadMilli (distMm innerRadiusMm innerAngleMilliRad : Nat) : Nat :=
+  if innerRadiusMm ≤ 0 ∨ distMm ≥ innerRadiusMm then
+    1000
+  else
+    let rFrac := (distMm * 1000) / innerRadiusMm
+    let angRed := min ((innerAngleMilliRad * 500) / 3142) 500
+    let angScale := 1000 - angRed
+    min ((rFrac * angScale) / 1000) 1000
+
+theorem x3dComputeInnerSpreadMilli_bounds (distMm innerRadiusMm innerAngleMilliRad : Nat) :
+    x3dComputeInnerSpreadMilli distMm innerRadiusMm innerAngleMilliRad ≤ 1000 := by
+  unfold x3dComputeInnerSpreadMilli
+  split
+  · omega
+  · exact Nat.min_le_right _ _
+
+theorem x3dComputeInnerSpreadMilli_outside (distMm innerRadiusMm innerAngleMilliRad : Nat)
+    (h : innerRadiusMm ≤ distMm) :
+    x3dComputeInnerSpreadMilli distMm innerRadiusMm innerAngleMilliRad = 1000 := by
+  unfold x3dComputeInnerSpreadMilli
+  split
+  · rfl
+  · omega
+
+theorem x3dComputeInnerSpreadMilli_zero_radius (distMm innerAngleMilliRad : Nat) :
+    x3dComputeInnerSpreadMilli distMm 0 innerAngleMilliRad = 1000 := by
+  unfold x3dComputeInnerSpreadMilli; simp
+
+/-- X3DAudio spec: source channel azimuth `≥ X3DAUDIO_2PI` (`~6.283 rad` = `6280` milli-rad threshold)
+    identifies a dedicated LFE source channel routed exclusively to LFE output. -/
+def x3dIsDedicatedLfeAzimuth (azimuthMilliRad : Nat) : Bool :=
+  if azimuthMilliRad ≥ 6280 then true else false
+
+theorem x3dIsDedicatedLfeAzimuth_two_pi :
+    x3dIsDedicatedLfeAzimuth 6283 = true ∧ x3dIsDedicatedLfeAzimuth 0 = false := by
+  decide
+
+/-- Multichannel emitter `channelRadius` spatial blend weight in `[0, 1000]`.
+    When both `channelRadiusMm > 0` and `distMm > 0`, returns `channelRadius / (dist + channelRadius)`;
+    otherwise returns canonical `350` (`0.35`). -/
+def x3dComputeChannelRadiusWeightMilli (distMm channelRadiusMm : Nat) : Nat :=
+  if channelRadiusMm > 0 ∧ distMm > 0 then
+    min ((channelRadiusMm * 1000) / (distMm + channelRadiusMm)) 1000
+  else
+    350
+
+theorem x3dComputeChannelRadiusWeightMilli_bounds (distMm channelRadiusMm : Nat) :
+    x3dComputeChannelRadiusWeightMilli distMm channelRadiusMm ≤ 1000 := by
+  unfold x3dComputeChannelRadiusWeightMilli
+  split
+  · exact Nat.min_le_right _ _
+  · omega
+
+theorem x3dComputeChannelRadiusWeightMilli_zero_fallback (distMm channelRadiusMm : Nat)
+    (h : distMm = 0 ∨ channelRadiusMm = 0) :
+    x3dComputeChannelRadiusWeightMilli distMm channelRadiusMm = 350 := by
+  unfold x3dComputeChannelRadiusWeightMilli
+  rcases h with rfl | rfl <;> simp
+
+private theorem ite_le_2000 {p : Prop} [Decidable p] {a b : Nat} (ha : a ≤ 2000) (hb : b ≤ 2000) :
+    (if p then a else b) ≤ 2000 := by
+  split <;> assumption
+
+/-- X3DAudio output-matrix coefficient synthesizer per canonical speaker role (`0..9`) in milli-units
+    `[0, 2000]`, strictly enforcing `X3DAUDIO_CALCULATE_ZEROCENTER` (`0x10000`) and
+    `X3DAUDIO_CALCULATE_REDIRECT_TO_LFE` (`0x20000`) / explicit LFE curve gating. -/
+def x3dComputeSpeakerSlotGainMilli
+    (role flags : Nat) (hasExplicitLfeCurve hasSurround : Bool)
+    (distGainMilli lBaseMilli rBaseMilli lfeGainMilli : Nat)
+    (panMilli frontDotMilli : Int) : Nat :=
+  let dg := min distGainMilli 2000
+  let lb := min lBaseMilli 2000
+  let rb := min rBaseMilli 2000
+  let lfe := min lfeGainMilli 2000
+  let p := clampInt panMilli (-1000) 1000
+  let f := clampInt frontDotMilli (-1000) 1000
+  let absP : Nat := if p ≥ 0 then p.toNat else (0 - p).toNat
+  let absF : Nat := if f ≥ 0 then f.toNat else (0 - f).toNat
+  let fPlus : Nat := (f + 1000).toNat
+  let fMinus : Nat := (1000 - f).toNat
+  let frontWeight : Nat := if hasSurround then clampNat (fPlus / 2) 150 1000 else 1000
+  let backWeight : Nat := clampNat (fMinus / 2) 0 850
+  let sideWeight : Nat := (1000 - min absF 1000) / 2
+  let posF : Nat := if f > 0 then min f.toNat 1000 else 0
+  let negF : Nat := if f < 0 then min (0 - f).toNat 1000 else 0
+  let centerPan : Nat := 1000 - min absP 1000
+  if role == 9 then
+    dg
+  else if role == 0 then
+    min ((lb * frontWeight) / 1000) 2000
+  else if role == 1 then
+    min ((rb * frontWeight) / 1000) 2000
+  else if role == 2 then
+    if (flags &&& 0x10000) == 0 then
+      min (((dg * posF) / 1000 * centerPan) / 2000) 2000
+    else
+      0
+  else if role == 3 then
+    if ((flags &&& 0x20000) != 0) || hasExplicitLfeCurve then lfe else 0
+  else if role == 4 then
+    min ((lb * backWeight) / 1000) 2000
+  else if role == 5 then
+    min ((rb * backWeight) / 1000) 2000
+  else if role == 6 then
+    min (((dg * negF) / 1000 * centerPan) / 2000) 2000
+  else if role == 7 then
+    min ((lb * sideWeight) / 1000) 2000
+  else if role == 8 then
+    min ((rb * sideWeight) / 1000) 2000
+  else
+    0
+
+theorem x3dComputeSpeakerSlotGainMilli_bounds
+    (role flags : Nat) (hLfe hSur : Bool) (dg lb rb lfe : Nat) (p f : Int) :
+    x3dComputeSpeakerSlotGainMilli role flags hLfe hSur dg lb rb lfe p f ≤ 2000 := by
+  unfold x3dComputeSpeakerSlotGainMilli
+  dsimp only
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (ite_le_2000 (Nat.min_le_right _ _) (by omega))
+  apply ite_le_2000 (ite_le_2000 (Nat.min_le_right _ _) (by omega))
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  apply ite_le_2000 (Nat.min_le_right _ _)
+  omega
+
+theorem x3dComputeSpeakerSlotGainMilli_zeroCenter
+    (flags : Nat) (hLfe hSur : Bool) (dg lb rb lfe : Nat) (p f : Int)
+    (hZero : (flags &&& 0x10000) != 0) :
+    x3dComputeSpeakerSlotGainMilli 2 flags hLfe hSur dg lb rb lfe p f = 0 := by
+  unfold x3dComputeSpeakerSlotGainMilli
+  have hEq : ((flags &&& 0x10000) == 0) = false := by
+    cases hc : (flags &&& 0x10000 == 0)
+    · rfl
+    · exfalso; simp [bne, hc] at hZero
+  simp [hEq]
+
+theorem x3dComputeSpeakerSlotGainMilli_lfe_gated
+    (flags : Nat) (hSur : Bool) (dg lb rb lfe : Nat) (p f : Int)
+    (hNoRedir : (flags &&& 0x20000) == 0) :
+    x3dComputeSpeakerSlotGainMilli 3 flags false hSur dg lb rb lfe p f = 0 := by
+  unfold x3dComputeSpeakerSlotGainMilli
+  have hNeq : ((flags &&& 0x20000) != 0) = false := by
+    simp [bne, hNoRedir]
+  simp [hNeq]
+
+/-- Validates `X3DAudioInitialize` arguments: rejects non-positive `speedMmPerSec` by returning `0`;
+    otherwise resolves `speakerChannelMask == 0` to stereo fallback `0x3` (`FL|FR`). -/
+def x3dResolveInitMask (speakerChannelMask : Nat) (speedMmPerSec : Int) : Nat :=
+  if speedMmPerSec ≤ 0 then 0
+  else if speakerChannelMask == 0 then 3
+  else speakerChannelMask
+
+theorem x3dResolveInitMask_rejects_nonpositive_speed (mask : Nat) (spd : Int) (h : spd ≤ 0) :
+    x3dResolveInitMask mask spd = 0 := by
+  unfold x3dResolveInitMask; simp [h]
+
+theorem x3dResolveInitMask_zero_mask_stereo (spd : Int) (h : 0 < spd) :
+    x3dResolveInitMask 0 spd = 3 := by
+  unfold x3dResolveInitMask
+  have hn : ¬ (spd ≤ 0) := by omega
+  simp [hn]
+
+/-- Guard for writing `pMatrixCoefficients`: requires `X3DAUDIO_CALCULATE_MATRIX` (`0x1`),
+    `srcCh > 0`, and `dstCh > 0` (prevents 0-channel OOB writes). -/
+def x3dShouldWriteMatrix (flags srcCh dstCh : Nat) : Bool :=
+  ((flags &&& 0x1) != 0) && (srcCh != 0) && (dstCh != 0)
+
+theorem x3dShouldWriteMatrix_zero_ch_safe (flags srcCh dstCh : Nat) (h : srcCh = 0 ∨ dstCh = 0) :
+    x3dShouldWriteMatrix flags srcCh dstCh = false := by
+  unfold x3dShouldWriteMatrix
+  rcases h with rfl | rfl <;> simp
+
+/-- Guard for writing `pDelayTimes`: requires `X3DAUDIO_CALCULATE_DELAY` (`0x2`) and `dstCh > 0`. -/
+def x3dShouldWriteDelay (flags dstCh : Nat) : Bool :=
+  ((flags &&& 0x2) != 0) && (dstCh != 0)
+
+theorem x3dShouldWriteDelay_zero_ch_safe (flags : Nat) :
+    x3dShouldWriteDelay flags 0 = false := by
+  unfold x3dShouldWriteDelay; simp
+
+/-- Guard for updating `EmitterToListenerAngle`: written when `X3DAUDIO_CALCULATE_EMITTER_ANGLE`
+    (`0x40`) is set or an emitter cone is attached. -/
+def x3dShouldWriteEmitterAngle (flags : Nat) (hasEmitterCone : Bool) : Bool :=
+  ((flags &&& 0x40) != 0) || hasEmitterCone
+
+theorem x3dShouldWriteEmitterAngle_cone_forces_write (flags : Nat) :
+    x3dShouldWriteEmitterAngle flags true = true := by
+  unfold x3dShouldWriteEmitterAngle; simp
 
 end DxcaCore.SpatialAndCoreAudio

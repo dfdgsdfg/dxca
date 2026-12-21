@@ -472,6 +472,15 @@ import DxcaCore
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLfeGainMilli_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLfeGainMilli_antitone
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLpfDirectMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultLpfReverbMilli_const
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dDefaultReverbGainMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dLerpCurveSegmentMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dLerpCurveSegmentMilli_left_exact
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dLerpCurveSegmentMilli_right_exact
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dLerpCurveSegmentMilli_zero_span_safe
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dCombineConeLpfMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dCombineConeLpfMilli_antitone
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dCombineGainMilli_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli_inner_exact
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dEvalConeMilli_outer_exact
@@ -481,6 +490,20 @@ import DxcaCore
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeRelativeDelayMicro_center_zero
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat_bounds
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat_layouts
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeInnerSpreadMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeInnerSpreadMilli_outside
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeInnerSpreadMilli_zero_radius
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dIsDedicatedLfeAzimuth_two_pi
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeChannelRadiusWeightMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeChannelRadiusWeightMilli_zero_fallback
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeSpeakerSlotGainMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeSpeakerSlotGainMilli_zeroCenter
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeSpeakerSlotGainMilli_lfe_gated
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dResolveInitMask_rejects_nonpositive_speed
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dResolveInitMask_zero_mask_stereo
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteMatrix_zero_ch_safe
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteDelay_zero_ch_safe
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteEmitterAngle_cone_forces_write
 
 -- Area 18: Phase S3 Peripheral Audio Semantics (WinMM/DLSSynth, DirectMusic, SAPI 5, ASIO)
 #print axioms DxcaCore.PeripheralSemantics.winmmVolWordToMilli_zero

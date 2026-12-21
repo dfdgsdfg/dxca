@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-XA2-2.2 | lean: DxcaCore.SpatialAndCoreAudio
 #pragma once
 
 #include <windows.h>
@@ -86,7 +87,7 @@ inline void x3dAudioDispatchCalc(
   pDspSettings->LPFReverbCoefficient = out.lpfReverbCoefficient;
   pDspSettings->ReverbLevel = out.reverbLevel;
   pDspSettings->DopplerFactor = out.dopplerFactor;
-  if ((flags & kX3dCalculateEmitterAngle) != 0u || eDesc.cone != nullptr) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteEmitterAngle(flags, eDesc.cone != nullptr)) {
     pDspSettings->EmitterToListenerAngle = out.emitterToListenerAngle;
   }
   pDspSettings->EmitterToListenerDistance = out.emitterToListenerDistance;

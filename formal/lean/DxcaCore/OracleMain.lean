@@ -1180,6 +1180,108 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{WireValidate.planBatchSafeDrainCount p ls d cap}")
         | _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "x3d_defaults" =>
+      match toks[1]? >>= parseNat? with
+      | some nd =>
+        let v := SpatialAndCoreAudio.x3dDefaultVolumeGainMilli nd
+        let lfe := SpatialAndCoreAudio.x3dDefaultLfeGainMilli nd
+        let lpfd := SpatialAndCoreAudio.x3dDefaultLpfDirectMilli nd
+        let lpfr := SpatialAndCoreAudio.x3dDefaultLpfReverbMilli nd
+        let rev := SpatialAndCoreAudio.x3dDefaultReverbGainMilli nd
+        (sess, some s!"{v} {lfe} {lpfd} {lpfr} {rev}")
+      | none => (sess, some "error bad_args")
+    | "x3d_lerp_seg" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]! with
+        | some d0, some v0, some d1, some v1, some nd, some mv =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dLerpCurveSegmentMilli d0 v0 d1 v1 nd mv}")
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_cone_lpf" =>
+      match toks[1]? >>= parseNat? with
+      | some c => (sess, some s!"{SpatialAndCoreAudio.x3dCombineConeLpfMilli c}")
+      | none => (sess, some "error bad_args")
+    | "x3d_combine_gain" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some b, some f, some m =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dCombineGainMilli b f m}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_eval_cone" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]! with
+        | some a, some i, some o, some iv, some ov, some mv =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dEvalConeMilli a i o iv ov mv}")
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_doppler" =>
+      if toks.size == 5 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]! with
+        | some c, some ds, some vl, some ve =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dComputeDopplerMilli c ds vl ve}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_delay" =>
+      if toks.size == 4 then
+        match parseInt? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some p, some isL, some isR =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dComputeRelativeDelayMicro p (isL != 0) (isR != 0)}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_role" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some mask, some slot, some dstCh =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dSpeakerRoleForSlotFlat mask slot dstCh}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_inner_spread" =>
+      if toks.size == 4 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]! with
+        | some d, some ir, some ia =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dComputeInnerSpreadMilli d ir ia}")
+        | _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_lfe_az" =>
+      match toks[1]? >>= parseNat? with
+      | some az => (sess, some (boolTo01 (SpatialAndCoreAudio.x3dIsDedicatedLfeAzimuth az)))
+      | none => (sess, some "error bad_args")
+    | "x3d_ch_rad_w" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some d, some r =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dComputeChannelRadiusWeightMilli d r}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_slot_gain" =>
+      if toks.size == 11 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]! with
+        | some role, some fl, some hLfe, some hSur, some dg, some lb, some rb, some lfe, some p, some f =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dComputeSpeakerSlotGainMilli role fl (hLfe != 0) (hSur != 0) dg lb rb lfe p f}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_init_mask" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseInt? toks[2]! with
+        | some mask, some spd =>
+          (sess, some s!"{SpatialAndCoreAudio.x3dResolveInitMask mask spd}")
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "x3d_write_guards" =>
+      if toks.size == 5 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]! with
+        | some fl, some sc, some dc, some hc =>
+          let wm := boolTo01 (SpatialAndCoreAudio.x3dShouldWriteMatrix fl sc dc)
+          let wd := boolTo01 (SpatialAndCoreAudio.x3dShouldWriteDelay fl dc)
+          let wa := boolTo01 (SpatialAndCoreAudio.x3dShouldWriteEmitterAngle fl (hc != 0))
+          (sess, some s!"{wm} {wd} {wa}")
+        | _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 
