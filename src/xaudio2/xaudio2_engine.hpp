@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <vector>
 
@@ -282,7 +283,7 @@ class VoiceCore {
     return dxca::protocol::kXaVoiceKindMastering;
   }
 
-  HRESULT setSends(const std::vector<XaVoiceSendTarget>& sends);
+  HRESULT setSends(const std::vector<XaVoiceSendTarget>& sends, bool isNullDefault = false);
 
   bool routesToReverb(uint32_t depth = 0u) const;
   bool routesToFx(uint32_t depth = 0u) const;
@@ -482,6 +483,7 @@ class EngineCore final : public DxcaXapoHost {
     hostSlot_->host = this;
   }
   ~EngineCore() override {
+    shutdown();
     if (hostSlot_) {
       std::lock_guard<std::mutex> lk(hostSlot_->mu);
       hostSlot_->host = nullptr;
@@ -584,8 +586,18 @@ inline VoiceCore::~VoiceCore() {
   releaseEffectSlots(oldEffects);
 }
 
-inline HRESULT VoiceCore::setSends(const std::vector<XaVoiceSendTarget>& sends) {
+inline HRESULT VoiceCore::setSends(const std::vector<XaVoiceSendTarget>& sends, bool isNullDefault) {
   std::lock_guard<std::recursive_mutex> gLock(engine_.lifecycleMutex());
+  if (isNullDefault) {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      sends_.clear();
+      hasExplicitSends_ = false;
+      pushParamsLocked();
+    }
+    engine_.refreshAllVoiceRouting();
+    return S_OK;
+  }
   for (const auto& s : sends) {
     auto* target = static_cast<const VoiceCore*>(s.targetCore);
     if (!target || !engine_.isRegisteredVoice(target)) {
@@ -1086,12 +1098,19 @@ inline void SourceVoiceCore::pushParamsLocked() {
 }
 
 inline void SourceVoiceCore::pushFilterLocked() {
-  if (voiceId_ == 0u || filterId_ == 0u) {
+  if (voiceId_ == 0u) {
     return;
   }
   const EfxFilterScalarParams f =
       filterParamsToEfx(static_cast<XaFilterType>(filter_.type), filter_.frequency, filter_.oneOverQ);
-  if (f.filterType != 0u) {
+  DxcaCmdVoiceEfxPayload vefx{};
+  if (f.filterType == DXCA_EFX_FILTER_LOWPASS) {
+    // Per-voice inline LPF: works for all 64 voices without global filter-ID aliasing.
+    vefx.directFilterId = 0u;
+    vefx.inlineFilterFlags |= 1u;
+    vefx.directInlineGain = f.gain;
+    vefx.directInlineGainHf = f.gainHf;
+  } else if (f.filterType != 0u && filterId_ != 0u) {
     DxcaCmdEfxFilterPayload fp{};
     fp.filterId = filterId_;
     fp.filterType = f.filterType;
@@ -1099,19 +1118,23 @@ inline void SourceVoiceCore::pushFilterLocked() {
     fp.gainHf = f.gainHf;
     fp.gainLf = f.gainLf;
     winedxca_submit_packet(DXCA_CMD_EFX_FILTER_SET, 0u, &fp, sizeof(fp), 0, nullptr);
+    vefx.directFilterId = filterId_;
+  } else {
+    vefx.directFilterId = 0u;
   }
 
-  DxcaCmdVoiceEfxPayload vefx{};
-  vefx.directFilterId = (f.filterType != 0u) ? filterId_ : 0u;
+  const bool mutedByEmptySends = hasExplicitSends_ && sends_.empty();
   const bool attachReverb =
-      reverbEnabledLocked() || cachedRoutesToReverb_.load(std::memory_order_acquire) ||
-      engine_.anyReverbActive();
+      !mutedByEmptySends &&
+      (reverbEnabledLocked() || cachedRoutesToReverb_.load(std::memory_order_acquire) ||
+       engine_.anyReverbActive());
   const bool attachFx =
-      fxEnabledLocked() || cachedRoutesToFx_.load(std::memory_order_acquire) ||
-      engine_.anyFxActive();
+      !mutedByEmptySends &&
+      (fxEnabledLocked() || cachedRoutesToFx_.load(std::memory_order_acquire) ||
+       engine_.anyFxActive());
   vefx.auxSlotId[0] = attachReverb ? kXaReverbAuxSlotId : 0u;
   vefx.auxSlotId[1] = attachFx ? kXaFxAuxSlotId : 0u;
-  vefx.updateMask = kXaVefxDirectFilter | kXaVefxAuxSend;
+  vefx.updateMask = kXaVefxDirectFilter | kXaVefxAuxSend | DXCA_VEFX_INLINE_FILTERS;
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
 }
 
@@ -1525,6 +1548,7 @@ inline HRESULT SourceVoiceCore::submitBuffer(
   }
 
   CallbackSink* sink = nullptr;
+  std::shared_ptr<std::atomic<bool>> alive;
   std::vector<XaCallbackEvent> completedEvents;
   bool queueFull = false;
   {
@@ -1532,10 +1556,14 @@ inline HRESULT SourceVoiceCore::submitBuffer(
     advanceQueueLocked(completedEvents);
     drainPendingDeletesLocked();
     sink = callback_;
+    alive = aliveFlag_;
     queueFull = (queueShadow_.buffersQueued() >= kMaxQueuedBuffers);
   }
-  if (sink && !completedEvents.empty()) {
+  if (sink && alive && !completedEvents.empty()) {
     for (const auto& ev : completedEvents) {
+      if (!alive->load(std::memory_order_acquire)) {
+        break;
+      }
       switch (ev.kind) {
         case XaCallbackEvent::Kind::BufferStart:
           sink->onBufferStart(reinterpret_cast<void*>(ev.context));
@@ -1551,6 +1579,9 @@ inline HRESULT SourceVoiceCore::submitBuffer(
           break;
       }
     }
+  }
+  if (!alive || !alive->load(std::memory_order_acquire)) {
+    return S_OK;
   }
   if (queueFull) {
     return kXaErrInvalidCall;
@@ -1613,6 +1644,7 @@ inline HRESULT SourceVoiceCore::submitBuffer(
 
 inline HRESULT SourceVoiceCore::flushBuffers() {
   CallbackSink* sink = nullptr;
+  std::shared_ptr<std::atomic<bool>> alive;
   std::vector<XaCallbackEvent> events;
   {
     std::lock_guard<std::mutex> lock(mu_);
@@ -1634,9 +1666,13 @@ inline HRESULT SourceVoiceCore::flushBuffers() {
       releaseBufferLocked(bufId);
     }
     sink = callback_;
+    alive = aliveFlag_;
   }
-  if (sink) {
+  if (sink && alive) {
     for (const auto& ev : events) {
+      if (!alive->load(std::memory_order_acquire)) {
+        break;
+      }
       if (ev.kind == XaCallbackEvent::Kind::BufferEnd) {
         sink->onBufferEnd(reinterpret_cast<void*>(ev.context));
       }
@@ -1674,6 +1710,7 @@ inline void SourceVoiceCore::getStateZeroSyscall(
     uint32_t flags, void** outContext, uint32_t* outQueued, uint64_t* outSamples) {
   std::vector<XaCallbackEvent> events;
   CallbackSink* sink = nullptr;
+  std::shared_ptr<std::atomic<bool>> alive;
   {
     std::lock_guard<std::mutex> lock(mu_);
     advanceQueueLocked(events);
@@ -1688,9 +1725,13 @@ inline void SourceVoiceCore::getStateZeroSyscall(
       *outSamples = omitSamples ? 0u : readCursorSamplesLocked();
     }
     sink = callback_;
+    alive = aliveFlag_;
   }
-  if (sink && !events.empty()) {
+  if (sink && alive && !events.empty()) {
     for (const auto& ev : events) {
+      if (!alive->load(std::memory_order_acquire)) {
+        break;
+      }
       if (ev.kind == XaCallbackEvent::Kind::BufferStart) {
         sink->onBufferStart(reinterpret_cast<void*>(ev.context));
       } else if (ev.kind == XaCallbackEvent::Kind::LoopEnd) {

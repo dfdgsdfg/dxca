@@ -74,11 +74,13 @@ inline bool parseXwmaWaveFormatRaw(uint16_t formatTag,
                                    std::span<const uint8_t> extraBytes,
                                    XwmaFormatConfig& out) {
   uint16_t resolvedTag = formatTag;
+  std::span<const uint8_t> codecExtra = extraBytes;
   if (formatTag == 0xFFFEu) {
     if (extraBytes.size() < 22u) {
       return false;
     }
     resolvedTag = matchWmaSubformatTag(extraBytes.subspan(6u, 16u));
+    codecExtra = extraBytes.subspan(22u);
   }
   if (!dxca::protocol::validateXwmaFormat(resolvedTag, channels, sampleRate, blockAlign)) {
     return false;
@@ -89,7 +91,7 @@ inline bool parseXwmaWaveFormatRaw(uint16_t formatTag,
   out.avgBytesPerSec = avgBytesPerSec;
   out.blockAlign = blockAlign;
   out.bitsPerSample = bitsPerSample > 0u ? bitsPerSample : 16u;
-  out.extraData.assign(extraBytes.begin(), extraBytes.end());
+  out.extraData.assign(codecExtra.begin(), codecExtra.end());
   return true;
 }
 

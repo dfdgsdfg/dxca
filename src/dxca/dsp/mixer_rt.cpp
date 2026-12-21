@@ -1943,7 +1943,13 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
       voice.frameCursor = 0.0;
     }
     if (voice.frameCursor >= static_cast<double>(buf->frameCount)) {
-      if (voice.queueMode) {
+      if (voice.queueMode && voice.looping != 0u && voice.queueCount == 1u) {
+        // Infinite loop on single queued head buffer (XAudio2 XAUDIO2_LOOP_INFINITE / OpenAL single-buffer queue loop).
+        voice.frameCursor = std::fmod(voice.frameCursor, static_cast<double>(buf->frameCount));
+        if (!std::isfinite(voice.frameCursor) || voice.frameCursor < 0.0) {
+          voice.frameCursor = 0.0;
+        }
+      } else if (voice.queueMode) {
         bool queueStopped = false;
         while (voice.frameCursor >= static_cast<double>(buf->frameCount)) {
           const QueueEntry finished = voice.queue[voice.queueHead];
@@ -1996,7 +2002,9 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
 
     float rawL = 0.0f;
     float rawR = 0.0f;
-    sampleVoice(buf, voice.frameCursor, (!voice.queueMode && voice.looping != 0u), &rawL, &rawR);
+    const bool wrapSample =
+        (voice.looping != 0u) && (!voice.queueMode || voice.queueCount == 1u);
+    sampleVoice(buf, voice.frameCursor, wrapSample, &rawL, &rawR);
 
     float dryL = rawL * (buf->channels == 1u ? gainL : stGainL);
     float dryR = rawR * (buf->channels == 1u ? gainR : stGainR);

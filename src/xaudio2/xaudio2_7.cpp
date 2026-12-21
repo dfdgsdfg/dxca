@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -291,6 +292,15 @@ ComVoiceRegistry27& voiceRegistry27() {
   return reg;
 }
 
+bool sendsDescriptorValid27(const XAUDIO27_VOICE_SENDS* sends) {
+  if (!sends) return true;
+#if DXCA_XAUDIO2_MINOR_VER >= 4
+  return sends->SendCount == 0u || sends->pSends != nullptr;
+#else
+  return sends->OutputCount == 0u || sends->pOutputVoices != nullptr;
+#endif
+}
+
 std::vector<XaVoiceSendTarget> translateSends27(const XAUDIO27_VOICE_SENDS* sends) {
   std::vector<XaVoiceSendTarget> out;
 #if DXCA_XAUDIO2_MINOR_VER >= 4
@@ -379,17 +389,24 @@ class EngineCallbackBridge27 final : public EngineCore::EngineCallbackSink {
 class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
  public:
   Xa7SourceVoice(
-      EngineCore& engine,
+      std::shared_ptr<EngineCore> engine,
       const WAVEFORMATEX& wfx,
       UINT32 flags,
       float maxFreqRatio,
       IXAudio2VoiceCallback_27* cb,
       const XAUDIO27_VOICE_SENDS* sendList,
       const XAUDIO27_EFFECT_CHAIN* effectChain)
-      : cbBridge_(cb),
-        core_(engine, wfx, flags, maxFreqRatio, cb ? &cbBridge_ : nullptr) {
+      : engine_(std::move(engine)),
+        cbBridge_(cb),
+        core_(*engine_, wfx, flags, maxFreqRatio, cb ? &cbBridge_ : nullptr) {
     voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
-    if (sendList) initHr_ = core_.setSends(translateSends27(sendList));
+    if (sendList) {
+      if (!sendsDescriptorValid27(sendList)) {
+        initHr_ = E_INVALIDARG;
+      } else {
+        initHr_ = core_.setSends(translateSends27(sendList), false);
+      }
+    }
     if (SUCCEEDED(initHr_) && effectChain) {
       if (effectChain->EffectCount > 0u && !effectChain->pEffectDescriptors) {
         initHr_ = E_INVALIDARG;
@@ -409,7 +426,9 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     d->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* s) override {
-    return core_.setSends(translateSends27(s));
+    if (!s) return core_.setSends({}, true);
+    if (!sendsDescriptorValid27(s)) return E_INVALIDARG;
+    return core_.setSends(translateSends27(s), false);
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
     if (c && c->EffectCount > 0u && !c->pEffectDescriptors) return E_INVALIDARG;
@@ -530,6 +549,7 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
 #endif
 
  private:
+  std::shared_ptr<EngineCore> engine_;
   VoiceCallbackBridge27 cbBridge_;
   SourceVoiceCore core_;
   HRESULT initHr_ = S_OK;
@@ -538,17 +558,24 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
 class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
  public:
   Xa7SubmixVoice(
-      EngineCore& engine,
+      std::shared_ptr<EngineCore> engine,
       UINT32 ch,
       UINT32 rate,
       UINT32 flags,
       UINT32 processingStage,
       const XAUDIO27_VOICE_SENDS* sends,
       const XAUDIO27_EFFECT_CHAIN* chain)
-      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
-    engine.registerVoice(&core_);
+      : engine_(std::move(engine)),
+        core_(*engine_, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
+    engine_->registerVoice(&core_);
     voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
-    if (sends) initHr_ = core_.setSends(translateSends27(sends));
+    if (sends) {
+      if (!sendsDescriptorValid27(sends)) {
+        initHr_ = E_INVALIDARG;
+      } else {
+        initHr_ = core_.setSends(translateSends27(sends), false);
+      }
+    }
     if (SUCCEEDED(initHr_) && chain) {
       if (chain->EffectCount > 0u && !chain->pEffectDescriptors) {
         initHr_ = E_INVALIDARG;
@@ -566,7 +593,9 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     d->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO27_VOICE_SENDS* s) override {
-    return core_.setSends(translateSends27(s));
+    if (!s) return core_.setSends({}, true);
+    if (!sendsDescriptorValid27(s)) return E_INVALIDARG;
+    return core_.setSends(translateSends27(s), false);
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO27_EFFECT_CHAIN* c) override {
     if (c && c->EffectCount > 0u && !c->pEffectDescriptors) return E_INVALIDARG;
@@ -648,6 +677,7 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
   }
 
  private:
+  std::shared_ptr<EngineCore> engine_;
   VoiceCore core_;
   HRESULT initHr_ = S_OK;
 };
@@ -655,10 +685,15 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
 class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
  public:
   Xa7MasteringVoice(
-      EngineCore& engine, UINT32 ch, UINT32 rate, UINT32 flags, const XAUDIO27_EFFECT_CHAIN* chain)
-      : engine_(engine), core_(engine, VoiceCore::Kind::Mastering, ch, rate, flags) {
-    engine.registerVoice(&core_);
-    engine.registerMasteringVoice(&core_, ch, rate);
+      std::shared_ptr<EngineCore> engine,
+      UINT32 ch,
+      UINT32 rate,
+      UINT32 flags,
+      const XAUDIO27_EFFECT_CHAIN* chain)
+      : engine_(std::move(engine)),
+        core_(*engine_, VoiceCore::Kind::Mastering, ch, rate, flags) {
+    engine_->registerVoice(&core_);
+    engine_->registerMasteringVoice(&core_, ch, rate);
     voiceRegistry27().add(static_cast<IXAudio2Voice_27*>(this), &core_);
     if (chain) applyChain27(core_, chain);
   }
@@ -730,18 +765,20 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
 #endif
   void STDMETHODCALLTYPE DestroyVoice() override {
     voiceRegistry27().remove(static_cast<IXAudio2Voice_27*>(this));
-    engine_.unregisterMasteringVoice(&core_);
+    engine_->unregisterMasteringVoice(&core_);
     delete this;
   }
 
  private:
-  EngineCore& engine_;
+  std::shared_ptr<EngineCore> engine_;
   VoiceCore core_;
 };
 
 class Xa7Engine final : public IXAudio2_27 {
  public:
-  Xa7Engine() { gModuleObjects.fetch_add(1, std::memory_order_relaxed); }
+  Xa7Engine() : engine_(std::make_shared<EngineCore>()) {
+    gModuleObjects.fetch_add(1, std::memory_order_relaxed);
+  }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
     if (!ppvObject) return E_POINTER;
@@ -762,12 +799,11 @@ class Xa7Engine final : public IXAudio2_27 {
       {
         std::lock_guard<std::mutex> lock(engCbMu_);
         for (auto* b : engCallbacks_) {
-          engine_.unregisterEngineCallback(b);
+          engine_->unregisterEngineCallback(b);
           delete b;
         }
         engCallbacks_.clear();
       }
-      engine_.shutdown();
       gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
       delete this;
       return 0;
@@ -799,7 +835,7 @@ class Xa7Engine final : public IXAudio2_27 {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Initialize(UINT32, UINT32) override {
-    return engine_.init() ? S_OK : kXaErrInvalidCall;
+    return engine_->init() ? S_OK : kXaErrInvalidCall;
   }
   HRESULT STDMETHODCALLTYPE RegisterForCallbacks(IXAudio2EngineCallback_27* pCallback) override {
     if (!pCallback) return E_INVALIDARG;
@@ -808,7 +844,7 @@ class Xa7Engine final : public IXAudio2_27 {
       std::lock_guard<std::mutex> lock(engCbMu_);
       engCallbacks_.push_back(b);
     }
-    engine_.registerEngineCallback(b);
+    engine_->registerEngineCallback(b);
     return S_OK;
   }
   void STDMETHODCALLTYPE UnregisterForCallbacks(IXAudio2EngineCallback_27* pCallback) override {
@@ -824,7 +860,7 @@ class Xa7Engine final : public IXAudio2_27 {
       }
     }
     if (victim) {
-      engine_.unregisterEngineCallback(victim);
+      engine_->unregisterEngineCallback(victim);
       delete victim;
     }
   }
@@ -837,7 +873,7 @@ class Xa7Engine final : public IXAudio2_27 {
       const XAUDIO27_VOICE_SENDS* pSendList,
       const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
     if (!ppSourceVoice || !pSourceFormat) return E_INVALIDARG;
-    if (!engine_.init()) return kXaErrInvalidCall;
+    if (!engine_->init()) return kXaErrInvalidCall;
     auto* v = new Xa7SourceVoice(
         engine_, *pSourceFormat, Flags, MaxFrequencyRatio, pCallback, pSendList, pEffectChain);
     if (!v->isValid()) {
@@ -857,7 +893,7 @@ class Xa7Engine final : public IXAudio2_27 {
       const XAUDIO27_VOICE_SENDS* pSendList,
       const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
     if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
-    if (!engine_.init()) return kXaErrInvalidCall;
+    if (!engine_->init()) return kXaErrInvalidCall;
     auto* v = new Xa7SubmixVoice(
         engine_, InputChannels, InputSampleRate, Flags, ProcessingStage, pSendList, pEffectChain);
     if (FAILED(v->initHr())) {
@@ -876,26 +912,32 @@ class Xa7Engine final : public IXAudio2_27 {
       UINT32,
       const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
     if (!ppMasteringVoice) return E_INVALIDARG;
-    if (!engine_.init()) return kXaErrInvalidCall;
+    if (pEffectChain && pEffectChain->EffectCount > 0u && !pEffectChain->pEffectDescriptors) {
+      return E_INVALIDARG;
+    }
+    if (!engine_->init()) return kXaErrInvalidCall;
     const uint32_t ch = InputChannels == 0u ? 2u : InputChannels;
     const uint32_t rate = InputSampleRate == 0u ? 48000u : InputSampleRate;
     *ppMasteringVoice = new Xa7MasteringVoice(engine_, ch, rate, Flags, pEffectChain);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE StartEngine() override {
-    engine_.startEngine();
+    engine_->startEngine();
     return S_OK;
   }
-  void STDMETHODCALLTYPE StopEngine() override { engine_.stopEngine(); }
+  void STDMETHODCALLTYPE StopEngine() override { engine_->stopEngine(); }
   HRESULT STDMETHODCALLTYPE CommitChanges(UINT32) override { return S_OK; }
   void STDMETHODCALLTYPE GetPerformanceData(XAUDIO27_PERFORMANCE_DATA* pPerfData) override {
     if (!pPerfData) return;
     std::memset(pPerfData, 0, sizeof(*pPerfData));
     uint32_t actSrc = 0u, totSrc = 0u, actSub = 0u, latSamp = 480u;
-    engine_.getPerformanceCounts(actSrc, totSrc, actSub, latSamp);
+    engine_->getPerformanceCounts(actSrc, totSrc, actSub, latSamp);
     pPerfData->ActiveSourceVoiceCount = actSrc;
     pPerfData->TotalSourceVoiceCount = totSrc;
     pPerfData->ActiveSubmixVoiceCount = actSub;
+#if DXCA_XAUDIO2_MINOR_VER <= 2
+    pPerfData->TotalSubmixVoiceCount = actSub;
+#endif
     pPerfData->CurrentLatencyInSamples = latSamp;
   }
   void STDMETHODCALLTYPE SetDebugConfiguration(const XAUDIO27_DEBUG_CONFIGURATION*, void*) override {}
@@ -903,7 +945,7 @@ class Xa7Engine final : public IXAudio2_27 {
  private:
   ~Xa7Engine() = default;
 
-  EngineCore engine_;
+  std::shared_ptr<EngineCore> engine_;
   std::atomic<LONG> refCount_{1};
   std::mutex engCbMu_;
   std::vector<EngineCallbackBridge27*> engCallbacks_;
@@ -969,10 +1011,12 @@ constexpr GUID selectVersionedAudioVolumeMeterClsid() noexcept {
   }
 }
 
+#if DXCA_XAUDIO2_MINOR_VER >= 6
 constexpr GUID kClsidXAudio2_26 = {
     0x3eda9b49u, 0x2085u, 0x498bu, {0x9bu, 0xb2u, 0x39u, 0xa6u, 0x77u, 0x84u, 0x93u, 0xdeu}};
 constexpr GUID kClsidXAudio2Debug_26 = {
     0x47199894u, 0x7cc2u, 0x444du, {0x98u, 0x73u, 0xceu, 0xd2u, 0x56u, 0x2cu, 0xc6u, 0x0eu}};
+#endif
 
 constexpr GUID kClsidXAudio2_Active = selectVersionedXAudio2Clsid();
 constexpr GUID kClsidXAudio2Debug_Active = selectVersionedXAudio2DebugClsid();
@@ -1124,17 +1168,31 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
   if (!ppv) return E_POINTER;
   *ppv = nullptr;
   CoclassKind kind = CoclassKind::XAudio2;
-  if (IsEqualGUID(rclsid, kClsidXAudio2_Active) || IsEqualGUID(rclsid, kClsidXAudio2_27) ||
-      IsEqualGUID(rclsid, kClsidXAudio2Debug_Active) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27) ||
-      IsEqualGUID(rclsid, kClsidXAudio2_26) || IsEqualGUID(rclsid, kClsidXAudio2Debug_26)) {
+  const bool matchXa =
+      IsEqualGUID(rclsid, kClsidXAudio2_Active) || IsEqualGUID(rclsid, kClsidXAudio2Debug_Active)
+#if DXCA_XAUDIO2_MINOR_VER >= 6
+      || IsEqualGUID(rclsid, kClsidXAudio2_27) || IsEqualGUID(rclsid, kClsidXAudio2Debug_27) ||
+      IsEqualGUID(rclsid, kClsidXAudio2_26) || IsEqualGUID(rclsid, kClsidXAudio2Debug_26)
+#endif
+      ;
+  const bool matchReverb =
+      IsEqualGUID(rclsid, kClsidAudioReverb_Active)
+#if DXCA_XAUDIO2_MINOR_VER >= 6
+      || IsEqualGUID(rclsid, kClsidAudioReverb_27) || IsEqualGUID(rclsid, kClsidAudioReverbDebug_27)
+#endif
+      ;
+  const bool matchMeter =
+      IsEqualGUID(rclsid, kClsidAudioVolumeMeter_Active)
+#if DXCA_XAUDIO2_MINOR_VER >= 6
+      || IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27) ||
+      IsEqualGUID(rclsid, kClsidAudioVolumeMeterDebug_27)
+#endif
+      ;
+  if (matchXa) {
     kind = CoclassKind::XAudio2;
-  } else if (IsEqualGUID(rclsid, kClsidAudioReverb_Active) ||
-             IsEqualGUID(rclsid, kClsidAudioReverb_27) ||
-             IsEqualGUID(rclsid, kClsidAudioReverbDebug_27)) {
+  } else if (matchReverb) {
     kind = CoclassKind::AudioReverb;
-  } else if (IsEqualGUID(rclsid, kClsidAudioVolumeMeter_Active) ||
-             IsEqualGUID(rclsid, kClsidAudioVolumeMeter_27) ||
-             IsEqualGUID(rclsid, kClsidAudioVolumeMeterDebug_27)) {
+  } else if (matchMeter) {
     kind = CoclassKind::AudioVolumeMeter;
   } else {
     return CLASS_E_CLASSNOTAVAILABLE;
@@ -1155,7 +1213,8 @@ HRESULT WINAPI DllRegisterServer(void) {
     GetModuleFileNameW(gModule, modPath, MAX_PATH);
   }
   if (modPath[0] == L'\0') {
-    copyWstrBounded(modPath, MAX_PATH, L"xaudio2_7.dll");
+    _snwprintf(modPath, MAX_PATH - 1u, L"xaudio2_%d.dll", DXCA_XAUDIO2_MINOR_VER);
+    modPath[MAX_PATH - 1u] = L'\0';
   }
   for (const auto& entry : kComEntries) {
     const HRESULT hr = registerCoclass(entry, modPath);

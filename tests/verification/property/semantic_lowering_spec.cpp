@@ -1019,6 +1019,77 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   }
 }
 
+bool testXAudio2PhaseX1QueueInfiniteLoopAndExitLoop() {
+  auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+  mixer->reset();
+  constexpr uint32_t kBufFrames = 256u;
+  std::vector<float> pcm(kBufFrames);
+  for (uint32_t i = 0u; i < kBufFrames; ++i) {
+    pcm[i] = 0.5f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+  }
+  dxca::dsp::RtCommand cmd{};
+  cmd.op = dxca::dsp::RtOp::BindBuffer;
+  cmd.argU32 = 1u;
+  cmd.bufferView = {pcm.data(), kBufFrames, 1u, 48000u, kBufFrames * sizeof(float), sizeof(float), 1u};
+  mixer->tryPushCommand(cmd);
+
+  cmd = {};
+  cmd.op = dxca::dsp::RtOp::VoiceCreate;
+  cmd.voiceId = 1u;
+  mixer->tryPushCommand(cmd);
+
+  cmd = {};
+  cmd.op = dxca::dsp::RtOp::VoiceQueueBuffer;
+  cmd.voiceId = 1u;
+  cmd.argU32 = 1u;
+  cmd.argSeq = 1u;
+  mixer->tryPushCommand(cmd);
+
+  cmd = {};
+  cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+  cmd.voiceId = 1u;
+  cmd.voiceParams.gain = 1.0f;
+  cmd.voiceParams.pitch = 1.0f;
+  cmd.voiceParams.looping = 1u;
+  cmd.voiceParams.sourceRelative = 1u;
+  cmd.voiceParams.paramMask =
+      DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
+  mixer->tryPushCommand(cmd);
+
+  cmd = {};
+  cmd.op = dxca::dsp::RtOp::VoicePlay;
+  cmd.voiceId = 1u;
+  mixer->tryPushCommand(cmd);
+
+  std::array<DxcaSharedCursorSlot, 4u> cursors{};
+  std::vector<float> out(kBufFrames * 2u, 0.0f);
+  // Render 4 consecutive blocks (4x buffer length): queueMode + looping must wrap continuously!
+  for (uint32_t block = 0u; block < 4u; ++block) {
+    mixer->renderBlock(out.data(), kBufFrames, 48000u, cursors.data(),
+                       static_cast<uint32_t>(cursors.size()));
+    const float rms = computeRms(out);
+    if (!require(rms > 0.2f && cursors[1].voiceState == DXCA_VOICE_PLAYING &&
+                     cursors[1].buffersProcessed == 0u,
+                 "XAudio2 queued infinite loop must keep playing across buffer wrap boundaries")) {
+      return false;
+    }
+  }
+
+  // ExitLoop: clear looping -> voice must finish cleanly and retire buffer 1.
+  cmd = {};
+  cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+  cmd.voiceId = 1u;
+  cmd.voiceParams.looping = 0u;
+  cmd.voiceParams.paramMask = DXCA_VPARAM_LOOPING;
+  mixer->tryPushCommand(cmd);
+  for (uint32_t block = 0u; block < 2u; ++block) {
+    mixer->renderBlock(out.data(), kBufFrames, 48000u, cursors.data(),
+                       static_cast<uint32_t>(cursors.size()));
+  }
+  return require(cursors[1].voiceState == DXCA_VOICE_STOPPED && cursors[1].buffersProcessed == 1u,
+                 "XAudio2 ExitLoop must terminate queued infinite loop and increment buffersProcessed");
+}
+
 }  // namespace
 
 int main() {
@@ -1046,6 +1117,9 @@ int main() {
   if (!testCompleteEax10To50AndI3dl2Suite()) {
     return 1;
   }
-  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2)\n");
+  if (!testXAudio2PhaseX1QueueInfiniteLoopAndExitLoop()) {
+    return 1;
+  }
+  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2 + XA2 X1)\n");
   return 0;
 }

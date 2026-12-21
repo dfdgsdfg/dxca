@@ -13,6 +13,7 @@ extern "C" {
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -60,6 +61,10 @@ class ComVoiceRegistry {
 ComVoiceRegistry& voiceRegistry() {
   static ComVoiceRegistry reg;
   return reg;
+}
+
+bool sendsDescriptorValid(const XAUDIO2_VOICE_SENDS* sends) {
+  return !sends || sends->SendCount == 0u || sends->pSends != nullptr;
 }
 
 std::vector<XaVoiceSendTarget> translateSends(const XAUDIO2_VOICE_SENDS* sends) {
@@ -152,18 +157,23 @@ HRESULT voiceSetEffectChainCommon(VoiceCore& core, const XAUDIO2_EFFECT_CHAIN* p
 class Xa9SourceVoice final : public IXAudio2SourceVoice {
  public:
   Xa9SourceVoice(
-      EngineCore& engine,
+      std::shared_ptr<EngineCore> engine,
       const WAVEFORMATEX& wfx,
       UINT32 flags,
       float maxFreqRatio,
       IXAudio2VoiceCallback* cb,
       const XAUDIO2_VOICE_SENDS* sendList,
       const XAUDIO2_EFFECT_CHAIN* effectChain)
-      : cbBridge_(cb),
-        core_(engine, wfx, flags, maxFreqRatio, cb ? &cbBridge_ : nullptr) {
+      : engine_(std::move(engine)),
+        cbBridge_(cb),
+        core_(*engine_, wfx, flags, maxFreqRatio, cb ? &cbBridge_ : nullptr) {
     voiceRegistry().add(static_cast<IXAudio2Voice*>(this), &core_);
     if (sendList) {
-      initHr_ = core_.setSends(translateSends(sendList));
+      if (!sendsDescriptorValid(sendList)) {
+        initHr_ = E_INVALIDARG;
+      } else {
+        initHr_ = core_.setSends(translateSends(sendList), false);
+      }
     }
     if (SUCCEEDED(initHr_) && effectChain) {
       if (effectChain->EffectCount > 0u && !effectChain->pEffectDescriptors) {
@@ -186,7 +196,9 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
     pVoiceDetails->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO2_VOICE_SENDS* pSendList) override {
-    return core_.setSends(translateSends(pSendList));
+    if (!pSendList) return core_.setSends({}, true);
+    if (!sendsDescriptorValid(pSendList)) return E_INVALIDARG;
+    return core_.setSends(translateSends(pSendList), false);
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO2_EFFECT_CHAIN* pEffectChain) override {
     return voiceSetEffectChainCommon<IXAudio2SourceVoice>(core_, pEffectChain);
@@ -310,6 +322,7 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
   }
 
  private:
+  std::shared_ptr<EngineCore> engine_;
   VoiceCallbackBridge cbBridge_;
   SourceVoiceCore core_;
   HRESULT initHr_ = S_OK;
@@ -318,18 +331,23 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
 class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
  public:
   Xa9SubmixVoice(
-      EngineCore& engine,
+      std::shared_ptr<EngineCore> engine,
       UINT32 ch,
       UINT32 rate,
       UINT32 flags,
       UINT32 processingStage,
       const XAUDIO2_VOICE_SENDS* sendList,
       const XAUDIO2_EFFECT_CHAIN* effectChain)
-      : core_(engine, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
-    engine.registerVoice(&core_);
+      : engine_(std::move(engine)),
+        core_(*engine_, VoiceCore::Kind::Submix, ch, rate, flags, processingStage) {
+    engine_->registerVoice(&core_);
     voiceRegistry().add(static_cast<IXAudio2Voice*>(this), &core_);
     if (sendList) {
-      initHr_ = core_.setSends(translateSends(sendList));
+      if (!sendsDescriptorValid(sendList)) {
+        initHr_ = E_INVALIDARG;
+      } else {
+        initHr_ = core_.setSends(translateSends(sendList), false);
+      }
     }
     if (SUCCEEDED(initHr_) && effectChain) {
       if (effectChain->EffectCount > 0u && !effectChain->pEffectDescriptors) {
@@ -349,7 +367,9 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
     pVoiceDetails->InputSampleRate = core_.inputSampleRate();
   }
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const XAUDIO2_VOICE_SENDS* pSendList) override {
-    return core_.setSends(translateSends(pSendList));
+    if (!pSendList) return core_.setSends({}, true);
+    if (!sendsDescriptorValid(pSendList)) return E_INVALIDARG;
+    return core_.setSends(translateSends(pSendList), false);
   }
   HRESULT STDMETHODCALLTYPE SetEffectChain(const XAUDIO2_EFFECT_CHAIN* pEffectChain) override {
     return voiceSetEffectChainCommon<IXAudio2SubmixVoice>(core_, pEffectChain);
@@ -431,6 +451,7 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
   }
 
  private:
+  std::shared_ptr<EngineCore> engine_;
   VoiceCore core_;
   HRESULT initHr_ = S_OK;
 };
@@ -438,10 +459,15 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
 class Xa9MasteringVoice final : public IXAudio2MasteringVoice {
  public:
   Xa9MasteringVoice(
-      EngineCore& engine, UINT32 ch, UINT32 rate, UINT32 flags, const XAUDIO2_EFFECT_CHAIN* effectChain)
-      : engine_(engine), core_(engine, VoiceCore::Kind::Mastering, ch, rate, flags) {
-    engine.registerVoice(&core_);
-    engine.registerMasteringVoice(&core_, ch, rate);
+      std::shared_ptr<EngineCore> engine,
+      UINT32 ch,
+      UINT32 rate,
+      UINT32 flags,
+      const XAUDIO2_EFFECT_CHAIN* effectChain)
+      : engine_(std::move(engine)),
+        core_(*engine_, VoiceCore::Kind::Mastering, ch, rate, flags) {
+    engine_->registerVoice(&core_);
+    engine_->registerMasteringVoice(&core_, ch, rate);
     voiceRegistry().add(static_cast<IXAudio2Voice*>(this), &core_);
     if (effectChain) {
       applyInitialEffectChain(core_, effectChain);
@@ -515,7 +541,7 @@ class Xa9MasteringVoice final : public IXAudio2MasteringVoice {
   void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice*, UINT32, UINT32, float*) override {}
   void STDMETHODCALLTYPE DestroyVoice() override {
     voiceRegistry().remove(static_cast<IXAudio2Voice*>(this));
-    engine_.unregisterMasteringVoice(&core_);
+    engine_->unregisterMasteringVoice(&core_);
     delete this;
   }
   HRESULT STDMETHODCALLTYPE GetChannelMask(DWORD* pChannelMask) override {
@@ -532,16 +558,17 @@ class Xa9MasteringVoice final : public IXAudio2MasteringVoice {
   }
 
  private:
-  EngineCore& engine_;
+  std::shared_ptr<EngineCore> engine_;
   VoiceCore core_;
 };
 
 class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
  public:
   explicit Xa9Engine(XAUDIO2_PROCESSOR proc)
-      : processor_(proc ? proc : static_cast<XAUDIO2_PROCESSOR>(1)) {}
+      : engine_(std::make_shared<EngineCore>()),
+        processor_(proc ? proc : static_cast<XAUDIO2_PROCESSOR>(1)) {}
 
-  bool initialize() { return engine_.init(); }
+  bool initialize() { return engine_->init(); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
     if (!ppvObject) return E_POINTER;
@@ -557,11 +584,13 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       AddRef();
       return S_OK;
     }
+#if !(defined(DXCA_XAUDIO2_IS_28) && DXCA_XAUDIO2_IS_28)
     if (IsEqualGUID(riid, kIidIXAudio2Extension)) {
       *ppvObject = static_cast<IXAudio2Extension*>(this);
       AddRef();
       return S_OK;
     }
+#endif
     *ppvObject = nullptr;
     return E_NOINTERFACE;
   }
@@ -576,12 +605,11 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       {
         std::lock_guard<std::mutex> lock(engCbMu_);
         for (auto* b : engCallbacks_) {
-          engine_.unregisterEngineCallback(b);
+          engine_->unregisterEngineCallback(b);
           delete b;
         }
         engCallbacks_.clear();
       }
-      engine_.shutdown();
       delete this;
       return 0;
     }
@@ -595,7 +623,7 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       std::lock_guard<std::mutex> lock(engCbMu_);
       engCallbacks_.push_back(bridge);
     }
-    engine_.registerEngineCallback(bridge);
+    engine_->registerEngineCallback(bridge);
     return S_OK;
   }
 
@@ -612,7 +640,7 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       }
     }
     if (victim) {
-      engine_.unregisterEngineCallback(victim);
+      engine_->unregisterEngineCallback(victim);
       delete victim;
     }
   }
@@ -666,6 +694,9 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       const XAUDIO2_EFFECT_CHAIN* pEffectChain,
       AUDIO_STREAM_CATEGORY) override {
     if (!ppMasteringVoice) return E_INVALIDARG;
+    if (pEffectChain && pEffectChain->EffectCount > 0u && !pEffectChain->pEffectDescriptors) {
+      return E_INVALIDARG;
+    }
     const uint32_t ch = InputChannels == 0u ? 2u : InputChannels;
     const uint32_t rate = InputSampleRate == 0u ? 48000u : InputSampleRate;
     *ppMasteringVoice = new Xa9MasteringVoice(engine_, ch, rate, Flags, pEffectChain);
@@ -673,16 +704,16 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
   }
 
   HRESULT STDMETHODCALLTYPE StartEngine() override {
-    engine_.startEngine();
+    engine_->startEngine();
     return S_OK;
   }
-  void STDMETHODCALLTYPE StopEngine() override { engine_.stopEngine(); }
+  void STDMETHODCALLTYPE StopEngine() override { engine_->stopEngine(); }
   HRESULT STDMETHODCALLTYPE CommitChanges(UINT32) override { return S_OK; }
   void STDMETHODCALLTYPE GetPerformanceData(XAUDIO2_PERFORMANCE_DATA* pPerfData) override {
     if (!pPerfData) return;
     std::memset(pPerfData, 0, sizeof(*pPerfData));
     uint32_t actSrc = 0u, totSrc = 0u, actSub = 0u, latSamp = 480u;
-    engine_.getPerformanceCounts(actSrc, totSrc, actSub, latSamp);
+    engine_->getPerformanceCounts(actSrc, totSrc, actSub, latSamp);
     pPerfData->ActiveSourceVoiceCount = actSrc;
     pPerfData->TotalSourceVoiceCount = totSrc;
     pPerfData->ActiveSubmixVoiceCount = actSub;
@@ -701,7 +732,7 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
  private:
   ~Xa9Engine() = default;
 
-  EngineCore engine_;
+  std::shared_ptr<EngineCore> engine_;
   std::atomic<LONG> refCount_{1};
   XAUDIO2_PROCESSOR processor_;
   std::mutex engCbMu_;

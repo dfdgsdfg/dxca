@@ -14,11 +14,11 @@ HRESULT WINAPI LEGACY_X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedO
 
 void WINAPI LEGACY_X3DAudioCalculate(
     const X3DAUDIO_HANDLE Instance,
-    const X3DAUDIO_LISTENER* pListener,
-    const X3DAUDIO_EMITTER* pEmitter,
+    const dxca::xaudio2::X3dAudioListenerLegacy12* pListener,
+    const dxca::xaudio2::X3dAudioEmitterLegacy12* pEmitter,
     UINT32 Flags,
     X3DAUDIO_DSP_SETTINGS* pDSPSettings) {
-  dxca::xaudio2::x3dAudioCalculateImpl(Instance, pListener, pEmitter, Flags, pDSPSettings);
+  dxca::xaudio2::x3dAudioCalculateLegacy12Impl(Instance, pListener, pEmitter, Flags, pDSPSettings);
 }
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD reason, LPVOID) {

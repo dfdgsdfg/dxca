@@ -291,8 +291,9 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
       std::lock_guard<std::recursive_mutex> lock(mu_);
       lastPeak_ = peak;
       lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(sampleCount)));
-    } else if (inParams && outParams && inParams->pBuffer && outParams->pBuffer &&
-               inParams->pBuffer != outParams->pBuffer && inParams->ValidFrameCount > 0u) {
+    }
+    if (inParams && outParams && inParams->pBuffer && outParams->pBuffer &&
+        inParams->pBuffer != outParams->pBuffer && inParams->ValidFrameCount > 0u) {
       const size_t copyBytes = static_cast<size_t>(inParams->ValidFrameCount) * ch * sizeof(float);
       std::memcpy(outParams->pBuffer, inParams->pBuffer, copyBytes);
       outParams->ValidFrameCount = inParams->ValidFrameCount;
@@ -340,10 +341,39 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
           reverbParams_.density = p29.density;
           reverbParams_.roomSize = p29.roomSize;
           reverbDisableLateField_ = p29.disableLateField;
+        } else if (paramsLen == sizeof(DxcaXAudio2FxReverbParams28)) {
+          DxcaXAudio2FxReverbParams28 p28{};
+          std::memcpy(&p28, params, sizeof(p28));
+          reverbParams_.wetDryMix = p28.wetDryMix;
+          reverbParams_.reflectionsDelay = p28.reflectionsDelay;
+          reverbParams_.reverbDelay = p28.reverbDelay;
+          reverbParams_.rearDelay = p28.rearDelay;
+          reverbSideDelay_ = p28.sideDelay;
+          reverbParams_.positionLeft = p28.positionLeft;
+          reverbParams_.positionRight = p28.positionRight;
+          reverbParams_.positionMatrixLeft = p28.positionMatrixLeft;
+          reverbParams_.positionMatrixRight = p28.positionMatrixRight;
+          reverbParams_.earlyDiffusion = p28.earlyDiffusion;
+          reverbParams_.lateDiffusion = p28.lateDiffusion;
+          reverbParams_.lowEqGain = p28.lowEqGain;
+          reverbParams_.lowEqCutoff = p28.lowEqCutoff;
+          reverbParams_.highEqGain = p28.highEqGain;
+          reverbParams_.highEqCutoff = p28.highEqCutoff;
+          reverbParams_.roomFilterFreq = p28.roomFilterFreq;
+          reverbParams_.roomFilterMain = p28.roomFilterMain;
+          reverbParams_.roomFilterHf = p28.roomFilterHf;
+          reverbParams_.reflectionsGain = p28.reflectionsGain;
+          reverbParams_.reverbGain = p28.reverbGain;
+          reverbParams_.decayTime = p28.decayTime;
+          reverbParams_.density = p28.density;
+          reverbParams_.roomSize = p28.roomSize;
+          reverbDisableLateField_ = 0;
         } else {
           const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
               paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams)));
           std::memcpy(&reverbParams_, params, copyBytes);
+          reverbSideDelay_ = 5u;
+          reverbDisableLateField_ = 0;
         }
         slot = ownerSlot_;
       } else if (kind_ == Kind::FxReverb) {
@@ -409,6 +439,32 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
         p29.roomSize = reverbParams_.roomSize;
         p29.disableLateField = reverbDisableLateField_;
         std::memcpy(params, &p29, sizeof(p29));
+      } else if (paramsLen == sizeof(DxcaXAudio2FxReverbParams28)) {
+        DxcaXAudio2FxReverbParams28 p28{};
+        p28.wetDryMix = reverbParams_.wetDryMix;
+        p28.reflectionsDelay = reverbParams_.reflectionsDelay;
+        p28.reverbDelay = reverbParams_.reverbDelay;
+        p28.rearDelay = reverbParams_.rearDelay;
+        p28.sideDelay = reverbSideDelay_;
+        p28.positionLeft = reverbParams_.positionLeft;
+        p28.positionRight = reverbParams_.positionRight;
+        p28.positionMatrixLeft = reverbParams_.positionMatrixLeft;
+        p28.positionMatrixRight = reverbParams_.positionMatrixRight;
+        p28.earlyDiffusion = reverbParams_.earlyDiffusion;
+        p28.lateDiffusion = reverbParams_.lateDiffusion;
+        p28.lowEqGain = reverbParams_.lowEqGain;
+        p28.lowEqCutoff = reverbParams_.lowEqCutoff;
+        p28.highEqGain = reverbParams_.highEqGain;
+        p28.highEqCutoff = reverbParams_.highEqCutoff;
+        p28.roomFilterFreq = reverbParams_.roomFilterFreq;
+        p28.roomFilterMain = reverbParams_.roomFilterMain;
+        p28.roomFilterHf = reverbParams_.roomFilterHf;
+        p28.reflectionsGain = reverbParams_.reflectionsGain;
+        p28.reverbGain = reverbParams_.reverbGain;
+        p28.decayTime = reverbParams_.decayTime;
+        p28.density = reverbParams_.density;
+        p28.roomSize = reverbParams_.roomSize;
+        std::memcpy(params, &p28, sizeof(p28));
       } else {
         const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
             paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams)));
@@ -431,11 +487,13 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
           paramsLen, static_cast<uint32_t>(sizeof(DxcaFxLimiterParams)));
       std::memcpy(params, &fxLimiterParams_, copyBytes);
     } else if (kind_ == Kind::VolumeMeter) {
+#pragma pack(push, 1)
       struct VolumeMeterLevelsWin32 {
         float* pPeakLevels;
         float* pRMSLevels;
         UINT32 ChannelCount;
       };
+#pragma pack(pop)
       if (paramsLen >= sizeof(VolumeMeterLevelsWin32)) {
         VolumeMeterLevelsWin32 lv{};
         std::memcpy(&lv, params, sizeof(lv));
@@ -468,7 +526,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   DxcaFxReverbSimpleParams fxReverbParams_{};
   DxcaFxEqParams fxEqParams_{};
   DxcaFxEchoParams fxEchoParams_{};
-  float fxEchoMaxDelayMs_ = 500.0f;
+  float fxEchoMaxDelayMs_ = 2000.0f;
   DxcaFxLimiterParams fxLimiterParams_{};
   float lastPeak_ = 0.0f;
   float lastRms_ = 0.0f;

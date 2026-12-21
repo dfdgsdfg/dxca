@@ -7,9 +7,15 @@
 
 extern "C" {
 
+#if defined(DXCA_XAPOFX_MINOR_VER) && DXCA_XAPOFX_MINOR_VER >= 5
+HRESULT __cdecl CreateFX(REFCLSID clsid, IUnknown** pEffect, const void* pInitDat, UINT32 initDataByteSize) {
+  return dxca::xaudio2::createDxcaFxObject(clsid, pEffect, pInitDat, initDataByteSize);
+}
+#else
 HRESULT __cdecl CreateFX(REFCLSID clsid, IUnknown** pEffect) {
   return dxca::xaudio2::createDxcaFxObject(clsid, pEffect, nullptr, 0u);
 }
+#endif
 
 BOOL WINAPI DllMain(HINSTANCE, DWORD, LPVOID) {
   return TRUE;

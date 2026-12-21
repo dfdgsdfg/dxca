@@ -179,7 +179,7 @@ foreach fx_minor : ['0', '1', '2', '3', '4', '5']
       include_directories('..'),
     ],
     dependencies: dxca_pe_builtin_deps,
-    cpp_args: dxca_pe_builtin_cpp_args,
+    cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XAPOFX_MINOR_VER=' + fx_minor],
     link_args: xapofx_link_args,
     link_depends: dxca_pe_builtin_link_depends,
     install: true,

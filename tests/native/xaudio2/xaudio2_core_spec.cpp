@@ -217,6 +217,10 @@ bool testX3dAudioPhysicsAndPbt() {
 }
 
 bool testReverbAndFilterLowering() {
+  static_assert(sizeof(DxcaXAudio2FxReverbParams) == 52u, "XAudio2 2.7 reverb struct must be 52B");
+  static_assert(sizeof(DxcaXAudio2FxReverbParams28) == 53u, "XAudio2 2.8 reverb struct must be 53B");
+  static_assert(sizeof(DxcaXAudio2FxReverbParams29) == 57u, "XAudio2 2.9 reverb struct must be 57B");
+
   DxcaXAudio2FxReverbParams rev{};
   rev.decayTime = 3.5f;
   rev.wetDryMix = 60.0f;
@@ -341,8 +345,8 @@ bool testXwmaParsingAndDecoding() {
     return false;
   }
 
-  // WAVE_FORMAT_EXTENSIBLE with WMAPro (0x0162) SubFormat.
-  std::vector<uint8_t> extExtra(22u, 0u);
+  // WAVE_FORMAT_EXTENSIBLE with WMAPro (0x0162) SubFormat + 6 bytes of trailing codec extraData.
+  std::vector<uint8_t> extExtra(28u, 0u);
   extExtra[6] = 0x62u;
   extExtra[7] = 0x01u;
   extExtra[12] = 0x10u;
@@ -351,10 +355,17 @@ bool testXwmaParsingAndDecoding() {
   extExtra[19] = 0x38u;
   extExtra[20] = 0x9bu;
   extExtra[21] = 0x71u;
+  extExtra[22] = 0xDEu;
+  extExtra[23] = 0xADu;
+  extExtra[24] = 0xBEu;
+  extExtra[25] = 0xEFu;
+  extExtra[26] = 0x12u;
+  extExtra[27] = 0x34u;
   if (!require(parseXwmaWaveFormatRaw(kWaveFormatExtensible, 2u, 48000u, 32000u, 2048u, 16u,
                                       extExtra, cfg) &&
-                   cfg.formatTag == kWaveFormatWmaAudio3,
-               "xWMA extensible 0x0162 SubFormat parse")) {
+                   cfg.formatTag == kWaveFormatWmaAudio3 && cfg.extraData.size() == 6u &&
+                   cfg.extraData[0] == 0xDEu && cfg.extraData[5] == 0x34u,
+               "xWMA extensible 0x0162 strips 22B header and preserves codec extraData")) {
     return false;
   }
 
