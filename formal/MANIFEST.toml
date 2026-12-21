@@ -32,6 +32,8 @@ modules = [
   "RtPeripherals",
   "GraphAndHrir",
   "OpenAlAndDspBounds",
+  "EfxSchema",
+  "EaxLowering",
 ]
 generated_headers = [
   "src/dxca/generated/id_space.generated.hpp",
@@ -39,6 +41,7 @@ generated_headers = [
   "src/dxca/generated/midi_tables.generated.hpp",
   "src/dxca/generated/wire_validate.generated.hpp",
   "src/dxca/generated/frontend_math.generated.hpp",
+  "src/dxca/generated/efx_schema.generated.hpp",
 ]
 support_files = [
   "Codegen/CppExtract.lean",
@@ -103,6 +106,7 @@ spec = "specs/backend/requirements.md"
 prefix = "F-BACK"
 paths = ["src/dxca/dsp/", "src/dxca/coreaudio/", "src/dxca/runtime/", "src/dxca/generated/"]
 bound_sources = [
+  "src/dxca/protocol/efx_ir.hpp",
   "src/dxca/runtime/audio_session.cpp",
   "src/dxca/runtime/hrir_loader.hpp",
   "src/dxca/dsp/mixer_rt.cpp",
@@ -111,7 +115,7 @@ bound_sources = [
   "src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp",
   "src/dxca/coreaudio/head_tracker_coremotion.mm",
 ]
-lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds"]
+lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds", "EfxSchema"]
 tla_models = ["AudioEpochLifetime", "AudioHotSwitch", "SharedCaptureRing"]
 
 [[domain]]
@@ -120,7 +124,7 @@ spec = "specs/openal/requirements.md"
 prefix = "F-OAL"
 paths = ["src/openal/"]
 bound_sources = ["src/openal/openal32.cpp"]
-lean_modules = ["OpenAlAndDspBounds", "IdSpace"]
+lean_modules = ["OpenAlAndDspBounds", "IdSpace", "EfxSchema", "EaxLowering"]
 tla_models = []
 
 [[domain]]
@@ -132,7 +136,7 @@ bound_sources = [
   "src/dsound/dsound.cpp",
   "src/dsound/dsound_math.hpp",
 ]
-lean_modules = ["CircularCursor", "IdSpace"]
+lean_modules = ["CircularCursor", "IdSpace", "EfxSchema", "EaxLowering"]
 tla_models = ["AudioCircularCursor"]
 
 [[domain]]
@@ -157,7 +161,7 @@ bound_sources = [
   "src/xaudio2/xaudio2_9.cpp",
   "src/xaudio2/xaudio2_math.hpp",
 ]
-lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace"]
+lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering"]
 tla_models = ["XAudio2VoiceGraph", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]

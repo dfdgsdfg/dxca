@@ -37,6 +37,8 @@ Defines contracts for Phase 4 native XAudio2 offload (`xaudio2_7.dll`, `xaudio2_
 
 **F-XA2-1.3** *(Traces to `R-XA2-3.2`)* MS-ADPCM, IMA-ADPCM, and xWMA header/block-align validators MUST reject zero/under-sized block headers and guarantee positive samples-per-block before decode (`DxcaCore.AssetCodecs`). *Exclusions:* decoded waveform SNR and Apple `AudioConverter` internals.
 
+**F-XA2-2.1** *(Traces to `R-XA2-3.1`)* XAudio2 built-in reverb (`lowerXa2ReverbIr`), `FXECHO` (`lowerXa2FxEchoIr`), and `FXMASTERINGLIMITER` (`lowerXa2FxLimiterIr`) lowering onto the unified Unix EFX IR MUST satisfy DSP stability bounds, strictly zero `lateReverbGain` when XAudio2.9 `DisableLateField != 0`, zero wet gain at `WetDryMix = 0`, and conserve total echo delay up to 600 ms (`DxcaCore.EfxSchema`, `DxcaCore.EaxLowering`). *Exclusions:* custom third-party `IXAPO::Process` callbacks.
+
 ## Open Questions
 
 - **Q-XA2-1 (xWMA / XMA2 decode ownership):** Should xWMA (`WMAUDIO2`/`WMAUDIO3`) streams decode via an isolated PE/Unix codec helper or Apple `AudioToolbox` `AudioConverter`? Blocks `R-XA2-3.2` compressed-voice support. *Resolve when:* Phase 4 XAudio2 design begins and target game corpus codec usage is inventoried.

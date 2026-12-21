@@ -758,7 +758,8 @@ inline void VoiceCore::collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
 inline void VoiceCore::pushReverbToUnixLocked() {
   for (const auto& ef : effects_) {
     if (ef.enabled && ef.xapo && ef.xapo->kind() == DxcaXapoObject::Kind::Reverb) {
-      const EfxReverbScalarParams r = reverbParamsToEfx(ef.xapo->reverbParams());
+      const EfxReverbScalarParams r =
+          reverbParamsToEfx(ef.xapo->reverbParams(), ef.xapo->reverbDisableLateField());
       DxcaCmdEfxEffectPayload eff{};
       eff.effectId = kXaReverbEffectId;
       eff.effectType = DXCA_EFX_EFFECT_REVERB;
@@ -771,7 +772,7 @@ inline void VoiceCore::pushReverbToUnixLocked() {
       eff.decayHfRatio = r.decayHfRatio;
       eff.reflectionsGain = r.reflectionsGain;
       eff.reflectionsDelay = r.reflectionsDelay;
-      eff.lateReverbGain = ef.xapo->reverbDisableLateField() ? 0.0f : r.lateReverbGain;
+      eff.lateReverbGain = r.lateReverbGain;
       eff.lateReverbDelay = r.lateReverbDelay;
       eff.airAbsorptionGainHf = 0.994f;
       eff.roomRolloffFactor = 0.0f;

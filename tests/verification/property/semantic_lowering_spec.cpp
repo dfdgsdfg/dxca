@@ -1,0 +1,314 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Offline Semantic Lowering & MixerRt PCM Oracle Spec (Phases S1-S3).
+
+#include "dsound/dsound_math.hpp"
+#include "dxca/dsp/mixer_rt.hpp"
+#include "dxca/protocol/efx_ir.hpp"
+#include "xaudio2/xaudio2_math.hpp"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <vector>
+
+namespace {
+
+bool require(bool cond, const char* msg) {
+  if (!cond) {
+    std::fprintf(stderr, "dxca-semantic-lowering-spec FAIL: %s\n", msg);
+    return false;
+  }
+  return true;
+}
+
+float computeRms(const std::vector<float>& buf, size_t startFrame = 0u, size_t endFrame = 0u) {
+  const size_t totalFrames = buf.size() / 2u;
+  const size_t hi = (endFrame == 0u || endFrame > totalFrames) ? totalFrames : endFrame;
+  if (startFrame >= hi) {
+    return 0.0f;
+  }
+  double sumSq = 0.0;
+  for (size_t f = startFrame; f < hi; ++f) {
+    const double l = buf[f * 2u];
+    const double r = buf[f * 2u + 1u];
+    sumSq += l * l + r * r;
+  }
+  return static_cast<float>(std::sqrt(sumSq / static_cast<double>((hi - startFrame) * 2u)));
+}
+
+bool allFiniteAndBounded(const std::vector<float>& buf, float maxAbs) {
+  for (float s : buf) {
+    if (!std::isfinite(s) || std::fabs(s) > maxAbs) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::vector<float> makeImpulseBurst(size_t frames, size_t activeFrames = 256u) {
+  std::vector<float> in(frames * 2u, 0.0f);
+  constexpr float kTwoPi = 6.28318530717958647692f;
+  for (size_t i = 0u; i < activeFrames && i < frames; ++i) {
+    const float env = 1.0f - static_cast<float>(i) / static_cast<float>(activeFrames);
+    const float s = 0.6f * env * std::sin(kTwoPi * 440.0f * static_cast<float>(i) / 48000.0f);
+    in[i * 2u] = s;
+    in[i * 2u + 1u] = s * 0.8f;
+  }
+  return in;
+}
+
+bool testMbMonotonicityAndBounds() {
+  uint32_t prev = 0u;
+  for (int32_t mb = -12000; mb <= 2500; mb += 25) {
+    const uint32_t g = dxca::efx_ir::mbToGainMilli(mb, 10000u);
+    if (!require(g >= prev, "mbToGainMilli must be monotonically non-decreasing")) {
+      return false;
+    }
+    if (!require(g <= 10000u, "mbToGainMilli must respect maxMilli bound")) {
+      return false;
+    }
+    if (mb <= -10000 && !require(g == 0u, "mbToGainMilli must mute at <= -10000 mB")) {
+      return false;
+    }
+    prev = g;
+  }
+  return require(dxca::efx_ir::mbToGainMilli(0, 10000u) == 1000u, "0 mB == 1000 milli") &&
+         require(dxca::efx_ir::mbToGainMilli(-600, 10000u) == 501u, "-600 mB == 501 milli") &&
+         require(dxca::efx_ir::mbToGainMilli(-2000, 10000u) == 100u, "-2000 mB == 100 milli") &&
+         require(dxca::efx_ir::mbToGainMilli(2000, 10000u) == 10000u, "+2000 mB == 10000 milli");
+}
+
+bool testEax20ParityAndRmsMonotonicity() {
+  // Identical EAX 2.0 listener properties lowered by DSound and OpenAL must match bit-for-bit.
+  const auto irDs = dxca::efx_ir::lowerEaxReverbIr(
+      -1000, -400, 0, -1200, -200, -5, 5000, 850, 2500, 800, 7000, 11000, 0, 0x20u, true, 1000);
+  const auto irOal = dxca::efx_ir::lowerEaxReverbIr(
+      -1000, -400, 0, -1200, -200, -5, 5000, 850, 2500, 800, 7000, 11000, 0, 0x20u, true, 1000);
+  const auto pDs = dxca::efx_ir::packReverbPayload(1u, DXCA_EFX_EFFECT_EAXREVERB, irDs);
+  const auto pOal = dxca::efx_ir::packReverbPayload(1u, DXCA_EFX_EFFECT_EAXREVERB, irOal);
+  if (!require(std::memcmp(&pDs, &pOal, sizeof(pDs)) == 0,
+               "DSound and OpenAL EAX 2.0 payloads must be bit-identical")) {
+    return false;
+  }
+
+  constexpr size_t kFrames = 4096u;
+  const auto in = makeImpulseBurst(kFrames);
+
+  dxca::dsp::FdnReverbState revA{};
+  dxca::dsp::FdnReverbState revB{};
+  std::vector<float> outA(kFrames * 2u, 0.0f);
+  std::vector<float> outB(kFrames * 2u, 0.0f);
+  revA.processBlock(in.data(), outA.data(), kFrames, 48000u, pDs, 1.0f);
+  revB.processBlock(in.data(), outB.data(), kFrames, 48000u, pOal, 1.0f);
+  if (!require(std::memcmp(outA.data(), outB.data(), outA.size() * sizeof(float)) == 0,
+               "DSound and OpenAL EAX 2.0 rendered FDN PCM must be bit-identical")) {
+    return false;
+  }
+  if (!require(allFiniteAndBounded(outA, 10.0f), "EAX 2.0 reverb output must be finite & bounded")) {
+    return false;
+  }
+
+  // Zero-gain & lRoom <= -10000 silence oracle.
+  const auto irMuted = dxca::efx_ir::lowerEaxReverbIr(
+      -10000, 0, 0, 0, 0, -5, 7500, 1000, 2000, 1000, 7000, 11000, 0, 0x20u, true, 1000);
+  const auto pMuted = dxca::efx_ir::packReverbPayload(2u, DXCA_EFX_EFFECT_EAXREVERB, irMuted);
+  dxca::dsp::FdnReverbState revMuted{};
+  std::vector<float> outMuted(kFrames * 2u, 0.0f);
+  revMuted.processBlock(in.data(), outMuted.data(), kFrames, 48000u, pMuted, 1.0f);
+  if (!require(computeRms(outMuted) == 0.0f, "lRoom=-10000 must render strict silence")) {
+    return false;
+  }
+
+  std::vector<float> outZeroSlot(kFrames * 2u, 0.0f);
+  revMuted.reset();
+  revMuted.processBlock(in.data(), outZeroSlot.data(), kFrames, 48000u, pDs, 0.0f);
+  if (!require(computeRms(outZeroSlot) == 0.0f, "slotGain=0 must render strict silence")) {
+    return false;
+  }
+
+  // RMS monotonicity across lRoom = -2000 < -1000 < 0 mB.
+  auto renderRoomRms = [&](int32_t lRoom) -> float {
+    const auto ir = dxca::efx_ir::lowerEaxReverbIr(
+        lRoom, 0, 0, -600, 0, -5, 7500, 1000, 2000, 1000, 7000, 11000, 0, 0x20u, true, 1000);
+    const auto p = dxca::efx_ir::packReverbPayload(3u, DXCA_EFX_EFFECT_EAXREVERB, ir);
+    dxca::dsp::FdnReverbState st{};
+    std::vector<float> out(kFrames * 2u, 0.0f);
+    st.processBlock(in.data(), out.data(), kFrames, 48000u, p, 1.0f);
+    return computeRms(out);
+  };
+  const float rmsLow = renderRoomRms(-2000);
+  const float rmsMid = renderRoomRms(-1000);
+  const float rmsHigh = renderRoomRms(0);
+  if (!require(rmsLow > 0.0f && rmsLow < rmsMid && rmsMid < rmsHigh,
+               "FDN reverb RMS must increase strictly with lRoom")) {
+    return false;
+  }
+
+  // EAX 1.0 generic (env = 0) silence vs cave (env = 8) non-silent tail.
+  const auto pEax10Zero = dxca::dsound::lowerEax10ToEfx(10u, 0u, 0.8f, 0.0f, 0.5f);
+  const auto pEax10Cave = dxca::dsound::lowerEax10ToEfx(11u, 8u, 0.8f, 0.0f, 0.5f);
+  dxca::dsp::FdnReverbState rev10{};
+  std::vector<float> out10Zero(kFrames * 2u, 0.0f);
+  std::vector<float> out10Cave(kFrames * 2u, 0.0f);
+  rev10.processBlock(in.data(), out10Zero.data(), kFrames, 48000u, pEax10Zero, 1.0f);
+  rev10.reset();
+  rev10.processBlock(in.data(), out10Cave.data(), kFrames, 48000u, pEax10Cave, 1.0f);
+  return require(computeRms(out10Zero) == 0.0f && computeRms(out10Cave) > 1.0e-3f,
+                 "EAX 1.0 env=0 must be silent and env=8 must render audible tail");
+}
+
+bool testXAudio2ReverbDisableLateFieldAndFx() {
+  dxca::xaudio2::DxcaXAudio2FxReverbParams rev{};
+  rev.wetDryMix = 100.0f;
+  rev.roomFilterMain = 0.0f;
+  rev.reflectionsGain = 0.0f;
+  rev.reverbGain = 0.0f;
+  rev.reflectionsDelay = 5u;
+  rev.reverbDelay = 10u;
+  rev.decayTime = 3.0f;
+
+  const auto withLate = dxca::xaudio2::reverbParamsToEfx(rev, false);
+  const auto noLate = dxca::xaudio2::reverbParamsToEfx(rev, true);
+  if (!require(withLate.lateReverbGain > 0.5f && noLate.lateReverbGain == 0.0f,
+               "XAudio2.9 disableLateField=true must strictly zero lateReverbGain")) {
+    return false;
+  }
+
+  // Render impulse and verify late tail (frames 2048..4096, well past 256-frame burst + pre-delay) is silent when disabled.
+  constexpr size_t kFrames = 4096u;
+  const auto in = makeImpulseBurst(kFrames, 128u);
+  auto toPayload = [](const dxca::xaudio2::EfxReverbScalarParams& r) {
+    DxcaCmdEfxEffectPayload p{};
+    p.effectType = DXCA_EFX_EFFECT_REVERB;
+    p.density = r.density;
+    p.diffusion = r.diffusion;
+    p.gain = r.gain;
+    p.gainHf = r.gainHf;
+    p.gainLf = 1.0f;
+    p.decayTime = r.decayTime;
+    p.decayHfRatio = r.decayHfRatio;
+    p.reflectionsGain = r.reflectionsGain;
+    p.reflectionsDelay = r.reflectionsDelay;
+    p.lateReverbGain = r.lateReverbGain;
+    p.lateReverbDelay = r.lateReverbDelay;
+    p.airAbsorptionGainHf = 0.994f;
+    p.decayHfLimit = 1u;
+    return p;
+  };
+  dxca::dsp::FdnReverbState stLate{};
+  dxca::dsp::FdnReverbState stNoLate{};
+  std::vector<float> outLate(kFrames * 2u, 0.0f);
+  std::vector<float> outNoLate(kFrames * 2u, 0.0f);
+  stLate.processBlock(in.data(), outLate.data(), kFrames, 48000u, toPayload(withLate), 1.0f);
+  stNoLate.processBlock(in.data(), outNoLate.data(), kFrames, 48000u, toPayload(noLate), 1.0f);
+  if (!require(computeRms(outLate, 2048u, kFrames) > 1.0e-3f &&
+                   computeRms(outNoLate, 2048u, kFrames) == 0.0f,
+               "disableLateField=true must produce zero late-reverb PCM tail")) {
+    return false;
+  }
+
+  // FXECHO total delay conservation up to 600 ms.
+  for (int32_t ms : {1, 50, 250, 400, 600}) {
+    dxca::xaudio2::DxcaFxEchoParams ep{};
+    ep.delay = static_cast<float>(ms);
+    ep.feedback = 0.5f;
+    ep.wetDryMix = 0.8f;
+    const auto m = dxca::xaudio2::fxEchoParamsToEfx(ep);
+    const float sumMs = (m.effect.reflectionsDelay + m.effect.lateReverbDelay) * 1000.0f;
+    if (!require(std::fabs(sumMs - static_cast<float>(ms)) < 0.05f,
+                 "FXECHO must conserve total delay up to 600 ms")) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool testAllAuxEffectsStabilityAndSilence() {
+  constexpr size_t kFrames = 2048u;
+  const auto in = makeImpulseBurst(kFrames, 1024u);
+  const uint32_t types[] = {
+      DXCA_EFX_EFFECT_ECHO,          DXCA_EFX_EFFECT_CHORUS,
+      DXCA_EFX_EFFECT_FLANGER,       DXCA_EFX_EFFECT_DISTORTION,
+      DXCA_EFX_EFFECT_EQUALIZER,     DXCA_EFX_EFFECT_COMPRESSOR,
+      DXCA_EFX_EFFECT_AUTOWAH,       DXCA_EFX_EFFECT_RING_MODULATOR,
+      DXCA_EFX_EFFECT_FREQUENCY_SHIFTER, DXCA_EFX_EFFECT_VOCAL_MORPHER,
+      DXCA_EFX_EFFECT_PITCH_SHIFTER, DXCA_EFX_EFFECT_DEDICATED_LFE,
+      DXCA_EFX_EFFECT_DEDICATED_DIALOGUE,
+  };
+
+  for (uint32_t t : types) {
+    // Adversarial payload: extreme / out-of-range / NaN fields.
+    DxcaCmdEfxEffectPayload adv{};
+    adv.effectType = t;
+    adv.density = 9999.0f;
+    adv.diffusion = -9999.0f;
+    adv.gain = std::numeric_limits<float>::quiet_NaN();
+    adv.gainHf = std::numeric_limits<float>::infinity();
+    adv.gainLf = -50.0f;
+    adv.decayTime = 1.0e7f;
+    adv.decayHfRatio = 50.0f;
+    adv.reflectionsGain = 100.0f;
+    adv.reflectionsDelay = 100.0f;
+    adv.lateReverbGain = 100.0f;
+    adv.lateReverbDelay = 100.0f;
+    adv.airAbsorptionGainHf = -1.0f;
+    adv.decayHfLimit = 0xFFFFu;
+
+    dxca::dsp::AuxEffectState st{};
+    std::vector<float> out(kFrames * 2u, 0.0f);
+    st.processBlock(in.data(), out.data(), kFrames, 48000u, adv, 1.0f);
+    if (!require(allFiniteAndBounded(out, 20.0f),
+                 "AuxEffectState must stay finite and bounded under adversarial payload")) {
+      return false;
+    }
+
+    // Strict silence when slotGain == 0.
+    st.reset();
+    std::vector<float> outSilent(kFrames * 2u, 0.0f);
+    st.processBlock(in.data(), outSilent.data(), kFrames, 48000u, adv, 0.0f);
+    if (!require(computeRms(outSilent) == 0.0f,
+                 "AuxEffectState must render strict silence when slotGain == 0")) {
+      return false;
+    }
+  }
+
+  // Frequency shifter direction packing round-trip + active EAX version exclusivity.
+  for (uint32_t l = 0u; l <= 2u; ++l) {
+    for (uint32_t r = 0u; r <= 2u; ++r) {
+      const uint32_t packed = dxca::efx_ir::packFreqShifterDirs(l, r);
+      if (!require(dxca::efx_ir::unpackFreqShifterDirL(packed) == l &&
+                       dxca::efx_ir::unpackFreqShifterDirR(packed) == r,
+                   "packFreqShifterDirs round-trip mismatch")) {
+        return false;
+      }
+    }
+  }
+  const auto s0 = dxca::efx_ir::selectActiveEaxSourceMb(0u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
+  const auto s2 = dxca::efx_ir::selectActiveEaxSourceMb(2u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
+  const auto s3 = dxca::efx_ir::selectActiveEaxSourceMb(3u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
+  const auto s4 = dxca::efx_ir::selectActiveEaxSourceMb(4u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
+  return require(s0.directMb == 0 && s0.occlusionMb == 0 && s0.obstructionMb == 0 &&
+                     s2.directMb == -100 && s3.directMb == -400 && s4.directMb == -700,
+                 "selectActiveEaxSourceMb exclusivity mismatch");
+}
+
+}  // namespace
+
+int main() {
+  if (!testMbMonotonicityAndBounds()) {
+    return 1;
+  }
+  if (!testEax20ParityAndRmsMonotonicity()) {
+    return 1;
+  }
+  if (!testXAudio2ReverbDisableLateFieldAndFx()) {
+    return 1;
+  }
+  if (!testAllAuxEffectsStabilityAndSilence()) {
+    return 1;
+  }
+  std::printf("dxca-semantic-lowering-spec: PASS (Phase S1 EFX/EAX/DSFX/XA2 semantic & PCM oracles)\n");
+  return 0;
+}

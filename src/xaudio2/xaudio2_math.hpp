@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-XA2-1.2, F-XA2-1.3 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs
+// @formal-binding: F-XA2-1.2, F-XA2-1.3, F-XA2-2.1 | lean: DxcaCore.PoolAndQueue, DxcaCore.AssetCodecs, DxcaCore.EfxSchema, DxcaCore.EaxLowering
 #pragma once
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/protocol/efx_ir.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 
@@ -718,22 +719,36 @@ inline float mbToLinearClamped(float db, float minLin, float maxLin) {
   return std::clamp(lin, minLin, maxLin);
 }
 
-inline EfxReverbScalarParams reverbParamsToEfx(const DxcaXAudio2FxReverbParams& in) {
-  auto finOr = [](float v, float fb) noexcept -> float { return std::isfinite(v) ? v : fb; };
+inline EfxReverbScalarParams reverbParamsToEfx(const DxcaXAudio2FxReverbParams& in,
+                                               bool disableLateField = false) {
+  const auto xr = dxca::efx_ir::lowerXa2ReverbIr(
+      dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 100000),
+      dxca::efx_ir::quantizeFiniteI64(in.density, 1000.0, 100000),
+      static_cast<int64_t>(in.lateDiffusion),
+      static_cast<int64_t>(in.highEqGain),
+      dxca::efx_ir::quantizeFiniteMb(in.roomFilterMain, -10000),
+      dxca::efx_ir::quantizeFiniteMb(in.roomFilterHf, -10000),
+      dxca::efx_ir::quantizeFiniteMb(in.reflectionsGain, -10000),
+      dxca::efx_ir::quantizeFiniteMb(in.reverbGain, -10000),
+      static_cast<int64_t>(in.reflectionsDelay),
+      static_cast<int64_t>(in.reverbDelay),
+      dxca::efx_ir::quantizeFiniteI64(in.decayTime, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(in.roomFilterFreq, 1.0, 5000),
+      disableLateField);
+  const auto& r = xr.reverb;
   EfxReverbScalarParams out{};
-  out.density = std::clamp(finOr(in.density, 100.0f) / 100.0f, 0.0f, 1.0f);
-  out.diffusion = std::clamp(static_cast<float>(in.lateDiffusion) / 15.0f, 0.0f, 1.0f);
-  out.gain = mbToLinearClamped(in.roomFilterMain, 0.0f, 1.0f);
-  out.gainHf = mbToLinearClamped(in.roomFilterHf, 0.0f, 1.0f);
-  out.decayTime = std::clamp(finOr(in.decayTime, 1.0f), 0.1f, 20.0f);
-  const float eqFactor = std::clamp(0.5f + static_cast<float>(in.highEqGain) / 16.0f, 0.1f, 2.0f);
-  out.decayHfRatio = eqFactor;
-  out.reflectionsGain = mbToLinearClamped(in.reflectionsGain, 0.0f, 3.16f);
-  out.reflectionsDelay = std::clamp(static_cast<float>(in.reflectionsDelay) / 1000.0f, 0.0f, 0.3f);
-  out.lateReverbGain = mbToLinearClamped(in.reverbGain, 0.0f, 10.0f);
-  out.lateReverbDelay = std::clamp(static_cast<float>(in.reverbDelay) / 1000.0f, 0.0f, 0.1f);
-  out.hfReference = std::clamp(finOr(in.roomFilterFreq, 5000.0f), 20.0f, 20000.0f);
-  out.wetGain = std::clamp(finOr(in.wetDryMix, 100.0f) / 100.0f, 0.0f, 1.0f);
+  out.density = static_cast<float>(r.densityMilli) * 0.001f;
+  out.diffusion = static_cast<float>(r.diffusionMilli) * 0.001f;
+  out.gain = static_cast<float>(r.gainMilli) * 0.001f;
+  out.gainHf = static_cast<float>(r.gainHfMilli) * 0.001f;
+  out.decayTime = static_cast<float>(r.decayTimeMs) * 0.001f;
+  out.decayHfRatio = static_cast<float>(r.decayHfRatioMilli) * 0.001f;
+  out.reflectionsGain = static_cast<float>(r.reflGainMilli) * 0.001f;
+  out.reflectionsDelay = static_cast<float>(r.reflDelayUs) * 1.0e-6f;
+  out.lateReverbGain = static_cast<float>(r.lateGainMilli) * 0.001f;
+  out.lateReverbDelay = static_cast<float>(r.lateDelayUs) * 1.0e-6f;
+  out.hfReference = static_cast<float>(xr.hfRefHz);
+  out.wetGain = static_cast<float>(xr.wetGainMilli) * 0.001f;
   return out;
 }
 
@@ -1138,29 +1153,20 @@ inline FxEffectEfxMapping fxEqParamsToEfx(const DxcaFxEqParams& in) {
 }
 
 inline FxEffectEfxMapping fxEchoParamsToEfx(const DxcaFxEchoParams& in) {
+  const auto xe = dxca::efx_ir::lowerXa2FxEchoIr(
+      dxca::efx_ir::quantizeFiniteI64(in.delay, 1000.0, 500000),
+      dxca::efx_ir::quantizeFiniteI64(in.feedback, 1000.0, 500),
+      dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 500));
   FxEffectEfxMapping out{};
-  out.effect.effectType = DXCA_EFX_EFFECT_ECHO;
-  const float totalDelaySec = clampFiniteOr(in.delay, 1.0f, 2000.0f, 500.0f) * 0.001f;
-  out.effect.reflectionsDelay = std::min(totalDelaySec, 0.25f);
-  out.effect.lateReverbDelay = std::clamp(totalDelaySec - out.effect.reflectionsDelay, 0.0f, 0.35f);
-  out.effect.reflectionsGain = clampFiniteOr(in.feedback, 0.0f, 0.98f, 0.5f);
-  out.effect.decayHfRatio = 0.15f;
-  out.effect.diffusion = 0.15f;
-  out.wetGain = clampFiniteOr(in.wetDryMix, 0.0f, 1.0f, 0.5f);
+  out.effect = dxca::efx_ir::packEchoPayload(0u, xe.echo, 1.0f);
+  out.wetGain = static_cast<float>(xe.wetGainMilli) * 0.001f;
   return out;
 }
 
 inline FxEffectEfxMapping fxLimiterParamsToEfx(const DxcaFxLimiterParams& in) {
+  const auto ir = dxca::efx_ir::lowerXa2FxLimiterIr(in.release, in.loudness);
   FxEffectEfxMapping out{};
-  out.effect.effectType = DXCA_EFX_EFFECT_COMPRESSOR;
-  out.effect.decayHfLimit = 1u;
-  out.effect.reflectionsDelay = 0.001f;
-  const uint32_t relMs = std::clamp(in.release, 1u, 20u);
-  out.effect.lateReverbDelay = std::clamp(static_cast<float>(relMs) * 0.001f, 0.01f, 0.2f);
-  const float loudNorm = static_cast<float>(std::clamp(in.loudness, 1u, 1800u)) / 1800.0f;
-  out.effect.density = -std::clamp(loudNorm * 24.0f, 0.5f, 24.0f);
-  out.effect.diffusion = 20.0f;
-  out.effect.gain = std::clamp(1.0f + loudNorm * 0.5f, 1.0f, 1.5f);
+  out.effect = dxca::efx_ir::packCompressorPayload(0u, ir);
   out.wetGain = 1.0f;
   return out;
 }

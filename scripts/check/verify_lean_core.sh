@@ -56,6 +56,8 @@ required_files=(
   "DxcaCore/RtPeripherals.lean"
   "DxcaCore/GraphAndHrir.lean"
   "DxcaCore/OpenAlAndDspBounds.lean"
+  "DxcaCore/EfxSchema.lean"
+  "DxcaCore/EaxLowering.lean"
   "DxcaCore/AxiomAudit.lean"
   "DxcaCore/OracleMain.lean"
   "DxcaCore/CodegenMain.lean"

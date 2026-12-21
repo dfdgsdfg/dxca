@@ -13,3 +13,5 @@ import DxcaCore.IdSpace
 import DxcaCore.RtPeripherals
 import DxcaCore.GraphAndHrir
 import DxcaCore.OpenAlAndDspBounds
+import DxcaCore.EfxSchema
+import DxcaCore.EaxLowering

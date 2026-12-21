@@ -1,6 +1,7 @@
-// @formal-binding: F-BACK-1.4, F-BACK-1.5 | lean: DxcaCore.RtRings, DxcaCore.OpenAlAndDspBounds, DxcaCore.GraphAndHrir
+// @formal-binding: F-BACK-1.4, F-BACK-1.5, F-BACK-2.1 | lean: DxcaCore.RtRings, DxcaCore.OpenAlAndDspBounds, DxcaCore.GraphAndHrir, DxcaCore.EfxSchema
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
+#include "dxca/protocol/efx_ir.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -462,38 +463,37 @@ void FdnReverbState::processBlock(const float* inStereo,
                                   uint32_t sampleRate,
                                   const DxcaCmdEfxEffectPayload& effect,
                                   float slotGain) noexcept {
-  const float effGain = clampFloat(effect.gain * slotGain, 0.0f, 1.0f);
+  const auto ir = dxca::efx_ir::unpackReverbPayload(effect);
+  const uint32_t slotMilli = static_cast<uint32_t>(
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(slotGain, 1000.0, 0)));
+  const uint32_t effGainMilli = dxca::efx_ir::computeFdnEffGainMilli(
+      static_cast<uint32_t>(ir.gainMilli), slotMilli);
+  const float effGain = static_cast<float>(effGainMilli) * 0.001f;
   if (effGain <= 1.0e-5f || sampleRate == 0u) {
     return;
   }
 
   const float sr = static_cast<float>(sampleRate);
-  const float decayTime = clampFloat(effect.decayTime, 0.1f, 20.0f);
-  const float decayHfRatio = clampFloat(effect.decayHfRatio, 0.1f, 2.0f);
-  const float diffusion = clampFloat(effect.diffusion, 0.0f, 1.0f);
-  const float density = clampFloat(effect.density, 0.0f, 1.0f);
-  const float gainHf = clampFloat(effect.gainHf, 0.0f, 1.0f);
+  const float decayTime = static_cast<float>(ir.decayTimeMs) * 0.001f;
+  const float decayHfRatio = static_cast<float>(ir.decayHfRatioMilli) * 0.001f;
+  const float diffusion = static_cast<float>(ir.diffusionMilli) * 0.001f;
+  const float gainHf = static_cast<float>(ir.gainHfMilli) * 0.001f;
   const float hfAlpha = clampFloat(1.0f - gainHf, 0.0f, 0.92f);
   const float apCoeff = 0.35f + 0.35f * diffusion;
-  const float lateGain = clampFloat(effect.lateReverbGain, 0.0f, 4.0f) * effGain * 0.45f;
-  const float earlyGain = clampFloat(effect.reflectionsGain, 0.0f, 3.0f) * effGain * 0.30f;
+  const float lateGain =
+      clampFloat(static_cast<float>(ir.lateGainMilli) * 0.001f, 0.0f, 4.0f) * effGain * 0.45f;
+  const float earlyGain =
+      clampFloat(static_cast<float>(ir.reflGainMilli) * 0.001f, 0.0f, 3.0f) * effGain * 0.30f;
 
-  uint32_t delaySamples = static_cast<uint32_t>(
-      clampFloat(effect.reflectionsDelay + effect.lateReverbDelay * 0.5f, 0.0f, 0.04f) * sr);
-  if (delaySamples < 1u) {
-    delaySamples = 1u;
-  }
-  if (delaySamples >= kPreDelayLen) {
-    delaySamples = kPreDelayLen - 1u;
-  }
+  const uint32_t delaySamples = dxca::efx_ir::computeFdnPreDelaySamples(
+      static_cast<uint32_t>(ir.reflDelayUs), static_cast<uint32_t>(ir.lateDelayUs), sampleRate,
+      kPreDelayLen);
 
   uint32_t effLens[4] = {};
   float g[4] = {};
-  const float densityScale = 0.5f + 0.5f * density;
   for (uint32_t i = 0u; i < 4u; ++i) {
-    uint32_t len = static_cast<uint32_t>(static_cast<float>(kDelayLens[i]) * densityScale);
-    if (len < 64u) len = 64u;
-    if (len > kDelayLens[i]) len = kDelayLens[i];
+    const uint32_t len = dxca::efx_ir::computeFdnLineLen(
+        kDelayLens[i], static_cast<uint32_t>(ir.densityMilli));
     effLens[i] = len;
     if (lineIdx[i] >= len) {
       lineIdx[i] = 0u;
@@ -601,13 +601,14 @@ void AuxEffectState::processBlock(const float* inStereo,
 
   switch (effect.effectType) {
     case DXCA_EFX_EFFECT_ECHO: {
-      const float delayLSec = clampFloat(effect.reflectionsDelay, 0.0f, 0.25f);
-      const float delayRSec = delayLSec + clampFloat(effect.lateReverbDelay, 0.0f, 0.404f);
+      const auto ir = dxca::efx_ir::unpackEchoPayload(effect);
+      const float delayLSec = static_cast<float>(ir.delayUs) * 1.0e-6f;
+      const float delayRSec = delayLSec + static_cast<float>(ir.lrDelayUs) * 1.0e-6f;
       const float dSampL = clampFloat(delayLSec * sr, 1.0f, static_cast<float>(kMask - 1u));
       const float dSampR = clampFloat(delayRSec * sr, 1.0f, static_cast<float>(kMask - 1u));
-      const float damp = clampFloat(effect.decayHfRatio, 0.0f, 0.99f);
-      const float fb = clampFloat(effect.reflectionsGain, 0.0f, 0.98f);
-      const float spread = clampFloat(effect.diffusion, -1.0f, 1.0f);
+      const float damp = static_cast<float>(ir.dampingMilli) * 0.001f;
+      const float fb = static_cast<float>(ir.feedbackMilli) * 0.001f;
+      const float spread = static_cast<float>(ir.spreadMilli) * 0.001f;
       const float cross = 0.5f * (1.0f - std::fabs(spread));
       const float direct = 1.0f - cross;
       for (uint32_t i = 0u; i < frameCount; ++i) {
@@ -631,14 +632,14 @@ void AuxEffectState::processBlock(const float* inStereo,
     case DXCA_EFX_EFFECT_CHORUS:
     case DXCA_EFX_EFFECT_FLANGER: {
       const bool isFlanger = (effect.effectType == DXCA_EFX_EFFECT_FLANGER);
-      const float baseDelay =
-          clampFloat(effect.reflectionsDelay, 0.0f, isFlanger ? 0.004f : 0.016f);
-      const float rateHz = clampFloat(effect.decayTime, 0.0f, 10.0f);
-      const float depth = clampFloat(effect.diffusion, 0.0f, 1.0f);
-      const float feedback = clampFloat(effect.reflectionsGain, -0.95f, 0.95f);
-      const float phaseRad = clampFloat(effect.density, -180.0f, 180.0f) * (kPi / 180.0f);
-      const bool triangle = (effect.decayHfLimit != 0u);
-      const float wetMix = clampFloat(effect.gain > 0.0f ? effect.gain : 1.0f, 0.0f, 1.0f) * sGain;
+      const auto ir = dxca::efx_ir::unpackModPayload(effect);
+      const float baseDelay = static_cast<float>(ir.delayUs) * 1.0e-6f;
+      const float rateHz = static_cast<float>(ir.rateMilliHz) * 0.001f;
+      const float depth = static_cast<float>(ir.depthMilli) * 0.001f;
+      const float feedback = static_cast<float>(ir.feedbackMilli) * 0.001f;
+      const float phaseRad = static_cast<float>(ir.phaseDeg) * (kPi / 180.0f);
+      const bool triangle = (ir.triangleWave != 0u);
+      const float wetMix = static_cast<float>(ir.gainMilli) * 0.001f * sGain;
       const float phaseInc = rateHz / sr;
       const float modRange = (isFlanger ? 0.004f : 0.012f) * depth;
 
@@ -675,17 +676,16 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_DISTORTION: {
-      const float edge = clampFloat(effect.density, 0.0f, 1.0f);
+      const auto ir = dxca::efx_ir::unpackDistortionPayload(effect);
+      const float edge = static_cast<float>(ir.edgeMilli) * 0.001f;
       const float drive = 1.0f + edge * 18.0f;
-      const float outGain = clampFloat(effect.gain, 0.01f, 1.0f) * sGain;
-      const float cutoff = clampFloat(effect.gainHf, 80.0f, sr * 0.45f);
+      const float outGain = static_cast<float>(ir.gainMilli) * 0.001f * sGain;
+      const float cutoff = clampFloat(static_cast<float>(ir.lpCutHz), 80.0f, sr * 0.45f);
       const float lpAlpha = std::exp((-2.0f * kPi * cutoff) / sr);
       const float eqGain = 1.0f + edge * 0.5f;
-      configurePeakEq(eqMid1, clampFloat(effect.reflectionsDelay, 80.0f, sr * 0.42f),
-                      clampFloat(effect.reflectionsDelay /
-                                     clampFloat(effect.diffusion, 80.0f, 24000.0f),
-                                 0.4f, 6.0f),
-                      eqGain, sr);
+      const float eqCenter = clampFloat(static_cast<float>(ir.eqCenterHz), 80.0f, sr * 0.42f);
+      const float eqBw = static_cast<float>(ir.eqBwHz);
+      configurePeakEq(eqMid1, eqCenter, clampFloat(eqCenter / eqBw, 0.4f, 6.0f), eqGain, sr);
       for (uint32_t i = 0u; i < frameCount; ++i) {
         float xL = std::tanh(inStereo[i * 2u] * drive);
         float xR = std::tanh(inStereo[i * 2u + 1u] * drive);
@@ -719,7 +719,8 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_COMPRESSOR: {
-      const bool on = (effect.decayHfLimit != 0u);
+      const auto ir = dxca::efx_ir::unpackCompressorPayload(effect);
+      const bool on = (ir.onOff != 0u);
       if (!on) {
         for (uint32_t i = 0u; i < frameCount; ++i) {
           outStereo[i * 2u] += inStereo[i * 2u] * sGain;
@@ -727,14 +728,12 @@ void AuxEffectState::processBlock(const float* inStereo,
         }
         break;
       }
-      const float attackS = clampFloat(effect.reflectionsDelay > 0.0f ? effect.reflectionsDelay : 0.01f,
-                                       0.0005f, 0.5f);
-      const float releaseS = clampFloat(effect.lateReverbDelay > 0.0f ? effect.lateReverbDelay : 0.2f,
-                                        0.01f, 3.0f);
-      const float threshDb = clampFloat(effect.density < 0.0f ? effect.density : -12.0f, -60.0f, 0.0f);
+      const float attackS = static_cast<float>(ir.attackUs) * 1.0e-6f;
+      const float releaseS = static_cast<float>(ir.releaseUs) * 1.0e-6f;
+      const float threshDb = static_cast<float>(ir.threshCentiDb) * 0.01f;
       const float thresh = std::pow(10.0f, threshDb * 0.05f);
-      const float ratio = clampFloat(effect.diffusion > 1.0f ? effect.diffusion : 3.0f, 1.0f, 100.0f);
-      const float makeup = clampFloat(effect.gain > 0.0f ? effect.gain : 1.0f, 0.1f, 10.0f) * sGain;
+      const float ratio = static_cast<float>(ir.ratioCenti) * 0.01f;
+      const float makeup = static_cast<float>(ir.makeupMilli) * 0.001f * sGain;
       const float attCoeff = std::exp(-1.0f / (attackS * sr));
       const float relCoeff = std::exp(-1.0f / (releaseS * sr));
       for (uint32_t i = 0u; i < frameCount; ++i) {
@@ -821,8 +820,8 @@ void AuxEffectState::processBlock(const float* inStereo,
     case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER: {
       const float freqHz = clampFloat(effect.decayTime, 0.0f, 24000.0f);
       const float phaseInc = freqHz / sr;
-      const uint32_t dirL = effect.decayHfLimit & 0x3u;
-      const uint32_t dirR = (effect.decayHfLimit >> 2u) & 0x3u;
+      const uint32_t dirL = dxca::efx_ir::unpackFreqShifterDirL(effect.decayHfLimit);
+      const uint32_t dirR = dxca::efx_ir::unpackFreqShifterDirR(effect.decayHfLimit);
       auto shiftSample = [](float in, float cosC, float sinC, uint32_t dir,
                             float& s0, float& s1) noexcept -> float {
         if (dir == 2u) {
@@ -859,10 +858,11 @@ void AuxEffectState::processBlock(const float* inStereo,
           1090.0f, 1840.0f, 1990.0f, 840.0f,  870.0f,  1190.0f, 1720.0f, 1600.0f, 1020.0f, 1350.0f,
           2250.0f, 1950.0f, 1500.0f, 1200.0f, 1300.0f, 1400.0f, 2290.0f, 1700.0f, 1100.0f, 1800.0f,
           1650.0f, 1550.0f, 1250.0f, 1450.0f, 2100.0f, 1150.0f, 1900.0f, 1400.0f, 900.0f,  1750.0f};
-      const uint32_t phA = static_cast<uint32_t>(clampFloat(effect.density, 0.0f, 29.0f));
-      const uint32_t phB = static_cast<uint32_t>(clampFloat(effect.diffusion, 0.0f, 29.0f));
-      const float rateHz = clampFloat(effect.decayTime, 0.0f, 10.0f);
-      const uint32_t wave = effect.decayHfLimit;
+      const auto ir = dxca::efx_ir::unpackVocalMorphPayload(effect);
+      const uint32_t phA = static_cast<uint32_t>(ir.phonemeA);
+      const uint32_t phB = static_cast<uint32_t>(ir.phonemeB);
+      const float rateHz = static_cast<float>(ir.rateMilliHz) * 0.001f;
+      const uint32_t wave = static_cast<uint32_t>(ir.waveform);
       const float phaseInc = rateHz / sr;
       const float f1A = kFormantF1[phA];
       const float f2A = kFormantF2[phA];
@@ -900,8 +900,9 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_PITCH_SHIFTER: {
-      const float semitones = clampFloat(effect.density, -12.0f, 12.0f) +
-                              clampFloat(effect.diffusion, -50.0f, 50.0f) * 0.01f;
+      const auto ir = dxca::efx_ir::unpackPitchShiftPayload(effect);
+      const float semitones = static_cast<float>(ir.coarseSemitones) +
+                              static_cast<float>(ir.fineCents) * 0.01f;
       const float ratio = std::pow(2.0f, semitones / 12.0f);
       constexpr float kGrainLen = 1024.0f;
       const float phaseInc = (1.0f - ratio) / kGrainLen;

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-OAL-1.1 | lean: DxcaCore.OpenAlAndDspBounds, DxcaCore.IdSpace
+// @formal-binding: F-OAL-1.1, F-OAL-2.1 | lean: DxcaCore.OpenAlAndDspBounds, DxcaCore.IdSpace, DxcaCore.EfxSchema, DxcaCore.EaxLowering
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -7,6 +7,7 @@
 #include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/id_space.h"
+#include "dxca/protocol/efx_ir.hpp"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
 #include "xaudio2/xaudio2_math.hpp"
@@ -797,8 +798,9 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
     case AL_EFFECT_FREQUENCY_SHIFTER:
       p.effectType = DXCA_EFX_EFFECT_FREQUENCY_SHIFTER;
       p.decayTime = e.freqShifterFreq;
-      p.decayHfLimit = (static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.freqShifterLeftDir))) & 0x3u) |
-                       ((static_cast<uint32_t>(std::max<ALint>(0, std::min<ALint>(2, e.freqShifterRightDir))) & 0x3u) << 2u);
+      p.decayHfLimit = dxca::efx_ir::packFreqShifterDirs(
+          static_cast<uint32_t>(std::max<ALint>(0, e.freqShifterLeftDir)),
+          static_cast<uint32_t>(std::max<ALint>(0, e.freqShifterRightDir)));
       break;
     case AL_EFFECT_VOCAL_MORPHER:
       p.effectType = DXCA_EFX_EFFECT_VOCAL_MORPHER;
@@ -859,32 +861,39 @@ void pushSlotPacketLocked(ALuint slotId, const AuxSlotMeta& slot) {
   winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &p, sizeof(p), 1, nullptr);
 }
 
-float mbToLinearGain(int32_t mb, float maxVal) {
-  if (mb <= -10000) {
-    return 0.0f;
-  }
-  return std::clamp(std::pow(10.0f, static_cast<float>(mb) / 2000.0f), 0.0f, maxVal);
-}
-
 void commitEax20ListenerLocked() {
   EffectMeta& eff = gEffects[kEax20EffectId];
   eff.allocated = true;
   eff.type = AL_EFFECT_EAXREVERB;
-  eff.gain = mbToLinearGain(gEaxCommitted.lRoom, 1.0f);
-  eff.gainHf = mbToLinearGain(gEaxCommitted.lRoomHF, 1.0f);
-  eff.roomRolloffFactor = std::clamp(gEaxCommitted.flRoomRolloffFactor, 0.0f, 10.0f);
-  eff.decayTime = std::clamp(gEaxCommitted.flDecayTime, 0.1f, 20.0f);
-  eff.decayHfRatio = std::clamp(gEaxCommitted.flDecayHFRatio, 0.1f, 2.0f);
-  eff.reflectionsGain = mbToLinearGain(gEaxCommitted.lReflections, 3.16f);
-  eff.reflectionsDelay = std::clamp(gEaxCommitted.flReflectionsDelay, 0.0f, 0.3f);
-  eff.lateReverbGain = mbToLinearGain(gEaxCommitted.lReverb, 10.0f);
-  eff.lateReverbDelay = std::clamp(gEaxCommitted.flReverbDelay, 0.0f, 0.1f);
-  eff.diffusion = std::clamp(gEaxCommitted.flEnvironmentDiffusion, 0.0f, 1.0f);
-  const float sizeNorm = std::clamp(gEaxCommitted.flEnvironmentSize, 1.0f, 7.5f) / 7.5f;
-  eff.density = std::clamp(sizeNorm * sizeNorm * sizeNorm, 0.0f, 1.0f);
-  eff.airAbsorptionGainHf =
-      std::clamp(std::pow(10.0f, gEaxCommitted.flAirAbsorptionHF / 2000.0f), 0.892f, 1.0f);
-  eff.decayHfLimit = (gEaxCommitted.dwFlags & 0x20u) ? AL_TRUE : AL_FALSE;
+  // Canonical Lean-extracted EAX 2.0 reverb lowering (identical to dsound.dll).
+  const auto ir = dxca::efx_ir::lowerEaxReverbIr(
+      gEaxCommitted.lRoom, gEaxCommitted.lRoomHF, 0,
+      gEaxCommitted.lReflections, gEaxCommitted.lReverb,
+      static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flAirAbsorptionHF, 1.0, -5)),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flEnvironmentSize, 1000.0, 7500),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flEnvironmentDiffusion, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flDecayTime, 1000.0, 1490),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flDecayHFRatio, 1000.0, 830),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flReflectionsDelay, 1.0e6, 7000),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flReverbDelay, 1.0e6, 11000),
+      dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flRoomRolloffFactor, 1000.0, 0),
+      gEaxCommitted.dwFlags, true, 1000);
+  const DxcaCmdEfxEffectPayload packed =
+      dxca::efx_ir::packReverbPayload(kEax20EffectId, DXCA_EFX_EFFECT_EAXREVERB, ir);
+  eff.density = packed.density;
+  eff.diffusion = packed.diffusion;
+  eff.gain = packed.gain;
+  eff.gainHf = packed.gainHf;
+  eff.gainLf = packed.gainLf;
+  eff.decayTime = packed.decayTime;
+  eff.decayHfRatio = packed.decayHfRatio;
+  eff.reflectionsGain = packed.reflectionsGain;
+  eff.reflectionsDelay = packed.reflectionsDelay;
+  eff.lateReverbGain = packed.lateReverbGain;
+  eff.lateReverbDelay = packed.lateReverbDelay;
+  eff.airAbsorptionGainHf = packed.airAbsorptionGainHf;
+  eff.roomRolloffFactor = packed.roomRolloffFactor;
+  eff.decayHfLimit = (packed.decayHfLimit != 0u) ? AL_TRUE : AL_FALSE;
   pushEffectPacketLocked(kEax20EffectId, eff);
 
   AuxSlotMeta& slot = gAuxSlots[kEax20SlotId];

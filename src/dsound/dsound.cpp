@@ -1,4 +1,4 @@
-// @formal-binding: F-DS-1.1 | lean: DxcaCore.CircularCursor, DxcaCore.IdSpace | tla: AudioCircularCursor.tla
+// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.IdSpace, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: AudioCircularCursor.tla
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 
@@ -1139,25 +1139,21 @@ void DxcaDirectSound::commitEaxListenerToUnix() {
   if (cfg && cfg->eaxEnabled == 0u) {
     return;
   }
-  const float roomGain = eaxMbToGain(eaxCommitted_.lRoom);
-  DxcaCmdEfxEffectPayload eff{};
-  eff.effectId = kEaxEffectId;
-  eff.effectType = DXCA_EFX_EFFECT_EAXREVERB;
-  eff.density = 1.0f;
-  eff.diffusion = std::clamp(eaxCommitted_.flEnvironmentDiffusion, 0.0f, 1.0f);
-  eff.gain = std::clamp(roomGain * 0.45f, 0.0f, 1.0f);
-  eff.gainHf = std::clamp(eaxMbToGain(eaxCommitted_.lRoomHF), 0.0f, 1.0f);
-  eff.gainLf = 1.0f;
-  eff.decayTime = std::clamp(eaxCommitted_.flDecayTime, 0.1f, 20.0f);
-  eff.decayHfRatio = std::clamp(eaxCommitted_.flDecayHFRatio, 0.1f, 2.0f);
-  eff.reflectionsGain = std::clamp(eaxMbToGain(eaxCommitted_.lReflections), 0.0f, 3.16f);
-  eff.reflectionsDelay = std::clamp(eaxCommitted_.flReflectionsDelay, 0.0f, 0.3f);
-  eff.lateReverbGain = std::clamp(eaxMbToGain(eaxCommitted_.lReverb), 0.0f, 10.0f);
-  eff.lateReverbDelay = std::clamp(eaxCommitted_.flReverbDelay, 0.0f, 0.1f);
-  eff.airAbsorptionGainHf = std::clamp(eaxMbToGain(static_cast<int32_t>(
-      std::lround(eaxCommitted_.flAirAbsorptionHF))), 0.892f, 1.0f);
-  eff.roomRolloffFactor = std::clamp(eaxCommitted_.flRoomRolloffFactor, 0.0f, 10.0f);
-  eff.decayHfLimit = (eaxCommitted_.dwFlags & 0x20u) ? 1u : 0u;
+  // Canonical Lean-extracted EAX 2.0 reverb lowering (identical to openal32.dll).
+  const auto ir = dxca::efx_ir::lowerEaxReverbIr(
+      eaxCommitted_.lRoom, eaxCommitted_.lRoomHF, 0,
+      eaxCommitted_.lReflections, eaxCommitted_.lReverb,
+      static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flAirAbsorptionHF, 1.0, -5)),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flEnvironmentSize, 1000.0, 7500),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flEnvironmentDiffusion, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flDecayTime, 1000.0, 1490),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flDecayHFRatio, 1000.0, 830),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flReflectionsDelay, 1.0e6, 7000),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flReverbDelay, 1.0e6, 11000),
+      dxca::efx_ir::quantizeFiniteI64(eaxCommitted_.flRoomRolloffFactor, 1000.0, 0),
+      eaxCommitted_.dwFlags, true, 1000);
+  const DxcaCmdEfxEffectPayload eff =
+      dxca::efx_ir::packReverbPayload(kEaxEffectId, DXCA_EFX_EFFECT_EAXREVERB, ir);
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
 
   DxcaCmdEfxSlotPayload slot{kEaxAuxSlotId, kEaxEffectId, 1.0f, 1u};
@@ -1182,18 +1178,20 @@ void DxcaDirectSound::commitEax30ToUnix() {
   if (cfg && cfg->eaxEnabled == 0u) {
     return;
   }
-  DxcaCmdEfxEffectPayload eff = dxca::dsound::lowerDsfxI3dl2Reverb(
-      kEaxEffectId, eax30Committed_.lRoom, eax30Committed_.lRoomHF,
-      eax30Committed_.flRoomRolloffFactor, eax30Committed_.flDecayTime,
-      eax30Committed_.flDecayHFRatio, eax30Committed_.lReflections,
-      eax30Committed_.flReflectionsDelay, eax30Committed_.lReverb,
-      eax30Committed_.flReverbDelay, eax30Committed_.flEnvironmentDiffusion * 100.0f, 100.0f);
-  eff.gain = std::clamp(eff.gain * 0.45f, 0.0f, 1.0f);
-  eff.gainLf = std::clamp(eaxMbToGain(eax30Committed_.lRoomLF), 0.0f, 1.0f);
-  eff.airAbsorptionGainHf = std::clamp(
-      eaxMbToGain(static_cast<int32_t>(std::lround(eax30Committed_.flAirAbsorptionHF))),
-      0.892f, 1.0f);
-  eff.decayHfLimit = (eax30Committed_.ulFlags & 0x20u) ? 1u : 0u;
+  const auto ir = dxca::efx_ir::lowerEaxReverbIr(
+      eax30Committed_.lRoom, eax30Committed_.lRoomHF, eax30Committed_.lRoomLF,
+      eax30Committed_.lReflections, eax30Committed_.lReverb,
+      static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flAirAbsorptionHF, 1.0, -5)),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flEnvironmentSize, 1000.0, 7500),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flEnvironmentDiffusion, 1000.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flDecayTime, 1000.0, 1490),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flDecayHFRatio, 1000.0, 830),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flReflectionsDelay, 1.0e6, 7000),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flReverbDelay, 1.0e6, 11000),
+      dxca::efx_ir::quantizeFiniteI64(eax30Committed_.flRoomRolloffFactor, 1000.0, 0),
+      eax30Committed_.ulFlags, true, 1000);
+  const DxcaCmdEfxEffectPayload eff =
+      dxca::efx_ir::packReverbPayload(kEaxEffectId, DXCA_EFX_EFFECT_EAXREVERB, ir);
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
   DxcaCmdEfxSlotPayload slot{kEaxAuxSlotId, kEaxEffectId, 1.0f, 1u};
   winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
@@ -1213,13 +1211,19 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
   const uint32_t effType = mapEaxEffectGuid(st.guidLoadEffect);
   DxcaCmdEfxEffectPayload eff{};
   if (effType == DXCA_EFX_EFFECT_EAXREVERB || effType == DXCA_EFX_EFFECT_REVERB) {
-    eff = dxca::dsound::lowerDsfxI3dl2Reverb(
-        effId, st.reverb.lRoom, st.reverb.lRoomHF, st.reverb.flRoomRolloffFactor,
-        st.reverb.flDecayTime, st.reverb.flDecayHFRatio, st.reverb.lReflections,
-        st.reverb.flReflectionsDelay, st.reverb.lReverb, st.reverb.flReverbDelay,
-        st.reverb.flEnvironmentDiffusion * 100.0f, 100.0f);
-    eff.effectType = effType;
-    eff.gain = std::clamp(eff.gain * 0.45f, 0.0f, 1.0f);
+    const auto ir = dxca::efx_ir::lowerEaxReverbIr(
+        st.reverb.lRoom, st.reverb.lRoomHF, st.reverb.lRoomLF,
+        st.reverb.lReflections, st.reverb.lReverb,
+        static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(st.reverb.flAirAbsorptionHF, 1.0, -5)),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flEnvironmentSize, 1000.0, 7500),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flEnvironmentDiffusion, 1000.0, 1000),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flDecayTime, 1000.0, 1490),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flDecayHFRatio, 1000.0, 830),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flReflectionsDelay, 1.0e6, 7000),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flReverbDelay, 1.0e6, 11000),
+        dxca::efx_ir::quantizeFiniteI64(st.reverb.flRoomRolloffFactor, 1000.0, 0),
+        st.reverb.ulFlags, true, 1000);
+    eff = dxca::efx_ir::packReverbPayload(effId, effType, ir);
   } else {
     eff.effectId = effId;
     eff.effectType = effType;
@@ -1309,7 +1313,7 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
         break;
       case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER:
         eff.decayTime = readFxF32(0u, 0.0f);
-        eff.decayHfLimit = (readFxU32(1u) & 0x3u) | ((readFxU32(2u) & 0x3u) << 2u);
+        eff.decayHfLimit = dxca::efx_ir::packFreqShifterDirs(readFxU32(1u), readFxU32(2u));
         break;
       case DXCA_EFX_EFFECT_VOCAL_MORPHER:
         eff.density = static_cast<float>(readFxU32(0u));
@@ -1783,24 +1787,15 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   }
   EnterCriticalSection(&cs_);
   DxcaCmdVoiceParamsPayload vp{};
-  int32_t eaxDirectMb = 0;
-  int32_t eaxOccMb = 0;
-  int32_t eaxObsMb = 0;
-  if (activeEaxVersion_ == 4u) {
-    eaxDirectMb = eax45Source_.base.lDirect;
-    eaxOccMb = eax45Source_.base.lOcclusion;
-    eaxObsMb = eax45Source_.base.lObstruction;
-  } else if (activeEaxVersion_ == 3u) {
-    eaxDirectMb = eax30BufCommitted_.lDirect;
-    eaxOccMb = eax30BufCommitted_.lOcclusion;
-    eaxObsMb = eax30BufCommitted_.lObstruction;
-  } else if (activeEaxVersion_ == 2u) {
-    eaxDirectMb = eaxBufCommitted_.lDirect;
-    eaxOccMb = eaxBufCommitted_.lOcclusion;
-    eaxObsMb = eaxBufCommitted_.lObstruction;
-  }
+  const auto eaxSrcMb = dxca::efx_ir::selectActiveEaxSourceMb(
+      activeEaxVersion_,
+      eaxBufCommitted_.lDirect, eaxBufCommitted_.lOcclusion, eaxBufCommitted_.lObstruction,
+      eax30BufCommitted_.lDirect, eax30BufCommitted_.lOcclusion, eax30BufCommitted_.lObstruction,
+      eax45Source_.base.lDirect, eax45Source_.base.lOcclusion, eax45Source_.base.lObstruction);
   const float eaxScale =
-      eaxMbToGain(eaxDirectMb) * eaxMbToGain(eaxOccMb) * eaxMbToGain(eaxObsMb);
+      eaxMbToGain(static_cast<int32_t>(eaxSrcMb.directMb)) *
+      eaxMbToGain(static_cast<int32_t>(eaxSrcMb.occlusionMb)) *
+      eaxMbToGain(static_cast<int32_t>(eaxSrcMb.obstructionMb));
   vp.gain = dxca::dsound::dsoundVolumeMbToGain(volumeMb_) * eaxScale;
   const uint32_t baseRate = slab_->fmt.Format.nSamplesPerSec;
   vp.pitch = baseRate > 0u ? (static_cast<float>(frequency_) / static_cast<float>(baseRate)) : 1.0f;

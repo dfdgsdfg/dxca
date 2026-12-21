@@ -148,6 +148,23 @@ test(
   suite: ['dsp', 'rt', 'verification', 'cpu'],
 )
 
+semantic_lowering_exe = executable(
+  'dxca-semantic-lowering-spec',
+  files('../verification/property/semantic_lowering_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('support'),
+    include_directories('../../src'),
+  ],
+  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
+)
+
+test(
+  'dxca-semantic-lowering-spec',
+  semantic_lowering_exe,
+  suite: ['dsp', 'rt', 'verification', 'cpu'],
+)
+
 parser_adv_exe = executable(
   'dxca-parser-adversarial-spec',
   files('../verification/fuzz/parser_adversarial_spec.cpp'),
