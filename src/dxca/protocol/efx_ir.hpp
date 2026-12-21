@@ -177,6 +177,18 @@ inline CompressorIrFlat unpackCompressorPayload(const DxcaCmdEfxEffectPayload& p
       quantizeFiniteI64(p.gain, 1000.0, 1000));
 }
 
+inline DxcaCmdEfxEffectPayload packVocalMorphPayload(uint32_t effectId,
+                                                     const VocalMorphIrFlat& ir) noexcept {
+  DxcaCmdEfxEffectPayload p{};
+  p.effectId = effectId;
+  p.effectType = DXCA_EFX_EFFECT_VOCAL_MORPHER;
+  p.density = static_cast<float>(ir.phonemeA);
+  p.diffusion = static_cast<float>(ir.phonemeB);
+  p.decayHfLimit = static_cast<uint32_t>(ir.waveform);
+  p.decayTime = static_cast<float>(ir.rateMilliHz) * 0.001f;
+  return p;
+}
+
 inline VocalMorphIrFlat unpackVocalMorphPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
   const int64_t a = std::max<int64_t>(0, quantizeFiniteI64(p.density, 1.0, 0));
   const int64_t b = std::max<int64_t>(0, quantizeFiniteI64(p.diffusion, 1.0, 10));
@@ -185,6 +197,16 @@ inline VocalMorphIrFlat unpackVocalMorphPayload(const DxcaCmdEfxEffectPayload& p
       static_cast<uint32_t>(b),
       p.decayHfLimit,
       quantizeFiniteI64(p.decayTime, 1000.0, 1410));
+}
+
+inline DxcaCmdEfxEffectPayload packPitchShiftPayload(uint32_t effectId,
+                                                     const PitchShiftIrFlat& ir) noexcept {
+  DxcaCmdEfxEffectPayload p{};
+  p.effectId = effectId;
+  p.effectType = DXCA_EFX_EFFECT_PITCH_SHIFTER;
+  p.density = static_cast<float>(ir.coarseSemitones);
+  p.diffusion = static_cast<float>(ir.fineCents);
+  return p;
 }
 
 inline PitchShiftIrFlat unpackPitchShiftPayload(const DxcaCmdEfxEffectPayload& p) noexcept {

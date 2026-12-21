@@ -93,6 +93,12 @@ struct AutoWahIrFlat {
   std::uint64_t peakGainMicro = 11220000u;
 };
 
+struct VoiceAuxSendPlanFlat {
+  bool emit = false;
+  std::uint64_t nextSendIdx = 0u;
+  std::uint64_t inlineFlagBit = 0u;
+};
+
 struct RingModIrFlat {
   std::uint64_t freqMilliHz = 440000u;
   std::uint64_t hpCutHz = 800u;
@@ -1644,6 +1650,135 @@ struct Xa2ReverbNativeParamsFlat {
   const auto octMilli_1 = static_cast<std::int64_t>(((12ull) == 0ull ? 0ull : ((((bwC_0) * (10ull))) / (12ull))));
   const auto gMilli_2 = static_cast<std::int64_t>(mbToGainMilli(clampInt(gainCentiDb, (-1500ll), 1500ll), 7943ull));
   return sanitizeEqualizerIr(1000ll, 100ll, gMilli_2, centerHz, octMilli_1, 1000ll, 3000ll, 1000ll, 1000ll, 12000ll);
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.dsfxWaveformToEfx
+[[nodiscard]] inline constexpr std::uint32_t dsfxWaveformToEfx(std::int32_t waveform) noexcept {
+  if ((waveform) == (0ll)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    return static_cast<std::uint32_t>(0ull);
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateI3dl2PresetAndQuality
+[[nodiscard]] inline constexpr bool validateI3dl2PresetAndQuality(std::uint32_t preset, std::int32_t quality) noexcept {
+  if ((((static_cast<std::uint64_t>(preset)) <= (29ull))) && (((((0ll) <= (quality))) && (((quality) <= (3ll)))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.planVoiceAuxSendSlot
+[[nodiscard]] inline constexpr VoiceAuxSendPlanFlat planVoiceAuxSendSlot(std::uint32_t sendIdx, std::uint32_t maxSends, std::uint32_t sendGainMilli, std::uint32_t hfGainMilli) noexcept {
+  if ((((static_cast<std::uint64_t>(sendIdx)) < (4ull))) && (((((static_cast<std::uint64_t>(sendIdx)) < (static_cast<std::uint64_t>(maxSends)))) && (((static_cast<std::uint64_t>(sendGainMilli)) > (0ull)))))) {
+    const auto fl_0 = ((((((static_cast<std::uint64_t>(sendGainMilli)) < (1000ull))) || (((static_cast<std::uint64_t>(hfGainMilli)) < (1000ull))))) ? (((1ull) << (((1ull) + (static_cast<std::uint64_t>(sendIdx)))))) : (0ull));
+    return VoiceAuxSendPlanFlat{true, ((static_cast<std::uint64_t>(sendIdx)) + (1ull)), fl_0};
+  } else {
+    return VoiceAuxSendPlanFlat{false, static_cast<std::uint64_t>(sendIdx), 0ull};
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.queryEaxPropSupport
+[[nodiscard]] inline constexpr std::uint32_t queryEaxPropSupport(std::uint32_t propSetKind, std::uint32_t propId) noexcept {
+  if ((static_cast<std::uint64_t>(propSetKind)) == (0ull)) {
+    if ((static_cast<std::uint64_t>(propId)) <= (1ull)) {
+      return static_cast<std::uint32_t>(3ull);
+    } else {
+      if ((static_cast<std::uint64_t>(propId)) == (2ull)) {
+        return static_cast<std::uint32_t>(1ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    }
+  } else {
+    if ((static_cast<std::uint64_t>(propSetKind)) == (1ull)) {
+      if ((static_cast<std::uint64_t>(propId)) <= (4ull)) {
+        return static_cast<std::uint32_t>(3ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    } else {
+      if ((static_cast<std::uint64_t>(propSetKind)) == (2ull)) {
+        if ((static_cast<std::uint64_t>(propId)) <= (1ull)) {
+          return static_cast<std::uint32_t>(3ull);
+        } else {
+          return static_cast<std::uint32_t>(0ull);
+        }
+      } else {
+        if ((static_cast<std::uint64_t>(propSetKind)) == (3ull)) {
+          if ((static_cast<std::uint64_t>(propId)) <= (15ull)) {
+            return static_cast<std::uint32_t>(3ull);
+          } else {
+            return static_cast<std::uint32_t>(0ull);
+          }
+        } else {
+          if ((static_cast<std::uint64_t>(propSetKind)) == (4ull)) {
+            if ((static_cast<std::uint64_t>(propId)) <= (14ull)) {
+              return static_cast<std::uint32_t>(3ull);
+            } else {
+              return static_cast<std::uint32_t>(0ull);
+            }
+          } else {
+            if ((static_cast<std::uint64_t>(propSetKind)) == (5ull)) {
+              if ((static_cast<std::uint64_t>(propId)) <= (25ull)) {
+                return static_cast<std::uint32_t>(3ull);
+              } else {
+                return static_cast<std::uint32_t>(0ull);
+              }
+            } else {
+              if ((static_cast<std::uint64_t>(propSetKind)) == (6ull)) {
+                if ((static_cast<std::uint64_t>(propId)) <= (22ull)) {
+                  return static_cast<std::uint32_t>(3ull);
+                } else {
+                  return static_cast<std::uint32_t>(0ull);
+                }
+              } else {
+                if ((static_cast<std::uint64_t>(propSetKind)) == (7ull)) {
+                  if ((static_cast<std::uint64_t>(propId)) == (6ull)) {
+                    return static_cast<std::uint32_t>(1ull);
+                  } else {
+                    if ((static_cast<std::uint64_t>(propId)) <= (9ull)) {
+                      return static_cast<std::uint32_t>(3ull);
+                    } else {
+                      return static_cast<std::uint32_t>(0ull);
+                    }
+                  }
+                } else {
+                  if ((static_cast<std::uint64_t>(propSetKind)) == (8ull)) {
+                    if ((static_cast<std::uint64_t>(propId)) >= (65536ull)) {
+                      if ((((static_cast<std::uint64_t>(propId)) & (65535ull))) <= (7ull)) {
+                        return static_cast<std::uint32_t>(3ull);
+                      } else {
+                        return static_cast<std::uint32_t>(0ull);
+                      }
+                    } else {
+                      if ((static_cast<std::uint64_t>(propId)) <= (27ull)) {
+                        return static_cast<std::uint32_t>(3ull);
+                      } else {
+                        return static_cast<std::uint32_t>(0ull);
+                      }
+                    }
+                  } else {
+                    if ((static_cast<std::uint64_t>(propSetKind)) == (9ull)) {
+                      if ((static_cast<std::uint64_t>(propId)) <= (30ull)) {
+                        return static_cast<std::uint32_t>(3ull);
+                      } else {
+                        return static_cast<std::uint32_t>(0ull);
+                      }
+                    } else {
+                      return static_cast<std::uint32_t>(0ull);
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }
 
 }  // namespace dxca::generated::efx_schema

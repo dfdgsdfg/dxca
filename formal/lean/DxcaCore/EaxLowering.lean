@@ -2453,4 +2453,71 @@ theorem lowerDsfxParamEqIr_one_octave :
   simp only [h1]
   decide
 
+/-- Maps DirectSound Chorus/Flanger `lWaveform` (`0=TRIANGLE, 1=SIN`) to EFX `triangleWave` (`1=triangle, 0=sin`). -/
+def dsfxWaveformToEfx (waveform : Int) : Nat :=
+  if waveform == 0 then 1 else 0
+
+theorem dsfxWaveformToEfx_bounds (w : Int) : dsfxWaveformToEfx w ≤ 1 := by
+  unfold dsfxWaveformToEfx
+  split <;> omega
+
+/-- Validates `IDirectSoundFXI3DL2Reverb` preset index (`0..29`) and quality level (`0..3`). -/
+def validateI3dl2PresetAndQuality (preset : Nat) (quality : Int) : Bool :=
+  if preset ≤ 29 ∧ 0 ≤ quality ∧ quality ≤ 3 then true else false
+
+theorem validateI3dl2PresetAndQuality_bounds :
+    validateI3dl2PresetAndQuality 29 3 = true ∧
+    validateI3dl2PresetAndQuality 30 2 = false ∧
+    validateI3dl2PresetAndQuality 0 4 = false := by
+  decide
+
+/-- Per-voice auxiliary send slot allocation & inline LPF flag calculation. -/
+structure VoiceAuxSendPlanFlat where
+  emit : Bool
+  nextSendIdx : Nat
+  inlineFlagBit : Nat
+  deriving DecidableEq, Repr
+
+def planVoiceAuxSendSlot
+    (sendIdx maxSends sendGainMilli hfGainMilli : Nat) : VoiceAuxSendPlanFlat :=
+  if sendIdx < 4 ∧ sendIdx < maxSends ∧ sendGainMilli > 0 then
+    let fl := if sendGainMilli < 1000 ∨ hfGainMilli < 1000 then (1 <<< (1 + sendIdx)) else 0
+    { emit := true, nextSendIdx := sendIdx + 1, inlineFlagBit := fl }
+  else
+    { emit := false, nextSendIdx := sendIdx, inlineFlagBit := 0 }
+
+theorem planVoiceAuxSendSlot_bounded (s m g hf : Nat)
+    (he : (planVoiceAuxSendSlot s m g hf).emit = true) :
+    s < 4 ∧ (planVoiceAuxSendSlot s m g hf).nextSendIdx = s + 1 := by
+  unfold planVoiceAuxSendSlot at he ⊢
+  split at he
+  · rename_i h; simp [h]
+  · simp at he
+
+/-- Canonical `IKsPropertySet::QuerySupport` capability matrix across all 10 DirectSound/EAX property sets:
+    `propSetKind`: `0=VoiceManager, 1=Eax10Listener, 2=Eax10Buffer, 3=Eax20Listener, 4=Eax20Buffer,
+                    5=Eax30Listener, 6=Eax30Buffer, 7=Eax45Context, 8=Eax45Slot, 9=Eax45Source`.
+    Returns `0=UNSUPPORTED`, `1=KSPROPERTY_SUPPORT_GET`, `3=GET|SET`. -/
+def queryEaxPropSupport (propSetKind propId : Nat) : Nat :=
+  match propSetKind with
+  | 0 => if propId ≤ 1 then 3 else if propId == 2 then 1 else 0
+  | 1 => if propId ≤ 4 then 3 else 0
+  | 2 => if propId ≤ 1 then 3 else 0
+  | 3 => if propId ≤ 15 then 3 else 0
+  | 4 => if propId ≤ 14 then 3 else 0
+  | 5 => if propId ≤ 25 then 3 else 0
+  | 6 => if propId ≤ 22 then 3 else 0
+  | 7 => if propId == 6 then 1 else if propId ≤ 9 then 3 else 0
+  | 8 => if propId ≥ 0x10000 then (if (propId &&& 0xFFFF) ≤ 7 then 3 else 0)
+         else (if propId ≤ 27 then 3 else 0)
+  | 9 => if propId ≤ 30 then 3 else 0
+  | _ => 0
+
+theorem queryEaxPropSupport_readonly_props :
+    queryEaxPropSupport 0 2 = 1 ∧
+    queryEaxPropSupport 7 6 = 1 ∧
+    queryEaxPropSupport 9 31 = 0 ∧
+    queryEaxPropSupport 8 0x10007 = 3 := by
+  decide
+
 end DxcaCore.EaxLowering

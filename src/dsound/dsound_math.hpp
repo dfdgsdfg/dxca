@@ -205,6 +205,218 @@ inline uint32_t validateDsCaptureCreate(uint32_t dwFlags,
                                                                  fxCount, hasFxPtr);
 }
 
+inline dxca::generated::frontend_math::DsTryAddRefFlat stepDsoundTryAddRef(
+    uint32_t ifaceRef, uint32_t totalRef, bool bumpIface) noexcept {
+  return dxca::generated::frontend_math::stepDsoundTryAddRef(ifaceRef, totalRef, bumpIface);
+}
+
+inline dxca::generated::frontend_math::DsInternalReleaseFlat stepDsoundInternalRelease(
+    uint32_t totalRef) noexcept {
+  return dxca::generated::frontend_math::stepDsoundInternalRelease(totalRef);
+}
+
+inline bool validateDsSlotId(uint32_t slot, uint32_t base, uint32_t count) noexcept {
+  return dxca::generated::frontend_math::validateDsSlotId(slot, base, count);
+}
+
+inline bool resolveDsDeviceQi(bool isDs8, uint32_t riidKind) noexcept {
+  return dxca::generated::frontend_math::resolveDsDeviceQi(isDs8, riidKind);
+}
+
+inline uint32_t validateDsInit(bool initialized, bool guidAllowed) noexcept {
+  return dxca::generated::frontend_math::validateDsInit(initialized, guidAllowed);
+}
+
+inline uint32_t resolveDsGetDeviceId(uint32_t srcKind) noexcept {
+  return dxca::generated::frontend_math::resolveDsGetDeviceId(srcKind);
+}
+
+inline uint32_t validateDsPriorityOp(bool initialized,
+                                     bool coopSet,
+                                     uint32_t coopLevel) noexcept {
+  return dxca::generated::frontend_math::validateDsPriorityOp(initialized, coopSet, coopLevel);
+}
+
+inline bool validateDsSpeakerConfig(uint32_t dwSpeakerConfig) noexcept {
+  return dxca::generated::frontend_math::validateDsSpeakerConfig(dwSpeakerConfig);
+}
+
+inline uint32_t validateDsDuplicateBuffer(bool initialized,
+                                          bool foundInDevice,
+                                          bool isPrimary,
+                                          bool hasSlab,
+                                          uint32_t flags) noexcept {
+  return dxca::generated::frontend_math::validateDsDuplicateBuffer(
+      initialized, foundInDevice, isPrimary, hasSlab, flags);
+}
+
+inline uint32_t validateDsVolume(bool hasCtrlVol, int32_t volMb) noexcept {
+  return dxca::generated::frontend_math::validateDsVolume(hasCtrlVol, volMb);
+}
+
+inline uint32_t validateDsPan(bool hasCtrlPan, int32_t panMb) noexcept {
+  return dxca::generated::frontend_math::validateDsPan(hasCtrlPan, panMb);
+}
+
+inline dxca::generated::frontend_math::DsFreqResultFlat resolveDsFrequency(
+    bool isPrimary,
+    bool hasSlab,
+    bool hasCtrlFreq,
+    uint32_t reqFreq,
+    uint32_t origFreq) noexcept {
+  return dxca::generated::frontend_math::resolveDsFrequency(
+      isPrimary, hasSlab, hasCtrlFreq, reqFreq, origFreq);
+}
+
+inline uint32_t computeFallbackWriteLead(uint32_t playPos,
+                                         uint32_t byteSize,
+                                         uint32_t bytesPerFrame,
+                                         bool playing) noexcept {
+  return dxca::generated::frontend_math::computeFallbackWriteLead(playPos, byteSize, bytesPerFrame,
+                                                                  playing);
+}
+
+inline uint32_t composeDsStatusFlags(bool isPrimary, bool curPlaying, bool looping) noexcept {
+  return dxca::generated::frontend_math::composeDsStatusFlags(isPrimary, curPlaying, looping);
+}
+
+inline uint32_t validateDsLockArgs(bool isPrimary,
+                                   bool hasSlab,
+                                   uint32_t dwFlags,
+                                   bool hasP1,
+                                   bool hasB1,
+                                   bool hasP2,
+                                   bool hasB2) noexcept {
+  return dxca::generated::frontend_math::validateDsLockArgs(
+      isPrimary, hasSlab, dwFlags, hasP1, hasB1, hasP2, hasB2);
+}
+
+inline bool validateDsUnlockMatch(bool p1Match,
+                                  uint32_t cb1,
+                                  uint32_t len1,
+                                  bool p2Null,
+                                  uint32_t cb2,
+                                  bool p2Match,
+                                  uint32_t len2) noexcept {
+  return dxca::generated::frontend_math::validateDsUnlockMatch(
+      p1Match, cb1, len1, p2Null, cb2, p2Match, len2);
+}
+
+inline uint32_t planSlabUpload(bool uploadedOnce,
+                               uint32_t dstOff,
+                               uint32_t bytes,
+                               uint32_t byteSize,
+                               uint32_t maxInline) noexcept {
+  return dxca::generated::frontend_math::planSlabUpload(
+      uploadedOnce, dstOff, bytes, byteSize, maxInline);
+}
+
+inline dxca::generated::frontend_math::DsSeekPlanFlat validateDsSeekPos(
+    bool isPrimary,
+    bool hasSlab,
+    uint32_t newPos,
+    uint32_t byteSize,
+    uint32_t bytesPerFrame) noexcept {
+  return dxca::generated::frontend_math::validateDsSeekPos(isPrimary, hasSlab, newPos, byteSize,
+                                                           bytesPerFrame);
+}
+
+inline bool validateDsNotifyOffsetStep(uint32_t idx,
+                                       bool hasEvent,
+                                       uint32_t off,
+                                       uint32_t prevOff,
+                                       uint32_t byteSize) noexcept {
+  return dxca::generated::frontend_math::validateDsNotifyOffsetStep(idx, hasEvent, off, prevOff,
+                                                                    byteSize);
+}
+
+inline bool validateDsCaptureStart(uint32_t dwFlags) noexcept {
+  return dxca::generated::frontend_math::validateDsCaptureStart(dwFlags);
+}
+
+inline bool validateDsCaptureFxStatus(uint32_t effectsCount,
+                                      uint32_t chainLen,
+                                      bool hasOutPtr) noexcept {
+  return dxca::generated::frontend_math::validateDsCaptureFxStatus(effectsCount, chainLen,
+                                                                   hasOutPtr);
+}
+
+inline bool resolveDsCaptureBufferQi(bool isDs8, uint32_t riidKind) noexcept {
+  return dxca::generated::frontend_math::resolveDsCaptureBufferQi(isDs8, riidKind);
+}
+
+inline dxca::generated::frontend_math::CaptureConsumePlanFlat stepCaptureRingConsume(
+    uint64_t writeOff, uint64_t readOff, uint32_t ringCap, uint32_t bpf) noexcept {
+  return dxca::generated::frontend_math::stepCaptureRingConsume(writeOff, readOff, ringCap, bpf);
+}
+
+inline bool validateDsPrivatePropSize(uint32_t kind,
+                                      uint32_t cbPropData,
+                                      uint32_t minBytes) noexcept {
+  return dxca::generated::frontend_math::validateDsPrivatePropSize(kind, cbPropData, minBytes);
+}
+
+inline bool validateDmoWaveFormat(uint32_t formatTag,
+                                  uint32_t channels,
+                                  uint32_t sampleRate,
+                                  uint32_t bitsPerSample,
+                                  uint32_t blockAlign,
+                                  uint32_t avgBytesPerSec,
+                                  bool isExtensible,
+                                  bool isFloatSub) noexcept {
+  return dxca::generated::frontend_math::validateDmoWaveFormat(
+      formatTag, channels, sampleRate, bitsPerSample, blockAlign, avgBytesPerSec, isExtensible,
+      isFloatSub);
+}
+
+inline dxca::generated::frontend_math::DmoSetTypeStepFlat stepDmoSetType(
+    bool isOutput,
+    bool inputSet,
+    bool outputSet,
+    uint32_t streamIdx,
+    uint32_t flags,
+    bool typeValid,
+    bool matchesOther) noexcept {
+  return dxca::generated::frontend_math::stepDmoSetType(
+      isOutput, inputSet, outputSet, streamIdx, flags, typeValid, matchesOther);
+}
+
+inline dxca::generated::frontend_math::DmoStreamOutPlanFlat stepDmoStreamOutput(
+    bool inputSet,
+    bool outputSet,
+    uint32_t stagedBytes,
+    uint32_t maxOutBytes,
+    uint32_t bpf,
+    bool hasOutBuf,
+    uint32_t dwFlags) noexcept {
+  return dxca::generated::frontend_math::stepDmoStreamOutput(
+      inputSet, outputSet, stagedBytes, maxOutBytes, bpf, hasOutBuf, dwFlags);
+}
+
+inline dxca::generated::frontend_math::DmoInPlacePlanFlat planDmoInPlaceProcess(
+    bool hasData,
+    uint32_t ulSize,
+    uint32_t dwFlags,
+    bool inputSet,
+    bool outputSet,
+    uint32_t bpf) noexcept {
+  return dxca::generated::frontend_math::planDmoInPlaceProcess(
+      hasData, ulSize, dwFlags, inputSet, outputSet, bpf);
+}
+
+inline bool validateI3dl2PresetAndQuality(uint32_t preset, int32_t quality) noexcept {
+  return dxca::efx_ir::validateI3dl2PresetAndQuality(preset, quality);
+}
+
+inline dxca::generated::efx_schema::VoiceAuxSendPlanFlat planVoiceAuxSendSlot(
+    uint32_t sendIdx, uint32_t maxSends, uint32_t sendGainMilli, uint32_t hfGainMilli) noexcept {
+  return dxca::efx_ir::planVoiceAuxSendSlot(sendIdx, maxSends, sendGainMilli, hfGainMilli);
+}
+
+inline uint32_t queryEaxPropSupport(uint32_t propSetKind, uint32_t propId) noexcept {
+  return dxca::efx_ir::queryEaxPropSupport(propSetKind, propId);
+}
+
 struct DsNotifyStepResult {
   std::string_view nextState = "Stopped";
   bool firesOffsetStop = false;
@@ -528,7 +740,7 @@ inline DxcaCmdEfxEffectPayload lowerDsfxChorus(uint32_t effectId,
                                                int32_t phase) noexcept {
   const auto ir = dxca::efx_ir::sanitizeModIr(
       false,
-      (waveform == 0) ? 1u : 0u,
+      dxca::efx_ir::dsfxWaveformToEfx(waveform),
       dxca::efx_ir::dsfxChorusPhaseDeg(phase),
       dxca::efx_ir::quantizeFiniteI64(freqHz, 1000.0, 1100),
       dxca::efx_ir::quantizeFiniteI64(depthPct, 10.0, 100),
@@ -548,7 +760,7 @@ inline DxcaCmdEfxEffectPayload lowerDsfxFlanger(uint32_t effectId,
                                                 int32_t phase) noexcept {
   const auto ir = dxca::efx_ir::sanitizeModIr(
       true,
-      (waveform == 0) ? 1u : 0u,
+      dxca::efx_ir::dsfxWaveformToEfx(waveform),
       dxca::efx_ir::dsfxChorusPhaseDeg(phase),
       dxca::efx_ir::quantizeFiniteI64(freqHz, 1000.0, 250),
       dxca::efx_ir::quantizeFiniteI64(depthPct, 10.0, 1000),

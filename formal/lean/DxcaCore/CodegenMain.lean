@@ -534,6 +534,54 @@ private def renderFrontendMathHeader : String :=
     "  std::uint64_t writtenBytes = 0u;",
     "};",
     "",
+    "struct DsTryAddRefFlat {",
+    "  bool ok = false;",
+    "  std::uint64_t nextIfaceRef = 0u;",
+    "  std::uint64_t nextTotalRef = 0u;",
+    "};",
+    "",
+    "struct DsInternalReleaseFlat {",
+    "  std::uint64_t nextTotalRef = 0u;",
+    "  bool shouldDestroy = false;",
+    "};",
+    "",
+    "struct DsFreqResultFlat {",
+    "  std::uint64_t status = 0u;",
+    "  std::uint64_t nextFreq = 0u;",
+    "};",
+    "",
+    "struct DsSeekPlanFlat {",
+    "  std::uint64_t status = 0u;",
+    "  std::uint64_t frameOffset = 0u;",
+    "};",
+    "",
+    "struct CaptureConsumePlanFlat {",
+    "  bool valid = false;",
+    "  std::uint64_t alignedReadOff = 0u;",
+    "  std::uint64_t toReadBytes = 0u;",
+    "};",
+    "",
+    "struct DmoSetTypeStepFlat {",
+    "  std::uint64_t code = 0u;",
+    "  bool nextInputSet = false;",
+    "  bool nextOutputSet = false;",
+    "  bool commitFormat = false;",
+    "};",
+    "",
+    "struct DmoStreamOutPlanFlat {",
+    "  std::uint64_t code = 0u;",
+    "  std::uint64_t copyBytes = 0u;",
+    "  std::uint64_t nextStagedBytes = 0u;",
+    "  std::uint64_t outStatus = 0u;",
+    "  bool discardInPlace = false;",
+    "};",
+    "",
+    "struct DmoInPlacePlanFlat {",
+    "  std::uint64_t code = 0u;",
+    "  std::uint64_t frames = 0u;",
+    "  bool zeroIn = false;",
+    "};",
+    "",
     "struct Xa2LoopPlanFlat {",
     "  bool hasLoop = false;",
     "  bool infinite = false;",
@@ -671,6 +719,174 @@ private def renderFrontendMathHeader : String :=
       as "validateDsCaptureCreate"
       (dwFlags : "std::uint32_t", bufBytes : "std::uint32_t", blockAlign : "std::uint32_t",
        fxCount : "std::uint32_t", hasFxPtr : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDsoundTryAddRef
+      as "stepDsoundTryAddRef"
+      (ifaceRef : "std::uint32_t", totalRef : "std::uint32_t",
+       bumpIface : "bool") -> "DsTryAddRefFlat"
+      structs (DxcaCore.CircularCursor.DsTryAddRefFlat.mk => "DsTryAddRefFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDsoundInternalRelease
+      as "stepDsoundInternalRelease"
+      (totalRef : "std::uint32_t") -> "DsInternalReleaseFlat"
+      structs (DxcaCore.CircularCursor.DsInternalReleaseFlat.mk => "DsInternalReleaseFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsSlotId
+      as "validateDsSlotId"
+      (slot : "std::uint32_t", base : "std::uint32_t", count : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveDsDeviceQi
+      as "resolveDsDeviceQi"
+      (isDs8 : "bool", riidKind : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsInit
+      as "validateDsInit"
+      (initialized : "bool", guidAllowed : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveDsGetDeviceId
+      as "resolveDsGetDeviceId"
+      (srcKind : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsPriorityOp
+      as "validateDsPriorityOp"
+      (initialized : "bool", coopSet : "bool", coopLevel : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsSpeakerConfig
+      as "validateDsSpeakerConfig"
+      (dwSpeakerConfig : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsDuplicateBuffer
+      as "validateDsDuplicateBuffer"
+      (initialized : "bool", foundInDevice : "bool", isPrimary : "bool",
+       hasSlab : "bool", flags : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsVolume
+      as "validateDsVolume"
+      (hasCtrlVol : "bool", volMb : "std::int32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsPan
+      as "validateDsPan"
+      (hasCtrlPan : "bool", panMb : "std::int32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveDsFrequency
+      as "resolveDsFrequency"
+      (isPrimary : "bool", hasSlab : "bool", hasCtrlFreq : "bool",
+       reqFreq : "std::uint32_t", origFreq : "std::uint32_t") -> "DsFreqResultFlat"
+      structs (DxcaCore.CircularCursor.DsFreqResultFlat.mk => "DsFreqResultFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.computeFallbackWriteLead
+      as "computeFallbackWriteLead"
+      (playPos : "std::uint32_t", byteSize : "std::uint32_t",
+       bytesPerFrame : "std::uint32_t", playing : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.composeDsStatusFlags
+      as "composeDsStatusFlags"
+      (isPrimary : "bool", curPlaying : "bool", looping : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsLockArgs
+      as "validateDsLockArgs"
+      (isPrimary : "bool", hasSlab : "bool", dwFlags : "std::uint32_t",
+       hasP1 : "bool", hasB1 : "bool", hasP2 : "bool", hasB2 : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsUnlockMatch
+      as "validateDsUnlockMatch"
+      (p1Match : "bool", cb1 : "std::uint32_t", len1 : "std::uint32_t",
+       p2Null : "bool", cb2 : "std::uint32_t", p2Match : "bool",
+       len2 : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.planSlabUpload
+      as "planSlabUpload"
+      (uploadedOnce : "bool", dstOff : "std::uint32_t", bytes : "std::uint32_t",
+       byteSize : "std::uint32_t", maxInline : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsSeekPos
+      as "validateDsSeekPos"
+      (isPrimary : "bool", hasSlab : "bool", newPos : "std::uint32_t",
+       byteSize : "std::uint32_t", bytesPerFrame : "std::uint32_t") -> "DsSeekPlanFlat"
+      structs (DxcaCore.CircularCursor.DsSeekPlanFlat.mk => "DsSeekPlanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsNotifyOffsetStep
+      as "validateDsNotifyOffsetStep"
+      (idx : "std::uint32_t", hasEvent : "bool", off : "std::uint32_t",
+       prevOff : "std::uint32_t", byteSize : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsCaptureStart
+      as "validateDsCaptureStart"
+      (dwFlags : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsCaptureFxStatus
+      as "validateDsCaptureFxStatus"
+      (effectsCount : "std::uint32_t", chainLen : "std::uint32_t",
+       hasOutPtr : "bool") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveDsCaptureBufferQi
+      as "resolveDsCaptureBufferQi"
+      (isDs8 : "bool", riidKind : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepCaptureRingConsume
+      as "stepCaptureRingConsume"
+      (writeOff : "std::uint64_t", readOff : "std::uint64_t",
+       ringCap : "std::uint32_t", bpf : "std::uint32_t") -> "CaptureConsumePlanFlat"
+      structs (DxcaCore.CircularCursor.CaptureConsumePlanFlat.mk => "CaptureConsumePlanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsPrivatePropSize
+      as "validateDsPrivatePropSize"
+      (kind : "std::uint32_t", cbPropData : "std::uint32_t",
+       minBytes : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDmoWaveFormat
+      as "validateDmoWaveFormat"
+      (formatTag : "std::uint32_t", channels : "std::uint32_t", sampleRate : "std::uint32_t",
+       bitsPerSample : "std::uint32_t", blockAlign : "std::uint32_t",
+       avgBytesPerSec : "std::uint32_t", isExtensible : "bool", isFloatSub : "bool") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDmoSetType
+      as "stepDmoSetType"
+      (isOutput : "bool", inputSet : "bool", outputSet : "bool",
+       streamIdx : "std::uint32_t", flags : "std::uint32_t",
+       typeValid : "bool", matchesOther : "bool") -> "DmoSetTypeStepFlat"
+      structs (DxcaCore.CircularCursor.DmoSetTypeStepFlat.mk => "DmoSetTypeStepFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.stepDmoStreamOutput
+      as "stepDmoStreamOutput"
+      (inputSet : "bool", outputSet : "bool", stagedBytes : "std::uint32_t",
+       maxOutBytes : "std::uint32_t", bpf : "std::uint32_t",
+       hasOutBuf : "bool", dwFlags : "std::uint32_t") -> "DmoStreamOutPlanFlat"
+      structs (DxcaCore.CircularCursor.DmoStreamOutPlanFlat.mk => "DmoStreamOutPlanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.planDmoInPlaceProcess
+      as "planDmoInPlaceProcess"
+      (hasData : "bool", ulSize : "std::uint32_t", dwFlags : "std::uint32_t",
+       inputSet : "bool", outputSet : "bool", bpf : "std::uint32_t") -> "DmoInPlacePlanFlat"
+      structs (DxcaCore.CircularCursor.DmoInPlacePlanFlat.mk => "DmoInPlacePlanFlat")
       wide64,
     "",
     dxca_cpp_fn% DxcaCore.CircularCursor.validateDsStructSize
@@ -922,6 +1138,12 @@ private def renderEfxSchemaHeader : String :=
     "  std::uint64_t releaseUs = 60000u;",
     "  std::uint64_t resonanceCenti = 100000u;",
     "  std::uint64_t peakGainMicro = 11220000u;",
+    "};",
+    "",
+    "struct VoiceAuxSendPlanFlat {",
+    "  bool emit = false;",
+    "  std::uint64_t nextSendIdx = 0u;",
+    "  std::uint64_t inlineFlagBit = 0u;",
     "};",
     "",
     "struct RingModIrFlat {",
@@ -1583,6 +1805,28 @@ private def renderEfxSchemaHeader : String :=
       using (DxcaCore.EfxSchema.clampInt => "clampInt",
              DxcaCore.EfxSchema.sanitizeEqualizerIr => "sanitizeEqualizerIr",
              DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.dsfxWaveformToEfx
+      as "dsfxWaveformToEfx"
+      (waveform : "std::int32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateI3dl2PresetAndQuality
+      as "validateI3dl2PresetAndQuality"
+      (preset : "std::uint32_t", quality : "std::int32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.planVoiceAuxSendSlot
+      as "planVoiceAuxSendSlot"
+      (sendIdx : "std::uint32_t", maxSends : "std::uint32_t",
+       sendGainMilli : "std::uint32_t", hfGainMilli : "std::uint32_t") -> "VoiceAuxSendPlanFlat"
+      structs (DxcaCore.EaxLowering.VoiceAuxSendPlanFlat.mk => "VoiceAuxSendPlanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.queryEaxPropSupport
+      as "queryEaxPropSupport"
+      (propSetKind : "std::uint32_t", propId : "std::uint32_t") -> "std::uint32_t"
       wide64,
     "",
     "}  // namespace dxca::generated::efx_schema",

@@ -39,7 +39,6 @@ inline constexpr HRESULT kDmoErrTypeNotSet = static_cast<HRESULT>(0x80040203u);
 inline constexpr HRESULT kDmoErrNotAccepting = static_cast<HRESULT>(0x80040204u);
 inline constexpr HRESULT kDmoErrNoMoreItems = static_cast<HRESULT>(0x80040206u);
 inline constexpr DWORD kDmoInputStreamFWholeSamples = 0x00000001u;
-inline constexpr DWORD kDmoInputDatafSyncPoint = 0x00000001u;
 
 std::atomic<LONG> gActiveObjects{0};
 HMODULE gModuleHandle = nullptr;
@@ -58,31 +57,39 @@ bool parseWaveMediaType(const DMO_MEDIA_TYPE* pmt, WAVEFORMATEX* outWfx, bool* o
                         wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT;
   const bool subPcm = IsEqualGUID(pmt->subtype, kMediaSubtypePcm) ||
                       wfx->wFormatTag == WAVE_FORMAT_PCM;
-  if (subFloat && wfx->wBitsPerSample == 32u) {
-    *outWfx = *wfx;
-    *outIsFloat = true;
-    return true;
-  }
-  if (subPcm && (wfx->wBitsPerSample == 16u || wfx->wBitsPerSample == 8u)) {
-    *outWfx = *wfx;
-    *outIsFloat = false;
-    return true;
-  }
-  if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE && pmt->cbFormat >= sizeof(WAVEFORMATEXTENSIBLE)) {
+  bool isExt = false;
+  bool isF32 = false;
+  WAVEFORMATEX normWfx = *wfx;
+  if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
+    if (pmt->cbFormat < sizeof(WAVEFORMATEXTENSIBLE)) {
+      return false;
+    }
     const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(pmt->pbFormat);
-    if (IsEqualGUID(ext->SubFormat, kMediaSubtypeIeeeFloat) && ext->Format.wBitsPerSample == 32u) {
-      *outWfx = ext->Format;
-      *outIsFloat = true;
-      return true;
+    isExt = true;
+    normWfx = ext->Format;
+    if (IsEqualGUID(ext->SubFormat, kMediaSubtypeIeeeFloat)) {
+      isF32 = true;
+    } else if (IsEqualGUID(ext->SubFormat, kMediaSubtypePcm)) {
+      isF32 = false;
+    } else {
+      return false;
     }
-    if (IsEqualGUID(ext->SubFormat, kMediaSubtypePcm) &&
-        (ext->Format.wBitsPerSample == 16u || ext->Format.wBitsPerSample == 8u)) {
-      *outWfx = ext->Format;
-      *outIsFloat = false;
-      return true;
-    }
+  } else if (subFloat) {
+    isF32 = true;
+  } else if (subPcm) {
+    isF32 = false;
+  } else {
+    return false;
   }
-  return false;
+  if (!dxca::dsound::validateDmoWaveFormat(normWfx.wFormatTag, normWfx.nChannels,
+                                           normWfx.nSamplesPerSec, normWfx.wBitsPerSample,
+                                           normWfx.nBlockAlign, normWfx.nAvgBytesPerSec, isExt,
+                                           isF32)) {
+    return false;
+  }
+  *outWfx = normWfx;
+  *outIsFloat = isF32;
+  return true;
 }
 
 class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
@@ -153,57 +160,51 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     return querySupportedType(typeIdx, pmt);
   }
   HRESULT STDMETHODCALLTYPE SetInputType(DWORD idx, const DMO_MEDIA_TYPE* pmt, DWORD flags) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (flags & DMO_SET_TYPEF_CLEAR) {
-      freeMediaType(inputType_);
-      inputSet_ = false;
-      return S_OK;
-    }
     WAVEFORMATEX wfx{};
     bool isF32 = false;
-    if (!parseWaveMediaType(pmt, &wfx, &isF32)) {
-      return kDmoErrInvalidType;
+    const bool clearReq = (flags & DMO_SET_TYPEF_CLEAR) != 0u;
+    const bool typeValid = (!clearReq) && parseWaveMediaType(pmt, &wfx, &isF32);
+    const bool matchesOther =
+        typeValid && (wfx.nChannels == wfx_.nChannels && wfx.nSamplesPerSec == wfx_.nSamplesPerSec &&
+                      wfx.wBitsPerSample == wfx_.wBitsPerSample && isF32 == isFloat_);
+    const auto st = dxca::dsound::stepDmoSetType(false, inputSet_, outputSet_, idx, flags,
+                                                 typeValid, matchesOther);
+    if (st.code == 1u) return kDmoErrInvalidStreamIndex;
+    if (st.code == 2u) return kDmoErrInvalidType;
+    if (clearReq) {
+      freeMediaType(inputType_);
+    } else if (st.commitFormat) {
+      freeMediaType(inputType_);
+      copyMediaType(inputType_, *pmt);
+      wfx_ = wfx;
+      isFloat_ = isF32;
     }
-    if (outputSet_ &&
-        (wfx.nChannels != wfx_.nChannels || wfx.nSamplesPerSec != wfx_.nSamplesPerSec ||
-         wfx.wBitsPerSample != wfx_.wBitsPerSample || isF32 != isFloat_)) {
-      return kDmoErrInvalidType;
-    }
-    if (flags & DMO_SET_TYPEF_TEST_ONLY) {
-      return S_OK;
-    }
-    freeMediaType(inputType_);
-    copyMediaType(inputType_, *pmt);
-    wfx_ = wfx;
-    isFloat_ = isF32;
-    inputSet_ = true;
+    inputSet_ = st.nextInputSet;
+    outputSet_ = st.nextOutputSet;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetOutputType(DWORD idx, const DMO_MEDIA_TYPE* pmt, DWORD flags) override {
-    if (idx != 0u) return kDmoErrInvalidStreamIndex;
-    if (flags & DMO_SET_TYPEF_CLEAR) {
-      freeMediaType(outputType_);
-      outputSet_ = false;
-      return S_OK;
-    }
     WAVEFORMATEX wfx{};
     bool isF32 = false;
-    if (!parseWaveMediaType(pmt, &wfx, &isF32)) {
-      return kDmoErrInvalidType;
+    const bool clearReq = (flags & DMO_SET_TYPEF_CLEAR) != 0u;
+    const bool typeValid = (!clearReq) && parseWaveMediaType(pmt, &wfx, &isF32);
+    const bool matchesOther =
+        typeValid && (wfx.nChannels == wfx_.nChannels && wfx.nSamplesPerSec == wfx_.nSamplesPerSec &&
+                      wfx.wBitsPerSample == wfx_.wBitsPerSample && isF32 == isFloat_);
+    const auto st = dxca::dsound::stepDmoSetType(true, inputSet_, outputSet_, idx, flags,
+                                                 typeValid, matchesOther);
+    if (st.code == 1u) return kDmoErrInvalidStreamIndex;
+    if (st.code == 2u) return kDmoErrInvalidType;
+    if (clearReq) {
+      freeMediaType(outputType_);
+    } else if (st.commitFormat) {
+      freeMediaType(outputType_);
+      copyMediaType(outputType_, *pmt);
+      wfx_ = wfx;
+      isFloat_ = isF32;
     }
-    if (inputSet_ &&
-        (wfx.nChannels != wfx_.nChannels || wfx.nSamplesPerSec != wfx_.nSamplesPerSec ||
-         wfx.wBitsPerSample != wfx_.wBitsPerSample || isF32 != isFloat_)) {
-      return kDmoErrInvalidType;
-    }
-    if (flags & DMO_SET_TYPEF_TEST_ONLY) {
-      return S_OK;
-    }
-    freeMediaType(outputType_);
-    copyMediaType(outputType_, *pmt);
-    wfx_ = wfx;
-    isFloat_ = isF32;
-    outputSet_ = true;
+    inputSet_ = st.nextInputSet;
+    outputSet_ = st.nextOutputSet;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
@@ -286,44 +287,37 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
       DWORD dwFlags, DWORD count, DMO_OUTPUT_DATA_BUFFER* outBufs, DWORD* status) override {
     if (status) *status = 0u;
     if (count == 0u || !outBufs) return E_INVALIDARG;
-    if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
-    if (stagedBytes_.empty()) {
-      return S_FALSE;
-    }
-    if (!outBufs[0].pBuffer) {
-      constexpr DWORD kDiscardWhenNoBuffer = 0x00000001u;
-      if ((dwFlags & kDiscardWhenNoBuffer) != 0u) {
-        Process(static_cast<ULONG>(stagedBytes_.size()), stagedBytes_.data(), lastTs_,
-                DMO_INPLACE_NORMAL);
-        stagedBytes_.clear();
-        outBufs[0].dwStatus = 0u;
-        return S_OK;
-      }
-      return S_FALSE;
-    }
     BYTE* dst = nullptr;
     DWORD maxLen = 0u;
-    if (FAILED(outBufs[0].pBuffer->GetMaxLength(&maxLen)) ||
-        FAILED(outBufs[0].pBuffer->GetBufferAndLength(&dst, nullptr)) || !dst) {
-      return E_POINTER;
+    const bool hasOutBuf = (outBufs[0].pBuffer != nullptr);
+    if (hasOutBuf) {
+      if (FAILED(outBufs[0].pBuffer->GetMaxLength(&maxLen)) ||
+          FAILED(outBufs[0].pBuffer->GetBufferAndLength(&dst, nullptr)) || !dst) {
+        return E_POINTER;
+      }
     }
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
     const uint32_t bytesPerSample = isFloat_ ? 4u : (wfx_.wBitsPerSample == 8u ? 1u : 2u);
     const uint32_t bpf = ch * bytesPerSample;
-    const DWORD rawCopy = std::min<DWORD>(static_cast<DWORD>(stagedBytes_.size()), maxLen);
-    const DWORD copyBytes = (bpf > 0u) ? ((rawCopy / bpf) * bpf) : rawCopy;
-    if (copyBytes == 0u) {
-      return S_FALSE;
+    const auto plan = dxca::dsound::stepDmoStreamOutput(
+        inputSet_, outputSet_, static_cast<uint32_t>(stagedBytes_.size()), maxLen, bpf, hasOutBuf,
+        dwFlags);
+    if (plan.code == 2u) return kDmoErrTypeNotSet;
+    if (plan.code == 1u) return S_FALSE;
+    if (plan.discardInPlace) {
+      Process(static_cast<ULONG>(stagedBytes_.size()), stagedBytes_.data(), lastTs_,
+              DMO_INPLACE_NORMAL);
+      stagedBytes_.clear();
+      outBufs[0].dwStatus = 0u;
+      return S_OK;
     }
+    const DWORD copyBytes = static_cast<DWORD>(plan.copyBytes);
     std::memcpy(dst, stagedBytes_.data(), copyBytes);
     Process(copyBytes, dst, lastTs_, DMO_INPLACE_NORMAL);
     outBufs[0].pBuffer->SetLength(copyBytes);
-    outBufs[0].dwStatus = kDmoInputDatafSyncPoint;
+    outBufs[0].dwStatus = static_cast<DWORD>(plan.outStatus);
     outBufs[0].rtTimestamp = lastTs_;
     stagedBytes_.erase(stagedBytes_.begin(), stagedBytes_.begin() + copyBytes);
-    if (!stagedBytes_.empty()) {
-      outBufs[0].dwStatus |= DMO_OUTPUT_DATA_BUFFERF_INCOMPLETE;
-    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Lock(LONG) override { return S_OK; }
@@ -331,18 +325,19 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
   // IMediaObjectInPlace methods.
   HRESULT STDMETHODCALLTYPE Process(
       ULONG ulSize, BYTE* pData, REFERENCE_TIME, DWORD dwFlags) override {
-    if (!pData && ulSize > 0u) return E_POINTER;
-    if ((dwFlags & ~DMO_INPLACE_ZERO) != 0u) return E_INVALIDARG;
-    if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
-    if (ulSize == 0u) return S_OK;
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
     const uint32_t sr = std::max<uint32_t>(wfx_.nSamplesPerSec, 8000u);
     const bool is8Bit = !isFloat_ && (wfx_.wBitsPerSample == 8u);
     const uint32_t bpf = isFloat_ ? (ch * 4u) : (is8Bit ? ch : (ch * 2u));
-    const uint32_t frames = bpf > 0u ? static_cast<uint32_t>(ulSize / bpf) : 0u;
+    const auto plan = dxca::dsound::planDmoInPlaceProcess(
+        pData != nullptr, static_cast<uint32_t>(ulSize), dwFlags, inputSet_, outputSet_, bpf);
+    if (plan.code == 1u) return E_POINTER;
+    if (plan.code == 2u) return E_INVALIDARG;
+    if (plan.code == 3u) return kDmoErrTypeNotSet;
+    const uint32_t frames = static_cast<uint32_t>(plan.frames);
     if (frames == 0u) return S_OK;
 
-    const bool zeroIn = (dwFlags & DMO_INPLACE_ZERO) != 0u;
+    const bool zeroIn = plan.zeroIn;
     const size_t totalSamp = static_cast<size_t>(frames) * ch;
     std::vector<float> tmp(totalSamp, 0.0f);
     if (!zeroIn) {
@@ -955,7 +950,9 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE SetPreset(DWORD preset) override {
-    if (preset > 29u) return DSERR_INVALIDPARAM;
+    if (!dxca::dsound::validateI3dl2PresetAndQuality(preset, quality_)) {
+      return DSERR_INVALIDPARAM;
+    }
     preset_ = preset;
     const auto p = dxca::dsound::lookupI3dl2EnvPreset(preset);
     params_.lRoom = static_cast<LONG>(p.roomMb);
@@ -978,7 +975,9 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE SetQuality(LONG quality) override {
-    if (quality < 0 || quality > 3) return DSERR_INVALIDPARAM;
+    if (!dxca::dsound::validateI3dl2PresetAndQuality(preset_, quality)) {
+      return DSERR_INVALIDPARAM;
+    }
     quality_ = quality;
     return DS_OK;
   }

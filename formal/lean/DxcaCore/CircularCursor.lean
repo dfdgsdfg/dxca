@@ -853,4 +853,474 @@ theorem validateDsCaptureCreate_fx_requires_flag (buf ba : Nat) (h : fxCount > 0
       · exfalso; have := beq_iff_eq.mp hc; omega
     simp [hne]
 
+/-- Result of atomic COM `tryAddRef` without resurrection when `totalRef = 0`. -/
+structure DsTryAddRefFlat where
+  ok : Bool
+  nextIfaceRef : Nat
+  nextTotalRef : Nat
+  deriving DecidableEq, Repr
+
+def stepDsoundTryAddRef (ifaceRef totalRef : Nat) (bumpIface : Bool) : DsTryAddRefFlat :=
+  if totalRef == 0 then
+    { ok := false, nextIfaceRef := ifaceRef, nextTotalRef := 0 }
+  else
+    { ok := true, nextIfaceRef := if bumpIface then ifaceRef + 1 else ifaceRef,
+      nextTotalRef := totalRef + 1 }
+
+theorem stepDsoundTryAddRef_no_resurrection (i : Nat) (b : Bool) :
+    (stepDsoundTryAddRef i 0 b).ok = false ∧ (stepDsoundTryAddRef i 0 b).nextTotalRef = 0 := by
+  unfold stepDsoundTryAddRef; simp
+
+/-- Result of internal `releaseInternal()` on a DirectSound buffer. -/
+structure DsInternalReleaseFlat where
+  nextTotalRef : Nat
+  shouldDestroy : Bool
+  deriving DecidableEq, Repr
+
+def stepDsoundInternalRelease (totalRef : Nat) : DsInternalReleaseFlat :=
+  if totalRef == 0 then
+    { nextTotalRef := 0, shouldDestroy := false }
+  else
+    { nextTotalRef := totalRef - 1, shouldDestroy := totalRef == 1 }
+
+theorem stepDsoundInternalRelease_destroys_iff_one :
+    (stepDsoundInternalRelease 1).shouldDestroy = true ∧
+    (stepDsoundInternalRelease 0).shouldDestroy = false ∧
+    (stepDsoundInternalRelease 2).shouldDestroy = false := by
+  decide
+
+/-- Bounds predicate for fixed-range DirectSound slot allocators (voices, buffers, FX slots). -/
+def validateDsSlotId (slot base count : Nat) : Bool :=
+  if base ≤ slot ∧ slot < base + count then true else false
+
+theorem validateDsSlotId_rejects_zero_when_base_pos (base count : Nat) (h : base > 0) :
+    validateDsSlotId 0 base count = false := by
+  unfold validateDsSlotId
+  have hle : ¬ (base ≤ 0) := by omega
+  simp [hle]
+
+/-- DirectSound device `QueryInterface` (`0=IUnknown/IDirectSound`, `1=IDirectSound8`). -/
+def resolveDsDeviceQi (isDs8 : Bool) (riidKind : Nat) : Bool :=
+  if riidKind == 0 then true
+  else if riidKind == 1 then isDs8
+  else false
+
+theorem resolveDsDeviceQi_ds7_rejects_ds8 :
+    resolveDsDeviceQi false 1 = false ∧ resolveDsDeviceQi true 1 = true := by
+  decide
+
+/-- DirectSound `Initialize` guard (`0=DS_OK`, `1=ALREADYINITIALIZED`, `2=NODRIVER`). -/
+def validateDsInit (initialized guidAllowed : Bool) : Nat :=
+  if initialized then 1
+  else if !guidAllowed then 2
+  else 0
+
+theorem validateDsInit_already_first (g : Bool) :
+    validateDsInit true g = 1 := rfl
+
+/-- `GetDeviceID` alias classification (`0=unknown->NODRIVER`, `1=defaultPlayback`, `2=defaultCapture`, `3=identity`). -/
+def resolveDsGetDeviceId (srcKind : Nat) : Nat :=
+  if srcKind == 1 || srcKind == 2 then 1
+  else if srcKind == 3 || srcKind == 4 then 2
+  else if srcKind == 5 then 3
+  else 0
+
+theorem resolveDsGetDeviceId_aliases :
+    resolveDsGetDeviceId 1 = 1 ∧ resolveDsGetDeviceId 2 = 1 ∧
+    resolveDsGetDeviceId 3 = 2 ∧ resolveDsGetDeviceId 4 = 2 ∧
+    resolveDsGetDeviceId 5 = 3 ∧ resolveDsGetDeviceId 0 = 0 := by
+  decide
+
+/-- Precondition check for `DSSCL_PRIORITY`-gated operations (`Compact`, primary `SetFormat`):
+    `0=DS_OK`, `1=DSERR_UNINITIALIZED`, `2=DSERR_PRIOLEVELNEEDED`. -/
+def validateDsPriorityOp (initialized coopSet : Bool) (coopLevel : Nat) : Nat :=
+  if !initialized then 1
+  else if !coopSet || coopLevel < 2 then 2
+  else 0
+
+theorem validateDsPriorityOp_requires_priority :
+    validateDsPriorityOp true true 1 = 2 ∧ validateDsPriorityOp true true 2 = 0 := by
+  decide
+
+/-- Validates `IDirectSound::SetSpeakerConfig` (`cfg ∈ [0..9]`, `geom = 0 ∨ geom ∈ [5..180]`). -/
+def validateDsSpeakerConfig (dwSpeakerConfig : Nat) : Bool :=
+  let cfg := dwSpeakerConfig &&& 0xFFFF
+  let geom := (dwSpeakerConfig >>> 16) &&& 0xFFFF
+  if cfg ≤ 9 ∧ (geom == 0 ∨ (5 ≤ geom ∧ geom ≤ 180)) then true else false
+
+theorem validateDsSpeakerConfig_standard_layouts :
+    validateDsSpeakerConfig 0x00140004 = true ∧
+    validateDsSpeakerConfig 4 = true ∧
+    validateDsSpeakerConfig 0x000000FF = false := by
+  decide
+
+/-- Validates `IDirectSound::DuplicateSoundBuffer`:
+    `0=DS_OK`, `1=DSERR_UNINITIALIZED`, `2=DSERR_INVALIDPARAM`, `3=DSERR_INVALIDCALL`. -/
+def validateDsDuplicateBuffer
+    (initialized foundInDevice isPrimary hasSlab : Bool) (flags : Nat) : Nat :=
+  if !initialized then 1
+  else if !foundInDevice || isPrimary || !hasSlab then 2
+  else if (flags &&& 0x80) != 0 then 3
+  else 0
+
+theorem validateDsDuplicateBuffer_rejects_ctrlfx_and_primary :
+    validateDsDuplicateBuffer true true true true 0 = 2 ∧
+    validateDsDuplicateBuffer true true false true 0x80 = 3 ∧
+    validateDsDuplicateBuffer true true false true 0x20 = 0 := by
+  decide
+
+/-- Validates `IDirectSoundBuffer::SetVolume`: `0=DS_OK`, `1=CONTROLUNAVAIL`, `2=INVALIDPARAM`. -/
+def validateDsVolume (hasCtrlVol : Bool) (volMb : Int) : Nat :=
+  if !hasCtrlVol then 1
+  else if volMb < -10000 ∨ volMb > 0 then 2
+  else 0
+
+theorem validateDsVolume_bounds :
+    validateDsVolume false 0 = 1 ∧
+    validateDsVolume true (-10000) = 0 ∧
+    validateDsVolume true 0 = 0 ∧
+    validateDsVolume true 1 = 2 ∧
+    validateDsVolume true (-10001) = 2 := by
+  decide
+
+/-- Validates `IDirectSoundBuffer::SetPan`: `0=DS_OK`, `1=CONTROLUNAVAIL`, `2=INVALIDPARAM`. -/
+def validateDsPan (hasCtrlPan : Bool) (panMb : Int) : Nat :=
+  if !hasCtrlPan then 1
+  else if panMb < -10000 ∨ panMb > 10000 then 2
+  else 0
+
+theorem validateDsPan_bounds :
+    validateDsPan false 0 = 1 ∧
+    validateDsPan true (-10000) = 0 ∧
+    validateDsPan true 10000 = 0 ∧
+    validateDsPan true 10001 = 2 := by
+  decide
+
+/-- Result of `IDirectSoundBuffer::SetFrequency` (`0=DS_OK`, `1=CONTROLUNAVAIL`, `2=INVALIDPARAM`). -/
+structure DsFreqResultFlat where
+  status : Nat
+  nextFreq : Nat
+  deriving DecidableEq, Repr
+
+def resolveDsFrequency
+    (isPrimary hasSlab hasCtrlFreq : Bool) (reqFreq origFreq : Nat) : DsFreqResultFlat :=
+  if isPrimary || !hasSlab || !hasCtrlFreq then
+    { status := 1, nextFreq := 0 }
+  else if reqFreq == 0 then
+    { status := 0, nextFreq := origFreq }
+  else if reqFreq < 100 || reqFreq > 200000 then
+    { status := 2, nextFreq := 0 }
+  else
+    { status := 0, nextFreq := reqFreq }
+
+theorem resolveDsFrequency_zero_restores_orig :
+    resolveDsFrequency false true true 0 44100 = ⟨0, 44100⟩ ∧
+    (resolveDsFrequency false true true 99 44100).status = 2 ∧
+    (resolveDsFrequency true true true 44100 44100).status = 1 := by
+  decide
+
+/-- Computes fallback write cursor ahead of play cursor when shared cursor epoch is stale. -/
+def computeFallbackWriteLead (playPos byteSize bytesPerFrame : Nat) (playing : Bool) : Nat :=
+  if byteSize == 0 then 0
+  else if !playing || bytesPerFrame == 0 || byteSize ≤ bytesPerFrame then playPos % byteSize
+  else
+    let lead := min (byteSize - bytesPerFrame) (bytesPerFrame * 256)
+    (playPos + lead) % byteSize
+
+theorem computeFallbackWriteLead_in_bounds
+    (playPos byteSize bytesPerFrame : Nat) (playing : Bool) (h : byteSize > 0) :
+    computeFallbackWriteLead playPos byteSize bytesPerFrame playing < byteSize := by
+  unfold computeFallbackWriteLead
+  have hne : (byteSize == 0) = false := beq_false_of_ne (by omega)
+  simp only [hne, Bool.false_eq_true, ↓reduceIte]
+  split
+  · exact Nat.mod_lt _ h
+  · exact Nat.mod_lt _ h
+
+/-- Composes `DSBSTATUS_PLAYING (1)` and `DSBSTATUS_LOOPING (4)` bits. -/
+def composeDsStatusFlags (isPrimary curPlaying looping : Bool) : Nat :=
+  if !curPlaying then 0
+  else if isPrimary || looping then 5
+  else 1
+
+theorem composeDsStatusFlags_primary_always_loops :
+    composeDsStatusFlags true true false = 5 ∧
+    composeDsStatusFlags false true false = 1 ∧
+    composeDsStatusFlags false false true = 0 := by
+  decide
+
+/-- Validates `IDirectSoundBuffer::Lock` arguments (`0=OK`, `1=INVALIDCALL`, `2=INVALIDPARAM`). -/
+def validateDsLockArgs
+    (isPrimary hasSlab : Bool) (dwFlags : Nat) (hasP1 hasB1 hasP2 hasB2 : Bool) : Nat :=
+  if isPrimary || !hasSlab then 1
+  else if !hasP1 || !hasB1 || ((dwFlags &&& 3) != dwFlags) || (hasP2 && !hasB2) then 2
+  else 0
+
+theorem validateDsLockArgs_rejects_primary_and_bad_flags :
+    validateDsLockArgs true true 0 true true false false = 1 ∧
+    validateDsLockArgs false true 4 true true false false = 2 ∧
+    validateDsLockArgs false true 3 true true true true = 0 := by
+  decide
+
+/-- Validates an active lock token match during `IDirectSoundBuffer::Unlock` / capture `Unlock`. -/
+def validateDsUnlockMatch
+    (p1Match : Bool) (cb1 len1 : Nat) (p2Null : Bool) (cb2 : Nat)
+    (p2Match : Bool) (len2 : Nat) : Bool :=
+  if p1Match && (cb1 ≤ len1) && ((p2Null && cb2 == 0) || (p2Match && cb2 ≤ len2)) then
+    true
+  else
+    false
+
+theorem validateDsUnlockMatch_rejects_overrun :
+    validateDsUnlockMatch true 101 100 true 0 false 0 = false ∧
+    validateDsUnlockMatch true 100 100 true 0 false 0 = true := by
+  decide
+
+/-- Plans Unix PCM upload mode on `Unlock` (`0=none`, `1=patch`, `2=full`). -/
+def planSlabUpload (uploadedOnce : Bool) (dstOff bytes byteSize maxInline : Nat) : Nat :=
+  if bytes == 0 || byteSize == 0 then 0
+  else if !uploadedOnce || (dstOff == 0 && bytes == byteSize) || bytes > maxInline then 2
+  else 1
+
+theorem planSlabUpload_first_always_full :
+    planSlabUpload false 0 64 4096 65536 = 2 ∧
+    planSlabUpload true 64 64 4096 65536 = 1 := by
+  decide
+
+/-- Result of `IDirectSoundBuffer::SetCurrentPosition` (`0=OK`, `1=INVALIDCALL`, `2=INVALIDPARAM`). -/
+structure DsSeekPlanFlat where
+  status : Nat
+  frameOffset : Nat
+  deriving DecidableEq, Repr
+
+def validateDsSeekPos
+    (isPrimary hasSlab : Bool) (newPos byteSize bytesPerFrame : Nat) : DsSeekPlanFlat :=
+  if isPrimary || !hasSlab then { status := 1, frameOffset := 0 }
+  else if newPos ≥ byteSize then { status := 2, frameOffset := 0 }
+  else { status := 0, frameOffset := if bytesPerFrame > 0 then newPos / bytesPerFrame else 0 }
+
+theorem validateDsSeekPos_rejects_oob :
+    validateDsSeekPos false true 4096 4096 4 = ⟨2, 0⟩ ∧
+    validateDsSeekPos false true 400 4096 4 = ⟨0, 100⟩ := by
+  decide
+
+/-- Per-element validation step for `IDirectSoundNotify::SetNotificationPositions`
+    (non-null event, in-bounds or `DSBPN_OFFSETSTOP`, strictly increasing offsets). -/
+def validateDsNotifyOffsetStep
+    (idx : Nat) (hasEvent : Bool) (off prevOff byteSize : Nat) : Bool :=
+  let stopOff := 0xFFFFFFFF
+  if !hasEvent then false
+  else if (off != stopOff) && (off ≥ byteSize) then false
+  else if (idx > 0) && (off ≤ prevOff) then false
+  else true
+
+theorem validateDsNotifyOffsetStep_monotonic :
+    validateDsNotifyOffsetStep 1 true 100 100 4096 = false ∧
+    validateDsNotifyOffsetStep 1 true 0xFFFFFFFF 100 4096 = true := by
+  decide
+
+/-- Validates `IDirectSoundCaptureBuffer::Start` flags (`0` or `DSCBSTART_LOOPING=1`). -/
+def validateDsCaptureStart (dwFlags : Nat) : Bool :=
+  if (dwFlags &&& 1) == dwFlags then true else false
+
+/-- Validates `IDirectSoundCaptureBuffer8::GetFXStatus` arguments. -/
+def validateDsCaptureFxStatus (effectsCount chainLen : Nat) (hasOutPtr : Bool) : Bool :=
+  if hasOutPtr && effectsCount > 0 && effectsCount ≤ chainLen then true else false
+
+/-- Validates `IDirectSoundCaptureBuffer::QueryInterface` (`0=IUnknown/DSCB`, `1=DSCB8`, `2=DSNotify`). -/
+def resolveDsCaptureBufferQi (isDs8 : Bool) (riidKind : Nat) : Bool :=
+  if riidKind == 0 || riidKind == 2 then true
+  else if riidKind == 1 then isDs8
+  else false
+
+/-- Plan for `DxcaCaptureBuffer::pumpRingLocked` overrun drop & block-aligned read length. -/
+structure CaptureConsumePlanFlat where
+  valid : Bool
+  alignedReadOff : Nat
+  toReadBytes : Nat
+  deriving DecidableEq, Repr
+
+def stepCaptureRingConsume (writeOff readOff ringCap bpf : Nat) : CaptureConsumePlanFlat :=
+  if ringCap == 0 || bpf == 0 || writeOff ≤ readOff then
+    { valid := false, alignedReadOff := readOff, toReadBytes := 0 }
+  else
+    let r1 :=
+      if writeOff - readOff > ringCap then
+        let drop := (writeOff - readOff) - ringCap
+        let alignedDrop := ((drop + bpf - 1) / bpf) * bpf
+        if readOff + alignedDrop ≤ writeOff then readOff + alignedDrop else writeOff
+      else
+        readOff
+    let avail := writeOff - r1
+    let toRead := (avail / bpf) * bpf
+    if toRead == 0 then
+      { valid := false, alignedReadOff := r1, toReadBytes := 0 }
+    else
+      { valid := true, alignedReadOff := r1, toReadBytes := toRead }
+
+theorem stepCaptureRingConsume_safe (w r cap bpf : Nat)
+    (hv : (stepCaptureRingConsume w r cap bpf).valid = true) :
+    let p := stepCaptureRingConsume w r cap bpf
+    p.alignedReadOff + p.toReadBytes ≤ w ∧ p.toReadBytes % bpf = 0 := by
+  unfold stepCaptureRingConsume at hv ⊢
+  by_cases h1 : (cap == 0 || bpf == 0 || decide (w ≤ r)) = true
+  · simp [h1] at hv
+  · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hv ⊢
+    have hr1 : (if w - r > cap then
+        if r + (w - r - cap + bpf - 1) / bpf * bpf ≤ w
+        then r + (w - r - cap + bpf - 1) / bpf * bpf else w
+      else r) ≤ w := by
+      split
+      · split <;> omega
+      · simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at h1
+        omega
+    generalize (if w - r > cap then
+        if r + (w - r - cap + bpf - 1) / bpf * bpf ≤ w
+        then r + (w - r - cap + bpf - 1) / bpf * bpf else w
+      else r) = r1 at hv hr1 ⊢
+    by_cases h2 : ((w - r1) / bpf * bpf == 0) = true
+    · simp [h2] at hv
+    · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+      have hMulLe : (w - r1) / bpf * bpf ≤ w - r1 := Nat.div_mul_le_self _ _
+      exact ⟨by omega, Nat.mul_mod_left _ _⟩
+
+/-- Validates `DxcaDirectSoundPrivate::Get` buffer length for a resolved property kind. -/
+def validateDsPrivatePropSize (kind cbPropData minBytes : Nat) : Bool :=
+  if kind > 0 && cbPropData ≥ minBytes then true else false
+
+/-- Validates `dsdmo.dll` audio media-type `WAVEFORMATEX` / `WAVEFORMATEXTENSIBLE` consistency. -/
+def validateDmoWaveFormat
+    (formatTag channels sampleRate bitsPerSample blockAlign avgBytesPerSec : Nat)
+    (isExtensible isFloatSub : Bool) : Bool :=
+  let validCh := channels == 1 || channels == 2
+  let validTag := formatTag == 1 || formatTag == 3 || (isExtensible && formatTag == 0xFFFE)
+  let validBits :=
+    if isFloatSub then bitsPerSample == 32
+    else bitsPerSample == 16 || bitsPerSample == 8
+  let expectedBa := channels * (bitsPerSample / 8)
+  if validCh && sampleRate > 0 && validTag && validBits &&
+     blockAlign == expectedBa && avgBytesPerSec == sampleRate * expectedBa then
+    true
+  else
+    false
+
+theorem validateDmoWaveFormat_standard :
+    validateDmoWaveFormat 3 2 48000 32 8 384000 false true = true ∧
+    validateDmoWaveFormat 1 2 44100 16 4 176400 false false = true ∧
+    validateDmoWaveFormat 1 2 44100 16 2 176400 false false = false := by
+  decide
+
+/-- Transition result for `IMediaObject::SetInputType` / `SetOutputType`:
+    `code`: `0=S_OK`, `1=DMO_E_INVALIDSTREAMINDEX`, `2=DMO_E_INVALIDTYPE`. -/
+structure DmoSetTypeStepFlat where
+  code : Nat
+  nextInputSet : Bool
+  nextOutputSet : Bool
+  commitFormat : Bool
+  deriving DecidableEq, Repr
+
+def stepDmoSetType
+    (isOutput inputSet outputSet : Bool) (streamIdx flags : Nat)
+    (typeValid matchesOther : Bool) : DmoSetTypeStepFlat :=
+  if streamIdx != 0 then
+    { code := 1, nextInputSet := inputSet, nextOutputSet := outputSet, commitFormat := false }
+  else if (flags &&& 2) != 0 then
+    { code := 0,
+      nextInputSet := if isOutput then inputSet else false,
+      nextOutputSet := if isOutput then false else outputSet,
+      commitFormat := false }
+  else if !typeValid then
+    { code := 2, nextInputSet := inputSet, nextOutputSet := outputSet, commitFormat := false }
+  else if (if isOutput then inputSet else outputSet) && !matchesOther then
+    { code := 2, nextInputSet := inputSet, nextOutputSet := outputSet, commitFormat := false }
+  else if (flags &&& 1) != 0 then
+    { code := 0, nextInputSet := inputSet, nextOutputSet := outputSet, commitFormat := false }
+  else
+    { code := 0,
+      nextInputSet := if isOutput then inputSet else true,
+      nextOutputSet := if isOutput then true else outputSet,
+      commitFormat := true }
+
+theorem stepDmoSetType_test_only_no_commit (io inp out tv mo : Bool) :
+    (stepDmoSetType io inp out 0 1 tv mo).commitFormat = false := by
+  cases io <;> cases inp <;> cases out <;> cases tv <;> cases mo <;> decide
+
+/-- Transition result for `IMediaObject::ProcessOutput`:
+    `code`: `0=S_OK`, `1=S_FALSE`, `2=DMO_E_TYPE_NOT_SET`. -/
+structure DmoStreamOutPlanFlat where
+  code : Nat
+  copyBytes : Nat
+  nextStagedBytes : Nat
+  outStatus : Nat
+  discardInPlace : Bool
+  deriving DecidableEq, Repr
+
+def stepDmoStreamOutput
+    (inputSet outputSet : Bool) (stagedBytes maxOutBytes bpf : Nat)
+    (hasOutBuf : Bool) (dwFlags : Nat) : DmoStreamOutPlanFlat :=
+  if !inputSet || !outputSet then
+    { code := 2, copyBytes := 0, nextStagedBytes := stagedBytes, outStatus := 0, discardInPlace := false }
+  else if stagedBytes == 0 then
+    { code := 1, copyBytes := 0, nextStagedBytes := 0, outStatus := 0, discardInPlace := false }
+  else if !hasOutBuf then
+    if (dwFlags &&& 1) != 0 then
+      { code := 0, copyBytes := 0, nextStagedBytes := 0, outStatus := 0, discardInPlace := true }
+    else
+      { code := 1, copyBytes := 0, nextStagedBytes := stagedBytes, outStatus := 0, discardInPlace := false }
+  else
+    let rawCopy := min stagedBytes maxOutBytes
+    let copyBytes := if bpf > 0 then (rawCopy / bpf) * bpf else rawCopy
+    if copyBytes == 0 then
+      { code := 1, copyBytes := 0, nextStagedBytes := stagedBytes, outStatus := 0, discardInPlace := false }
+    else
+      let rem := stagedBytes - copyBytes
+      let st := if rem > 0 then 0x01000001 else 1
+      { code := 0, copyBytes := copyBytes, nextStagedBytes := rem, outStatus := st, discardInPlace := false }
+
+theorem stepDmoStreamOutput_bounds
+    (i o hb : Bool) (sb mo bpf fl : Nat) :
+    let p := stepDmoStreamOutput i o sb mo bpf hb fl
+    p.copyBytes ≤ sb ∧ p.copyBytes ≤ mo ∧ p.nextStagedBytes ≤ sb := by
+  unfold stepDmoStreamOutput
+  split
+  · simp
+  · split
+    · simp
+    · split
+      · split <;> simp
+      · dsimp only
+        have hle : (if bpf > 0 then min sb mo / bpf * bpf else min sb mo) ≤ min sb mo := by
+          split
+          · exact Nat.div_mul_le_self _ _
+          · exact Nat.le_refl _
+        generalize (if bpf > 0 then min sb mo / bpf * bpf else min sb mo) = cpy at hle ⊢
+        by_cases hz : (cpy == 0) = true
+        · simp only [hz, ↓reduceIte]; omega
+        · simp only [hz, Bool.false_eq_true, ↓reduceIte]; omega
+
+/-- Result plan for `IMediaObjectInPlace::Process`:
+    `code`: `0=S_OK`, `1=E_POINTER`, `2=E_INVALIDARG`, `3=DMO_E_TYPE_NOT_SET`. -/
+structure DmoInPlacePlanFlat where
+  code : Nat
+  frames : Nat
+  zeroIn : Bool
+  deriving DecidableEq, Repr
+
+def planDmoInPlaceProcess
+    (hasData : Bool) (ulSize dwFlags : Nat) (inputSet outputSet : Bool) (bpf : Nat) :
+    DmoInPlacePlanFlat :=
+  if !hasData && ulSize > 0 then
+    { code := 1, frames := 0, zeroIn := false }
+  else if (dwFlags &&& 1) != dwFlags then
+    { code := 2, frames := 0, zeroIn := false }
+  else if !inputSet || !outputSet then
+    { code := 3, frames := 0, zeroIn := false }
+  else
+    { code := 0, frames := if bpf > 0 then ulSize / bpf else 0, zeroIn := (dwFlags &&& 1) != 0 }
+
+theorem planDmoInPlaceProcess_rejects_bad_flags :
+    planDmoInPlaceProcess true 64 2 true true 4 = ⟨2, 0, false⟩ ∧
+    planDmoInPlaceProcess true 64 0 true false 4 = ⟨3, 0, false⟩ := by
+  decide
+
 end DxcaCore.CircularCursor

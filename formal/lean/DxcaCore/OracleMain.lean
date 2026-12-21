@@ -1427,6 +1427,40 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{ec.delayUs} {ec.lrDelayUs} {ec.spreadMilli} {ga.rateHz} {ga.waveform} {wr.gainMilli} {wr.lateGainMilli} {pe.mid1WidthMilli} {pe.mid1GainMilli}")
         | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "ds_b123_ctrl" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseInt? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some bm, some spk, some vMb, some freq, some playP, some sz, some fl, some pKind, some pId =>
+          let ta := CircularCursor.stepDsoundTryAddRef 1 spk ((bm &&& 1) != 0)
+          let ir := CircularCursor.stepDsoundInternalRelease spk
+          let dv := CircularCursor.validateDsVolume ((bm &&& 2) != 0) vMb
+          let dp := CircularCursor.validateDsPan ((bm &&& 2) != 0) vMb
+          let fr := CircularCursor.resolveDsFrequency ((bm &&& 4) != 0) ((bm &&& 8) != 0) ((bm &&& 2) != 0) freq 44100
+          let wl := CircularCursor.computeFallbackWriteLead playP sz 4 ((bm &&& 16) != 0)
+          let st := CircularCursor.composeDsStatusFlags ((bm &&& 4) != 0) ((bm &&& 16) != 0) ((bm &&& 32) != 0)
+          let lk := CircularCursor.validateDsLockArgs ((bm &&& 4) != 0) ((bm &&& 8) != 0) fl true true ((bm &&& 1) != 0) ((bm &&& 2) != 0)
+          let sk := CircularCursor.validateDsSeekPos ((bm &&& 4) != 0) ((bm &&& 8) != 0) playP sz 4
+          let qs := EaxLowering.queryEaxPropSupport pKind pId
+          let ax := EaxLowering.planVoiceAuxSendSlot (pKind % 5) 4 (freq % 1500) (sz % 1500)
+          (sess, some s!"{boolTo01 ta.ok} {ta.nextTotalRef} {ir.nextTotalRef} {boolTo01 ir.shouldDestroy} {boolTo01 (CircularCursor.validateDsSpeakerConfig spk)} {dv} {dp} {fr.status} {fr.nextFreq} {wl} {st} {lk} {sk.status} {sk.frameOffset} {qs} {boolTo01 ax.emit} {ax.nextSendIdx} {ax.inlineFlagBit}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_b123_cap_dmo" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some w, some r, some cap, some bpf, some bm, some sIdx, some fl, some stg, some maxO =>
+          let cc := CircularCursor.stepCaptureRingConsume w r cap bpf
+          let dt := CircularCursor.stepDmoSetType ((bm &&& 1) != 0) ((bm &&& 2) != 0) ((bm &&& 4) != 0) sIdx fl ((bm &&& 8) != 0) ((bm &&& 16) != 0)
+          let ds := CircularCursor.stepDmoStreamOutput ((bm &&& 2) != 0) ((bm &&& 4) != 0) stg maxO bpf ((bm &&& 32) != 0) fl
+          let di := CircularCursor.planDmoInPlaceProcess ((bm &&& 32) != 0) stg fl ((bm &&& 2) != 0) ((bm &&& 4) != 0) bpf
+          let dw := CircularCursor.validateDmoWaveFormat (if (bm &&& 1) != 0 then 3 else 1) (if (bm &&& 2) != 0 then 2 else 1) 48000 (if (bm &&& 1) != 0 then 32 else 16) bpf (48000 * bpf) false ((bm &&& 1) != 0)
+          (sess, some s!"{boolTo01 cc.valid} {cc.alignedReadOff} {cc.toReadBytes} {dt.code} {boolTo01 dt.commitFormat} {ds.code} {ds.copyBytes} {ds.nextStagedBytes} {ds.outStatus} {boolTo01 ds.discardInPlace} {di.code} {di.frames} {boolTo01 dw}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

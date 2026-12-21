@@ -3180,6 +3180,74 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       << gr << ' ' << gw << ' ' << wIn << ' ' << wMix << ' ' << peBw;
     if (!expectEq("dsfx_lower_new", cpp.str(), oracle.query(q.str()))) return false;
   }
+
+  // DirectSound + DMO Batches 1-3 residual formalization differential queries.
+  for (int i = 0; i < 48; ++i) {
+    const uint32_t bm = rng.range(0u, 63u);
+    const uint32_t spk = (i == 0) ? 0u : ((i == 1) ? 0x00140004u : rng.range(0u, 0x00B50010u));
+    const int32_t vMb = static_cast<int32_t>(rng.range(0u, 22000u)) - 11000;
+    const uint32_t freq = (i % 5 == 0) ? 0u : rng.range(0u, 210000u);
+    const uint32_t sz = (i == 0) ? 0u : (4u * rng.range(1u, 4096u));
+    const uint32_t playP = rng.range(0u, sz + 64u);
+    const uint32_t fl = static_cast<uint32_t>(i % 8);
+    const uint32_t pKind = static_cast<uint32_t>(i % 11);
+    const uint32_t pId = (i % 4 == 0) ? (0x10000u + static_cast<uint32_t>(i % 10))
+                                      : static_cast<uint32_t>(i % 35);
+    const auto ta = dxca::dsound::stepDsoundTryAddRef(1u, spk, (bm & 1u) != 0u);
+    const auto ir = dxca::dsound::stepDsoundInternalRelease(spk);
+    const auto dv = dxca::dsound::validateDsVolume((bm & 2u) != 0u, vMb);
+    const auto dp = dxca::dsound::validateDsPan((bm & 2u) != 0u, vMb);
+    const auto fr = dxca::dsound::resolveDsFrequency((bm & 4u) != 0u, (bm & 8u) != 0u,
+                                                     (bm & 2u) != 0u, freq, 44100u);
+    const auto wl = dxca::dsound::computeFallbackWriteLead(playP, sz, 4u, (bm & 16u) != 0u);
+    const auto st = dxca::dsound::composeDsStatusFlags((bm & 4u) != 0u, (bm & 16u) != 0u,
+                                                       (bm & 32u) != 0u);
+    const auto lk = dxca::dsound::validateDsLockArgs((bm & 4u) != 0u, (bm & 8u) != 0u, fl, true,
+                                                     true, (bm & 1u) != 0u, (bm & 2u) != 0u);
+    const auto sk = dxca::dsound::validateDsSeekPos((bm & 4u) != 0u, (bm & 8u) != 0u, playP, sz, 4u);
+    const auto qs = dxca::dsound::queryEaxPropSupport(pKind, pId);
+    const auto ax = dxca::dsound::planVoiceAuxSendSlot(pKind % 5u, 4u, freq % 1500u, sz % 1500u);
+    std::ostringstream cpp, q;
+    cpp << (ta.ok ? "1" : "0") << ' ' << ta.nextTotalRef << ' ' << ir.nextTotalRef << ' '
+        << (ir.shouldDestroy ? "1" : "0") << ' '
+        << (dxca::dsound::validateDsSpeakerConfig(spk) ? "1" : "0") << ' ' << dv << ' ' << dp
+        << ' ' << fr.status << ' ' << fr.nextFreq << ' ' << wl << ' ' << st << ' ' << lk << ' '
+        << sk.status << ' ' << sk.frameOffset << ' ' << qs << ' ' << (ax.emit ? "1" : "0") << ' '
+        << ax.nextSendIdx << ' ' << ax.inlineFlagBit;
+    q << "ds_b123_ctrl " << bm << ' ' << spk << ' ' << vMb << ' ' << freq << ' ' << playP << ' '
+      << sz << ' ' << fl << ' ' << pKind << ' ' << pId;
+    if (!expectEq("ds_b123_ctrl", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 48; ++i) {
+    const uint64_t r = rng.range(0u, 8192u);
+    const uint64_t w = (i % 5 == 0) ? r : (r + rng.range(0u, 4096u));
+    const uint32_t cap = (i == 0) ? 0u : (64u * rng.range(1u, 32u));
+    const uint32_t bpf = std::array<uint32_t, 4>{0u, 2u, 4u, 8u}[i % 4];
+    const uint32_t bm = rng.range(0u, 63u);
+    const uint32_t sIdx = (i % 7 == 0) ? 1u : 0u;
+    const uint32_t fl = static_cast<uint32_t>(i % 4);
+    const uint32_t stg = rng.range(0u, 256u);
+    const uint32_t maxO = rng.range(0u, 256u);
+    const auto cc = dxca::dsound::stepCaptureRingConsume(w, r, cap, bpf);
+    const auto dt = dxca::dsound::stepDmoSetType((bm & 1u) != 0u, (bm & 2u) != 0u, (bm & 4u) != 0u,
+                                                 sIdx, fl, (bm & 8u) != 0u, (bm & 16u) != 0u);
+    const auto ds = dxca::dsound::stepDmoStreamOutput((bm & 2u) != 0u, (bm & 4u) != 0u, stg, maxO,
+                                                      bpf, (bm & 32u) != 0u, fl);
+    const auto di = dxca::dsound::planDmoInPlaceProcess((bm & 32u) != 0u, stg, fl, (bm & 2u) != 0u,
+                                                        (bm & 4u) != 0u, bpf);
+    const bool dw = dxca::dsound::validateDmoWaveFormat(
+        (bm & 1u) != 0u ? 3u : 1u, (bm & 2u) != 0u ? 2u : 1u, 48000u,
+        (bm & 1u) != 0u ? 32u : 16u, bpf, 48000u * bpf, false, (bm & 1u) != 0u);
+    std::ostringstream cpp, q;
+    cpp << (cc.valid ? "1" : "0") << ' ' << cc.alignedReadOff << ' ' << cc.toReadBytes << ' '
+        << dt.code << ' ' << (dt.commitFormat ? "1" : "0") << ' ' << ds.code << ' '
+        << ds.copyBytes << ' ' << ds.nextStagedBytes << ' ' << ds.outStatus << ' '
+        << (ds.discardInPlace ? "1" : "0") << ' ' << di.code << ' ' << di.frames << ' '
+        << (dw ? "1" : "0");
+    q << "ds_b123_cap_dmo " << w << ' ' << r << ' ' << cap << ' ' << bpf << ' ' << bm << ' '
+      << sIdx << ' ' << fl << ' ' << stg << ' ' << maxO;
+    if (!expectEq("ds_b123_cap_dmo", cpp.str(), oracle.query(q.str()))) return false;
+  }
   return true;
 }
 

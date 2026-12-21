@@ -577,3 +577,33 @@ import DxcaCore
 #print axioms DxcaCore.PeripheralSemantics.asioLatencies_bounds
 #print axioms DxcaCore.PeripheralSemantics.asioScaleSampleNanoToInt32_zero
 #print axioms DxcaCore.PeripheralSemantics.asioScaleSampleNanoToInt32_bounds
+
+-- Area 19: DirectSound 8 + DMO Complete Residual Formalization (Batches 1-3)
+#print axioms DxcaCore.CircularCursor.stepDsoundTryAddRef_no_resurrection
+#print axioms DxcaCore.CircularCursor.stepDsoundInternalRelease_destroys_iff_one
+#print axioms DxcaCore.CircularCursor.validateDsSlotId_rejects_zero_when_base_pos
+#print axioms DxcaCore.CircularCursor.resolveDsDeviceQi_ds7_rejects_ds8
+#print axioms DxcaCore.CircularCursor.validateDsInit_already_first
+#print axioms DxcaCore.CircularCursor.resolveDsGetDeviceId_aliases
+#print axioms DxcaCore.CircularCursor.validateDsPriorityOp_requires_priority
+#print axioms DxcaCore.CircularCursor.validateDsSpeakerConfig_standard_layouts
+#print axioms DxcaCore.CircularCursor.validateDsDuplicateBuffer_rejects_ctrlfx_and_primary
+#print axioms DxcaCore.CircularCursor.validateDsVolume_bounds
+#print axioms DxcaCore.CircularCursor.validateDsPan_bounds
+#print axioms DxcaCore.CircularCursor.resolveDsFrequency_zero_restores_orig
+#print axioms DxcaCore.CircularCursor.computeFallbackWriteLead_in_bounds
+#print axioms DxcaCore.CircularCursor.composeDsStatusFlags_primary_always_loops
+#print axioms DxcaCore.CircularCursor.validateDsLockArgs_rejects_primary_and_bad_flags
+#print axioms DxcaCore.CircularCursor.validateDsUnlockMatch_rejects_overrun
+#print axioms DxcaCore.CircularCursor.planSlabUpload_first_always_full
+#print axioms DxcaCore.CircularCursor.validateDsSeekPos_rejects_oob
+#print axioms DxcaCore.CircularCursor.validateDsNotifyOffsetStep_monotonic
+#print axioms DxcaCore.CircularCursor.stepCaptureRingConsume_safe
+#print axioms DxcaCore.CircularCursor.validateDmoWaveFormat_standard
+#print axioms DxcaCore.CircularCursor.stepDmoSetType_test_only_no_commit
+#print axioms DxcaCore.CircularCursor.stepDmoStreamOutput_bounds
+#print axioms DxcaCore.CircularCursor.planDmoInPlaceProcess_rejects_bad_flags
+#print axioms DxcaCore.EaxLowering.dsfxWaveformToEfx_bounds
+#print axioms DxcaCore.EaxLowering.validateI3dl2PresetAndQuality_bounds
+#print axioms DxcaCore.EaxLowering.planVoiceAuxSendSlot_bounded
+#print axioms DxcaCore.EaxLowering.queryEaxPropSupport_readonly_props

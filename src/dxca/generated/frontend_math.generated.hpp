@@ -67,6 +67,54 @@ struct DsGetFormatPlanFlat {
   std::uint64_t writtenBytes = 0u;
 };
 
+struct DsTryAddRefFlat {
+  bool ok = false;
+  std::uint64_t nextIfaceRef = 0u;
+  std::uint64_t nextTotalRef = 0u;
+};
+
+struct DsInternalReleaseFlat {
+  std::uint64_t nextTotalRef = 0u;
+  bool shouldDestroy = false;
+};
+
+struct DsFreqResultFlat {
+  std::uint64_t status = 0u;
+  std::uint64_t nextFreq = 0u;
+};
+
+struct DsSeekPlanFlat {
+  std::uint64_t status = 0u;
+  std::uint64_t frameOffset = 0u;
+};
+
+struct CaptureConsumePlanFlat {
+  bool valid = false;
+  std::uint64_t alignedReadOff = 0u;
+  std::uint64_t toReadBytes = 0u;
+};
+
+struct DmoSetTypeStepFlat {
+  std::uint64_t code = 0u;
+  bool nextInputSet = false;
+  bool nextOutputSet = false;
+  bool commitFormat = false;
+};
+
+struct DmoStreamOutPlanFlat {
+  std::uint64_t code = 0u;
+  std::uint64_t copyBytes = 0u;
+  std::uint64_t nextStagedBytes = 0u;
+  std::uint64_t outStatus = 0u;
+  bool discardInPlace = false;
+};
+
+struct DmoInPlacePlanFlat {
+  std::uint64_t code = 0u;
+  std::uint64_t frames = 0u;
+  bool zeroIn = false;
+};
+
 struct Xa2LoopPlanFlat {
   bool hasLoop = false;
   bool infinite = false;
@@ -411,6 +459,393 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
       return static_cast<std::uint32_t>(1ull);
     } else {
       return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.stepDsoundTryAddRef
+[[nodiscard]] inline constexpr DsTryAddRefFlat stepDsoundTryAddRef(std::uint32_t ifaceRef, std::uint32_t totalRef, bool bumpIface) noexcept {
+  if ((static_cast<std::uint64_t>(totalRef)) == (0ull)) {
+    return DsTryAddRefFlat{false, static_cast<std::uint64_t>(ifaceRef), 0ull};
+  } else {
+    return DsTryAddRefFlat{true, ((bumpIface) ? (((static_cast<std::uint64_t>(ifaceRef)) + (1ull))) : (static_cast<std::uint64_t>(ifaceRef))), ((static_cast<std::uint64_t>(totalRef)) + (1ull))};
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.stepDsoundInternalRelease
+[[nodiscard]] inline constexpr DsInternalReleaseFlat stepDsoundInternalRelease(std::uint32_t totalRef) noexcept {
+  if ((static_cast<std::uint64_t>(totalRef)) == (0ull)) {
+    return DsInternalReleaseFlat{0ull, false};
+  } else {
+    return DsInternalReleaseFlat{((static_cast<std::uint64_t>(totalRef)) > (1ull) ? ((static_cast<std::uint64_t>(totalRef)) - (1ull)) : 0ull), ((static_cast<std::uint64_t>(totalRef)) == (1ull))};
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsSlotId
+[[nodiscard]] inline constexpr bool validateDsSlotId(std::uint32_t slot, std::uint32_t base, std::uint32_t count) noexcept {
+  if ((((static_cast<std::uint64_t>(base)) <= (static_cast<std::uint64_t>(slot)))) && (((static_cast<std::uint64_t>(slot)) < (((static_cast<std::uint64_t>(base)) + (static_cast<std::uint64_t>(count))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.resolveDsDeviceQi
+[[nodiscard]] inline constexpr bool resolveDsDeviceQi(bool isDs8, std::uint32_t riidKind) noexcept {
+  if ((static_cast<std::uint64_t>(riidKind)) == (0ull)) {
+    return true;
+  } else {
+    if ((static_cast<std::uint64_t>(riidKind)) == (1ull)) {
+      return isDs8;
+    } else {
+      return false;
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsInit
+[[nodiscard]] inline constexpr std::uint32_t validateDsInit(bool initialized, bool guidAllowed) noexcept {
+  if (initialized) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (!(guidAllowed)) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.resolveDsGetDeviceId
+[[nodiscard]] inline constexpr std::uint32_t resolveDsGetDeviceId(std::uint32_t srcKind) noexcept {
+  if ((((static_cast<std::uint64_t>(srcKind)) == (1ull))) || (((static_cast<std::uint64_t>(srcKind)) == (2ull)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((static_cast<std::uint64_t>(srcKind)) == (3ull))) || (((static_cast<std::uint64_t>(srcKind)) == (4ull)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      if ((static_cast<std::uint64_t>(srcKind)) == (5ull)) {
+        return static_cast<std::uint32_t>(3ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsPriorityOp
+[[nodiscard]] inline constexpr std::uint32_t validateDsPriorityOp(bool initialized, bool coopSet, std::uint32_t coopLevel) noexcept {
+  if (!(initialized)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (((!(coopSet))) || (((static_cast<std::uint64_t>(coopLevel)) < (2ull)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsSpeakerConfig
+[[nodiscard]] inline constexpr bool validateDsSpeakerConfig(std::uint32_t dwSpeakerConfig) noexcept {
+  const auto cfg_0 = ((static_cast<std::uint64_t>(dwSpeakerConfig)) & (65535ull));
+  const auto geom_1 = ((((static_cast<std::uint64_t>(dwSpeakerConfig)) >> (16ull))) & (65535ull));
+  if ((((cfg_0) <= (9ull))) && (((((geom_1) == (0ull))) || (((((5ull) <= (geom_1))) && (((geom_1) <= (180ull)))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsDuplicateBuffer
+[[nodiscard]] inline constexpr std::uint32_t validateDsDuplicateBuffer(bool initialized, bool foundInDevice, bool isPrimary, bool hasSlab, std::uint32_t flags) noexcept {
+  if (!(initialized)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (((((!(foundInDevice))) || (isPrimary))) || ((!(hasSlab)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      if ((((static_cast<std::uint64_t>(flags)) & (128ull))) != (0ull)) {
+        return static_cast<std::uint32_t>(3ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsVolume
+[[nodiscard]] inline constexpr std::uint32_t validateDsVolume(bool hasCtrlVol, std::int32_t volMb) noexcept {
+  if (!(hasCtrlVol)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((volMb) < ((-10000ll)))) || (((volMb) > (0ll)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsPan
+[[nodiscard]] inline constexpr std::uint32_t validateDsPan(bool hasCtrlPan, std::int32_t panMb) noexcept {
+  if (!(hasCtrlPan)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((panMb) < ((-10000ll)))) || (((panMb) > (10000ll)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.resolveDsFrequency
+[[nodiscard]] inline constexpr DsFreqResultFlat resolveDsFrequency(bool isPrimary, bool hasSlab, bool hasCtrlFreq, std::uint32_t reqFreq, std::uint32_t origFreq) noexcept {
+  if ((((isPrimary) || ((!(hasSlab))))) || ((!(hasCtrlFreq)))) {
+    return DsFreqResultFlat{1ull, 0ull};
+  } else {
+    if ((static_cast<std::uint64_t>(reqFreq)) == (0ull)) {
+      return DsFreqResultFlat{0ull, static_cast<std::uint64_t>(origFreq)};
+    } else {
+      if ((((static_cast<std::uint64_t>(reqFreq)) < (100ull))) || (((static_cast<std::uint64_t>(reqFreq)) > (200000ull)))) {
+        return DsFreqResultFlat{2ull, 0ull};
+      } else {
+        return DsFreqResultFlat{0ull, static_cast<std::uint64_t>(reqFreq)};
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.computeFallbackWriteLead
+[[nodiscard]] inline constexpr std::uint32_t computeFallbackWriteLead(std::uint32_t playPos, std::uint32_t byteSize, std::uint32_t bytesPerFrame, bool playing) noexcept {
+  if ((static_cast<std::uint64_t>(byteSize)) == (0ull)) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    if (((((!(playing))) || (((static_cast<std::uint64_t>(bytesPerFrame)) == (0ull))))) || (((static_cast<std::uint64_t>(byteSize)) <= (static_cast<std::uint64_t>(bytesPerFrame))))) {
+      return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(byteSize)) == 0ull ? (static_cast<std::uint64_t>(playPos)) : ((static_cast<std::uint64_t>(playPos)) % (static_cast<std::uint64_t>(byteSize)))));
+    } else {
+      const auto lead_0 = ((((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(bytesPerFrame)) ? ((static_cast<std::uint64_t>(byteSize)) - (static_cast<std::uint64_t>(bytesPerFrame))) : 0ull)) < (((static_cast<std::uint64_t>(bytesPerFrame)) * (256ull))) ? (((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(bytesPerFrame)) ? ((static_cast<std::uint64_t>(byteSize)) - (static_cast<std::uint64_t>(bytesPerFrame))) : 0ull)) : (((static_cast<std::uint64_t>(bytesPerFrame)) * (256ull))));
+      return static_cast<std::uint32_t>(((static_cast<std::uint64_t>(byteSize)) == 0ull ? (((static_cast<std::uint64_t>(playPos)) + (lead_0))) : ((((static_cast<std::uint64_t>(playPos)) + (lead_0))) % (static_cast<std::uint64_t>(byteSize)))));
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.composeDsStatusFlags
+[[nodiscard]] inline constexpr std::uint32_t composeDsStatusFlags(bool isPrimary, bool curPlaying, bool looping) noexcept {
+  if (!(curPlaying)) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    if ((isPrimary) || (looping)) {
+      return static_cast<std::uint32_t>(5ull);
+    } else {
+      return static_cast<std::uint32_t>(1ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsLockArgs
+[[nodiscard]] inline constexpr std::uint32_t validateDsLockArgs(bool isPrimary, bool hasSlab, std::uint32_t dwFlags, bool hasP1, bool hasB1, bool hasP2, bool hasB2) noexcept {
+  if ((isPrimary) || ((!(hasSlab)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (((((((!(hasP1))) || ((!(hasB1))))) || (((((static_cast<std::uint64_t>(dwFlags)) & (3ull))) != (static_cast<std::uint64_t>(dwFlags)))))) || (((hasP2) && ((!(hasB2)))))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsUnlockMatch
+[[nodiscard]] inline constexpr bool validateDsUnlockMatch(bool p1Match, std::uint32_t cb1, std::uint32_t len1, bool p2Null, std::uint32_t cb2, bool p2Match, std::uint32_t len2) noexcept {
+  if ((((p1Match) && (((static_cast<std::uint64_t>(cb1)) <= (static_cast<std::uint64_t>(len1)))))) && (((((p2Null) && (((static_cast<std::uint64_t>(cb2)) == (0ull))))) || (((p2Match) && (((static_cast<std::uint64_t>(cb2)) <= (static_cast<std::uint64_t>(len2))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.planSlabUpload
+[[nodiscard]] inline constexpr std::uint32_t planSlabUpload(bool uploadedOnce, std::uint32_t dstOff, std::uint32_t bytes, std::uint32_t byteSize, std::uint32_t maxInline) noexcept {
+  if ((((static_cast<std::uint64_t>(bytes)) == (0ull))) || (((static_cast<std::uint64_t>(byteSize)) == (0ull)))) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    if (((((!(uploadedOnce))) || (((((static_cast<std::uint64_t>(dstOff)) == (0ull))) && (((static_cast<std::uint64_t>(bytes)) == (static_cast<std::uint64_t>(byteSize)))))))) || (((static_cast<std::uint64_t>(bytes)) > (static_cast<std::uint64_t>(maxInline))))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(1ull);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsSeekPos
+[[nodiscard]] inline constexpr DsSeekPlanFlat validateDsSeekPos(bool isPrimary, bool hasSlab, std::uint32_t newPos, std::uint32_t byteSize, std::uint32_t bytesPerFrame) noexcept {
+  if ((isPrimary) || ((!(hasSlab)))) {
+    return DsSeekPlanFlat{1ull, 0ull};
+  } else {
+    if ((static_cast<std::uint64_t>(newPos)) >= (static_cast<std::uint64_t>(byteSize))) {
+      return DsSeekPlanFlat{2ull, 0ull};
+    } else {
+      return DsSeekPlanFlat{0ull, ((((static_cast<std::uint64_t>(bytesPerFrame)) > (0ull))) ? (((static_cast<std::uint64_t>(bytesPerFrame)) == 0ull ? 0ull : ((static_cast<std::uint64_t>(newPos)) / (static_cast<std::uint64_t>(bytesPerFrame))))) : (0ull))};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsNotifyOffsetStep
+[[nodiscard]] inline constexpr bool validateDsNotifyOffsetStep(std::uint32_t idx, bool hasEvent, std::uint32_t off, std::uint32_t prevOff, std::uint32_t byteSize) noexcept {
+  const auto stopOff_0 = 4294967295ull;
+  if (!(hasEvent)) {
+    return false;
+  } else {
+    if ((((static_cast<std::uint64_t>(off)) != (stopOff_0))) && (((static_cast<std::uint64_t>(off)) >= (static_cast<std::uint64_t>(byteSize))))) {
+      return false;
+    } else {
+      if ((((static_cast<std::uint64_t>(idx)) > (0ull))) && (((static_cast<std::uint64_t>(off)) <= (static_cast<std::uint64_t>(prevOff))))) {
+        return false;
+      } else {
+        return true;
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsCaptureStart
+[[nodiscard]] inline constexpr bool validateDsCaptureStart(std::uint32_t dwFlags) noexcept {
+  if ((((static_cast<std::uint64_t>(dwFlags)) & (1ull))) == (static_cast<std::uint64_t>(dwFlags))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsCaptureFxStatus
+[[nodiscard]] inline constexpr bool validateDsCaptureFxStatus(std::uint32_t effectsCount, std::uint32_t chainLen, bool hasOutPtr) noexcept {
+  if ((((hasOutPtr) && (((static_cast<std::uint64_t>(effectsCount)) > (0ull))))) && (((static_cast<std::uint64_t>(effectsCount)) <= (static_cast<std::uint64_t>(chainLen))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.resolveDsCaptureBufferQi
+[[nodiscard]] inline constexpr bool resolveDsCaptureBufferQi(bool isDs8, std::uint32_t riidKind) noexcept {
+  if ((((static_cast<std::uint64_t>(riidKind)) == (0ull))) || (((static_cast<std::uint64_t>(riidKind)) == (2ull)))) {
+    return true;
+  } else {
+    if ((static_cast<std::uint64_t>(riidKind)) == (1ull)) {
+      return isDs8;
+    } else {
+      return false;
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.stepCaptureRingConsume
+[[nodiscard]] inline constexpr CaptureConsumePlanFlat stepCaptureRingConsume(std::uint64_t writeOff, std::uint64_t readOff, std::uint32_t ringCap, std::uint32_t bpf) noexcept {
+  if ((((((static_cast<std::uint64_t>(ringCap)) == (0ull))) || (((static_cast<std::uint64_t>(bpf)) == (0ull))))) || (((writeOff) <= (readOff)))) {
+    return CaptureConsumePlanFlat{false, readOff, 0ull};
+  } else {
+    const auto r1_0 = ((((((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull)) > (static_cast<std::uint64_t>(ringCap)))) ? (([&]() constexpr noexcept { const auto drop_0 = ((((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull)) > (static_cast<std::uint64_t>(ringCap)) ? ((((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull)) - (static_cast<std::uint64_t>(ringCap))) : 0ull); return ([&]() constexpr noexcept { const auto alignedDrop_1 = ((((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((((((drop_0) + (static_cast<std::uint64_t>(bpf)))) > (1ull) ? ((((drop_0) + (static_cast<std::uint64_t>(bpf)))) - (1ull)) : 0ull)) / (static_cast<std::uint64_t>(bpf))))) * (static_cast<std::uint64_t>(bpf))); return ((((((readOff) + (alignedDrop_1))) <= (writeOff))) ? (((readOff) + (alignedDrop_1))) : (writeOff)); }()); }())) : (readOff));
+    const auto avail_1 = ((writeOff) > (r1_0) ? ((writeOff) - (r1_0)) : 0ull);
+    const auto toRead_2 = ((((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((avail_1) / (static_cast<std::uint64_t>(bpf))))) * (static_cast<std::uint64_t>(bpf)));
+    if ((toRead_2) == (0ull)) {
+      return CaptureConsumePlanFlat{false, r1_0, 0ull};
+    } else {
+      return CaptureConsumePlanFlat{true, r1_0, toRead_2};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsPrivatePropSize
+[[nodiscard]] inline constexpr bool validateDsPrivatePropSize(std::uint32_t kind, std::uint32_t cbPropData, std::uint32_t minBytes) noexcept {
+  if ((((static_cast<std::uint64_t>(kind)) > (0ull))) && (((static_cast<std::uint64_t>(cbPropData)) >= (static_cast<std::uint64_t>(minBytes))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDmoWaveFormat
+[[nodiscard]] inline constexpr bool validateDmoWaveFormat(std::uint32_t formatTag, std::uint32_t channels, std::uint32_t sampleRate, std::uint32_t bitsPerSample, std::uint32_t blockAlign, std::uint32_t avgBytesPerSec, bool isExtensible, bool isFloatSub) noexcept {
+  const auto validCh_0 = ((((static_cast<std::uint64_t>(channels)) == (1ull))) || (((static_cast<std::uint64_t>(channels)) == (2ull))));
+  const auto validTag_1 = ((((((static_cast<std::uint64_t>(formatTag)) == (1ull))) || (((static_cast<std::uint64_t>(formatTag)) == (3ull))))) || (((isExtensible) && (((static_cast<std::uint64_t>(formatTag)) == (65534ull))))));
+  const auto validBits_2 = ((isFloatSub) ? (((static_cast<std::uint64_t>(bitsPerSample)) == (32ull))) : (((((static_cast<std::uint64_t>(bitsPerSample)) == (16ull))) || (((static_cast<std::uint64_t>(bitsPerSample)) == (8ull))))));
+  const auto expectedBa_3 = ((static_cast<std::uint64_t>(channels)) * (((8ull) == 0ull ? 0ull : ((static_cast<std::uint64_t>(bitsPerSample)) / (8ull)))));
+  if ((((((((((validCh_0) && (((static_cast<std::uint64_t>(sampleRate)) > (0ull))))) && (validTag_1))) && (validBits_2))) && (((static_cast<std::uint64_t>(blockAlign)) == (expectedBa_3))))) && (((static_cast<std::uint64_t>(avgBytesPerSec)) == (((static_cast<std::uint64_t>(sampleRate)) * (expectedBa_3)))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.stepDmoSetType
+[[nodiscard]] inline constexpr DmoSetTypeStepFlat stepDmoSetType(bool isOutput, bool inputSet, bool outputSet, std::uint32_t streamIdx, std::uint32_t flags, bool typeValid, bool matchesOther) noexcept {
+  if ((static_cast<std::uint64_t>(streamIdx)) != (0ull)) {
+    return DmoSetTypeStepFlat{1ull, inputSet, outputSet, false};
+  } else {
+    if ((((static_cast<std::uint64_t>(flags)) & (2ull))) != (0ull)) {
+      return DmoSetTypeStepFlat{0ull, ((isOutput) ? (inputSet) : (false)), ((isOutput) ? (false) : (outputSet)), false};
+    } else {
+      if (!(typeValid)) {
+        return DmoSetTypeStepFlat{2ull, inputSet, outputSet, false};
+      } else {
+        if ((((isOutput) ? (inputSet) : (outputSet))) && ((!(matchesOther)))) {
+          return DmoSetTypeStepFlat{2ull, inputSet, outputSet, false};
+        } else {
+          if ((((static_cast<std::uint64_t>(flags)) & (1ull))) != (0ull)) {
+            return DmoSetTypeStepFlat{0ull, inputSet, outputSet, false};
+          } else {
+            return DmoSetTypeStepFlat{0ull, ((isOutput) ? (inputSet) : (true)), ((isOutput) ? (true) : (outputSet)), true};
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.stepDmoStreamOutput
+[[nodiscard]] inline constexpr DmoStreamOutPlanFlat stepDmoStreamOutput(bool inputSet, bool outputSet, std::uint32_t stagedBytes, std::uint32_t maxOutBytes, std::uint32_t bpf, bool hasOutBuf, std::uint32_t dwFlags) noexcept {
+  if (((!(inputSet))) || ((!(outputSet)))) {
+    return DmoStreamOutPlanFlat{2ull, 0ull, static_cast<std::uint64_t>(stagedBytes), 0ull, false};
+  } else {
+    if ((static_cast<std::uint64_t>(stagedBytes)) == (0ull)) {
+      return DmoStreamOutPlanFlat{1ull, 0ull, 0ull, 0ull, false};
+    } else {
+      if (!(hasOutBuf)) {
+        if ((((static_cast<std::uint64_t>(dwFlags)) & (1ull))) != (0ull)) {
+          return DmoStreamOutPlanFlat{0ull, 0ull, 0ull, 0ull, true};
+        } else {
+          return DmoStreamOutPlanFlat{1ull, 0ull, static_cast<std::uint64_t>(stagedBytes), 0ull, false};
+        }
+      } else {
+        const auto rawCopy_0 = ((static_cast<std::uint64_t>(stagedBytes)) < (static_cast<std::uint64_t>(maxOutBytes)) ? (static_cast<std::uint64_t>(stagedBytes)) : (static_cast<std::uint64_t>(maxOutBytes)));
+        const auto copyBytes_1 = ((((static_cast<std::uint64_t>(bpf)) > (0ull))) ? (((((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((rawCopy_0) / (static_cast<std::uint64_t>(bpf))))) * (static_cast<std::uint64_t>(bpf)))) : (rawCopy_0));
+        if ((copyBytes_1) == (0ull)) {
+          return DmoStreamOutPlanFlat{1ull, 0ull, static_cast<std::uint64_t>(stagedBytes), 0ull, false};
+        } else {
+          const auto rem_2 = ((static_cast<std::uint64_t>(stagedBytes)) > (copyBytes_1) ? ((static_cast<std::uint64_t>(stagedBytes)) - (copyBytes_1)) : 0ull);
+          const auto st_3 = ((((rem_2) > (0ull))) ? (16777217ull) : (1ull));
+          return DmoStreamOutPlanFlat{0ull, copyBytes_1, rem_2, st_3, false};
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.planDmoInPlaceProcess
+[[nodiscard]] inline constexpr DmoInPlacePlanFlat planDmoInPlaceProcess(bool hasData, std::uint32_t ulSize, std::uint32_t dwFlags, bool inputSet, bool outputSet, std::uint32_t bpf) noexcept {
+  if (((!(hasData))) && (((static_cast<std::uint64_t>(ulSize)) > (0ull)))) {
+    return DmoInPlacePlanFlat{1ull, 0ull, false};
+  } else {
+    if ((((static_cast<std::uint64_t>(dwFlags)) & (1ull))) != (static_cast<std::uint64_t>(dwFlags))) {
+      return DmoInPlacePlanFlat{2ull, 0ull, false};
+    } else {
+      if (((!(inputSet))) || ((!(outputSet)))) {
+        return DmoInPlacePlanFlat{3ull, 0ull, false};
+      } else {
+        return DmoInPlacePlanFlat{0ull, ((((static_cast<std::uint64_t>(bpf)) > (0ull))) ? (((static_cast<std::uint64_t>(bpf)) == 0ull ? 0ull : ((static_cast<std::uint64_t>(ulSize)) / (static_cast<std::uint64_t>(bpf))))) : (0ull)), ((((static_cast<std::uint64_t>(dwFlags)) & (1ull))) != (0ull))};
+      }
     }
   }
 }

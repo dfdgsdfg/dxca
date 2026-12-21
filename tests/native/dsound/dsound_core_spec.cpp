@@ -451,6 +451,49 @@ int main() {
     }
   }
 
+  // 6. Residual DirectSound + DMO formalization (Batches 1-3): lifecycle, device/buffer controls,
+  //    capture consume, EAX QuerySupport matrix, and DMO negotiation/streaming FSM.
+  {
+    const auto ta0 = dxca::dsound::stepDsoundTryAddRef(1u, 0u, true);
+    const auto ta1 = dxca::dsound::stepDsoundTryAddRef(1u, 2u, true);
+    const auto ir1 = dxca::dsound::stepDsoundInternalRelease(1u);
+    const auto fr0 = dxca::dsound::resolveDsFrequency(false, true, true, 0u, 44100u);
+    const auto sk0 = dxca::dsound::validateDsSeekPos(false, true, 400u, 4096u, 4u);
+    const auto cc = dxca::dsound::stepCaptureRingConsume(5000u, 0u, 1024u, 4u);
+    const auto dtTest = dxca::dsound::stepDmoSetType(false, false, false, 0u, 1u, true, true);
+    const auto dsOut = dxca::dsound::stepDmoStreamOutput(true, true, 100u, 64u, 4u, true, 0u);
+    const auto diPlan = dxca::dsound::planDmoInPlaceProcess(true, 64u, 0u, true, true, 4u);
+    const auto ax = dxca::dsound::planVoiceAuxSendSlot(1u, 4u, 500u, 1000u);
+    if (!check(!ta0.ok && ta0.nextTotalRef == 0u && ta1.ok && ta1.nextIfaceRef == 2u &&
+                   ta1.nextTotalRef == 3u && ir1.shouldDestroy &&
+                   dxca::dsound::validateDsSlotId(1u, 1u, 4u) &&
+                   !dxca::dsound::validateDsSlotId(0u, 1u, 4u) &&
+                   dxca::dsound::validateDsSpeakerConfig(0x00140004u) &&
+                   !dxca::dsound::validateDsSpeakerConfig(0x000000FFu) &&
+                   dxca::dsound::validateDsVolume(true, -5000) == 0u &&
+                   dxca::dsound::validateDsVolume(true, 1) == 2u &&
+                   dxca::dsound::validateDsPan(true, 10000) == 0u &&
+                   dxca::dsound::validateDsPan(true, 10001) == 2u &&
+                   fr0.status == 0u && fr0.nextFreq == 44100u &&
+                   dxca::dsound::composeDsStatusFlags(true, true, false) == 5u &&
+                   sk0.status == 0u && sk0.frameOffset == 100u &&
+                   cc.valid && cc.alignedReadOff + cc.toReadBytes <= 5000u &&
+                   (cc.toReadBytes % 4u) == 0u &&
+                   dxca::dsound::validateDmoWaveFormat(3u, 2u, 48000u, 32u, 8u, 384000u, false, true) &&
+                   !dxca::dsound::validateDmoWaveFormat(1u, 2u, 44100u, 16u, 2u, 176400u, false, false) &&
+                   dtTest.code == 0u && !dtTest.commitFormat &&
+                   dsOut.code == 0u && dsOut.copyBytes == 64u && dsOut.nextStagedBytes == 36u &&
+                   dsOut.outStatus == 0x01000001u &&
+                   diPlan.code == 0u && diPlan.frames == 16u &&
+                   dxca::dsound::queryEaxPropSupport(0u, 2u) == 1u &&
+                   dxca::dsound::queryEaxPropSupport(7u, 6u) == 1u &&
+                   dxca::dsound::queryEaxPropSupport(9u, 31u) == 0u &&
+                   ax.emit && ax.nextSendIdx == 2u && ax.inlineFlagBit == 4u,
+               "DirectSound/DMO Batches 1-3 formal invariant mismatch")) {
+      return 1;
+    }
+  }
+
   std::printf("dsound_core_spec ok: non_wrap=%llu wrap_split=%llu entire=%llu wrap_hit=%llu\n",
               static_cast<unsigned long long>(hits.count("non_wrap")),
               static_cast<unsigned long long>(hits.count("wrap_split")),
