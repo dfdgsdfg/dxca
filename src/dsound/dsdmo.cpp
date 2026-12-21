@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-DS-2.1 | lean: DxcaCore.EaxLowering
+// @formal-binding: F-DS-2.1 | lean: DxcaCore.EfxSchema, DxcaCore.EaxLowering
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 
@@ -10,7 +10,7 @@
 #include <mediaobj.h>
 #include <dsound.h>
 
-#include "dxca/generated/efx_schema.generated.hpp"
+#include "dsound/dsound_math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -332,7 +332,8 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
   HRESULT STDMETHODCALLTYPE Process(
       ULONG ulSize, BYTE* pData, REFERENCE_TIME, DWORD dwFlags) override {
     if (!pData && ulSize > 0u) return E_POINTER;
-    if (!inputSet_) return kDmoErrTypeNotSet;
+    if ((dwFlags & ~DMO_INPLACE_ZERO) != 0u) return E_INVALIDARG;
+    if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
     if (ulSize == 0u) return S_OK;
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
     const uint32_t sr = std::max<uint32_t>(wfx_.nSamplesPerSec, 8000u);
@@ -442,7 +443,9 @@ class DmoGargle final : public DxcaDmoBase, public IDirectSoundFXGargle {
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXGargle p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxGargle(p->dwRateHz, p->dwWaveShape)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -512,7 +515,11 @@ class DmoChorus final : public DmoDelayModBase, public IDirectSoundFXChorus {
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXChorus p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxChorus(p->fWetDryMix, p->fDepth, p->fFeedback,
+                                                p->fFrequency, p->lWaveform, p->fDelay,
+                                                p->lPhase)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -570,7 +577,11 @@ class DmoFlanger final : public DmoDelayModBase, public IDirectSoundFXFlanger {
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXFlanger p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxFlanger(p->fWetDryMix, p->fDepth, p->fFeedback,
+                                                 p->fFrequency, p->lWaveform, p->fDelay,
+                                                 p->lPhase)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -628,7 +639,10 @@ class DmoEcho final : public DmoDelayModBase, public IDirectSoundFXEcho {
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXEcho p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxEcho(p->fWetDryMix, p->fFeedback, p->fLeftDelay,
+                                              p->fRightDelay, p->lPanDelay)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -683,7 +697,10 @@ class DmoDistortion final : public DxcaDmoBase, public IDirectSoundFXDistortion 
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXDistortion p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxDistortion(p->fGain, p->fEdge, p->fPostEQCenterFrequency,
+                                                    p->fPostEQBandwidth, p->fPreLowpassCutoff)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -726,9 +743,17 @@ class DmoCompressor final : public DxcaDmoBase, public IDirectSoundFXCompressor 
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXCompressor p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxCompressor(p->fGain, p->fAttack, p->fRelease,
+                                                    p->fThreshold, p->fRatio, p->fPredelay)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetLatency(REFERENCE_TIME* pLat) override {
+    if (!pLat) return E_POINTER;
+    *pLat = static_cast<REFERENCE_TIME>(std::llround(static_cast<double>(params_.fPredelay) * 10000.0));
+    return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetAllParameters(LPDSFXCompressor p) override {
     if (!p) return DSERR_INVALIDPARAM;
@@ -787,7 +812,9 @@ class DmoParamEq final : public DxcaDmoBase, public IDirectSoundFXParamEq {
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXParamEq p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxParamEq(p->fCenter, p->fBandwidth, p->fGain)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -857,7 +884,10 @@ class DmoWavesReverb final : public DmoDelayModBase, public IDirectSoundFXWavesR
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXWavesReverb p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxWavesReverb(p->fInGain, p->fReverbMix, p->fReverbTime,
+                                                     p->fHighFreqRTRatio)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -910,7 +940,12 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
   ULONG STDMETHODCALLTYPE AddRef() override { return DxcaDmoBase::AddRef(); }
   ULONG STDMETHODCALLTYPE Release() override { return DxcaDmoBase::Release(); }
   HRESULT STDMETHODCALLTYPE SetAllParameters(LPCDSFXI3DL2Reverb p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxI3dl2Reverb(
+                  p->lRoom, p->lRoomHF, p->flRoomRolloffFactor, p->flDecayTime, p->flDecayHFRatio,
+                  p->lReflections, p->flReflectionsDelay, p->lReverb, p->flReverbDelay,
+                  p->flDiffusion, p->flDensity, p->flHFReference)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     return DS_OK;
   }
@@ -922,7 +957,7 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
   HRESULT STDMETHODCALLTYPE SetPreset(DWORD preset) override {
     if (preset > 29u) return DSERR_INVALIDPARAM;
     preset_ = preset;
-    const auto p = dxca::generated::efx_schema::lookupEaxEnvPreset(preset);
+    const auto p = dxca::dsound::lookupI3dl2EnvPreset(preset);
     params_.lRoom = static_cast<LONG>(p.roomMb);
     params_.lRoomHF = static_cast<LONG>(p.roomHfMb);
     params_.flRoomRolloffFactor = 0.0f;
@@ -934,6 +969,7 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
     params_.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
     params_.flDiffusion = static_cast<float>(p.diffusionMilli) * 0.1f;
     params_.flDensity = static_cast<float>(p.densityMilli) * 0.1f;
+    params_.flHFReference = 5000.0f;
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE GetPreset(LPDWORD preset) override {
@@ -1069,7 +1105,14 @@ class DsdmoClassFactory final : public IClassFactory {
     obj->Release();
     return hr;
   }
-  HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE LockServer(BOOL fLock) override {
+    if (fLock) {
+      gActiveObjects.fetch_add(1, std::memory_order_relaxed);
+    } else {
+      gActiveObjects.fetch_sub(1, std::memory_order_relaxed);
+    }
+    return S_OK;
+  }
 
  private:
   DmoKind kind_;

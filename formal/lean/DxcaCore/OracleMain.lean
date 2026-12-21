@@ -1381,6 +1381,52 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{pre} {desc} {acq} {cap}")
         | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "dsfx_i3dl2_preset" =>
+      match toks[1]? >>= parseNat? with
+      | some pr =>
+        let p := EaxLowering.lookupI3dl2EnvPreset pr
+        (sess, some s!"{p.roomMb} {p.roomHfMb} {p.decayTimeMs} {p.decayHfRatioMilli} {p.reflMb} {p.reflDelayUs} {p.reverbMb} {p.reverbDelayUs} {p.diffusionMilli} {p.densityMilli}")
+      | none => (sess, some "error bad_args")
+    | "dsfx_validate_core" =>
+      if toks.size == 11 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]! with
+        | some gr, some gw, some wd, some dp, some fb, some fr, some dl, some ph, some gDb, some hz =>
+          let vg := boolTo01 (EaxLowering.validateDsfxGargleParams gr gw)
+          let vc := boolTo01 (EaxLowering.validateDsfxChorusParams wd dp fb fr gw dl ph)
+          let vf := boolTo01 (EaxLowering.validateDsfxFlangerParams wd dp fb fr gw dl ph)
+          let ve := boolTo01 (EaxLowering.validateDsfxEchoParams wd fb dl dl ph)
+          let vd := boolTo01 (EaxLowering.validateDsfxDistortionParams gDb wd hz hz hz)
+          let vco := boolTo01 (EaxLowering.validateDsfxCompressorParams gDb dl 200000 gDb 300 4000)
+          let vpe := boolTo01 (EaxLowering.validateDsfxParamEqParams hz 1200 gDb)
+          let vwr := boolTo01 (EaxLowering.validateDsfxWavesReverbParams gDb gDb 1000000 500)
+          (sess, some s!"{vg} {vc} {vf} {ve} {vd} {vco} {vpe} {vwr}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "dsfx_validate_i3dl2" =>
+      if toks.size == 13 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]!, parseInt? toks[11]!, parseInt? toks[12]! with
+        | some rm, some rhf, some rr, some dt, some dhf, some rf,
+          some rfd, some rv, some rvd, some df, some dn, some hfr =>
+          (sess, some (boolTo01 (EaxLowering.validateDsfxI3dl2ReverbParams rm rhf rr dt dhf rf rfd rv rvd df dn hfr)))
+        | _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "dsfx_lower_new" =>
+      if toks.size == 11 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!,
+              parseInt? toks[8]!, parseInt? toks[9]!, parseInt? toks[10]! with
+        | some lUs, some rUs, some fb, some pan, some wd, some gr, some gw, some wIn, some wMix, some peBw =>
+          let ec := EaxLowering.lowerDsfxEchoIr lUs rUs fb pan wd
+          let ga := EaxLowering.lowerDsfxGargleIr gr gw
+          let wr := EaxLowering.lowerDsfxWavesReverbIr wIn wMix 1500 500
+          let pe := EaxLowering.lowerDsfxParamEqIr 1000 peBw wIn
+          (sess, some s!"{ec.delayUs} {ec.lrDelayUs} {ec.spreadMilli} {ga.rateHz} {ga.waveform} {wr.gainMilli} {wr.lateGainMilli} {pe.mid1WidthMilli} {pe.mid1GainMilli}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

@@ -1497,6 +1497,94 @@ private def renderEfxSchemaHeader : String :=
       structs (DxcaCore.EaxLowering.Eax50SpeakerMixFlat.mk => "Eax50SpeakerMixFlat")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lookupI3dl2EnvPreset
+      as "lookupI3dl2EnvPreset" (preset : "std::uint32_t") -> "EaxEnvPresetFlat"
+      using (DxcaCore.EaxLowering.lookupEaxEnvPreset => "lookupEaxEnvPreset")
+      structs (DxcaCore.EaxLowering.EaxEnvPresetFlat.mk => "EaxEnvPresetFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxGargleParams
+      as "validateDsfxGargleParams"
+      (rateHz : "std::uint32_t", waveShape : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxChorusParams
+      as "validateDsfxChorusParams"
+      (wetDryMilli : "std::int64_t", depthMilli : "std::int64_t",
+       feedbackMilli : "std::int64_t", freqMilliHz : "std::int64_t",
+       waveform : "std::uint32_t", delayUs : "std::int64_t",
+       phase : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxFlangerParams
+      as "validateDsfxFlangerParams"
+      (wetDryMilli : "std::int64_t", depthMilli : "std::int64_t",
+       feedbackMilli : "std::int64_t", freqMilliHz : "std::int64_t",
+       waveform : "std::uint32_t", delayUs : "std::int64_t",
+       phase : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxEchoParams
+      as "validateDsfxEchoParams"
+      (wetDryMilli : "std::int64_t", feedbackMilli : "std::int64_t",
+       leftDelayUs : "std::int64_t", rightDelayUs : "std::int64_t",
+       panDelay : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxDistortionParams
+      as "validateDsfxDistortionParams"
+      (gainCentiDb : "std::int64_t", edgeMilli : "std::int64_t",
+       postEqCenterHz : "std::int64_t", postEqBwHz : "std::int64_t",
+       preLpHz : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxCompressorParams
+      as "validateDsfxCompressorParams"
+      (gainCentiDb : "std::int64_t", attackUs : "std::int64_t",
+       releaseUs : "std::int64_t", threshCentiDb : "std::int64_t",
+       ratioCenti : "std::int64_t", predelayUs : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxParamEqParams
+      as "validateDsfxParamEqParams"
+      (centerHz : "std::int64_t", bwCentiSemitones : "std::int64_t",
+       gainCentiDb : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxWavesReverbParams
+      as "validateDsfxWavesReverbParams"
+      (inGainCentiDb : "std::int64_t", mixCentiDb : "std::int64_t",
+       timeUs : "std::int64_t", hfRtMilli : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.validateDsfxI3dl2ReverbParams
+      as "validateDsfxI3dl2ReverbParams"
+      (lRoom : "std::int64_t", lRoomHf : "std::int64_t",
+       roomRolloffMilli : "std::int64_t", decayTimeMs : "std::int64_t",
+       decayHfRatioMilli : "std::int64_t", lReflections : "std::int64_t",
+       reflDelayUs : "std::int64_t", lReverb : "std::int64_t",
+       revDelayUs : "std::int64_t", diffusionMilli : "std::int64_t",
+       densityMilli : "std::int64_t", hfRefHz : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerDsfxWavesReverbIr
+      as "lowerDsfxWavesReverbIr"
+      (inGainCentiDb : "std::int64_t", mixCentiDb : "std::int64_t",
+       timeMs : "std::int64_t", hfRtMilli : "std::int64_t") -> "ReverbIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EfxSchema.sanitizeReverbIr => "sanitizeReverbIr",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerDsfxParamEqIr
+      as "lowerDsfxParamEqIr"
+      (centerHz : "std::int64_t", bwCentiSemitones : "std::int64_t",
+       gainCentiDb : "std::int64_t") -> "EqualizerIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EfxSchema.sanitizeEqualizerIr => "sanitizeEqualizerIr",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      wide64,
+    "",
     "}  // namespace dxca::generated::efx_schema",
     ""
   ]

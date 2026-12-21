@@ -284,15 +284,15 @@ structure ModIrFlat where
   gainMilli : Nat
   deriving Repr, DecidableEq
 
-/-- Sanitizes Chorus/Flanger IR into BIBO-stable feedback `[-950, 950]` and delay bounds. -/
+/-- Sanitizes Chorus/Flanger IR into BIBO-stable feedback `[-990, 990]` and delay bounds (`≤ 20 ms` Chorus, `≤ 4 ms` Flanger). -/
 def sanitizeModIr (isFlanger : Bool) (waveform : Nat)
     (phaseDeg rateMilliHz depthMilli feedbackMilli delayUs gainMilli : Int) : ModIrFlat :=
-  let maxDelay : Int := if isFlanger then 4000 else 16000
+  let maxDelay : Int := if isFlanger then 4000 else 20000
   { triangleWave := if waveform == 0 then 0 else 1
     phaseDeg := clampInt phaseDeg (-180) 180
     rateMilliHz := (clampInt rateMilliHz 0 10000).toNat
     depthMilli := (clampInt depthMilli 0 1000).toNat
-    feedbackMilli := clampInt feedbackMilli (-950) 950
+    feedbackMilli := clampInt feedbackMilli (-990) 990
     delayUs := (clampInt delayUs 0 maxDelay).toNat
     gainMilli := (clampInt gainMilli 0 1000).toNat }
 
@@ -303,8 +303,8 @@ theorem sanitizeModIr_stable (isFlanger : Bool) (waveform : Nat)
     (-180 : Int) ≤ m.phaseDeg ∧ m.phaseDeg ≤ 180 ∧
     m.rateMilliHz ≤ 10000 ∧
     m.depthMilli ≤ 1000 ∧
-    (-950 : Int) ≤ m.feedbackMilli ∧ m.feedbackMilli ≤ 950 ∧
-    m.delayUs ≤ (if isFlanger then 4000 else 16000) ∧
+    (-990 : Int) ≤ m.feedbackMilli ∧ m.feedbackMilli ≤ 990 ∧
+    m.delayUs ≤ (if isFlanger then 4000 else 20000) ∧
     m.gainMilli ≤ 1000 := by
   unfold sanitizeModIr
   simp only
@@ -312,11 +312,11 @@ theorem sanitizeModIr_stable (isFlanger : Bool) (waveform : Nat)
   have h1 := clampInt_bounds phaseDeg (-180) 180 (by omega)
   have h2 := clampInt_toNat_le rateMilliHz 0 10000 (by omega)
   have h3 := clampInt_toNat_le depthMilli 0 1000 (by omega)
-  have h4 := clampInt_bounds feedbackMilli (-950) 950 (by omega)
+  have h4 := clampInt_bounds feedbackMilli (-990) 990 (by omega)
   have h6 := clampInt_toNat_le gainMilli 0 1000 (by omega)
   cases isFlanger
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    have h5 := clampInt_toNat_le delayUs 0 16000 (by omega)
+    have h5 := clampInt_toNat_le delayUs 0 20000 (by omega)
     exact ⟨h0, h1.1, h1.2, h2.2, h3.2, h4.1, h4.2, h5.2, h6.2⟩
   · simp only [↓reduceIte]
     have h5 := clampInt_toNat_le delayUs 0 4000 (by omega)
@@ -333,7 +333,7 @@ structure DistortionIrFlat where
 
 def sanitizeDistortionIr (edgeMilli gainMilli lpCutHz eqCenterHz eqBwHz : Int) : DistortionIrFlat :=
   { edgeMilli := (clampInt edgeMilli 0 1000).toNat
-    gainMilli := (clampInt gainMilli 10 1000).toNat
+    gainMilli := (clampInt gainMilli 1 1000).toNat
     lpCutHz := (clampInt lpCutHz 80 24000).toNat
     eqCenterHz := (clampInt eqCenterHz 80 24000).toNat
     eqBwHz := (clampInt eqBwHz 80 24000).toNat }
@@ -341,14 +341,14 @@ def sanitizeDistortionIr (edgeMilli gainMilli lpCutHz eqCenterHz eqBwHz : Int) :
 theorem sanitizeDistortionIr_bounds (edgeMilli gainMilli lpCutHz eqCenterHz eqBwHz : Int) :
     let d := sanitizeDistortionIr edgeMilli gainMilli lpCutHz eqCenterHz eqBwHz
     d.edgeMilli ≤ 1000 ∧
-    10 ≤ d.gainMilli ∧ d.gainMilli ≤ 1000 ∧
+    1 ≤ d.gainMilli ∧ d.gainMilli ≤ 1000 ∧
     80 ≤ d.lpCutHz ∧ d.lpCutHz ≤ 24000 ∧
     80 ≤ d.eqCenterHz ∧ d.eqCenterHz ≤ 24000 ∧
     80 ≤ d.eqBwHz ∧ d.eqBwHz ≤ 24000 := by
   unfold sanitizeDistortionIr
   simp only
   have h1 := clampInt_toNat_le edgeMilli 0 1000 (by omega)
-  have h2 := clampInt_toNat_le gainMilli 10 1000 (by omega)
+  have h2 := clampInt_toNat_le gainMilli 1 1000 (by omega)
   have h3 := clampInt_toNat_le lpCutHz 80 24000 (by omega)
   have h4 := clampInt_toNat_le eqCenterHz 80 24000 (by omega)
   have h5 := clampInt_toNat_le eqBwHz 80 24000 (by omega)
@@ -367,29 +367,29 @@ structure CompressorIrFlat where
 def sanitizeCompressorIr (onOff : Nat)
     (attackUs releaseUs threshCentiDb ratioCenti makeupMilli : Int) : CompressorIrFlat :=
   { onOff := if onOff == 0 then 0 else 1
-    attackUs := (clampInt attackUs 500 500000).toNat
+    attackUs := (clampInt attackUs 10 500000).toNat
     releaseUs := (clampInt releaseUs 1000 3000000).toNat
     threshCentiDb := clampInt threshCentiDb (-6000) 0
     ratioCenti := (clampInt ratioCenti 100 10000).toNat
-    makeupMilli := (clampInt makeupMilli 100 10000).toNat }
+    makeupMilli := (clampInt makeupMilli 1 100000).toNat }
 
 theorem sanitizeCompressorIr_bounds (onOff : Nat)
     (attackUs releaseUs threshCentiDb ratioCenti makeupMilli : Int) :
     let c := sanitizeCompressorIr onOff attackUs releaseUs threshCentiDb ratioCenti makeupMilli
     c.onOff ≤ 1 ∧
-    500 ≤ c.attackUs ∧ c.attackUs ≤ 500000 ∧
+    10 ≤ c.attackUs ∧ c.attackUs ≤ 500000 ∧
     1000 ≤ c.releaseUs ∧ c.releaseUs ≤ 3000000 ∧
     (-6000 : Int) ≤ c.threshCentiDb ∧ c.threshCentiDb ≤ 0 ∧
     100 ≤ c.ratioCenti ∧ c.ratioCenti ≤ 10000 ∧
-    100 ≤ c.makeupMilli ∧ c.makeupMilli ≤ 10000 := by
+    1 ≤ c.makeupMilli ∧ c.makeupMilli ≤ 100000 := by
   unfold sanitizeCompressorIr
   simp only
   have h0 : (if (onOff == 0) = true then 0 else 1) ≤ 1 := by split <;> omega
-  have h1 := clampInt_toNat_le attackUs 500 500000 (by omega)
+  have h1 := clampInt_toNat_le attackUs 10 500000 (by omega)
   have h2 := clampInt_toNat_le releaseUs 1000 3000000 (by omega)
   have h3 := clampInt_bounds threshCentiDb (-6000) 0 (by omega)
   have h4 := clampInt_toNat_le ratioCenti 100 10000 (by omega)
-  have h5 := clampInt_toNat_le makeupMilli 100 10000 (by omega)
+  have h5 := clampInt_toNat_le makeupMilli 1 100000 (by omega)
   exact ⟨h0, h1.1, h1.2, h2.1, h2.2, h3.1, h3.2, h4.1, h4.2, h5.1, h5.2⟩
 
 /-- Flat fixed-point Vocal Morpher IR payload (guarantees formant table index `< 30`). -/
@@ -563,13 +563,13 @@ structure RingModIrFlat where
 def RingModIrBounds (r : RingModIrFlat) : Prop :=
   r.freqMilliHz ≤ 8000000 ∧
   r.hpCutHz ≤ 24000 ∧
-  r.waveform ≤ 2 ∧
+  r.waveform ≤ 3 ∧
   r.unipolarAm ≤ 1
 
 def sanitizeRingModIr (freqMilliHz hpCutHz : Int) (waveform unipolarAm : Nat) : RingModIrFlat :=
   { freqMilliHz := (clampInt freqMilliHz 0 8000000).toNat
     hpCutHz := (clampInt hpCutHz 0 24000).toNat
-    waveform := min waveform 2
+    waveform := min waveform 3
     unipolarAm := if unipolarAm == 0 then 0 else 1 }
 
 theorem sanitizeRingModIr_bounds (freqMilliHz hpCutHz : Int) (waveform unipolarAm : Nat) :
@@ -578,7 +578,7 @@ theorem sanitizeRingModIr_bounds (freqMilliHz hpCutHz : Int) (waveform unipolarA
   simp only
   have h1 := clampInt_toNat_le freqMilliHz 0 8000000 (by omega)
   have h2 := clampInt_toNat_le hpCutHz 0 24000 (by omega)
-  have h3 : min waveform 2 ≤ 2 := by omega
+  have h3 : min waveform 3 ≤ 3 := by omega
   have h4 : (if (unipolarAm == 0) = true then 0 else 1) ≤ 1 := by split <;> omega
   exact ⟨h1.2, h2.2, h3, h4⟩
 

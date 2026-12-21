@@ -2,6 +2,7 @@
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
+#include "dxca/id_space.h"
 #include "dxca/protocol/efx_ir.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
@@ -12,6 +13,13 @@
 namespace dxca::dsp {
 
 namespace {
+
+inline bool isEaxAuxSlotId(uint32_t slotId) noexcept {
+  return (slotId >= DXCA_OPENAL_EAX_AUX_SLOT_BASE &&
+          slotId < DXCA_OPENAL_EAX_AUX_SLOT_BASE + DXCA_OPENAL_EAX_AUX_SLOT_COUNT) ||
+         (slotId >= DXCA_DSOUND_EAX_AUX_SLOT_BASE &&
+          slotId < DXCA_DSOUND_EAX_AUX_SLOT_BASE + DXCA_DSOUND_EAX_AUX_SLOT_COUNT);
+}
 
 inline constexpr float kPi = 3.14159265358979323846f;
 inline constexpr float kInvSqrt2 = 0.70710678118654752440f;
@@ -200,7 +208,7 @@ void configurePeakEq(BiquadFilter& flt, float fc, float q, float gainLin, float 
   const float w0 = 2.0f * kPi * clampFloat(fc, 40.0f, sr * 0.42f) / sr;
   const float cosW0 = std::cos(w0);
   const float sinW0 = std::sin(w0);
-  const float alpha = sinW0 / (2.0f * clampFloat(q, 0.25f, 8.0f));
+  const float alpha = sinW0 / (2.0f * clampFloat(q, 0.25f, 18.0f));
   const float a0Inv = 1.0f / (1.0f + alpha / A);
   flt.active = true;
   flt.b0 = (1.0f + alpha * A) * a0Inv;
@@ -660,7 +668,8 @@ void AuxEffectState::processBlock(const float* inStereo,
       const float spread = static_cast<float>(ir.spreadMilli) * 0.001f;
       const float effGain = static_cast<float>(ir.gainMilli) * 0.001f;
       const float outGain = sGain * effGain;
-      const float cross = 0.5f * (1.0f - std::fabs(spread));
+      const bool pingPong = (std::fabs(spread) > 0.01f);
+      const float cross = pingPong ? (0.5f * (1.0f - std::fabs(spread))) : 0.0f;
       const float direct = 1.0f - cross;
       for (uint32_t i = 0u; i < frameCount; ++i) {
         const float inL = inStereo[i * 2u];
@@ -669,8 +678,13 @@ void AuxEffectState::processBlock(const float* inStereo,
         const float tapR = readDelayLinear(delayR.data(), kMask, writeIdx, dSampR);
         lpStateL = flushDenormal(lpStateL * damp + tapL * (1.0f - damp));
         lpStateR = flushDenormal(lpStateR * damp + tapR * (1.0f - damp));
-        delayL[writeIdx] = flushDenormal(inL + lpStateR * fb);
-        delayR[writeIdx] = flushDenormal(inR + lpStateL * fb);
+        if (pingPong) {
+          delayL[writeIdx] = flushDenormal(inL + lpStateR * fb);
+          delayR[writeIdx] = flushDenormal(inR + lpStateL * fb);
+        } else {
+          delayL[writeIdx] = flushDenormal(inL + lpStateL * fb);
+          delayR[writeIdx] = flushDenormal(inR + lpStateR * fb);
+        }
         writeIdx = (writeIdx + 1u) & kMask;
         const float pL = (tapL * direct + tapR * cross) * outGain;
         const float pR = (tapR * direct + tapL * cross) * outGain;
@@ -738,13 +752,13 @@ void AuxEffectState::processBlock(const float* inStereo,
       const float eqBw = static_cast<float>(ir.eqBwHz);
       configurePeakEq(eqMid1, eqCenter, clampFloat(eqCenter / eqBw, 0.4f, 6.0f), eqGain, sr);
       for (uint32_t i = 0u; i < frameCount; ++i) {
-        float xL = std::tanh(inStereo[i * 2u] * drive);
-        float xR = std::tanh(inStereo[i * 2u + 1u] * drive);
+        lpStateL = flushDenormal((1.0f - lpAlpha) * inStereo[i * 2u] + lpAlpha * lpStateL);
+        lpStateR = flushDenormal((1.0f - lpAlpha) * inStereo[i * 2u + 1u] + lpAlpha * lpStateR);
+        float xL = std::tanh(lpStateL * drive);
+        float xR = std::tanh(lpStateR * drive);
         stepBiquadStereo(eqMid1, xL, xR);
-        lpStateL = flushDenormal((1.0f - lpAlpha) * xL + lpAlpha * lpStateL);
-        lpStateR = flushDenormal((1.0f - lpAlpha) * xR + lpAlpha * lpStateR);
-        outStereo[i * 2u] += lpStateL * outGain;
-        outStereo[i * 2u + 1u] += lpStateR * outGain;
+        outStereo[i * 2u] += xL * outGain;
+        outStereo[i * 2u + 1u] += xR * outGain;
       }
       break;
     }
@@ -807,7 +821,7 @@ void AuxEffectState::processBlock(const float* inStereo,
         float gainComp = 1.0f;
         if (env > thresh && env > 1.0e-6f) {
           const float compressed = std::pow(env / thresh, 1.0f / ratio - 1.0f);
-          gainComp = clampFloat(compressed, 0.05f, 1.0f);
+          gainComp = clampFloat(compressed, 0.001f, 1.0f);
         }
         outStereo[i * 2u] += xL * gainComp * makeup;
         outStereo[i * 2u + 1u] += xR * gainComp * makeup;
@@ -859,6 +873,8 @@ void AuxEffectState::processBlock(const float* inStereo,
           carrier = 2.0f * ph - 1.0f;
         } else if (wave == 2u) {
           carrier = (ph < 0.5f) ? 1.0f : -1.0f;
+        } else if (wave == 3u) {
+          carrier = (ph < 0.5f) ? (4.0f * ph - 1.0f) : (3.0f - 4.0f * ph);
         } else {
           carrier = std::sin(2.0f * kPi * ph);
         }
@@ -1863,14 +1879,12 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
   bool anyAuxActive = false;
   uint32_t sendSlotIdx[kMaxVoiceAuxSends] = {};
   bool sendEnabled[kMaxVoiceAuxSends] = {};
-  if (eaxEnabled_ != 0u) {
-    for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
-      const uint32_t sid = voice.auxSlotIds[s];
-      if (sid > 0u && sid <= kMaxAuxSlots && auxActive[sid - 1u] && auxPtrs[sid - 1u] != nullptr) {
-        sendSlotIdx[s] = sid - 1u;
-        sendEnabled[s] = true;
-        anyAuxActive = true;
-      }
+  for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
+    const uint32_t sid = voice.auxSlotIds[s];
+    if (sid > 0u && sid <= kMaxAuxSlots && auxActive[sid - 1u] && auxPtrs[sid - 1u] != nullptr) {
+      sendSlotIdx[s] = sid - 1u;
+      sendEnabled[s] = true;
+      anyAuxActive = true;
     }
   }
 
@@ -2255,13 +2269,14 @@ void MixerRt::renderBlock(float* outStereo,
   }
 
   std::array<bool, kMaxAuxSlots> auxActive{};
-  if (eaxEnabled_ != 0u) {
-    for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
-      const uint32_t eid = auxSlots_[s].effectId;
-      if (eid > 0u && eid < kMaxEfxEffects &&
-          effects_[eid].effectType != DXCA_EFX_EFFECT_NULL && auxSlots_[s].gain > 1.0e-5f) {
-        auxActive[s] = true;
-      }
+  for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+    if (eaxEnabled_ == 0u && isEaxAuxSlotId(s + 1u)) {
+      continue;
+    }
+    const uint32_t eid = auxSlots_[s].effectId;
+    if (eid > 0u && eid < kMaxEfxEffects &&
+        effects_[eid].effectType != DXCA_EFX_EFFECT_NULL && auxSlots_[s].gain > 1.0e-5f) {
+      auxActive[s] = true;
     }
   }
 
@@ -2301,23 +2316,21 @@ void MixerRt::renderBlock(float* outStereo,
       activeVoiceCount_.store(playingVoices, std::memory_order_relaxed);
     }
 
-    if (eaxEnabled_ != 0u) {
-      for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
-        if (!auxActive[s]) {
-          continue;
-        }
-        const uint32_t eid = auxSlots_[s].effectId;
-        if (eid == 0u || eid >= kMaxEfxEffects || effects_[eid].effectType == DXCA_EFX_EFFECT_NULL) {
-          continue;
-        }
-        if (effects_[eid].effectType == DXCA_EFX_EFFECT_REVERB ||
-            effects_[eid].effectType == DXCA_EFX_EFFECT_EAXREVERB) {
-          reverbStates_[s].processBlock(auxStorage_[s].data(), dryChunk, chunkFrames, outputSampleRate,
-                                        effects_[eid], auxSlots_[s].gain);
-        } else {
-          auxEffectStates_[s].processBlock(auxStorage_[s].data(), dryChunk, chunkFrames, outputSampleRate,
-                                           effects_[eid], auxSlots_[s].gain);
-        }
+    for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+      if (!auxActive[s]) {
+        continue;
+      }
+      const uint32_t eid = auxSlots_[s].effectId;
+      if (eid == 0u || eid >= kMaxEfxEffects || effects_[eid].effectType == DXCA_EFX_EFFECT_NULL) {
+        continue;
+      }
+      if (effects_[eid].effectType == DXCA_EFX_EFFECT_REVERB ||
+          effects_[eid].effectType == DXCA_EFX_EFFECT_EAXREVERB) {
+        reverbStates_[s].processBlock(auxStorage_[s].data(), dryChunk, chunkFrames, outputSampleRate,
+                                      effects_[eid], auxSlots_[s].gain);
+      } else {
+        auxEffectStates_[s].processBlock(auxStorage_[s].data(), dryChunk, chunkFrames, outputSampleRate,
+                                         effects_[eid], auxSlots_[s].gain);
       }
     }
 

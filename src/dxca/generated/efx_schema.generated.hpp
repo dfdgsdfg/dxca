@@ -276,18 +276,18 @@ struct Xa2ReverbNativeParamsFlat {
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeModIr
 [[nodiscard]] inline constexpr ModIrFlat sanitizeModIr(bool isFlanger, std::uint32_t waveform, std::int64_t phaseDeg, std::int64_t rateMilliHz, std::int64_t depthMilli, std::int64_t feedbackMilli, std::int64_t delayUs, std::int64_t gainMilli) noexcept {
-  const auto maxDelay_0 = ((isFlanger) ? (4000ll) : (16000ll));
-  return ModIrFlat{((((static_cast<std::uint64_t>(waveform)) == (0ull))) ? (0ull) : (1ull)), clampInt(phaseDeg, (-180ll), 180ll), ((clampInt(rateMilliHz, 0ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(rateMilliHz, 0ll, 10000ll))), ((clampInt(depthMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(depthMilli, 0ll, 1000ll))), clampInt(feedbackMilli, (-950ll), 950ll), ((clampInt(delayUs, 0ll, maxDelay_0)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(delayUs, 0ll, maxDelay_0))), ((clampInt(gainMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 0ll, 1000ll)))};
+  const auto maxDelay_0 = ((isFlanger) ? (4000ll) : (20000ll));
+  return ModIrFlat{((((static_cast<std::uint64_t>(waveform)) == (0ull))) ? (0ull) : (1ull)), clampInt(phaseDeg, (-180ll), 180ll), ((clampInt(rateMilliHz, 0ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(rateMilliHz, 0ll, 10000ll))), ((clampInt(depthMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(depthMilli, 0ll, 1000ll))), clampInt(feedbackMilli, (-990ll), 990ll), ((clampInt(delayUs, 0ll, maxDelay_0)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(delayUs, 0ll, maxDelay_0))), ((clampInt(gainMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 0ll, 1000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeDistortionIr
 [[nodiscard]] inline constexpr DistortionIrFlat sanitizeDistortionIr(std::int64_t edgeMilli, std::int64_t gainMilli, std::int64_t lpCutHz, std::int64_t eqCenterHz, std::int64_t eqBwHz) noexcept {
-  return DistortionIrFlat{((clampInt(edgeMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(edgeMilli, 0ll, 1000ll))), ((clampInt(gainMilli, 10ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 10ll, 1000ll))), ((clampInt(lpCutHz, 80ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(lpCutHz, 80ll, 24000ll))), ((clampInt(eqCenterHz, 80ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(eqCenterHz, 80ll, 24000ll))), ((clampInt(eqBwHz, 80ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(eqBwHz, 80ll, 24000ll)))};
+  return DistortionIrFlat{((clampInt(edgeMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(edgeMilli, 0ll, 1000ll))), ((clampInt(gainMilli, 1ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(gainMilli, 1ll, 1000ll))), ((clampInt(lpCutHz, 80ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(lpCutHz, 80ll, 24000ll))), ((clampInt(eqCenterHz, 80ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(eqCenterHz, 80ll, 24000ll))), ((clampInt(eqBwHz, 80ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(eqBwHz, 80ll, 24000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeCompressorIr
 [[nodiscard]] inline constexpr CompressorIrFlat sanitizeCompressorIr(std::uint32_t onOff, std::int64_t attackUs, std::int64_t releaseUs, std::int64_t threshCentiDb, std::int64_t ratioCenti, std::int64_t makeupMilli) noexcept {
-  return CompressorIrFlat{((((static_cast<std::uint64_t>(onOff)) == (0ull))) ? (0ull) : (1ull)), ((clampInt(attackUs, 500ll, 500000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(attackUs, 500ll, 500000ll))), ((clampInt(releaseUs, 1000ll, 3000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(releaseUs, 1000ll, 3000000ll))), clampInt(threshCentiDb, (-6000ll), 0ll), ((clampInt(ratioCenti, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(ratioCenti, 100ll, 10000ll))), ((clampInt(makeupMilli, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(makeupMilli, 100ll, 10000ll)))};
+  return CompressorIrFlat{((((static_cast<std::uint64_t>(onOff)) == (0ull))) ? (0ull) : (1ull)), ((clampInt(attackUs, 10ll, 500000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(attackUs, 10ll, 500000ll))), ((clampInt(releaseUs, 1000ll, 3000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(releaseUs, 1000ll, 3000000ll))), clampInt(threshCentiDb, (-6000ll), 0ll), ((clampInt(ratioCenti, 100ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(ratioCenti, 100ll, 10000ll))), ((clampInt(makeupMilli, 1ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(makeupMilli, 1ll, 100000ll)))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeVocalMorphIr
@@ -327,7 +327,7 @@ struct Xa2ReverbNativeParamsFlat {
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeRingModIr
 [[nodiscard]] inline constexpr RingModIrFlat sanitizeRingModIr(std::int64_t freqMilliHz, std::int64_t hpCutHz, std::uint32_t waveform, std::uint32_t unipolarAm) noexcept {
-  return RingModIrFlat{((clampInt(freqMilliHz, 0ll, 8000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(freqMilliHz, 0ll, 8000000ll))), ((clampInt(hpCutHz, 0ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(hpCutHz, 0ll, 24000ll))), ((static_cast<std::uint64_t>(waveform)) < (2ull) ? (static_cast<std::uint64_t>(waveform)) : (2ull)), ((((static_cast<std::uint64_t>(unipolarAm)) == (0ull))) ? (0ull) : (1ull))};
+  return RingModIrFlat{((clampInt(freqMilliHz, 0ll, 8000000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(freqMilliHz, 0ll, 8000000ll))), ((clampInt(hpCutHz, 0ll, 24000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(hpCutHz, 0ll, 24000ll))), ((static_cast<std::uint64_t>(waveform)) < (3ull) ? (static_cast<std::uint64_t>(waveform)) : (3ull)), ((((static_cast<std::uint64_t>(unipolarAm)) == (0ull))) ? (0ull) : (1ull))};
 }
 
 // @lean-extracted: DxcaCore.EfxSchema.sanitizeFreqShifterIr
@@ -965,16 +965,18 @@ struct Xa2ReverbNativeParamsFlat {
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerDsfxEchoIr
 [[nodiscard]] inline constexpr EchoIrFlat lowerDsfxEchoIr(std::int64_t leftDelayUs, std::int64_t rightDelayUs, std::int64_t feedbackMilli, std::int32_t panDelay, std::int64_t wetDryMilli) noexcept {
-  const auto lUs_0 = clampInt(leftDelayUs, 1000ll, 250000ll);
-  const auto rUs_1 = clampInt(rightDelayUs, 1000ll, 650000ll);
-  const auto diffUs_2 = ((((rUs_1) > (lUs_0))) ? (((rUs_1) - (lUs_0))) : (0ll));
-  const auto spreadM_3 = ((((panDelay) == (0ll))) ? (0ll) : (1000ll));
-  return sanitizeEchoIr(lUs_0, diffUs_2, 250ll, feedbackMilli, spreadM_3, wetDryMilli);
+  const auto lUs_0 = clampInt(leftDelayUs, 1000ll, 2000000ll);
+  const auto rUs_1 = clampInt(rightDelayUs, 1000ll, 2000000ll);
+  const auto swap_2 = ((rUs_1) < (lUs_0));
+  const auto minUs_3 = ((swap_2) ? (rUs_1) : (lUs_0));
+  const auto diffUs_4 = ((swap_2) ? (((lUs_0) - (rUs_1))) : (((rUs_1) - (lUs_0))));
+  const auto spreadM_5 = ((((panDelay) == (0ll))) ? (((swap_2) ? ((-1ll)) : (0ll))) : (((swap_2) ? ((-1000ll)) : (1000ll))));
+  return sanitizeEchoIr(minUs_3, diffUs_4, 0ll, feedbackMilli, spreadM_5, wetDryMilli);
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerDsfxGargleIr
 [[nodiscard]] inline constexpr GargleIrFlat lowerDsfxGargleIr(std::uint32_t rateHz, std::uint32_t waveShape) noexcept {
-  return GargleIrFlat{clampNat(static_cast<std::uint64_t>(rateHz), 1ull, 1000ull), ((((static_cast<std::uint64_t>(waveShape)) == (1ull))) ? (2ull) : (1ull))};
+  return GargleIrFlat{clampNat(static_cast<std::uint64_t>(rateHz), 1ull, 1000ull), ((((static_cast<std::uint64_t>(waveShape)) == (1ull))) ? (2ull) : (3ull))};
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerXa2ReverbIr
@@ -1211,7 +1213,7 @@ struct Xa2ReverbNativeParamsFlat {
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerEaxRingModIr
 [[nodiscard]] inline constexpr RingModIrFlat lowerEaxRingModIr(std::int64_t freqMilliHz, std::int64_t hpCutHz, std::uint32_t waveform) noexcept {
-  return sanitizeRingModIr(freqMilliHz, hpCutHz, static_cast<std::uint64_t>(waveform), 0ull);
+  return sanitizeRingModIr(freqMilliHz, hpCutHz, ((static_cast<std::uint64_t>(waveform)) < (2ull) ? (static_cast<std::uint64_t>(waveform)) : (2ull)), 0ull);
 }
 
 // @lean-extracted: DxcaCore.EaxLowering.lowerEaxFreqShifterIr
@@ -1419,6 +1421,229 @@ struct Xa2ReverbNativeParamsFlat {
       }
     }
   }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lookupI3dl2EnvPreset
+[[nodiscard]] inline constexpr EaxEnvPresetFlat lookupI3dl2EnvPreset(std::uint32_t preset) noexcept {
+  if ((static_cast<std::uint64_t>(preset)) == (0ull)) {
+    return lookupEaxEnvPreset(0ull);
+  } else {
+    if ((static_cast<std::uint64_t>(preset)) == (1ull)) {
+      return lookupEaxEnvPreset(0ull);
+    } else {
+      if ((static_cast<std::uint64_t>(preset)) == (2ull)) {
+        return lookupEaxEnvPreset(1ull);
+      } else {
+        if ((static_cast<std::uint64_t>(preset)) == (3ull)) {
+          return lookupEaxEnvPreset(2ull);
+        } else {
+          if ((static_cast<std::uint64_t>(preset)) == (4ull)) {
+            return lookupEaxEnvPreset(3ull);
+          } else {
+            if ((static_cast<std::uint64_t>(preset)) == (5ull)) {
+              return lookupEaxEnvPreset(4ull);
+            } else {
+              if ((static_cast<std::uint64_t>(preset)) == (6ull)) {
+                return lookupEaxEnvPreset(5ull);
+              } else {
+                if ((static_cast<std::uint64_t>(preset)) == (7ull)) {
+                  return lookupEaxEnvPreset(6ull);
+                } else {
+                  if ((static_cast<std::uint64_t>(preset)) == (8ull)) {
+                    return lookupEaxEnvPreset(7ull);
+                  } else {
+                    if ((static_cast<std::uint64_t>(preset)) == (9ull)) {
+                      return lookupEaxEnvPreset(8ull);
+                    } else {
+                      if ((static_cast<std::uint64_t>(preset)) == (10ull)) {
+                        return lookupEaxEnvPreset(9ull);
+                      } else {
+                        if ((static_cast<std::uint64_t>(preset)) == (11ull)) {
+                          return lookupEaxEnvPreset(10ull);
+                        } else {
+                          if ((static_cast<std::uint64_t>(preset)) == (12ull)) {
+                            return lookupEaxEnvPreset(11ull);
+                          } else {
+                            if ((static_cast<std::uint64_t>(preset)) == (13ull)) {
+                              return lookupEaxEnvPreset(12ull);
+                            } else {
+                              if ((static_cast<std::uint64_t>(preset)) == (14ull)) {
+                                return lookupEaxEnvPreset(13ull);
+                              } else {
+                                if ((static_cast<std::uint64_t>(preset)) == (15ull)) {
+                                  return lookupEaxEnvPreset(14ull);
+                                } else {
+                                  if ((static_cast<std::uint64_t>(preset)) == (16ull)) {
+                                    return lookupEaxEnvPreset(15ull);
+                                  } else {
+                                    if ((static_cast<std::uint64_t>(preset)) == (17ull)) {
+                                      return lookupEaxEnvPreset(16ull);
+                                    } else {
+                                      if ((static_cast<std::uint64_t>(preset)) == (18ull)) {
+                                        return lookupEaxEnvPreset(17ull);
+                                      } else {
+                                        if ((static_cast<std::uint64_t>(preset)) == (19ull)) {
+                                          return lookupEaxEnvPreset(18ull);
+                                        } else {
+                                          if ((static_cast<std::uint64_t>(preset)) == (20ull)) {
+                                            return lookupEaxEnvPreset(19ull);
+                                          } else {
+                                            if ((static_cast<std::uint64_t>(preset)) == (21ull)) {
+                                              return lookupEaxEnvPreset(20ull);
+                                            } else {
+                                              if ((static_cast<std::uint64_t>(preset)) == (22ull)) {
+                                                return lookupEaxEnvPreset(21ull);
+                                              } else {
+                                                if ((static_cast<std::uint64_t>(preset)) == (23ull)) {
+                                                  return lookupEaxEnvPreset(22ull);
+                                                } else {
+                                                  if ((static_cast<std::uint64_t>(preset)) == (24ull)) {
+                                                    return EaxEnvPresetFlat{(-1000ll), (-600ll), 2200ull, 1000ull, 1100ull, 830ull, (-400ll), 5000ull, 500ll, 10000ull, (-5ll), 1000ull};
+                                                  } else {
+                                                    if ((static_cast<std::uint64_t>(preset)) == (25ull)) {
+                                                      return EaxEnvPresetFlat{(-1000ll), (-600ll), 4000ull, 1000ull, 1300ull, 830ull, (-1000ll), 10000ull, (-200ll), 20000ull, (-5ll), 1000ull};
+                                                    } else {
+                                                      if ((static_cast<std::uint64_t>(preset)) == (26ull)) {
+                                                        return EaxEnvPresetFlat{(-1000ll), (-600ll), 7500ull, 1000ull, 1500ull, 830ull, (-1600ll), 20000ull, (-1000ll), 40000ull, (-5ll), 1000ull};
+                                                      } else {
+                                                        if ((static_cast<std::uint64_t>(preset)) == (27ull)) {
+                                                          return EaxEnvPresetFlat{(-1000ll), (-600ll), 10000ull, 1000ull, 1800ull, 700ull, (-1300ll), 15000ull, (-800ll), 30000ull, (-5ll), 1000ull};
+                                                        } else {
+                                                          if ((static_cast<std::uint64_t>(preset)) == (28ull)) {
+                                                            return EaxEnvPresetFlat{(-1000ll), (-600ll), 18000ull, 1000ull, 1800ull, 700ull, (-2000ll), 30000ull, (-1400ll), 60000ull, (-5ll), 1000ull};
+                                                          } else {
+                                                            if ((static_cast<std::uint64_t>(preset)) == (29ull)) {
+                                                              return EaxEnvPresetFlat{(-1000ll), (-200ll), 6000ull, 1000ull, 1300ull, 900ull, 0ll, 2000ull, 0ll, 10000ull, (-5ll), 750ull};
+                                                            } else {
+                                                              return lookupEaxEnvPreset(0ull);
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxGargleParams
+[[nodiscard]] inline constexpr bool validateDsfxGargleParams(std::uint32_t rateHz, std::uint32_t waveShape) noexcept {
+  if ((((1ull) <= (static_cast<std::uint64_t>(rateHz)))) && (((((static_cast<std::uint64_t>(rateHz)) <= (1000ull))) && (((static_cast<std::uint64_t>(waveShape)) <= (1ull)))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxChorusParams
+[[nodiscard]] inline constexpr bool validateDsfxChorusParams(std::int64_t wetDryMilli, std::int64_t depthMilli, std::int64_t feedbackMilli, std::int64_t freqMilliHz, std::uint32_t waveform, std::int64_t delayUs, std::int64_t phase) noexcept {
+  if ((((0ll) <= (wetDryMilli))) && (((((wetDryMilli) <= (100000ll))) && (((((0ll) <= (depthMilli))) && (((((depthMilli) <= (100000ll))) && ((((((-99000ll)) <= (feedbackMilli))) && (((((feedbackMilli) <= (99000ll))) && (((((0ll) <= (freqMilliHz))) && (((((freqMilliHz) <= (10000ll))) && (((((static_cast<std::uint64_t>(waveform)) <= (1ull))) && (((((0ll) <= (delayUs))) && (((((delayUs) <= (20000ll))) && (((((0ll) <= (phase))) && (((phase) <= (4ll)))))))))))))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxFlangerParams
+[[nodiscard]] inline constexpr bool validateDsfxFlangerParams(std::int64_t wetDryMilli, std::int64_t depthMilli, std::int64_t feedbackMilli, std::int64_t freqMilliHz, std::uint32_t waveform, std::int64_t delayUs, std::int64_t phase) noexcept {
+  if ((((0ll) <= (wetDryMilli))) && (((((wetDryMilli) <= (100000ll))) && (((((0ll) <= (depthMilli))) && (((((depthMilli) <= (100000ll))) && ((((((-99000ll)) <= (feedbackMilli))) && (((((feedbackMilli) <= (99000ll))) && (((((0ll) <= (freqMilliHz))) && (((((freqMilliHz) <= (10000ll))) && (((((static_cast<std::uint64_t>(waveform)) <= (1ull))) && (((((0ll) <= (delayUs))) && (((((delayUs) <= (4000ll))) && (((((0ll) <= (phase))) && (((phase) <= (4ll)))))))))))))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxEchoParams
+[[nodiscard]] inline constexpr bool validateDsfxEchoParams(std::int64_t wetDryMilli, std::int64_t feedbackMilli, std::int64_t leftDelayUs, std::int64_t rightDelayUs, std::int64_t panDelay) noexcept {
+  if ((((0ll) <= (wetDryMilli))) && (((((wetDryMilli) <= (100000ll))) && (((((0ll) <= (feedbackMilli))) && (((((feedbackMilli) <= (100000ll))) && (((((1000ll) <= (leftDelayUs))) && (((((leftDelayUs) <= (2000000ll))) && (((((1000ll) <= (rightDelayUs))) && (((((rightDelayUs) <= (2000000ll))) && (((((0ll) <= (panDelay))) && (((panDelay) <= (1ll)))))))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxDistortionParams
+[[nodiscard]] inline constexpr bool validateDsfxDistortionParams(std::int64_t gainCentiDb, std::int64_t edgeMilli, std::int64_t postEqCenterHz, std::int64_t postEqBwHz, std::int64_t preLpHz) noexcept {
+  if (((((-6000ll)) <= (gainCentiDb))) && (((((gainCentiDb) <= (0ll))) && (((((0ll) <= (edgeMilli))) && (((((edgeMilli) <= (100000ll))) && (((((100ll) <= (postEqCenterHz))) && (((((postEqCenterHz) <= (8000ll))) && (((((100ll) <= (postEqBwHz))) && (((((postEqBwHz) <= (8000ll))) && (((((100ll) <= (preLpHz))) && (((preLpHz) <= (8000ll)))))))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxCompressorParams
+[[nodiscard]] inline constexpr bool validateDsfxCompressorParams(std::int64_t gainCentiDb, std::int64_t attackUs, std::int64_t releaseUs, std::int64_t threshCentiDb, std::int64_t ratioCenti, std::int64_t predelayUs) noexcept {
+  if (((((-6000ll)) <= (gainCentiDb))) && (((((gainCentiDb) <= (6000ll))) && (((((10ll) <= (attackUs))) && (((((attackUs) <= (500000ll))) && (((((50000ll) <= (releaseUs))) && (((((releaseUs) <= (3000000ll))) && ((((((-6000ll)) <= (threshCentiDb))) && (((((threshCentiDb) <= (0ll))) && (((((100ll) <= (ratioCenti))) && (((((ratioCenti) <= (10000ll))) && (((((0ll) <= (predelayUs))) && (((predelayUs) <= (4000ll)))))))))))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxParamEqParams
+[[nodiscard]] inline constexpr bool validateDsfxParamEqParams(std::int64_t centerHz, std::int64_t bwCentiSemitones, std::int64_t gainCentiDb) noexcept {
+  if ((((80ll) <= (centerHz))) && (((((centerHz) <= (16000ll))) && (((((100ll) <= (bwCentiSemitones))) && (((((bwCentiSemitones) <= (3600ll))) && ((((((-1500ll)) <= (gainCentiDb))) && (((gainCentiDb) <= (1500ll)))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxWavesReverbParams
+[[nodiscard]] inline constexpr bool validateDsfxWavesReverbParams(std::int64_t inGainCentiDb, std::int64_t mixCentiDb, std::int64_t timeUs, std::int64_t hfRtMilli) noexcept {
+  if (((((-9600ll)) <= (inGainCentiDb))) && (((((inGainCentiDb) <= (0ll))) && ((((((-9600ll)) <= (mixCentiDb))) && (((((mixCentiDb) <= (0ll))) && (((((1ll) <= (timeUs))) && (((((timeUs) <= (3000000ll))) && (((((1ll) <= (hfRtMilli))) && (((hfRtMilli) <= (999ll)))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.validateDsfxI3dl2ReverbParams
+[[nodiscard]] inline constexpr bool validateDsfxI3dl2ReverbParams(std::int64_t lRoom, std::int64_t lRoomHf, std::int64_t roomRolloffMilli, std::int64_t decayTimeMs, std::int64_t decayHfRatioMilli, std::int64_t lReflections, std::int64_t reflDelayUs, std::int64_t lReverb, std::int64_t revDelayUs, std::int64_t diffusionMilli, std::int64_t densityMilli, std::int64_t hfRefHz) noexcept {
+  if (((((-10000ll)) <= (lRoom))) && (((((lRoom) <= (0ll))) && ((((((-10000ll)) <= (lRoomHf))) && (((((lRoomHf) <= (0ll))) && (((((0ll) <= (roomRolloffMilli))) && (((((roomRolloffMilli) <= (10000ll))) && (((((100ll) <= (decayTimeMs))) && (((((decayTimeMs) <= (20000ll))) && (((((100ll) <= (decayHfRatioMilli))) && (((((decayHfRatioMilli) <= (2000ll))) && ((((((-10000ll)) <= (lReflections))) && (((((lReflections) <= (1000ll))) && (((((0ll) <= (reflDelayUs))) && (((((reflDelayUs) <= (300000ll))) && ((((((-10000ll)) <= (lReverb))) && (((((lReverb) <= (2000ll))) && (((((0ll) <= (revDelayUs))) && (((((revDelayUs) <= (100000ll))) && (((((0ll) <= (diffusionMilli))) && (((((diffusionMilli) <= (100000ll))) && (((((0ll) <= (densityMilli))) && (((((densityMilli) <= (100000ll))) && (((((20ll) <= (hfRefHz))) && (((hfRefHz) <= (20000ll)))))))))))))))))))))))))))))))))))))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lowerDsfxWavesReverbIr
+[[nodiscard]] inline constexpr ReverbIrFlat lowerDsfxWavesReverbIr(std::int64_t inGainCentiDb, std::int64_t mixCentiDb, std::int64_t timeMs, std::int64_t hfRtMilli) noexcept {
+  const auto inGainM_0 = static_cast<std::int64_t>(mbToGainMilli(clampInt(inGainCentiDb, (-9600ll), 0ll), 1000ull));
+  const auto mixGainM_1 = static_cast<std::int64_t>(mbToGainMilli(clampInt(mixCentiDb, (-9600ll), 0ll), 1000ull));
+  const auto hfC_2 = clampInt(hfRtMilli, 1ll, 999ll);
+  const auto gainHfM_3 = clampInt(((500ll) + (((2ll) == 0ll ? 0ll : ((hfC_2) / (2ll))))), 500ll, 1000ll);
+  return sanitizeReverbIr(1000ll, 1000ll, inGainM_0, gainHfM_3, 1000ll, clampInt(timeMs, 100ll, 3000ll), clampInt(hfC_2, 100ll, 999ll), 50ll, 7000ll, mixGainM_1, 11000ll, 994ll, 0ll, 1ull);
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lowerDsfxParamEqIr
+[[nodiscard]] inline constexpr EqualizerIrFlat lowerDsfxParamEqIr(std::int64_t centerHz, std::int64_t bwCentiSemitones, std::int64_t gainCentiDb) noexcept {
+  const auto bwC_0 = ((clampInt(bwCentiSemitones, 100ll, 3600ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(bwCentiSemitones, 100ll, 3600ll)));
+  const auto octMilli_1 = static_cast<std::int64_t>(((12ull) == 0ull ? 0ull : ((((bwC_0) * (10ull))) / (12ull))));
+  const auto gMilli_2 = static_cast<std::int64_t>(mbToGainMilli(clampInt(gainCentiDb, (-1500ll), 1500ll), 7943ull));
+  return sanitizeEqualizerIr(1000ll, 100ll, gMilli_2, centerHz, octMilli_1, 1000ll, 3000ll, 1000ll, 1000ll, 12000ll);
 }
 
 }  // namespace dxca::generated::efx_schema

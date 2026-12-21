@@ -3102,6 +3102,84 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       << ' ' << bb << ' ' << ba << ' ' << fxc << ' ' << (kd ? 1 : 0);
     if (!expectEq("ds_p1_fx_cap", cpp.str(), oracle.query(q.str()))) return false;
   }
+
+  // Phase D3: I3DL2 environment presets (0..31), all 9 DSFX validators, and DSFX lowerers.
+  for (uint32_t pr = 0u; pr <= 31u; ++pr) {
+    const auto p = dxca::dsound::lookupI3dl2EnvPreset(pr);
+    std::ostringstream cpp, q;
+    cpp << p.roomMb << ' ' << p.roomHfMb << ' ' << p.decayTimeMs << ' ' << p.decayHfRatioMilli
+        << ' ' << p.reflMb << ' ' << p.reflDelayUs << ' ' << p.reverbMb << ' ' << p.reverbDelayUs
+        << ' ' << p.diffusionMilli << ' ' << p.densityMilli;
+    q << "dsfx_i3dl2_preset " << pr;
+    if (!expectEq("dsfx_i3dl2_preset", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 48; ++i) {
+    const uint32_t gr = (i == 0) ? 0u : ((i == 1) ? 1001u : rng.range(1u, 1000u));
+    const uint32_t gw = static_cast<uint32_t>(i % 3);
+    const int64_t wd = static_cast<int64_t>(rng.range(0u, 120000u)) - 5000;
+    const int64_t dp = static_cast<int64_t>(rng.range(0u, 120000u)) - 5000;
+    const int64_t fb = static_cast<int64_t>(rng.range(0u, 220000u)) - 110000;
+    const int64_t fr = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+    const int64_t dl = static_cast<int64_t>(rng.range(0u, 2200000u)) - 1000;
+    const int64_t ph = static_cast<int64_t>(i % 7) - 1;
+    const int64_t gDb = static_cast<int64_t>(rng.range(0u, 16000u)) - 10000;
+    const int64_t hz = static_cast<int64_t>(rng.range(0u, 18000u)) - 50;
+    std::ostringstream cpp, q;
+    cpp << (dxca::efx_ir::validateDsfxGargleParams(gr, gw) ? "1" : "0") << ' '
+        << (dxca::efx_ir::validateDsfxChorusParams(wd, dp, fb, fr, gw, dl, ph) ? "1" : "0") << ' '
+        << (dxca::efx_ir::validateDsfxFlangerParams(wd, dp, fb, fr, gw, dl, ph) ? "1" : "0") << ' '
+        << (dxca::efx_ir::validateDsfxEchoParams(wd, fb, dl, dl, ph) ? "1" : "0") << ' '
+        << (dxca::efx_ir::validateDsfxDistortionParams(gDb, wd, hz, hz, hz) ? "1" : "0") << ' '
+        << (dxca::efx_ir::validateDsfxCompressorParams(gDb, dl, 200000, gDb, 300, 4000) ? "1" : "0")
+        << ' ' << (dxca::efx_ir::validateDsfxParamEqParams(hz, 1200, gDb) ? "1" : "0") << ' '
+        << (dxca::efx_ir::validateDsfxWavesReverbParams(gDb, gDb, 1000000, 500) ? "1" : "0");
+    q << "dsfx_validate_core " << gr << ' ' << gw << ' ' << wd << ' ' << dp << ' ' << fb << ' '
+      << fr << ' ' << dl << ' ' << ph << ' ' << gDb << ' ' << hz;
+    if (!expectEq("dsfx_validate_core", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 32; ++i) {
+    const int64_t rm = (i == 0) ? -1000 : static_cast<int64_t>(rng.range(0u, 11000u)) - 10500;
+    const int64_t rhf = (i == 0) ? -100 : static_cast<int64_t>(rng.range(0u, 11000u)) - 10500;
+    const int64_t rr = (i == 0) ? 0 : static_cast<int64_t>(rng.range(0u, 11000u)) - 500;
+    const int64_t dt = (i == 0) ? 1490 : static_cast<int64_t>(rng.range(0u, 22000u));
+    const int64_t dhf = (i == 0) ? 830 : static_cast<int64_t>(rng.range(0u, 2200u));
+    const int64_t rf = (i == 0) ? -2602 : static_cast<int64_t>(rng.range(0u, 12000u)) - 10500;
+    const int64_t rfd = (i == 0) ? 7000 : static_cast<int64_t>(rng.range(0u, 320000u)) - 1000;
+    const int64_t rv = (i == 0) ? 200 : static_cast<int64_t>(rng.range(0u, 13000u)) - 10500;
+    const int64_t rvd = (i == 0) ? 11000 : static_cast<int64_t>(rng.range(0u, 110000u)) - 1000;
+    const int64_t df = (i == 0) ? 100000 : static_cast<int64_t>(rng.range(0u, 110000u)) - 5000;
+    const int64_t dn = (i == 0) ? 100000 : static_cast<int64_t>(rng.range(0u, 110000u)) - 5000;
+    const int64_t hfr = (i == 0) ? 5000 : static_cast<int64_t>(rng.range(0u, 22000u));
+    const bool ok = dxca::efx_ir::validateDsfxI3dl2ReverbParams(rm, rhf, rr, dt, dhf, rf, rfd, rv,
+                                                                rvd, df, dn, hfr);
+    std::ostringstream q;
+    q << "dsfx_validate_i3dl2 " << rm << ' ' << rhf << ' ' << rr << ' ' << dt << ' ' << dhf << ' '
+      << rf << ' ' << rfd << ' ' << rv << ' ' << rvd << ' ' << df << ' ' << dn << ' ' << hfr;
+    if (!expectEq("dsfx_validate_i3dl2", ok ? "1" : "0", oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 48; ++i) {
+    const int64_t lUs = static_cast<int64_t>(rng.range(0u, 2200000u)) - 5000;
+    const int64_t rUs = static_cast<int64_t>(rng.range(0u, 2200000u)) - 5000;
+    const int64_t fb = static_cast<int64_t>(rng.range(0u, 1100u)) - 50;
+    const int32_t pan = (i % 2 == 0) ? 0 : 1;
+    const int64_t wd = static_cast<int64_t>(rng.range(0u, 1100u)) - 50;
+    const uint32_t gr = rng.range(0u, 1200u);
+    const uint32_t gw = static_cast<uint32_t>(i % 3);
+    const int64_t wIn = static_cast<int64_t>(rng.range(0u, 10000u)) - 9800;
+    const int64_t wMix = static_cast<int64_t>(rng.range(0u, 10000u)) - 9800;
+    const int64_t peBw = static_cast<int64_t>(rng.range(50u, 3800u));
+    const auto ec = dxca::efx_ir::lowerDsfxEchoIr(lUs, rUs, fb, pan, wd);
+    const auto ga = dxca::efx_ir::lowerDsfxGargleIr(gr, gw);
+    const auto wr = dxca::efx_ir::lowerDsfxWavesReverbIr(wIn, wMix, 1500, 500);
+    const auto pe = dxca::efx_ir::lowerDsfxParamEqIr(1000, peBw, wIn);
+    std::ostringstream cpp, q;
+    cpp << ec.delayUs << ' ' << ec.lrDelayUs << ' ' << ec.spreadMilli << ' ' << ga.rateHz << ' '
+        << ga.waveform << ' ' << wr.gainMilli << ' ' << wr.lateGainMilli << ' '
+        << pe.mid1WidthMilli << ' ' << pe.mid1GainMilli;
+    q << "dsfx_lower_new " << lUs << ' ' << rUs << ' ' << fb << ' ' << pan << ' ' << wd << ' '
+      << gr << ' ' << gw << ' ' << wIn << ' ' << wMix << ' ' << peBw;
+    if (!expectEq("dsfx_lower_new", cpp.str(), oracle.query(q.str()))) return false;
+  }
   return true;
 }
 

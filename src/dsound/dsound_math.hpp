@@ -303,22 +303,179 @@ inline float dsfxMbToGain(int32_t mb) noexcept {
   return std::pow(10.0f, static_cast<float>(mb) / 2000.0f);
 }
 
+inline bool quantizeScaledFinite(float v, double scale, int64_t& out) noexcept {
+  if (!std::isfinite(v)) {
+    return false;
+  }
+  const double scaled = static_cast<double>(v) * scale;
+  if (!std::isfinite(scaled) || scaled < -1.0e12 || scaled > 1.0e12) {
+    return false;
+  }
+  out = static_cast<int64_t>(std::llround(scaled));
+  return true;
+}
+
+inline dxca::generated::efx_schema::EaxEnvPresetFlat lookupI3dl2EnvPreset(
+    uint32_t preset) noexcept {
+  return dxca::efx_ir::lookupI3dl2EnvPreset(preset);
+}
+
+inline bool validateDsfxGargle(uint32_t rateHz, uint32_t waveShape) noexcept {
+  return dxca::efx_ir::validateDsfxGargleParams(rateHz, waveShape);
+}
+
+inline bool validateDsfxChorus(float wetDryPct,
+                               float depthPct,
+                               float feedbackPct,
+                               float freqHz,
+                               int32_t waveform,
+                               float delayMs,
+                               int32_t phase) noexcept {
+  if (waveform < 0) return false;
+  int64_t wd = 0, dp = 0, fb = 0, fr = 0, dl = 0;
+  if (!quantizeScaledFinite(wetDryPct, 1000.0, wd) ||
+      !quantizeScaledFinite(depthPct, 1000.0, dp) ||
+      !quantizeScaledFinite(feedbackPct, 1000.0, fb) ||
+      !quantizeScaledFinite(freqHz, 1000.0, fr) ||
+      !quantizeScaledFinite(delayMs, 1000.0, dl)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxChorusParams(
+      wd, dp, fb, fr, static_cast<uint32_t>(waveform), dl, phase);
+}
+
+inline bool validateDsfxFlanger(float wetDryPct,
+                                float depthPct,
+                                float feedbackPct,
+                                float freqHz,
+                                int32_t waveform,
+                                float delayMs,
+                                int32_t phase) noexcept {
+  if (waveform < 0) return false;
+  int64_t wd = 0, dp = 0, fb = 0, fr = 0, dl = 0;
+  if (!quantizeScaledFinite(wetDryPct, 1000.0, wd) ||
+      !quantizeScaledFinite(depthPct, 1000.0, dp) ||
+      !quantizeScaledFinite(feedbackPct, 1000.0, fb) ||
+      !quantizeScaledFinite(freqHz, 1000.0, fr) ||
+      !quantizeScaledFinite(delayMs, 1000.0, dl)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxFlangerParams(
+      wd, dp, fb, fr, static_cast<uint32_t>(waveform), dl, phase);
+}
+
+inline bool validateDsfxEcho(float wetDryPct,
+                             float feedbackPct,
+                             float leftDelayMs,
+                             float rightDelayMs,
+                             int32_t panDelay) noexcept {
+  int64_t wd = 0, fb = 0, lUs = 0, rUs = 0;
+  if (!quantizeScaledFinite(wetDryPct, 1000.0, wd) ||
+      !quantizeScaledFinite(feedbackPct, 1000.0, fb) ||
+      !quantizeScaledFinite(leftDelayMs, 1000.0, lUs) ||
+      !quantizeScaledFinite(rightDelayMs, 1000.0, rUs)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxEchoParams(wd, fb, lUs, rUs, panDelay);
+}
+
+inline bool validateDsfxDistortion(float gainDb,
+                                   float edgePct,
+                                   float postEqCenterHz,
+                                   float postEqBwHz,
+                                   float preLpHz) noexcept {
+  int64_t g = 0, e = 0, c = 0, b = 0, lp = 0;
+  if (!quantizeScaledFinite(gainDb, 100.0, g) ||
+      !quantizeScaledFinite(edgePct, 1000.0, e) ||
+      !quantizeScaledFinite(postEqCenterHz, 1.0, c) ||
+      !quantizeScaledFinite(postEqBwHz, 1.0, b) ||
+      !quantizeScaledFinite(preLpHz, 1.0, lp)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxDistortionParams(g, e, c, b, lp);
+}
+
+inline bool validateDsfxCompressor(float gainDb,
+                                   float attackMs,
+                                   float releaseMs,
+                                   float thresholdDb,
+                                   float ratio,
+                                   float predelayMs) noexcept {
+  int64_t g = 0, a = 0, r = 0, t = 0, rat = 0, pd = 0;
+  if (!quantizeScaledFinite(gainDb, 100.0, g) ||
+      !quantizeScaledFinite(attackMs, 1000.0, a) ||
+      !quantizeScaledFinite(releaseMs, 1000.0, r) ||
+      !quantizeScaledFinite(thresholdDb, 100.0, t) ||
+      !quantizeScaledFinite(ratio, 100.0, rat) ||
+      !quantizeScaledFinite(predelayMs, 1000.0, pd)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxCompressorParams(g, a, r, t, rat, pd);
+}
+
+inline bool validateDsfxParamEq(float centerHz,
+                                float bwSemitones,
+                                float gainDb) noexcept {
+  int64_t c = 0, bw = 0, g = 0;
+  if (!quantizeScaledFinite(centerHz, 1.0, c) ||
+      !quantizeScaledFinite(bwSemitones, 100.0, bw) ||
+      !quantizeScaledFinite(gainDb, 100.0, g)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxParamEqParams(c, bw, g);
+}
+
+inline bool validateDsfxWavesReverb(float inGainDb,
+                                    float reverbMixDb,
+                                    float reverbTimeMs,
+                                    float hfRtRatio) noexcept {
+  int64_t ig = 0, mx = 0, tUs = 0, hf = 0;
+  if (!quantizeScaledFinite(inGainDb, 100.0, ig) ||
+      !quantizeScaledFinite(reverbMixDb, 100.0, mx) ||
+      !quantizeScaledFinite(reverbTimeMs, 1000.0, tUs) ||
+      !quantizeScaledFinite(hfRtRatio, 1000.0, hf)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxWavesReverbParams(ig, mx, tUs, hf);
+}
+
+inline bool validateDsfxI3dl2Reverb(int32_t lRoom,
+                                    int32_t lRoomHf,
+                                    float roomRolloff,
+                                    float decayTime,
+                                    float decayHfRatio,
+                                    int32_t lReflections,
+                                    float reflDelay,
+                                    int32_t lReverb,
+                                    float revDelay,
+                                    float diffusionPct,
+                                    float densityPct,
+                                    float hfRefHz) noexcept {
+  int64_t rr = 0, dt = 0, dhf = 0, rd = 0, rvd = 0, df = 0, dn = 0, hfr = 0;
+  if (!quantizeScaledFinite(roomRolloff, 1000.0, rr) ||
+      !quantizeScaledFinite(decayTime, 1000.0, dt) ||
+      !quantizeScaledFinite(decayHfRatio, 1000.0, dhf) ||
+      !quantizeScaledFinite(reflDelay, 1.0e6, rd) ||
+      !quantizeScaledFinite(revDelay, 1.0e6, rvd) ||
+      !quantizeScaledFinite(diffusionPct, 1000.0, df) ||
+      !quantizeScaledFinite(densityPct, 1000.0, dn) ||
+      !quantizeScaledFinite(hfRefHz, 1.0, hfr)) {
+    return false;
+  }
+  return dxca::efx_ir::validateDsfxI3dl2ReverbParams(
+      lRoom, lRoomHf, rr, dt, dhf, lReflections, rd, lReverb, rvd, df, dn, hfr);
+}
+
 inline DxcaCmdEfxEffectPayload lowerDsfxWavesReverb(uint32_t effectId,
                                                     float inGainDb,
                                                     float reverbMixDb,
                                                     float reverbTimeMs,
                                                     float hfRtRatio) noexcept {
-  const int32_t inMb = dxca::efx_ir::quantizeFiniteMb(inGainDb, 0);
-  const int32_t mixMb = dxca::efx_ir::quantizeFiniteMb(reverbMixDb, 0);
-  const uint32_t inGainM = dxca::efx_ir::mbToGainMilli(inMb, 1000u);
-  const uint32_t mixGainM = dxca::efx_ir::mbToGainMilli(mixMb, 10000u);
-  const int64_t combinedGainM =
-      static_cast<int64_t>((static_cast<uint64_t>(inGainM) * static_cast<uint64_t>(mixGainM)) / 1000u);
-  const int64_t hfM = dxca::efx_ir::quantizeFiniteI64(hfRtRatio, 1000.0, 500);
-  const auto ir = dxca::efx_ir::sanitizeReverbIr(
-      1000, 1000, combinedGainM, std::clamp<int64_t>(hfM, 1, 999), 1000,
-      dxca::efx_ir::quantizeFiniteI64(reverbTimeMs, 1.0, 1000), hfM, 50, 7000,
-      static_cast<int64_t>(mixGainM), 11000, 994, 0, 1u);
+  const auto ir = dxca::efx_ir::lowerDsfxWavesReverbIr(
+      dxca::efx_ir::quantizeFiniteMb(inGainDb, 0),
+      dxca::efx_ir::quantizeFiniteMb(reverbMixDb, 0),
+      dxca::efx_ir::quantizeFiniteI64(reverbTimeMs, 1.0, 1000),
+      dxca::efx_ir::quantizeFiniteI64(hfRtRatio, 1000.0, 500));
   return dxca::efx_ir::packReverbPayload(effectId, DXCA_EFX_EFFECT_REVERB, ir);
 }
 
@@ -393,7 +550,7 @@ inline DxcaCmdEfxEffectPayload lowerDsfxFlanger(uint32_t effectId,
       true,
       (waveform == 0) ? 1u : 0u,
       dxca::efx_ir::dsfxChorusPhaseDeg(phase),
-      dxca::efx_ir::quantizeFiniteI64(freqHz, 1000.0, 270),
+      dxca::efx_ir::quantizeFiniteI64(freqHz, 1000.0, 250),
       dxca::efx_ir::quantizeFiniteI64(depthPct, 10.0, 1000),
       dxca::efx_ir::quantizeFiniteI64(feedbackPct, 10.0, -500),
       dxca::efx_ir::quantizeFiniteI64(delayMs, 1000.0, 2000),
@@ -422,16 +579,10 @@ inline DxcaCmdEfxEffectPayload lowerDsfxParamEq(uint32_t effectId,
                                                 float centerHz,
                                                 float bwSemitones,
                                                 float gainDb) noexcept {
-  const uint32_t mid1GainM =
-      dxca::efx_ir::mbToGainMilli(dxca::efx_ir::quantizeFiniteMb(gainDb, 0), 7943u);
-  // DSFXParamEq fBandwidth is in semitones (1..36); EFX Equalizer width is in octaves (semitones / 12).
-  const auto ir = dxca::efx_ir::sanitizeEqualizerIr(
-      1000, 100,
-      static_cast<int64_t>(mid1GainM),
+  const auto ir = dxca::efx_ir::lowerDsfxParamEqIr(
       dxca::efx_ir::quantizeFiniteI64(centerHz, 1.0, 8000),
-      dxca::efx_ir::quantizeFiniteI64(bwSemitones / 12.0f, 1000.0, 1000),
-      1000, 3000, 1000,
-      1000, 12000);
+      dxca::efx_ir::quantizeFiniteI64(bwSemitones, 100.0, 1200),
+      dxca::efx_ir::quantizeFiniteMb(gainDb, 0));
   return dxca::efx_ir::packEqualizerPayload(effectId, ir);
 }
 
@@ -442,7 +593,7 @@ inline DxcaCmdEfxEffectPayload lowerDsfxCompressor(uint32_t effectId,
                                                    float thresholdDb,
                                                    float ratio) noexcept {
   const uint32_t makeupM =
-      dxca::efx_ir::mbToGainMilli(dxca::efx_ir::quantizeFiniteMb(gainDb, 0), 10000u);
+      dxca::efx_ir::mbToGainMilli(dxca::efx_ir::quantizeFiniteMb(gainDb, 0), 100000u);
   const auto ir = dxca::efx_ir::sanitizeCompressorIr(
       1u,
       dxca::efx_ir::quantizeFiniteI64(attackMs, 1000.0, 10000),

@@ -161,6 +161,7 @@ prefix = "F-DS"
 paths = ["src/dsound/"]
 bound_sources = [
   "src/dsound/dsound.cpp",
+  "src/dsound/dsdmo.cpp",
   "src/dsound/dsound_math.hpp",
 ]
 lean_modules = ["CircularCursor", "IdSpace", "EfxSchema", "EaxLowering"]

@@ -464,6 +464,12 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.combineDsPanGainMilli_bounds
 #print axioms DxcaCore.EaxLowering.combineDsPanGainMilli_opposite_extremes_mute
 #print axioms DxcaCore.EaxLowering.combineDsPanGainMilli_center_unity
+#print axioms DxcaCore.EaxLowering.lookupI3dl2EnvPreset_bounds
+#print axioms DxcaCore.EaxLowering.lookupI3dl2EnvPreset_default_and_underwater
+#print axioms DxcaCore.EaxLowering.validateDsfx_all_nine_defaults_valid
+#print axioms DxcaCore.EaxLowering.lowerDsfxWavesReverbIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerDsfxParamEqIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerDsfxParamEqIr_one_octave
 
 -- Area 17: Phase S2 Spatial 3D, Multichannel Downmix, CoreAudio AUHAL, WASAPI & XACT Semantics
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits_involutive

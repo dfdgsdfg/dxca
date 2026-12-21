@@ -42,7 +42,7 @@ dsdmo_dll = shared_library(
   name_prefix: '',
   name_suffix: 'dll',
   vs_module_defs: files('dsdmo.def')[0],
-  include_directories: [include_directories('..')],
+  include_directories: [dxca_inc, include_directories('..')],
   dependencies: dxca_pe_builtin_deps,
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: dsdmo_link_args,

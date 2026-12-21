@@ -583,6 +583,31 @@ class DsGlobalState {
     LeaveCriticalSection(&cs_);
   }
 
+  uint32_t allocFxSlot() {
+    ensureInit();
+    EnterCriticalSection(&cs_);
+    uint32_t out = 0u;
+    for (uint32_t i = 0u; i < fxSlotsUsed_.size(); ++i) {
+      if (!fxSlotsUsed_[i]) {
+        fxSlotsUsed_[i] = true;
+        out = i + 1u;
+        break;
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    return out;
+  }
+
+  void freeFxSlot(uint32_t slot) {
+    if (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) != 2 ||
+        slot == 0u || slot > fxSlotsUsed_.size()) {
+      return;
+    }
+    EnterCriticalSection(&cs_);
+    fxSlotsUsed_[slot - 1u] = false;
+    LeaveCriticalSection(&cs_);
+  }
+
   LONG addObjCount() noexcept { return InterlockedIncrement(&activeObjects_); }
   LONG decObjCount() noexcept { return InterlockedDecrement(&activeObjects_); }
   LONG objCount() const noexcept { return activeObjects_; }
@@ -593,6 +618,7 @@ class DsGlobalState {
   LONG activeObjects_ = 0;
   std::array<bool, kMaxVoices> voicesUsed_{};
   std::array<bool, kMaxBuffers> buffersUsed_{};
+  std::array<bool, 4> fxSlotsUsed_{};
 };
 
 DsGlobalState gState;
@@ -2207,8 +2233,9 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
         vefx.auxSlotId[sendIdx++] = kFxAuxSlotBase + (node->auxSlot() - 1u);
       }
     }
-    if (sendIdx == 0u && activeEaxVersion_ == 4u) {
-      for (uint32_t s = 0u; s < 4u && sendIdx < eax45MaxSends; ++s) {
+    const uint32_t fxSendCount = sendIdx;
+    if (activeEaxVersion_ == 4u) {
+      for (uint32_t s = 0u; s < 4u && sendIdx < 4u && (sendIdx - fxSendCount) < eax45MaxSends; ++s) {
         const uint32_t matched = matchEax45SlotGuid(eax45Source_.activeSlots[s], primaryFxSlotIdx);
         if (matched < 4u) {
           const uint32_t sendGainM = dxca::efx_ir::computeEax45SendGainMilli(
@@ -2230,17 +2257,19 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
         }
       }
     }
-    if (sendIdx == 0u && (eaxLowered.roomSendGainMilli > 0u || eax10MixMilli > 0u)) {
+    if (sendIdx == fxSendCount && sendIdx < 4u &&
+        (eaxLowered.roomSendGainMilli > 0u || eax10MixMilli > 0u)) {
       const uint32_t sendGainM =
           (activeEaxVersion_ >= 2u) ? static_cast<uint32_t>(eaxLowered.roomSendGainMilli)
                                     : eax10MixMilli;
-      vefx.auxSlotId[0] = kEaxAuxSlotId;
-      vefx.auxFilterId[0] = 0u;
+      vefx.auxSlotId[sendIdx] = kEaxAuxSlotId;
+      vefx.auxFilterId[sendIdx] = 0u;
       if (sendGainM < 1000u || eaxFlt.roomLpGainHfMilli < 1000u) {
-        vefx.inlineFilterFlags |= (1u << 1u);
-        vefx.auxInlineGain[0] = static_cast<float>(sendGainM) * 0.001f;
-        vefx.auxInlineGainHf[0] = static_cast<float>(eaxFlt.roomLpGainHfMilli) * 0.001f;
+        vefx.inlineFilterFlags |= (1u << (1u + sendIdx));
+        vefx.auxInlineGain[sendIdx] = static_cast<float>(sendGainM) * 0.001f;
+        vefx.auxInlineGainHf[sendIdx] = static_cast<float>(eaxFlt.roomLpGainHfMilli) * 0.001f;
       }
+      ++sendIdx;
     }
   };
 
@@ -2889,7 +2918,9 @@ class DxcaFxGargle final : public IDirectSoundFXGargle, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXGargle* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxGargle(p->dwRateHz, p->dwWaveShape)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -2946,7 +2977,11 @@ class DxcaFxChorus final : public IDirectSoundFXChorus, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXChorus* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxChorus(p->fWetDryMix, p->fDepth, p->fFeedback,
+                                                p->fFrequency, p->lWaveform, p->fDelay,
+                                                p->lPhase)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3004,7 +3039,11 @@ class DxcaFxFlanger final : public IDirectSoundFXFlanger, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXFlanger* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxFlanger(p->fWetDryMix, p->fDepth, p->fFeedback,
+                                                 p->fFrequency, p->lWaveform, p->fDelay,
+                                                 p->lPhase)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3062,7 +3101,10 @@ class DxcaFxEcho final : public IDirectSoundFXEcho, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXEcho* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxEcho(p->fWetDryMix, p->fFeedback, p->fLeftDelay,
+                                              p->fRightDelay, p->lPanDelay)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3120,7 +3162,10 @@ class DxcaFxDistortion final : public IDirectSoundFXDistortion, public DxcaFxNod
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXDistortion* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxDistortion(p->fGain, p->fEdge, p->fPostEQCenterFrequency,
+                                                    p->fPostEQBandwidth, p->fPreLowpassCutoff)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3178,7 +3223,10 @@ class DxcaFxCompressor final : public IDirectSoundFXCompressor, public DxcaFxNod
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXCompressor* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxCompressor(p->fGain, p->fAttack, p->fRelease,
+                                                    p->fThreshold, p->fRatio, p->fPredelay)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3235,7 +3283,9 @@ class DxcaFxParamEq final : public IDirectSoundFXParamEq, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXParamEq* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxParamEq(p->fCenter, p->fBandwidth, p->fGain)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3292,7 +3342,10 @@ class DxcaFxWavesReverb final : public IDirectSoundFXWavesReverb, public DxcaFxN
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXWavesReverb* p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxWavesReverb(p->fInGain, p->fReverbMix, p->fReverbTime,
+                                                     p->fHighFreqRTRatio)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3350,7 +3403,12 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(LPCDSFXI3DL2Reverb p) override {
-    if (!p) return DSERR_INVALIDPARAM;
+    if (!p || !dxca::dsound::validateDsfxI3dl2Reverb(
+                  p->lRoom, p->lRoomHF, p->flRoomRolloffFactor, p->flDecayTime, p->flDecayHFRatio,
+                  p->lReflections, p->flReflectionsDelay, p->lReverb, p->flReverbDelay,
+                  p->flDiffusion, p->flDensity, p->flHFReference)) {
+      return DSERR_INVALIDPARAM;
+    }
     params_ = *p;
     pushToUnix();
     return DS_OK;
@@ -3363,7 +3421,7 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
   HRESULT WINAPI SetPreset(DWORD dwPreset) override {
     if (dwPreset > 29u) return DSERR_INVALIDPARAM;
     preset_ = dwPreset;
-    const auto p = dxca::efx_ir::lookupEaxEnvPreset(dwPreset);
+    const auto p = dxca::dsound::lookupI3dl2EnvPreset(dwPreset);
     params_.lRoom = static_cast<LONG>(p.roomMb);
     params_.lRoomHF = static_cast<LONG>(p.roomHfMb);
     params_.flRoomRolloffFactor = 0.0f;
@@ -3375,6 +3433,7 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
     params_.flReverbDelay = static_cast<float>(p.reverbDelayUs) * 1.0e-6f;
     params_.flDiffusion = static_cast<float>(p.diffusionMilli) * 0.1f;
     params_.flDensity = static_cast<float>(p.densityMilli) * 0.1f;
+    params_.flHFReference = 5000.0f;
     pushToUnix();
     return DS_OK;
   }
@@ -3623,6 +3682,13 @@ DxcaFxNode* createDsfxNode(
 void DxcaDirectSoundBuffer::clearFxChain() {
   for (DxcaFxNode* node : fxChain_) {
     if (node) {
+      const uint32_t slot = node->auxSlot();
+      if (slot >= 1u && slot <= 4u) {
+        DxcaCmdEfxSlotPayload clearSlot{kFxAuxSlotBase + (slot - 1u), 0u, 0.0f, 0u};
+        winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &clearSlot, sizeof(clearSlot), 0, nullptr);
+        gState.freeFxSlot(slot);
+        node->setAuxSlot(0u);
+      }
       node->detachOwner();
       node->ReleaseFx();
     }
@@ -3676,9 +3742,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
       anyBadParam = true;
       continue;
     }
-    const uint32_t auxSlot = (i < 4u) ? (i + 1u) : 0u;
     DxcaFxNode* node = createDsfxNode(
-        pDSFXDesc[i].guidDSFXClass, this, auxSlot, slab_ ? &slab_->fmt.Format : nullptr);
+        pDSFXDesc[i].guidDSFXClass, this, 0u, slab_ ? &slab_->fmt.Format : nullptr);
     const uint32_t clsFinal = dxca::dsound::classifyDsEffectDesc(
         pDSFXDesc[i].dwSize, static_cast<uint32_t>(sizeof(DSEFFECTDESC)), pDSFXDesc[i].dwFlags,
         static_cast<uint32_t>(pDSFXDesc[i].dwReserved1),
@@ -3707,6 +3772,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
   }
   clearFxChain();
   for (DxcaFxNode* n : created) {
+    n->setAuxSlot(gState.allocFxSlot());
     n->pushToUnix();
   }
   fxChain_ = std::move(created);

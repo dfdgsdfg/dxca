@@ -377,6 +377,80 @@ int main() {
     }
   }
 
+  // 5. Phase D3: All 9 DMO parameter validators, I3DL2 preset table, and EFX lowering fixes.
+  {
+    const float nanF = std::numeric_limits<float>::quiet_NaN();
+    const float infF = std::numeric_limits<float>::infinity();
+    if (!check(dxca::dsound::validateDsfxGargle(20u, 0u) &&
+                   !dxca::dsound::validateDsfxGargle(0u, 0u) &&
+                   !dxca::dsound::validateDsfxGargle(1001u, 0u) &&
+                   !dxca::dsound::validateDsfxGargle(20u, 2u) &&
+                   dxca::dsound::validateDsfxChorus(50.0f, 10.0f, 25.0f, 1.1f, 1, 16.0f, 3) &&
+                   !dxca::dsound::validateDsfxChorus(50.0f, 10.0f, 100.0f, 1.1f, 1, 16.0f, 3) &&
+                   !dxca::dsound::validateDsfxChorus(nanF, 10.0f, 25.0f, 1.1f, 1, 16.0f, 3) &&
+                   dxca::dsound::validateDsfxFlanger(50.0f, 100.0f, -50.0f, 0.25f, 1, 2.0f, 2) &&
+                   !dxca::dsound::validateDsfxFlanger(50.0f, 100.0f, -50.0f, 0.25f, 1, 5.0f, 2) &&
+                   dxca::dsound::validateDsfxEcho(50.0f, 50.0f, 500.0f, 500.0f, 0) &&
+                   !dxca::dsound::validateDsfxEcho(50.0f, 50.0f, 0.5f, 500.0f, 0) &&
+                   !dxca::dsound::validateDsfxEcho(50.0f, 50.0f, 500.0f, 500.0f, 2) &&
+                   dxca::dsound::validateDsfxDistortion(-18.0f, 15.0f, 2400.0f, 2400.0f, 8000.0f) &&
+                   !dxca::dsound::validateDsfxDistortion(1.0f, 15.0f, 2400.0f, 2400.0f, 8000.0f) &&
+                   dxca::dsound::validateDsfxCompressor(0.0f, 10.0f, 200.0f, -20.0f, 3.0f, 4.0f) &&
+                   !dxca::dsound::validateDsfxCompressor(0.0f, 0.001f, 200.0f, -20.0f, 3.0f, 4.0f) &&
+                   dxca::dsound::validateDsfxParamEq(8000.0f, 12.0f, 0.0f) &&
+                   !dxca::dsound::validateDsfxParamEq(50.0f, 12.0f, 0.0f) &&
+                   !dxca::dsound::validateDsfxParamEq(8000.0f, 12.0f, infF) &&
+                   dxca::dsound::validateDsfxWavesReverb(0.0f, 0.0f, 1000.0f, 0.001f) &&
+                   !dxca::dsound::validateDsfxWavesReverb(0.0f, 0.0f, 1000.0f, 1.0f) &&
+                   dxca::dsound::validateDsfxI3dl2Reverb(-1000, -100, 0.0f, 1.49f, 0.83f, -2602,
+                                                         0.007f, 200, 0.011f, 100.0f, 100.0f, 5000.0f) &&
+                   !dxca::dsound::validateDsfxI3dl2Reverb(1, -100, 0.0f, 1.49f, 0.83f, -2602,
+                                                          0.007f, 200, 0.011f, 100.0f, 100.0f, 5000.0f),
+               "Phase D3 DMO parameter validators mismatch")) {
+      return 1;
+    }
+
+    const auto p0 = dxca::dsound::lookupI3dl2EnvPreset(0u);
+    const auto p1 = dxca::dsound::lookupI3dl2EnvPreset(1u);
+    const auto p23 = dxca::dsound::lookupI3dl2EnvPreset(23u);
+    const auto p27 = dxca::dsound::lookupI3dl2EnvPreset(27u);
+    const auto p28 = dxca::dsound::lookupI3dl2EnvPreset(28u);
+    const auto p29 = dxca::dsound::lookupI3dl2EnvPreset(29u);
+    if (!check(p0.roomMb == p1.roomMb && p0.decayTimeMs == p1.decayTimeMs &&
+                   p23.roomHfMb == -4000 && p27.decayTimeMs == 1800u &&
+                   p28.reverbDelayUs == 60000u && p29.densityMilli == 750u,
+               "I3DL2 environment preset mapping mismatch")) {
+      return 1;
+    }
+
+    // WavesReverb must not double-scale reverbMix or crush gainHf at default hfRt=0.001.
+    const auto wr = dxca::dsound::lowerDsfxWavesReverb(50u, 0.0f, -6.0f, 1000.0f, 0.001f);
+    if (!check(std::fabs(wr.gain - 1.0f) < 1e-4f && wr.lateReverbGain > 0.45f &&
+                   wr.lateReverbGain < 0.55f && wr.gainHf >= 0.5f,
+               "WavesReverb lowering regression")) {
+      return 1;
+    }
+
+    // Echo full [1, 2000] ms range and R < L swap preservation.
+    const auto ecLong = dxca::dsound::lowerDsfxEcho(52u, 50.0f, 40.0f, 500.0f, 1500.0f, 0);
+    const auto ecSwap = dxca::dsound::lowerDsfxEcho(52u, 50.0f, 40.0f, 1200.0f, 300.0f, 0);
+    const auto ecSwapPan = dxca::dsound::lowerDsfxEcho(52u, 50.0f, 40.0f, 1200.0f, 300.0f, 1);
+    const auto gTri = dxca::dsound::lowerDsfxGargle(50u, 20u, 0u);
+    const auto peqNarrow = dxca::dsound::lowerDsfxParamEq(52u, 1000.0f, 1.0f, 6.0f);
+    if (!check(std::fabs(ecLong.reflectionsDelay - 0.5f) < 1e-4f &&
+                   std::fabs(ecLong.lateReverbDelay - 1.0f) < 1e-4f &&
+                   std::fabs(ecLong.diffusion) < 1e-4f &&
+                   std::fabs(ecSwap.reflectionsDelay - 0.3f) < 1e-4f &&
+                   std::fabs(ecSwap.lateReverbDelay - 0.9f) < 1e-4f &&
+                   ecSwap.diffusion < 0.0f && std::fabs(ecSwap.diffusion) < 0.01f &&
+                   std::fabs(ecSwapPan.diffusion + 1.0f) < 1e-4f &&
+                   gTri.decayHfLimit == 3u &&
+                   peqNarrow.density > 0.08f && peqNarrow.density < 0.09f,
+               "Phase D3 Echo/Gargle/ParamEq lowering mismatch")) {
+      return 1;
+    }
+  }
+
   std::printf("dsound_core_spec ok: non_wrap=%llu wrap_split=%llu entire=%llu wrap_hit=%llu\n",
               static_cast<unsigned long long>(hits.count("non_wrap")),
               static_cast<unsigned long long>(hits.count("wrap_split")),
