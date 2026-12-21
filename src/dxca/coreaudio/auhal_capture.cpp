@@ -322,6 +322,9 @@ bool AuhalCapture::start() noexcept {
   if (started_.load(std::memory_order_acquire)) {
     return true;
   }
+  if (captureMode_ == DXCA_CAPTURE_OFF) {
+    return false;
+  }
   if (!hdr_ || !ringData_ || capBytes_ == 0u) {
     return false;
   }

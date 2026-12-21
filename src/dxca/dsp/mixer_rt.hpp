@@ -124,6 +124,8 @@ struct FdnReverbState {
   std::array<float, 2111u> line2{};
   std::array<float, 2477u> line3{};
   std::array<float, 4u> dampState{};
+  float hfLpL = 0.0f;
+  float hfLpR = 0.0f;
 
   uint32_t preDelayIdx = 0u;
   uint32_t ap1Idx = 0u;
@@ -253,6 +255,8 @@ struct MixerRt {
     float coneOuterGainHf = 1.0f;
     float airAbsorptionFactor = 0.0f;
     float roomRolloffFactor = 0.0f;
+    float airLpL = 0.0f;
+    float airLpR = 0.0f;
     uint32_t looping = 0u;
     uint32_t sourceRelative = 0u;
     float pan = 0.0f;

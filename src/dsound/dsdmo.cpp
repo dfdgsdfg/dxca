@@ -183,8 +183,9 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     if (!parseWaveMediaType(pmt, &wfx, &isF32)) {
       return kDmoErrInvalidType;
     }
-    if (inputSet_ && (wfx.nChannels != wfx_.nChannels || wfx.nSamplesPerSec != wfx_.nSamplesPerSec ||
-                      isF32 != isFloat_)) {
+    if (inputSet_ &&
+        (wfx.nChannels != wfx_.nChannels || wfx.nSamplesPerSec != wfx_.nSamplesPerSec ||
+         wfx.wBitsPerSample != wfx_.wBitsPerSample || isF32 != isFloat_)) {
       return kDmoErrInvalidType;
     }
     if (flags & DMO_SET_TYPEF_TEST_ONLY) {
@@ -288,7 +289,8 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
       return E_POINTER;
     }
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
-    const uint32_t bpf = isFloat_ ? (ch * 4u) : (ch * 2u);
+    const uint32_t bytesPerSample = isFloat_ ? 4u : (wfx_.wBitsPerSample == 8u ? 1u : 2u);
+    const uint32_t bpf = ch * bytesPerSample;
     const DWORD rawCopy = std::min<DWORD>(static_cast<DWORD>(stagedBytes_.size()), maxLen);
     const DWORD copyBytes = (bpf > 0u) ? ((rawCopy / bpf) * bpf) : rawCopy;
     if (copyBytes == 0u) {
@@ -315,7 +317,8 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     if (ulSize == 0u) return S_OK;
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
     const uint32_t sr = std::max<uint32_t>(wfx_.nSamplesPerSec, 8000u);
-    const uint32_t bpf = isFloat_ ? (ch * 4u) : (ch * 2u);
+    const bool is8Bit = !isFloat_ && (wfx_.wBitsPerSample == 8u);
+    const uint32_t bpf = isFloat_ ? (ch * 4u) : (is8Bit ? ch : (ch * 2u));
     const uint32_t frames = bpf > 0u ? static_cast<uint32_t>(ulSize / bpf) : 0u;
     if (frames == 0u) return S_OK;
 
@@ -325,6 +328,10 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     if (!zeroIn) {
       if (isFloat_) {
         std::memcpy(tmp.data(), pData, totalSamp * sizeof(float));
+      } else if (is8Bit) {
+        for (size_t i = 0; i < totalSamp; ++i) {
+          tmp[i] = (static_cast<float>(pData[i]) - 128.0f) / 128.0f;
+        }
       } else {
         const auto* s16 = reinterpret_cast<const int16_t*>(pData);
         for (size_t i = 0; i < totalSamp; ++i) {
@@ -335,6 +342,11 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     processFramesFloat(tmp.data(), frames, ch, sr, zeroIn);
     if (isFloat_) {
       std::memcpy(pData, tmp.data(), totalSamp * sizeof(float));
+    } else if (is8Bit) {
+      for (size_t i = 0; i < totalSamp; ++i) {
+        const long v = std::lround(std::clamp(tmp[i], -1.0f, 1.0f) * 127.0f) + 128l;
+        pData[i] = static_cast<uint8_t>(std::clamp(v, 0l, 255l));
+      }
     } else {
       auto* d16 = reinterpret_cast<int16_t*>(pData);
       for (size_t i = 0; i < totalSamp; ++i) {

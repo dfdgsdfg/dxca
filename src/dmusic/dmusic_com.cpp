@@ -3,6 +3,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <objbase.h>
+#include <oleauto.h>
 
 #include "dmusic/dmusic_core.hpp"
 #include "dxca/audio_c.h"
@@ -1178,25 +1179,102 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   HANDLE seqThread_ = nullptr;
 };
 
-class DxcaDummyComObject final : public IUnknown {
+struct IDirectMusicObjectCom : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetDescriptor(DmusObjectDesc* pDesc) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc* pDesc) = 0;
+  virtual HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream* pStream, DmusObjectDesc* pDesc) = 0;
+};
+
+struct IDirectMusicSynth8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE Open(void* pPortParams) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetNumChannelGroups(DWORD dwGroups) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Download(HANDLE* phDownload, void* pvData, BOOL* pbFree) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Unload(HANDLE hDownload, void* lpFreeHandle, HANDLE hUserData) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlayBuffer(int64_t rt, uint8_t* pbBuffer, DWORD cbBuffer) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetRunningStats(void* pStats) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetPortCaps(void* pCaps) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMasterClock(IUnknown* pClock) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetLatencyClock(IUnknown** ppClock) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Activate(BOOL fEnable) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetSynthSink(IUnknown* pSynthSink) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Render(int16_t* pBuffer, DWORD dwLength, int64_t llPosition) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetChannelPriority(DWORD dwGroup, DWORD dwCh, DWORD dwPrio) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetChannelPriority(DWORD dwGroup, DWORD dwCh, DWORD* pdwPrio) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetFormat(void* pWfx, DWORD* pdwSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetAppend(DWORD* pdwAppend) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlayVoice(
+      int64_t rt, DWORD dwVoiceId, DWORD dwGroup, DWORD dwCh, DWORD dwDLId, LONG prPitch,
+      LONG vrVolume, int64_t stStart, int64_t stLoopStart, int64_t stLoopEnd) = 0;
+  virtual HRESULT STDMETHODCALLTYPE StopVoice(int64_t rt, DWORD dwVoiceId) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVoiceState(DWORD* dwVoice, DWORD cbVoice, void* pState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Refresh(DWORD dwDownloadID, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AssignChannelToBuses(
+      DWORD dwGroup, DWORD dwCh, DWORD* pdwBuses, DWORD cBuses) = 0;
+};
+
+struct IDirectMusicBandCom : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE CreateSegment(IDirectMusicSegment8Com** ppSegment) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Download(IUnknown* pPerformance) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Unload(IUnknown* pPerformance) = 0;
+};
+
+struct IDirectMusicStyle8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetBand(wchar_t* pwszName, IDirectMusicBandCom** ppBand) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumBand(DWORD dwIndex, wchar_t* pwszName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDefaultBand(IDirectMusicBandCom** ppBand) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumMotif(DWORD dwIndex, wchar_t* pwszName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetMotif(
+      wchar_t* pwszName, IDirectMusicSegment8Com** ppSegment) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDefaultChordMap(IUnknown** ppChordMap) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumChordMap(DWORD dwIndex, wchar_t* pwszName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetChordMap(wchar_t* pwszName, IUnknown** ppChordMap) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetTimeSignature(void* pTimeSig) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetEmbellishmentLength(
+      DWORD dwType, DWORD dwLevel, DWORD* pdwMin, DWORD* pdwMax) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetTempo(double* pTempo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumPattern(
+      DWORD dwIndex, DWORD dwPatternType, wchar_t* pwszName) = 0;
+};
+
+struct IDirectMusicChordMapCom : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE GetScale(DWORD* pdwScale) = 0;
+};
+
+struct IDirectMusicScriptCom : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE Init(IUnknown* pPerformance, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CallRoutine(wchar_t* pwszRoutineName, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariableVariant(
+      wchar_t* pwszVariableName, VARIANT varValue, BOOL fSetRef, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariableVariant(
+      wchar_t* pwszVariableName, VARIANT* pvarValue, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariableNumber(
+      wchar_t* pwszVariableName, LONG lValue, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariableNumber(
+      wchar_t* pwszVariableName, LONG* plValue, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariableObject(
+      wchar_t* pwszVariableName, IUnknown* punkValue, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariableObject(
+      wchar_t* pwszVariableName, REFIID riid, void** ppv, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumRoutine(DWORD dwIndex, wchar_t* pwszName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumVariable(DWORD dwIndex, wchar_t* pwszName) = 0;
+};
+
+class DxcaStubSynth final : public IDirectMusicSynth8Com, public IDirectMusicObjectCom {
  public:
-  explicit DxcaDummyComObject(REFCLSID clsid) : clsid_(clsid) {
-    gActiveObjects.fetch_add(1, std::memory_order_relaxed);
-  }
-  ~DxcaDummyComObject() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
+  DxcaStubSynth() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaStubSynth() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
+
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicObject) ||
-        (IsEqualGUID(clsid_, kClsidDirectMusicSynth) &&
-         (IsEqualGUID(riid, kIidIDirectMusicSynth) || IsEqualGUID(riid, kIidIDirectMusicSynth8))) ||
-        (IsEqualGUID(clsid_, kClsidDirectMusicBand) && IsEqualGUID(riid, kIidIDirectMusicBand)) ||
-        (IsEqualGUID(clsid_, kClsidDirectMusicStyle) &&
-         (IsEqualGUID(riid, kIidIDirectMusicStyle) || IsEqualGUID(riid, kIidIDirectMusicStyle8))) ||
-        (IsEqualGUID(clsid_, kClsidDirectMusicChordMap) &&
-         IsEqualGUID(riid, kIidIDirectMusicChordMap)) ||
-        (IsEqualGUID(clsid_, kClsidDirectMusicScript) &&
-         IsEqualGUID(riid, kIidIDirectMusicScript))) {
-      *ppv = static_cast<IUnknown*>(this);
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicSynth) ||
+        IsEqualGUID(riid, kIidIDirectMusicSynth8)) {
+      *ppv = static_cast<IDirectMusicSynth8Com*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidIDirectMusicObject)) {
+      *ppv = static_cast<IDirectMusicObjectCom*>(this);
       AddRef();
       return S_OK;
     }
@@ -1212,9 +1290,336 @@ class DxcaDummyComObject final : public IUnknown {
     return static_cast<ULONG>(next);
   }
 
+  // IDirectMusicSynth8Com
+  HRESULT STDMETHODCALLTYPE Open(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Close() override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetNumChannelGroups(DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Download(HANDLE* ph, void*, BOOL* pbFree) override {
+    if (ph) *ph = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(1u));
+    if (pbFree) *pbFree = TRUE;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE Unload(HANDLE, void*, HANDLE) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE PlayBuffer(int64_t, uint8_t*, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetRunningStats(void* pStats) override {
+    if (!pStats) return E_POINTER;
+    std::memset(pStats, 0, 32u);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetPortCaps(void* pCaps) override {
+    if (!pCaps) return E_POINTER;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetMasterClock(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetLatencyClock(IUnknown** ppClock) override {
+    if (!ppClock) return E_POINTER;
+    *ppClock = nullptr;
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE Activate(BOOL) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetSynthSink(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Render(int16_t* pBuf, DWORD dwLen, int64_t) override {
+    if (pBuf && dwLen > 0u) std::memset(pBuf, 0, static_cast<size_t>(dwLen) * 4u);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetChannelPriority(DWORD, DWORD, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetChannelPriority(DWORD, DWORD, DWORD* pdwPrio) override {
+    if (!pdwPrio) return E_POINTER;
+    *pdwPrio = 0u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetFormat(void* pWfx, DWORD* pdwSize) override {
+    if (!pdwSize) return E_POINTER;
+    if (!pWfx) {
+      *pdwSize = 18u;
+      return S_OK;
+    }
+    if (*pdwSize < 18u) return E_INVALIDARG;
+    struct PcmFmt {
+      uint16_t tag, ch;
+      uint32_t rate, avgBytes;
+      uint16_t align, bits, cbSize;
+    } fmt{1u, 2u, 44100u, 176400u, 4u, 16u, 0u};
+    std::memcpy(pWfx, &fmt, sizeof(fmt));
+    *pdwSize = sizeof(fmt);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetAppend(DWORD* pdwAppend) override {
+    if (!pdwAppend) return E_POINTER;
+    *pdwAppend = 0u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE PlayVoice(
+      int64_t, DWORD, DWORD, DWORD, DWORD, LONG, LONG, int64_t, int64_t, int64_t) override {
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE StopVoice(int64_t, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetVoiceState(DWORD*, DWORD, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Refresh(DWORD, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE AssignChannelToBuses(DWORD, DWORD, DWORD*, DWORD) override {
+    return S_OK;
+  }
+
+  // IDirectMusicObjectCom
+  HRESULT STDMETHODCALLTYPE GetDescriptor(DmusObjectDesc* pDesc) override {
+    if (!pDesc) return E_POINTER;
+    pDesc->guidClass = kClsidDirectMusicSynth;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
+
  private:
   LONG refCount_ = 1;
-  GUID clsid_{};
+};
+
+class DxcaStubBand final : public IDirectMusicBandCom, public IDirectMusicObjectCom {
+ public:
+  DxcaStubBand() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaStubBand() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicBand)) {
+      *ppv = static_cast<IDirectMusicBandCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidIDirectMusicObject)) {
+      *ppv = static_cast<IDirectMusicObjectCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+
+  HRESULT STDMETHODCALLTYPE CreateSegment(IDirectMusicSegment8Com** ppSeg) override {
+    if (!ppSeg) return E_POINTER;
+    *ppSeg = new (std::nothrow) DxcaSegment(DmusSegmentData{});
+    return *ppSeg ? S_OK : E_OUTOFMEMORY;
+  }
+  HRESULT STDMETHODCALLTYPE Download(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE Unload(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetDescriptor(DmusObjectDesc* pDesc) override {
+    if (!pDesc) return E_POINTER;
+    pDesc->guidClass = kClsidDirectMusicBand;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
+
+ private:
+  LONG refCount_ = 1;
+};
+
+class DxcaStubChordMap final : public IDirectMusicChordMapCom, public IDirectMusicObjectCom {
+ public:
+  DxcaStubChordMap() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaStubChordMap() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicChordMap)) {
+      *ppv = static_cast<IDirectMusicChordMapCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidIDirectMusicObject)) {
+      *ppv = static_cast<IDirectMusicObjectCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE GetScale(DWORD* pdwScale) override {
+    if (!pdwScale) return E_POINTER;
+    *pdwScale = 0x00AB5AB5u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetDescriptor(DmusObjectDesc* pDesc) override {
+    if (!pDesc) return E_POINTER;
+    pDesc->guidClass = kClsidDirectMusicChordMap;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
+
+ private:
+  LONG refCount_ = 1;
+};
+
+class DxcaStubStyle final : public IDirectMusicStyle8Com, public IDirectMusicObjectCom {
+ public:
+  DxcaStubStyle() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaStubStyle() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicStyle) ||
+        IsEqualGUID(riid, kIidIDirectMusicStyle8)) {
+      *ppv = static_cast<IDirectMusicStyle8Com*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidIDirectMusicObject)) {
+      *ppv = static_cast<IDirectMusicObjectCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE GetBand(wchar_t*, IDirectMusicBandCom** ppBand) override {
+    if (!ppBand) return E_POINTER;
+    *ppBand = new (std::nothrow) DxcaStubBand();
+    return *ppBand ? S_OK : E_OUTOFMEMORY;
+  }
+  HRESULT STDMETHODCALLTYPE EnumBand(DWORD, wchar_t*) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE GetDefaultBand(IDirectMusicBandCom** ppBand) override {
+    if (!ppBand) return E_POINTER;
+    *ppBand = new (std::nothrow) DxcaStubBand();
+    return *ppBand ? S_OK : E_OUTOFMEMORY;
+  }
+  HRESULT STDMETHODCALLTYPE EnumMotif(DWORD, wchar_t*) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE GetMotif(wchar_t*, IDirectMusicSegment8Com** ppSeg) override {
+    if (!ppSeg) return E_POINTER;
+    *ppSeg = nullptr;
+    return S_FALSE;
+  }
+  HRESULT STDMETHODCALLTYPE GetDefaultChordMap(IUnknown** ppCm) override {
+    if (!ppCm) return E_POINTER;
+    *ppCm = static_cast<IDirectMusicChordMapCom*>(new (std::nothrow) DxcaStubChordMap());
+    return *ppCm ? S_OK : E_OUTOFMEMORY;
+  }
+  HRESULT STDMETHODCALLTYPE EnumChordMap(DWORD, wchar_t*) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE GetChordMap(wchar_t*, IUnknown** ppCm) override {
+    if (!ppCm) return E_POINTER;
+    *ppCm = nullptr;
+    return S_FALSE;
+  }
+  HRESULT STDMETHODCALLTYPE GetTimeSignature(void* pTimeSig) override {
+    if (!pTimeSig) return E_POINTER;
+    struct Ts {
+      uint32_t mtTime;
+      uint8_t bBeatsPerMeasure;
+      uint8_t bBeat;
+      uint16_t wGridsPerBeat;
+    } ts{0u, 4u, 4u, 4u};
+    std::memcpy(pTimeSig, &ts, sizeof(ts));
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetEmbellishmentLength(
+      DWORD, DWORD, DWORD* pdwMin, DWORD* pdwMax) override {
+    if (pdwMin) *pdwMin = 0u;
+    if (pdwMax) *pdwMax = 0u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetTempo(double* pTempo) override {
+    if (!pTempo) return E_POINTER;
+    *pTempo = 120.0;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE EnumPattern(DWORD, DWORD, wchar_t*) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE GetDescriptor(DmusObjectDesc* pDesc) override {
+    if (!pDesc) return E_POINTER;
+    pDesc->guidClass = kClsidDirectMusicStyle;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
+
+ private:
+  LONG refCount_ = 1;
+};
+
+class DxcaStubScript final : public IDirectMusicScriptCom, public IDirectMusicObjectCom {
+ public:
+  DxcaStubScript() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaStubScript() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicScript)) {
+      *ppv = static_cast<IDirectMusicScriptCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    if (IsEqualGUID(riid, kIidIDirectMusicObject)) {
+      *ppv = static_cast<IDirectMusicObjectCom*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT STDMETHODCALLTYPE Init(IUnknown*, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE CallRoutine(wchar_t*, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetVariableVariant(wchar_t*, VARIANT, BOOL, void*) override {
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetVariableVariant(wchar_t*, VARIANT* pvar, void*) override {
+    if (!pvar) return E_POINTER;
+    VariantInit(pvar);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetVariableNumber(wchar_t*, LONG, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetVariableNumber(wchar_t*, LONG* plVal, void*) override {
+    if (!plVal) return E_POINTER;
+    *plVal = 0;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetVariableObject(wchar_t*, IUnknown*, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetVariableObject(wchar_t*, REFIID, void** ppv, void*) override {
+    if (!ppv) return E_POINTER;
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  HRESULT STDMETHODCALLTYPE EnumRoutine(DWORD, wchar_t*) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE EnumVariable(DWORD, wchar_t*) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE GetDescriptor(DmusObjectDesc* pDesc) override {
+    if (!pDesc) return E_POINTER;
+    pDesc->guidClass = kClsidDirectMusicScript;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
+
+ private:
+  LONG refCount_ = 1;
 };
 
 class DxcaDmusClassFactory final : public IClassFactory {
@@ -1257,8 +1662,18 @@ class DxcaDmusClassFactory final : public IClassFactory {
       obj = new (std::nothrow) DxcaCollection({});
     } else if (IsEqualGUID(clsid_, kClsidDirectMusic)) {
       obj = new (std::nothrow) DxcaDirectMusic8();
+    } else if (IsEqualGUID(clsid_, kClsidDirectMusicSynth)) {
+      obj = static_cast<IDirectMusicSynth8Com*>(new (std::nothrow) DxcaStubSynth());
+    } else if (IsEqualGUID(clsid_, kClsidDirectMusicBand)) {
+      obj = static_cast<IDirectMusicBandCom*>(new (std::nothrow) DxcaStubBand());
+    } else if (IsEqualGUID(clsid_, kClsidDirectMusicStyle)) {
+      obj = static_cast<IDirectMusicStyle8Com*>(new (std::nothrow) DxcaStubStyle());
+    } else if (IsEqualGUID(clsid_, kClsidDirectMusicChordMap)) {
+      obj = static_cast<IDirectMusicChordMapCom*>(new (std::nothrow) DxcaStubChordMap());
+    } else if (IsEqualGUID(clsid_, kClsidDirectMusicScript)) {
+      obj = static_cast<IDirectMusicScriptCom*>(new (std::nothrow) DxcaStubScript());
     } else {
-      obj = new (std::nothrow) DxcaDummyComObject(clsid_);
+      return CLASS_E_CLASSNOTAVAILABLE;
     }
     if (!obj) return E_OUTOFMEMORY;
     const HRESULT hr = obj->QueryInterface(riid, ppv);
