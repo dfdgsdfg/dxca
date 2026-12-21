@@ -192,6 +192,9 @@ import DxcaCore
 #print axioms DxcaCore.IdSpace.filters_exact_partition
 #print axioms DxcaCore.IdSpace.dsound_eax45_slots_in_bounds
 #print axioms DxcaCore.IdSpace.dsound_fx_slots_in_bounds
+#print axioms DxcaCore.IdSpace.openal_eax45_slots_in_bounds
+#print axioms DxcaCore.IdSpace.dsound_eax_filters_in_bounds
+#print axioms DxcaCore.IdSpace.openal_eax_filters_in_bounds
 
 -- Area 11: RT Peripherals (HeadTracker SeqLock, Capture Ring Push, MIDI 1.0/SysEx Framing)
 #print axioms DxcaCore.RtPeripherals.seqLockInit_inv
@@ -389,6 +392,22 @@ import DxcaCore
 #print axioms DxcaCore.EaxLowering.lowerEaxAutoWahIr_resonance_mono
 #print axioms DxcaCore.EaxLowering.lowerEaxRingModIr_bounds
 #print axioms DxcaCore.EaxLowering.lowerEaxFreqShifterIr_bounds
+#print axioms DxcaCore.EaxLowering.scaleEaxReverbByEnvSize_bounds
+#print axioms DxcaCore.EaxLowering.scaleEaxReverbByEnvSize_same_size_identity
+#print axioms DxcaCore.EaxLowering.lowerEax30ReverbIr_bounds
+#print axioms DxcaCore.EaxLowering.lowerEax30ReverbIr_muted_room
+#print axioms DxcaCore.EaxLowering.computeEaxSourceFilterParams_bounds
+#print axioms DxcaCore.EaxLowering.computeEaxSourceFilterParams_unity_defaults
+#print axioms DxcaCore.EaxLowering.computeEaxSourceFilterParams_full_lf_ratio_no_extra_muffle
+#print axioms DxcaCore.EaxLowering.computeEaxSourceFilterParams_zero_lf_ratio_muffles_hf
+#print axioms DxcaCore.EaxLowering.eax45SlotWriteAllowed_unlocked
+#print axioms DxcaCore.EaxLowering.eax45SlotWriteAllowed_locked_rejects_load
+#print axioms DxcaCore.EaxLowering.eax45SlotWriteAllowed_lock_prop_allowed
+#print axioms DxcaCore.EaxLowering.computeEaxSource3dFactors_bounds
+#print axioms DxcaCore.EaxLowering.computeEaxSource3dFactors_eax2_keeps_listener
+#print axioms DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli_bounds
+#print axioms DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli_all_muted
+#print axioms DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli_balanced_stereo
 
 -- Area 17: Phase S2 Spatial 3D, Multichannel Downmix, CoreAudio AUHAL, WASAPI & XACT Semantics
 #print axioms DxcaCore.SpatialAndCoreAudio.flipZFloat32Bits_involutive

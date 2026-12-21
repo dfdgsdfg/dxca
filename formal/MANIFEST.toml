@@ -68,13 +68,14 @@ safety_models = [
   "XAudio2VoiceGraph",
   "ComLifecycleAndCallback",
   "LockHierarchy",
+  "EaxDeferredCommit",
 ]
 progress_configs = [
   "SharedControlRing.progress",
   "AudioEpochLifetime.progress",
   "WasapiEventRing.progress",
 ]
-counterexample_count = 14
+counterexample_count = 15
 generated_dir = "formal/tla/generated"
 transition_table_spec = "formal/specs/protocol_tables.toml"
 transition_table_generator = "formal/generator/gen_protocol_tables.py"
@@ -83,12 +84,14 @@ generated_tables = [
   "formal/tla/generated/EpochLifetimeTransitionTable.tla",
   "formal/tla/generated/ComLifecycleTransitionTable.tla",
   "formal/tla/generated/LockHierarchyTable.tla",
+  "formal/tla/generated/EaxDeferredCommitTable.tla",
 ]
 generated_incs = [
   "src/dxca/generated/control_ring_transition_table.generated.inc",
   "src/dxca/generated/epoch_lifetime_transition_table.generated.inc",
   "src/dxca/generated/com_lifecycle_transition_table.generated.inc",
   "src/dxca/generated/lock_hierarchy_table.generated.inc",
+  "src/dxca/generated/eax_deferred_commit_table.generated.inc",
 ]
 
 [verification]
@@ -143,7 +146,7 @@ prefix = "F-OAL"
 paths = ["src/openal/"]
 bound_sources = ["src/openal/openal32.cpp"]
 lean_modules = ["OpenAlAndDspBounds", "IdSpace", "EfxSchema", "EaxLowering"]
-tla_models = []
+tla_models = ["EaxDeferredCommit"]
 
 [[domain]]
 name = "dsound"
@@ -155,7 +158,7 @@ bound_sources = [
   "src/dsound/dsound_math.hpp",
 ]
 lean_modules = ["CircularCursor", "IdSpace", "EfxSchema", "EaxLowering"]
-tla_models = ["AudioCircularCursor"]
+tla_models = ["AudioCircularCursor", "EaxDeferredCommit"]
 
 [[domain]]
 name = "wasapi"

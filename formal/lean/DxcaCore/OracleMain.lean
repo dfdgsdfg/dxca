@@ -992,6 +992,61 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{r.freqMilliHz} {r.packedDirs}")
         | _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "eax_env_scale" =>
+      if toks.size == 9 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseNat? toks[8]! with
+        | some os, some ns, some dm, some rd, some vd, some rm, some vm, some fl =>
+          let r := EaxLowering.scaleEaxReverbByEnvSize os ns dm rd vd rm vm fl
+          (sess, some s!"{r.decayTimeMs} {r.reflDelayUs} {r.reverbDelayUs} {r.reflMb} {r.reverbMb}")
+        | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax30_lower_reverb" =>
+      if toks.size == 18 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]!, parseInt? toks[11]!, parseInt? toks[12]!,
+              parseInt? toks[13]!, parseInt? toks[14]!, parseInt? toks[15]!, parseInt? toks[16]!,
+              parseNat? toks[17]! with
+        | some lr, some lrh, some lrl, some lrf, some lrv, some aa, some es, some df,
+          some dt, some dhf, some dlf, some rd, some ld, some ed, some md, some rr, some fl =>
+          let r := EaxLowering.lowerEax30ReverbIr lr lrh lrl lrf lrv aa es df dt dhf dlf rd ld ed md rr fl
+          (sess, some s!"{r.densityMilli} {r.diffusionMilli} {r.gainMilli} {r.gainHfMilli} {r.gainLfMilli} {r.decayTimeMs} {r.decayHfRatioMilli} {r.reflGainMilli} {r.reflDelayUs} {r.lateGainMilli} {r.lateDelayUs} {r.airAbsMilli} {r.roomRolloffMilli} {r.decayHfLimit}")
+        | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_src_filter" =>
+      if toks.size == 9 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]! with
+        | some dhf, some rhf, some lob, some obl, some loc, some ocl, some lex, some exl =>
+          let r := EaxLowering.computeEaxSourceFilterParams dhf rhf lob obl loc ocl lex exl
+          (sess, some s!"{r.directLpGainHfMilli} {r.roomLpGainHfMilli}")
+        | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax45_slot_lock" =>
+      if toks.size == 3 then
+        match parseNat? toks[1]!, parseNat? toks[2]! with
+        | some lk, some isL =>
+          (sess, some (boolTo01 (EaxLowering.eax45SlotWriteAllowed (lk != 0) (isL != 0))))
+        | _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax_src_3d_factors" =>
+      if toks.size == 6 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!, parseNat? toks[5]! with
+        | some lr, some sr, some ld, some sd, some ver =>
+          let r := EaxLowering.computeEaxSource3dFactors lr sr ld sd ver
+          (sess, some s!"{r.effectiveRolloffMilli} {r.effectiveDopplerMilli}")
+        | _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "eax50_speaker_mix" =>
+      if toks.size == 9 then
+        match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]! with
+        | some fl, some fr, some c, some lfe, some rl, some rr, some sl, some sr =>
+          let m := EaxLowering.computeEax50SpeakerGainPanMilli fl fr c lfe rl rr sl sr
+          (sess, some s!"{m.gainMilli} {m.panMilli}")
+        | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
     | "xa2_reverb" =>
       if toks.size == 14 then
         match parseInt? toks[1]!, parseInt? toks[2]!, parseInt? toks[3]!, parseInt? toks[4]!,

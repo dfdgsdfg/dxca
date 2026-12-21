@@ -758,9 +758,160 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   const float rmsWah = runEff(wahEff);
   const float rmsRm = runEff(rmEff);
   const float rmsFs = runEff(fsEff);
-  return require(rmsFlat > 0.05f && rmsBoost > rmsFlat * 1.5f &&
-                     rmsWah > 0.001f && rmsRm > 0.05f && rmsFs > 0.05f,
-                 "EAX 4/5 Equalizer/AutoWah/RingMod/FreqShifter PCM oracle failed");
+  if (!require(rmsFlat > 0.05f && rmsBoost > rmsFlat * 1.5f &&
+                   rmsWah > 0.001f && rmsRm > 0.05f && rmsFs > 0.05f,
+               "EAX 4/5 Equalizer/AutoWah/RingMod/FreqShifter PCM oracle failed")) {
+    return false;
+  }
+
+  // 6. EAX Deferred Commit FSM (bidirectional TLA+<->C++ table) never leaks uncommitted writes.
+  {
+    const auto tDef = efx::stepEaxDeferred(false, "SetDeferred");
+    const auto tDef2 = efx::stepEaxDeferred(true, "SetDeferred");
+    const auto tCom = efx::stepEaxDeferred(true, "Commit");
+    const auto tComClean = efx::stepEaxDeferred(false, "Commit");
+    const auto tImm = efx::stepEaxDeferred(true, "SetImmediate");
+    if (!require(tDef.nextDirty && !tDef.publishesLive && tDef.updatesStaged &&
+                     tDef2.nextDirty && !tDef2.publishesLive &&
+                     !tCom.nextDirty && tCom.publishesLive &&
+                     !tComClean.nextDirty && !tComClean.publishesLive &&
+                     !tImm.nextDirty && tImm.publishesLive,
+                 "EAX deferred commit transition table violated NoUncommittedLiveLeak")) {
+      return false;
+    }
+  }
+
+  // 7. EAX Environment-Size Scaling (ulFlags bits 0..4) & EAX 3.0 Extended Reverb (LF decay + echo/mod).
+  {
+    const auto same = efx::scaleEaxReverbByEnvSize(7500, 7500, 1490, 7000, 11000, -2602, 200, 0x3Fu);
+    const auto doubled = efx::scaleEaxReverbByEnvSize(7500, 15000, 1490, 7000, 11000, -2602, 200, 0x1Fu);
+    const auto noFlags = efx::scaleEaxReverbByEnvSize(7500, 15000, 1490, 7000, 11000, -2602, 200, 0u);
+    if (!require(same.decayTimeMs == 1490u && same.reflDelayUs == 7000u && same.reverbDelayUs == 11000u &&
+                     doubled.decayTimeMs > same.decayTimeMs && doubled.reflDelayUs > same.reflDelayUs &&
+                     doubled.reverbDelayUs > same.reverbDelayUs &&
+                     doubled.reflMb < same.reflMb && doubled.reverbMb < same.reverbMb &&
+                     noFlags.decayTimeMs == 1490u && noFlags.reflMb == -2602,
+                 "EAX environment size scaling flag semantics mismatch")) {
+      return false;
+    }
+    const auto r30Base = efx::lowerEax30ReverbIr(-1000, -100, 0, -2602, 200, -5, 7500, 500,
+                                                 1490, 830, 200, 7000, 11000, 0, 0, 0, 0x3Fu);
+    const auto r30Ext = efx::lowerEax30ReverbIr(-1000, -100, 0, -2602, 200, -5, 7500, 500,
+                                                1490, 830, 1800, 7000, 11000, 1000, 1000, 0, 0x3Fu);
+    const auto r30Muted = efx::lowerEax30ReverbIr(-10000, 0, 0, 0, 0, -5, 7500, 1000,
+                                                  1490, 830, 1000, 7000, 11000, 500, 500, 0, 0x3Fu);
+    if (!require(r30Ext.gainLfMilli > r30Base.gainLfMilli &&
+                     r30Ext.diffusionMilli > r30Base.diffusionMilli &&
+                     r30Muted.gainMilli == 0u,
+                 "EAX 3.0 extended reverb LF decay / echo+mod diffusion lowering mismatch")) {
+      return false;
+    }
+  }
+
+  // 8. EAX Source HF LPF Filters (Obstruction/Occlusion/Exclusion LF Ratio) + Real MixerRt PCM Oracle.
+  {
+    const auto fUnity = efx::computeEaxSourceFilterParams(0, 0, 0, 0, 0, 250, 0, 1000);
+    const auto fMuffled = efx::computeEaxSourceFilterParams(-1000, -500, -2000, 0, -2000, 0, -2000, 0);
+    const auto fFlatAtten = efx::computeEaxSourceFilterParams(0, 0, -2000, 1000, -2000, 1000, -2000, 1000);
+    if (!require(fUnity.directLpGainHfMilli == 1000u && fUnity.roomLpGainHfMilli == 1000u &&
+                     fFlatAtten.directLpGainHfMilli == 1000u && fFlatAtten.roomLpGainHfMilli == 1000u &&
+                     fMuffled.directLpGainHfMilli < 100u && fMuffled.roomLpGainHfMilli < 100u,
+                 "EAX source HF LPF filter parameter calculation mismatch")) {
+      return false;
+    }
+    // Verify MixerRt actually attenuates a 10 kHz sine through the EAX Direct LPF filter.
+    auto renderHfTone = [](float gainHf) -> float {
+      auto mixer = std::make_unique<dxca::dsp::MixerRt>();
+      mixer->reset();
+      constexpr uint32_t kN = 1024u;
+      std::vector<float> pcm(kN);
+      for (uint32_t i = 0u; i < kN; ++i) {
+        pcm[i] = 0.5f * std::sin(2.0f * 3.14159265f * 10000.0f * static_cast<float>(i) / 48000.0f);
+      }
+      dxca::dsp::RtCommand cmd{};
+      cmd.op = dxca::dsp::RtOp::BindBuffer;
+      cmd.argU32 = 1u;
+      cmd.bufferView.interleavedSamples = pcm.data();
+      cmd.bufferView.frameCount = kN;
+      cmd.bufferView.channels = 1u;
+      cmd.bufferView.sampleRate = 48000u;
+      cmd.bufferView.byteSize = kN * sizeof(float);
+      cmd.bufferView.bytesPerFrame = sizeof(float);
+      cmd.bufferView.valid = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::SetEfxFilter;
+      cmd.efxFilter.filterId = DXCA_DSOUND_EAX_FILTER_BASE;
+      cmd.efxFilter.filterType = DXCA_EFX_FILTER_LOWPASS;
+      cmd.efxFilter.gain = 1.0f;
+      cmd.efxFilter.gainHf = gainHf;
+      cmd.efxFilter.gainLf = 1.0f;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceCreate;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+      cmd.voiceId = 1u;
+      cmd.argU32 = 1u;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetParams;
+      cmd.voiceId = 1u;
+      cmd.voiceParams.gain = 1.0f;
+      cmd.voiceParams.pitch = 1.0f;
+      cmd.voiceParams.sourceRelative = 1u;
+      cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_SOURCE_REL;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoiceSetEfx;
+      cmd.voiceId = 1u;
+      cmd.voiceEfx.directFilterId = DXCA_DSOUND_EAX_FILTER_BASE;
+      cmd.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER;
+      mixer->tryPushCommand(cmd);
+
+      cmd = {};
+      cmd.op = dxca::dsp::RtOp::VoicePlay;
+      cmd.voiceId = 1u;
+      mixer->tryPushCommand(cmd);
+
+      std::vector<float> out(kN * 2u, 0.0f);
+      mixer->renderBlock(out.data(), kN, 48000u, nullptr, 0u);
+      return allFiniteAndBounded(out, 2.0f) ? computeRms(out) : -1.0f;
+    };
+    const float rmsBright = renderHfTone(1.0f);
+    const float rmsMuffled = renderHfTone(static_cast<float>(fMuffled.directLpGainHfMilli) * 0.001f);
+    if (!require(rmsBright > 0.1f && rmsMuffled > 0.0f && rmsMuffled < rmsBright * 0.2f,
+                 "EAX Direct LPF filter must strongly attenuate 10 kHz tone in MixerRt")) {
+      return false;
+    }
+  }
+
+  // 9. EAX 4/5 Slot Lock, EAX 3-5 Per-Source 3D Rolloff/Doppler, and EAX 5.0 8-Speaker 2D Mix.
+  {
+    const auto f2 = efx::computeEaxSource3dFactors(2000, 3000, 1500, 2000, 2u);
+    const auto f3 = efx::computeEaxSource3dFactors(2000, 3000, 1500, 2000, 3u);
+    const auto f3Zero = efx::computeEaxSource3dFactors(2000, 0, 1500, 0, 3u);
+    const auto spLeft = efx::computeEax50SpeakerGainPanMilli(0, -10000, -10000, -10000, -10000, -10000, -10000, -10000);
+    const auto spRight = efx::computeEax50SpeakerGainPanMilli(-10000, 0, -10000, -10000, -10000, -10000, -10000, -10000);
+    const auto spMute = efx::computeEax50SpeakerGainPanMilli(-10000, -10000, -10000, -10000, -10000, -10000, -10000, -10000);
+    return require(efx::eax45SlotWriteAllowed(false, false) &&
+                       !efx::eax45SlotWriteAllowed(true, false) &&
+                       efx::eax45SlotWriteAllowed(true, true) &&
+                       f2.effectiveRolloffMilli == 2000u && f2.effectiveDopplerMilli == 1500u &&
+                       f3.effectiveRolloffMilli == 6000u && f3.effectiveDopplerMilli == 3000u &&
+                       f3Zero.effectiveRolloffMilli == 2000u && f3Zero.effectiveDopplerMilli == 1500u &&
+                       spLeft.gainMilli == 1000u && spLeft.panMilli == -1000 &&
+                       spRight.gainMilli == 1000u && spRight.panMilli == 1000 &&
+                       spMute.gainMilli == 0u && spMute.panMilli == 0,
+                   "EAX 4/5 slot lock, 3D rolloff/doppler, or 5.0 8-speaker mix invariant failed");
+  }
 }
 
 }  // namespace

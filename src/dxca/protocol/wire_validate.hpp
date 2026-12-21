@@ -54,10 +54,16 @@ static_assert(DXCA_DSOUND_FX_EFFECT_BASE == dxca::generated::id_space::kDsoundFx
 static_assert(DXCA_DSOUND_EAX_EFFECT_BASE == dxca::generated::id_space::kDsoundEaxEffectBase &&
               DXCA_DSOUND_EAX_EFFECT_COUNT == dxca::generated::id_space::kDsoundEaxEffectCount);
 static_assert(DXCA_OPENAL_EAX20_EFFECT_ID == dxca::generated::id_space::kOpenAlEax20EffectId);
+static_assert(DXCA_OPENAL_EAX_EFFECT_BASE == dxca::generated::id_space::kOpenAlEaxEffectBase &&
+              DXCA_OPENAL_EAX_EFFECT_COUNT == dxca::generated::id_space::kOpenAlEaxEffectCount);
 static_assert(DXCA_XAUDIO2_FX_EFFECT_ID == dxca::generated::id_space::kXAudio2FxEffectId);
 static_assert(DXCA_XAUDIO2_REVERB_EFFECT_ID == dxca::generated::id_space::kXAudio2ReverbEffectId);
 static_assert(DXCA_OPENAL_FILTER_BASE == dxca::generated::id_space::kOpenAlFilterBase &&
               DXCA_OPENAL_FILTER_COUNT == dxca::generated::id_space::kOpenAlFilterCount);
+static_assert(DXCA_OPENAL_EAX_FILTER_BASE == dxca::generated::id_space::kOpenAlEaxFilterBase &&
+              DXCA_OPENAL_EAX_FILTER_COUNT == dxca::generated::id_space::kOpenAlEaxFilterCount);
+static_assert(DXCA_DSOUND_EAX_FILTER_BASE == dxca::generated::id_space::kDsoundEaxFilterBase &&
+              DXCA_DSOUND_EAX_FILTER_COUNT == dxca::generated::id_space::kDsoundEaxFilterCount);
 static_assert(DXCA_XAUDIO2_FILTER_BASE == dxca::generated::id_space::kXAudio2FilterBase &&
               DXCA_XAUDIO2_FILTER_COUNT == dxca::generated::id_space::kXAudio2FilterCount);
 

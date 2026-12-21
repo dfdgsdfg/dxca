@@ -137,6 +137,29 @@ struct Eax45SessionConfigFlat {
   std::uint64_t macroFxMilli = 0u;
 };
 
+struct EaxEnvSizeScaledFlat {
+  std::uint64_t decayTimeMs = 1490u;
+  std::uint64_t reflDelayUs = 7000u;
+  std::uint64_t reverbDelayUs = 11000u;
+  std::int64_t reflMb = -2602;
+  std::int64_t reverbMb = 200;
+};
+
+struct EaxSourceFilterFlat {
+  std::uint64_t directLpGainHfMilli = 1000u;
+  std::uint64_t roomLpGainHfMilli = 1000u;
+};
+
+struct EaxSource3dFactorsFlat {
+  std::uint64_t effectiveRolloffMilli = 1000u;
+  std::uint64_t effectiveDopplerMilli = 1000u;
+};
+
+struct Eax50SpeakerMixFlat {
+  std::uint64_t gainMilli = 1000u;
+  std::int64_t panMilli = 0;
+};
+
 struct EaxSourceMbFlat {
   std::int64_t directMb = 0;
   std::int64_t occlusionMb = 0;
@@ -1164,6 +1187,101 @@ struct Xa2EchoIrFlat {
 // @lean-extracted: DxcaCore.EaxLowering.lowerEaxFreqShifterIr
 [[nodiscard]] inline constexpr FreqShifterIrFlat lowerEaxFreqShifterIr(std::int64_t freqMilliHz, std::uint32_t dirL, std::uint32_t dirR) noexcept {
   return sanitizeFreqShifterIr(freqMilliHz, static_cast<std::uint64_t>(dirL), static_cast<std::uint64_t>(dirR));
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.scaleEaxReverbByEnvSize
+[[nodiscard]] inline constexpr EaxEnvSizeScaledFlat scaleEaxReverbByEnvSize(std::int64_t oldSizeMm, std::int64_t newSizeMm, std::int64_t decayMs, std::int64_t reflDelayUs, std::int64_t reverbDelayUs, std::int32_t reflMb, std::int32_t reverbMb, std::uint32_t flags) noexcept {
+  const auto o_0 = ((clampInt(oldSizeMm, 1000ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(oldSizeMm, 1000ll, 100000ll)));
+  const auto n_1 = ((clampInt(newSizeMm, 1000ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(newSizeMm, 1000ll, 100000ll)));
+  const auto baseDecay_2 = ((clampInt(decayMs, 100ll, 20000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(decayMs, 100ll, 20000ll)));
+  const auto baseReflD_3 = ((clampInt(reflDelayUs, 0ll, 300000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(reflDelayUs, 0ll, 300000ll)));
+  const auto baseRevD_4 = ((clampInt(reverbDelayUs, 0ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(reverbDelayUs, 0ll, 100000ll)));
+  const auto baseReflM_5 = clampInt(reflMb, (-10000ll), 1000ll);
+  const auto baseRevM_6 = clampInt(reverbMb, (-10000ll), 2000ll);
+  const auto sDecay_7 = ((((((static_cast<std::uint64_t>(flags)) & (1ull))) == (0ull))) ? (static_cast<std::int64_t>(baseDecay_2)) : (static_cast<std::int64_t>(((o_0) == 0ull ? 0ull : ((((baseDecay_2) * (n_1))) / (o_0))))));
+  const auto sReflD_8 = ((((((static_cast<std::uint64_t>(flags)) & (4ull))) == (0ull))) ? (static_cast<std::int64_t>(baseReflD_3)) : (static_cast<std::int64_t>(((o_0) == 0ull ? 0ull : ((((baseReflD_3) * (n_1))) / (o_0))))));
+  const auto sRevD_9 = ((((((static_cast<std::uint64_t>(flags)) & (16ull))) == (0ull))) ? (static_cast<std::int64_t>(baseRevD_4)) : (static_cast<std::int64_t>(((o_0) == 0ull ? 0ull : ((((baseRevD_4) * (n_1))) / (o_0))))));
+  const auto deltaMb_10 = ((((n_1) == (o_0))) ? (0ll) : (((((n_1) > (o_0))) ? ((-(static_cast<std::int64_t>(((((o_0) == 0ull ? 0ull : ((((((n_1) > (o_0) ? ((n_1) - (o_0)) : 0ull)) * (600ull))) / (o_0)))) < (2400ull) ? (((o_0) == 0ull ? 0ull : ((((((n_1) > (o_0) ? ((n_1) - (o_0)) : 0ull)) * (600ull))) / (o_0)))) : (2400ull)))))) : (static_cast<std::int64_t>(((((n_1) == 0ull ? 0ull : ((((((o_0) > (n_1) ? ((o_0) - (n_1)) : 0ull)) * (600ull))) / (n_1)))) < (2400ull) ? (((n_1) == 0ull ? 0ull : ((((((o_0) > (n_1) ? ((o_0) - (n_1)) : 0ull)) * (600ull))) / (n_1)))) : (2400ull)))))));
+  const auto sReflM_11 = ((((((static_cast<std::uint64_t>(flags)) & (2ull))) == (0ull))) ? (baseReflM_5) : (clampInt(((baseReflM_5) + (deltaMb_10)), (-10000ll), 1000ll)));
+  const auto sRevM_12 = ((((((static_cast<std::uint64_t>(flags)) & (8ull))) == (0ull))) ? (baseRevM_6) : (clampInt(((baseRevM_6) + (deltaMb_10)), (-10000ll), 2000ll)));
+  return EaxEnvSizeScaledFlat{((clampInt(sDecay_7, 100ll, 20000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(sDecay_7, 100ll, 20000ll))), ((clampInt(sReflD_8, 0ll, 300000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(sReflD_8, 0ll, 300000ll))), ((clampInt(sRevD_9, 0ll, 100000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(sRevD_9, 0ll, 100000ll))), sReflM_11, sRevM_12};
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.lowerEax30ReverbIr
+[[nodiscard]] inline constexpr ReverbIrFlat lowerEax30ReverbIr(std::int32_t lRoom, std::int32_t lRoomHf, std::int32_t lRoomLf, std::int32_t lReflections, std::int32_t lReverb, std::int32_t airAbsMb, std::int64_t envSizeMilli, std::int64_t diffusionMilli, std::int64_t decayTimeMs, std::int64_t decayHfRatioMilli, std::int64_t decayLfRatioMilli, std::int64_t reflDelayUs, std::int64_t lateDelayUs, std::int64_t echoDepthMilli, std::int64_t modDepthMilli, std::int64_t roomRolloffMilli, std::uint32_t flags) noexcept {
+  const auto dens_0 = static_cast<std::int64_t>(eaxEnvSizeToDensityMilli(envSizeMilli));
+  const auto gainM_1 = static_cast<std::int64_t>(mbToGainMilli(lRoom, 1000ull));
+  const auto gainHfM_2 = static_cast<std::int64_t>(mbToGainMilli(lRoomHf, 1000ull));
+  const auto baseLfM_3 = mbToGainMilli(lRoomLf, 1000ull);
+  const auto lfRatio_4 = ((clampInt(decayLfRatioMilli, 100ll, 2000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(decayLfRatioMilli, 100ll, 2000ll)));
+  const auto gainLfM_5 = static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((baseLfM_3) * (((500ull) + (((2ull) == 0ull ? 0ull : ((lfRatio_4) / (2ull)))))))) / (1000ull))));
+  const auto baseDiff_6 = ((clampInt(diffusionMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(diffusionMilli, 0ll, 1000ll)));
+  const auto echoD_7 = ((clampInt(echoDepthMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(echoDepthMilli, 0ll, 1000ll)));
+  const auto modD_8 = ((clampInt(modDepthMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(modDepthMilli, 0ll, 1000ll)));
+  const auto diffBoost_9 = static_cast<std::int64_t>(((((baseDiff_6) + (((8ull) == 0ull ? 0ull : ((((echoD_7) + (modD_8))) / (8ull)))))) < (1000ull) ? (((baseDiff_6) + (((8ull) == 0ull ? 0ull : ((((echoD_7) + (modD_8))) / (8ull)))))) : (1000ull)));
+  const auto reflM_10 = static_cast<std::int64_t>(mbToGainMilli(lReflections, 3160ull));
+  const auto lateM_11 = static_cast<std::int64_t>(mbToGainMilli(lReverb, 10000ull));
+  const auto airM_12 = static_cast<std::int64_t>(mbToGainMilli(airAbsMb, 1000ull));
+  const auto hfLim_13 = ((((((static_cast<std::uint64_t>(flags)) & (32ull))) == (0ull))) ? (0ull) : (1ull));
+  return sanitizeReverbIr(dens_0, diffBoost_9, gainM_1, gainHfM_2, gainLfM_5, decayTimeMs, decayHfRatioMilli, reflM_10, reflDelayUs, lateM_11, lateDelayUs, airM_12, roomRolloffMilli, hfLim_13);
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.computeEaxSourceFilterParams
+[[nodiscard]] inline constexpr EaxSourceFilterFlat computeEaxSourceFilterParams(std::int32_t lDirectHf, std::int32_t lRoomHf, std::int32_t lObstruction, std::int64_t obsLfRatioMilli, std::int32_t lOcclusion, std::int64_t occLfRatioMilli, std::int32_t lExclusion, std::int64_t exclLfRatioMilli) noexcept {
+  const auto dirHf_0 = clampInt(lDirectHf, (-10000ll), 0ll);
+  const auto roomHf_1 = clampInt(lRoomHf, (-10000ll), 0ll);
+  const auto obsNeg_2 = ((((lObstruction) < (0ll))) ? (((((((0ll) - (lObstruction))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (lObstruction))))) < (10000ull) ? (((((0ll) - (lObstruction))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (lObstruction))))) : (10000ull))) : (0ull));
+  const auto occNeg_3 = ((((lOcclusion) < (0ll))) ? (((((((0ll) - (lOcclusion))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (lOcclusion))))) < (10000ull) ? (((((0ll) - (lOcclusion))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (lOcclusion))))) : (10000ull))) : (0ull));
+  const auto exclNeg_4 = ((((lExclusion) < (0ll))) ? (((((((0ll) - (lExclusion))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (lExclusion))))) < (10000ull) ? (((((0ll) - (lExclusion))) < 0ll ? 0ull : static_cast<std::uint64_t>(((0ll) - (lExclusion))))) : (10000ull))) : (0ull));
+  const auto obsHfWeight_5 = ((1000ull) > (((clampInt(obsLfRatioMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(obsLfRatioMilli, 0ll, 1000ll)))) ? ((1000ull) - (((clampInt(obsLfRatioMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(obsLfRatioMilli, 0ll, 1000ll))))) : 0ull);
+  const auto occHfWeight_6 = ((1000ull) > (((clampInt(occLfRatioMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(occLfRatioMilli, 0ll, 1000ll)))) ? ((1000ull) - (((clampInt(occLfRatioMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(occLfRatioMilli, 0ll, 1000ll))))) : 0ull);
+  const auto exclHfWeight_7 = ((1000ull) > (((clampInt(exclLfRatioMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(exclLfRatioMilli, 0ll, 1000ll)))) ? ((1000ull) - (((clampInt(exclLfRatioMilli, 0ll, 1000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(exclLfRatioMilli, 0ll, 1000ll))))) : 0ull);
+  const auto obsHfAtten_8 = (-(static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((obsNeg_2) * (obsHfWeight_5))) / (1000ull))))));
+  const auto occHfAtten_9 = (-(static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((occNeg_3) * (occHfWeight_6))) / (1000ull))))));
+  const auto exclHfAtten_10 = (-(static_cast<std::int64_t>(((1000ull) == 0ull ? 0ull : ((((exclNeg_4) * (exclHfWeight_7))) / (1000ull))))));
+  const auto dirTotalMb_11 = clampInt(((((dirHf_0) + (obsHfAtten_8))) + (occHfAtten_9)), (-10000ll), 0ll);
+  const auto roomTotalMb_12 = clampInt(((((roomHf_1) + (occHfAtten_9))) + (exclHfAtten_10)), (-10000ll), 0ll);
+  return EaxSourceFilterFlat{mbToGainMilli(dirTotalMb_11, 1000ull), mbToGainMilli(roomTotalMb_12, 1000ull)};
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.eax45SlotWriteAllowed
+[[nodiscard]] inline constexpr bool eax45SlotWriteAllowed(bool slotLocked, bool isLockProp) noexcept {
+  return (((!(slotLocked))) || (isLockProp));
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.computeEaxSource3dFactors
+[[nodiscard]] inline constexpr EaxSource3dFactorsFlat computeEaxSource3dFactors(std::int64_t listenerRolloffMilli, std::int64_t srcRolloffMilli, std::int64_t listenerDopplerMilli, std::int64_t srcDopplerMilli, std::uint32_t activeVer) noexcept {
+  const auto lRoll_0 = ((clampInt(listenerRolloffMilli, 0ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(listenerRolloffMilli, 0ll, 10000ll)));
+  const auto lDopp_1 = ((clampInt(listenerDopplerMilli, 0ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(listenerDopplerMilli, 0ll, 10000ll)));
+  if ((static_cast<std::uint64_t>(activeVer)) < (3ull)) {
+    return EaxSource3dFactorsFlat{lRoll_0, lDopp_1};
+  } else {
+    const auto sRoll_2 = ((clampInt(srcRolloffMilli, 0ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(srcRolloffMilli, 0ll, 10000ll)));
+    const auto sDopp_3 = ((clampInt(srcDopplerMilli, 0ll, 10000ll)) < 0ll ? 0ull : static_cast<std::uint64_t>(clampInt(srcDopplerMilli, 0ll, 10000ll)));
+    const auto effRoll_4 = ((((sRoll_2) == (0ull))) ? (lRoll_0) : (((((1000ull) == 0ull ? 0ull : ((((lRoll_0) * (sRoll_2))) / (1000ull)))) < (10000ull) ? (((1000ull) == 0ull ? 0ull : ((((lRoll_0) * (sRoll_2))) / (1000ull)))) : (10000ull))));
+    const auto effDopp_5 = ((((sDopp_3) == (0ull))) ? (lDopp_1) : (((((1000ull) == 0ull ? 0ull : ((((lDopp_1) * (sDopp_3))) / (1000ull)))) < (10000ull) ? (((1000ull) == 0ull ? 0ull : ((((lDopp_1) * (sDopp_3))) / (1000ull)))) : (10000ull))));
+    return EaxSource3dFactorsFlat{effRoll_4, effDopp_5};
+  }
+}
+
+// @lean-extracted: DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli
+[[nodiscard]] inline constexpr Eax50SpeakerMixFlat computeEax50SpeakerGainPanMilli(std::int32_t flMb, std::int32_t frMb, std::int32_t cMb, std::int32_t lfeMb, std::int32_t rlMb, std::int32_t rrMb, std::int32_t slMb, std::int32_t srMb) noexcept {
+  const auto gFL_0 = mbToGainMilli(clampInt(flMb, (-10000ll), 0ll), 1000ull);
+  const auto gFR_1 = mbToGainMilli(clampInt(frMb, (-10000ll), 0ll), 1000ull);
+  const auto gC_2 = mbToGainMilli(clampInt(cMb, (-10000ll), 0ll), 1000ull);
+  const auto gLfe_3 = mbToGainMilli(clampInt(lfeMb, (-10000ll), 0ll), 1000ull);
+  const auto gRL_4 = mbToGainMilli(clampInt(rlMb, (-10000ll), 0ll), 1000ull);
+  const auto gRR_5 = mbToGainMilli(clampInt(rrMb, (-10000ll), 0ll), 1000ull);
+  const auto gSL_6 = mbToGainMilli(clampInt(slMb, (-10000ll), 0ll), 1000ull);
+  const auto gSR_7 = mbToGainMilli(clampInt(srMb, (-10000ll), 0ll), 1000ull);
+  const auto centerHalf_8 = ((1000ull) == 0ull ? 0ull : ((((((gC_2) * (707ull))) + (((gLfe_3) * (500ull))))) / (1000ull)));
+  const auto leftSum_9 = ((((gFL_0) + (((1000ull) == 0ull ? 0ull : ((((((gRL_4) * (707ull))) + (((gSL_6) * (707ull))))) / (1000ull)))))) + (centerHalf_8));
+  const auto rightSum_10 = ((((gFR_1) + (((1000ull) == 0ull ? 0ull : ((((((gRR_5) * (707ull))) + (((gSR_7) * (707ull))))) / (1000ull)))))) + (centerHalf_8));
+  const auto maxLR_11 = ((leftSum_9) > (rightSum_10) ? (leftSum_9) : (rightSum_10));
+  const auto gainM_12 = ((maxLR_11) < (1000ull) ? (maxLR_11) : (1000ull));
+  const auto total_13 = ((leftSum_9) + (rightSum_10));
+  const auto panM_14 = ((((total_13) == (0ull))) ? (0ll) : (((((rightSum_10) >= (leftSum_9))) ? (static_cast<std::int64_t>(((total_13) == 0ull ? 0ull : ((((((rightSum_10) > (leftSum_9) ? ((rightSum_10) - (leftSum_9)) : 0ull)) * (1000ull))) / (total_13))))) : ((-(static_cast<std::int64_t>(((total_13) == 0ull ? 0ull : ((((((leftSum_9) > (rightSum_10) ? ((leftSum_9) - (rightSum_10)) : 0ull)) * (1000ull))) / (total_13))))))))));
+  return Eax50SpeakerMixFlat{gainM_12, clampInt(panM_14, (-1000ll), 1000ll)};
 }
 
 }  // namespace dxca::generated::efx_schema

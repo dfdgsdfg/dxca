@@ -50,17 +50,23 @@ inline constexpr uint32_t kSapiBufferBase = 4032u;
 inline constexpr uint32_t kSapiBufferCount = 64u;
 
 inline constexpr uint32_t kOpenAlEffectBase = 1u;
-inline constexpr uint32_t kOpenAlEffectCount = 51u;
-inline constexpr uint32_t kDsoundFxEffectBase = 52u;
+inline constexpr uint32_t kOpenAlEffectCount = 48u;
+inline constexpr uint32_t kDsoundFxEffectBase = 49u;
 inline constexpr uint32_t kDsoundFxEffectCount = 4u;
-inline constexpr uint32_t kDsoundEaxEffectBase = 56u;
+inline constexpr uint32_t kDsoundEaxEffectBase = 53u;
 inline constexpr uint32_t kDsoundEaxEffectCount = 4u;
-inline constexpr uint32_t kOpenAlEax20EffectId = 60u;
+inline constexpr uint32_t kOpenAlEax20EffectId = 57u;
+inline constexpr uint32_t kOpenAlEaxEffectBase = 57u;
+inline constexpr uint32_t kOpenAlEaxEffectCount = 4u;
 inline constexpr uint32_t kXAudio2FxEffectId = 61u;
 inline constexpr uint32_t kXAudio2ReverbEffectId = 62u;
 
 inline constexpr uint32_t kOpenAlFilterBase = 1u;
-inline constexpr uint32_t kOpenAlFilterCount = 47u;
+inline constexpr uint32_t kOpenAlFilterCount = 32u;
+inline constexpr uint32_t kOpenAlEaxFilterBase = 33u;
+inline constexpr uint32_t kOpenAlEaxFilterCount = 8u;
+inline constexpr uint32_t kDsoundEaxFilterBase = 41u;
+inline constexpr uint32_t kDsoundEaxFilterCount = 7u;
 inline constexpr uint32_t kXAudio2FilterBase = 48u;
 inline constexpr uint32_t kXAudio2FilterCount = 16u;
 

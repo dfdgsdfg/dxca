@@ -105,3 +105,53 @@ rank = 2
 [[lock_hierarchy.level]]
 name = "Lifecycle"
 rank = 3
+
+# 5. EaxDeferredCommit staging/commit protocol (EaxDeferredCommit.tla <-> dsound.cpp / openal32.cpp)
+[[eax_deferred.transition]]
+from_state = "Clean"
+event = "SetDeferred"
+next_state = "Dirty"
+publishes_live = false
+updates_staged = true
+mutant_leak = false
+
+[[eax_deferred.transition]]
+from_state = "Dirty"
+event = "SetDeferred"
+next_state = "Dirty"
+publishes_live = false
+updates_staged = true
+mutant_leak = false
+
+[[eax_deferred.transition]]
+from_state = "Clean"
+event = "SetImmediate"
+next_state = "Clean"
+publishes_live = true
+updates_staged = true
+mutant_leak = false
+
+[[eax_deferred.transition]]
+from_state = "Dirty"
+event = "SetImmediate"
+next_state = "Clean"
+publishes_live = true
+updates_staged = true
+mutant_leak = false
+
+[[eax_deferred.transition]]
+from_state = "Clean"
+event = "Commit"
+next_state = "Clean"
+publishes_live = false
+updates_staged = false
+mutant_leak = false
+
+[[eax_deferred.transition]]
+from_state = "Dirty"
+event = "Commit"
+next_state = "Clean"
+publishes_live = true
+updates_staged = false
+mutant_leak = false
+

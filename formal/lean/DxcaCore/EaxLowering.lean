@@ -1481,4 +1481,434 @@ theorem lowerEaxFreqShifterIr_bounds (freqMilliHz : Int) (dirL dirR : Nat) :
   unfold lowerEaxFreqShifterIr
   exact sanitizeFreqShifterIr_bounds _ _ _
 
+-- =============================================================================
+-- Complete EAX 2.0-5.0 Extended Semantics: Env-Size Scaling, Extended Reverb,
+-- Source LF/HF Filter Split, Slot Lock Policy, 3D Source Override & 5.0 2D Mix
+-- =============================================================================
+
+/-- Output of EAX 2.0/3.0/4.0/5.0 `ulFlags` environment-size scaling (`bits 0..4`). -/
+structure EaxEnvSizeScaledFlat where
+  decayTimeMs : Nat
+  reflDelayUs : Nat
+  reverbDelayUs : Nat
+  reflMb : Int
+  reverbMb : Int
+  deriving Repr, DecidableEq
+
+/-- Canonical EAX 2.0-5.0 environment-size scaling per `EAXLISTENERFLAGS_*`:
+    - bit 0 (`0x01`): `DECAYTIMESCALE` (`decayTime * newSize / oldSize`)
+    - bit 1 (`0x02`): `REFLECTIONSSCALE` (monotonic dB shift proportional to size ratio)
+    - bit 2 (`0x04`): `REFLECTIONSDELAYSCALE` (`reflDelay * newSize / oldSize`)
+    - bit 3 (`0x08`): `REVERBSCALE` (monotonic dB shift proportional to size ratio)
+    - bit 4 (`0x10`): `REVERBDELAYSCALE` (`reverbDelay * newSize / oldSize`) -/
+def scaleEaxReverbByEnvSize
+    (oldSizeMm newSizeMm decayMs reflDelayUs reverbDelayUs reflMb reverbMb : Int)
+    (flags : Nat) : EaxEnvSizeScaledFlat :=
+  let o : Nat := (clampInt oldSizeMm 1000 100000).toNat
+  let n : Nat := (clampInt newSizeMm 1000 100000).toNat
+  let baseDecay : Nat := (clampInt decayMs 100 20000).toNat
+  let baseReflD : Nat := (clampInt reflDelayUs 0 300000).toNat
+  let baseRevD : Nat := (clampInt reverbDelayUs 0 100000).toNat
+  let baseReflM : Int := clampInt reflMb (-10000) 1000
+  let baseRevM : Int := clampInt reverbMb (-10000) 2000
+  let sDecay : Int :=
+    if (flags &&& 1) == 0 then Int.ofNat baseDecay
+    else Int.ofNat ((baseDecay * n) / o)
+  let sReflD : Int :=
+    if (flags &&& 4) == 0 then Int.ofNat baseReflD
+    else Int.ofNat ((baseReflD * n) / o)
+  let sRevD : Int :=
+    if (flags &&& 16) == 0 then Int.ofNat baseRevD
+    else Int.ofNat ((baseRevD * n) / o)
+  -- Smooth monotonic mB shift: -600 mB per doubling (`~ -2000*log10(n/o)`), 0 when `n == o`.
+  let deltaMb : Int :=
+    if n == o then 0
+    else if n > o then -(Int.ofNat (min (((n - o) * 600) / o) 2400))
+    else Int.ofNat (min (((o - n) * 600) / n) 2400)
+  let sReflM : Int :=
+    if (flags &&& 2) == 0 then baseReflM
+    else clampInt (baseReflM + deltaMb) (-10000) 1000
+  let sRevM : Int :=
+    if (flags &&& 8) == 0 then baseRevM
+    else clampInt (baseRevM + deltaMb) (-10000) 2000
+  { decayTimeMs := (clampInt sDecay 100 20000).toNat
+    reflDelayUs := (clampInt sReflD 0 300000).toNat
+    reverbDelayUs := (clampInt sRevD 0 100000).toNat
+    reflMb := sReflM
+    reverbMb := sRevM }
+
+theorem scaleEaxReverbByEnvSize_bounds
+    (oldSizeMm newSizeMm decayMs reflDelayUs reverbDelayUs reflMb reverbMb : Int)
+    (flags : Nat) :
+    let r := scaleEaxReverbByEnvSize oldSizeMm newSizeMm decayMs reflDelayUs reverbDelayUs reflMb reverbMb flags
+    100 ≤ r.decayTimeMs ∧ r.decayTimeMs ≤ 20000 ∧
+    r.reflDelayUs ≤ 300000 ∧
+    r.reverbDelayUs ≤ 100000 ∧
+    (-10000 : Int) ≤ r.reflMb ∧ r.reflMb ≤ 1000 ∧
+    (-10000 : Int) ≤ r.reverbMb ∧ r.reverbMb ≤ 2000 := by
+  unfold scaleEaxReverbByEnvSize
+  simp only
+  have h1 := clampInt_bounds
+    (if (flags &&& 1) == 0 then Int.ofNat (clampInt decayMs 100 20000).toNat
+     else Int.ofNat ((clampInt decayMs 100 20000).toNat * (clampInt newSizeMm 1000 100000).toNat / (clampInt oldSizeMm 1000 100000).toNat))
+    100 20000 (by omega)
+  have h2 := clampInt_bounds
+    (if (flags &&& 4) == 0 then Int.ofNat (clampInt reflDelayUs 0 300000).toNat
+     else Int.ofNat ((clampInt reflDelayUs 0 300000).toNat * (clampInt newSizeMm 1000 100000).toNat / (clampInt oldSizeMm 1000 100000).toNat))
+    0 300000 (by omega)
+  have h3 := clampInt_bounds
+    (if (flags &&& 16) == 0 then Int.ofNat (clampInt reverbDelayUs 0 100000).toNat
+     else Int.ofNat ((clampInt reverbDelayUs 0 100000).toNat * (clampInt newSizeMm 1000 100000).toNat / (clampInt oldSizeMm 1000 100000).toNat))
+    0 100000 (by omega)
+  have h4b := clampInt_bounds reflMb (-10000) 1000 (by omega)
+  have h5b := clampInt_bounds reverbMb (-10000) 2000 (by omega)
+  refine ⟨by omega, by omega, by omega, by omega, ?_, ?_, ?_, ?_⟩
+  · split
+    · exact h4b.1
+    · exact (clampInt_bounds _ (-10000) 1000 (by omega)).1
+  · split
+    · exact h4b.2
+    · exact (clampInt_bounds _ (-10000) 1000 (by omega)).2
+  · split
+    · exact h5b.1
+    · exact (clampInt_bounds _ (-10000) 2000 (by omega)).1
+  · split
+    · exact h5b.2
+    · exact (clampInt_bounds _ (-10000) 2000 (by omega)).2
+
+theorem scaleEaxReverbByEnvSize_same_size_identity
+    (sizeMm decayMs reflDelayUs reverbDelayUs reflMb reverbMb : Int) (flags : Nat)
+    (hS1 : 1000 ≤ sizeMm) (hS2 : sizeMm ≤ 100000)
+    (hD1 : 100 ≤ decayMs) (hD2 : decayMs ≤ 20000)
+    (hR1 : 0 ≤ reflDelayUs) (hR2 : reflDelayUs ≤ 300000)
+    (hV1 : 0 ≤ reverbDelayUs) (hV2 : reverbDelayUs ≤ 100000)
+    (hRm1 : -10000 ≤ reflMb) (hRm2 : reflMb ≤ 1000)
+    (hVm1 : -10000 ≤ reverbMb) (hVm2 : reverbMb ≤ 2000) :
+    let r := scaleEaxReverbByEnvSize sizeMm sizeMm decayMs reflDelayUs reverbDelayUs reflMb reverbMb flags
+    r.decayTimeMs = decayMs.toNat ∧
+    r.reflDelayUs = reflDelayUs.toNat ∧
+    r.reverbDelayUs = reverbDelayUs.toNat ∧
+    r.reflMb = reflMb ∧
+    r.reverbMb = reverbMb := by
+  have hClampIn : ∀ (x lo hi : Int), lo ≤ x → x ≤ hi → clampInt x lo hi = x := by
+    intro x lo hi ha hb; unfold clampInt
+    have hna : ¬ (x < lo) := by omega
+    have hnb : ¬ (x > hi) := by omega
+    simp [hna, hnb]
+  unfold scaleEaxReverbByEnvSize
+  simp only
+  rw [hClampIn sizeMm 1000 100000 hS1 hS2,
+      hClampIn decayMs 100 20000 hD1 hD2,
+      hClampIn reflDelayUs 0 300000 hR1 hR2,
+      hClampIn reverbDelayUs 0 100000 hV1 hV2,
+      hClampIn reflMb (-10000) 1000 hRm1 hRm2,
+      hClampIn reverbMb (-10000) 2000 hVm1 hVm2]
+  have hPos : 0 < sizeMm.toNat := by omega
+  have hDivD : decayMs.toNat * sizeMm.toNat / sizeMm.toNat = decayMs.toNat := Nat.mul_div_cancel _ hPos
+  have hDivR : reflDelayUs.toNat * sizeMm.toNat / sizeMm.toNat = reflDelayUs.toNat := Nat.mul_div_cancel _ hPos
+  have hDivV : reverbDelayUs.toNat * sizeMm.toNat / sizeMm.toNat = reverbDelayUs.toNat := Nat.mul_div_cancel _ hPos
+  have hDInt : Int.ofNat decayMs.toNat = decayMs := Int.toNat_of_nonneg (by omega)
+  have hRInt : Int.ofNat reflDelayUs.toNat = reflDelayUs := Int.toNat_of_nonneg (by omega)
+  have hVInt : Int.ofNat reverbDelayUs.toNat = reverbDelayUs := Int.toNat_of_nonneg (by omega)
+  rw [hDivD, hDivR, hDivV, hDInt, hRInt, hVInt]
+  simp only [ite_self, beq_self_eq_true, ↓reduceIte, Int.add_zero]
+  rw [hClampIn decayMs 100 20000 hD1 hD2,
+      hClampIn reflDelayUs 0 300000 hR1 hR2,
+      hClampIn reverbDelayUs 0 100000 hV1 hV2,
+      hClampIn reflMb (-10000) 1000 hRm1 hRm2,
+      hClampIn reverbMb (-10000) 2000 hVm1 hVm2]
+  simp
+
+/-- Extended EAX 3.0 / 4.0 / 5.0 Reverb lowering folding `flDecayLFRatio`, `flEchoDepth`,
+    and `flModulationDepth` onto canonical `ReverbIrFlat` without breaking wire ABI. -/
+def lowerEax30ReverbIr
+    (lRoom lRoomHf lRoomLf lReflections lReverb airAbsMb : Int)
+    (envSizeMilli diffusionMilli decayTimeMs decayHfRatioMilli decayLfRatioMilli
+     reflDelayUs lateDelayUs echoDepthMilli modDepthMilli roomRolloffMilli : Int)
+    (flags : Nat) : ReverbIrFlat :=
+  let dens : Int := Int.ofNat (eaxEnvSizeToDensityMilli envSizeMilli)
+  let gainM : Int := Int.ofNat (mbToGainMilli lRoom 1000)
+  let gainHfM : Int := Int.ofNat (mbToGainMilli lRoomHf 1000)
+  let baseLfM : Nat := mbToGainMilli lRoomLf 1000
+  let lfRatio : Nat := (clampInt decayLfRatioMilli 100 2000).toNat
+  let gainLfM : Int := Int.ofNat ((baseLfM * (500 + lfRatio / 2)) / 1000)
+  let baseDiff : Nat := (clampInt diffusionMilli 0 1000).toNat
+  let echoD : Nat := (clampInt echoDepthMilli 0 1000).toNat
+  let modD : Nat := (clampInt modDepthMilli 0 1000).toNat
+  let diffBoost : Int := Int.ofNat (min (baseDiff + (echoD + modD) / 8) 1000)
+  let reflM : Int := Int.ofNat (mbToGainMilli lReflections 3160)
+  let lateM : Int := Int.ofNat (mbToGainMilli lReverb 10000)
+  let airM : Int := Int.ofNat (mbToGainMilli airAbsMb 1000)
+  let hfLim : Nat := if (flags &&& 32) == 0 then 0 else 1
+  sanitizeReverbIr
+    dens diffBoost gainM gainHfM gainLfM
+    decayTimeMs decayHfRatioMilli reflM reflDelayUs
+    lateM lateDelayUs airM roomRolloffMilli hfLim
+
+theorem lowerEax30ReverbIr_bounds
+    (lRoom lRoomHf lRoomLf lReflections lReverb airAbsMb : Int)
+    (envSizeMilli diffusionMilli decayTimeMs decayHfRatioMilli decayLfRatioMilli
+     reflDelayUs lateDelayUs echoDepthMilli modDepthMilli roomRolloffMilli : Int)
+    (flags : Nat) :
+    ReverbIrBounds
+      (lowerEax30ReverbIr lRoom lRoomHf lRoomLf lReflections lReverb airAbsMb
+        envSizeMilli diffusionMilli decayTimeMs decayHfRatioMilli decayLfRatioMilli
+        reflDelayUs lateDelayUs echoDepthMilli modDepthMilli roomRolloffMilli flags) := by
+  unfold lowerEax30ReverbIr
+  exact sanitizeReverbIr_bounds _ _ _ _ _ _ _ _ _ _ _ _ _ _
+
+theorem lowerEax30ReverbIr_muted_room
+    (lRoom lRoomHf lRoomLf lReflections lReverb airAbsMb : Int)
+    (envSizeMilli diffusionMilli decayTimeMs decayHfRatioMilli decayLfRatioMilli
+     reflDelayUs lateDelayUs echoDepthMilli modDepthMilli roomRolloffMilli : Int)
+    (flags : Nat) (hMute : lRoom ≤ -10000) :
+    (lowerEax30ReverbIr lRoom lRoomHf lRoomLf lReflections lReverb airAbsMb
+      envSizeMilli diffusionMilli decayTimeMs decayHfRatioMilli decayLfRatioMilli
+      reflDelayUs lateDelayUs echoDepthMilli modDepthMilli roomRolloffMilli flags).gainMilli = 0 := by
+  unfold lowerEax30ReverbIr
+  rw [mbToGainMilli_mute lRoom 1000 hMute]
+  exact sanitizeReverbIr_zero_gain _ _ 0 _ _ _ _ _ _ _ _ _ _ _ (by omega)
+
+/-- Effective Direct & Aux LPF HF-cutoff factors (`[0, 1000]`) combining `lDirectHF`/`lRoomHF`
+    with LF-ratio-weighted HF attenuation from `lObstruction`, `lOcclusion`, and `lExclusion`. -/
+structure EaxSourceFilterFlat where
+  directLpGainHfMilli : Nat
+  roomLpGainHfMilli : Nat
+  deriving Repr, DecidableEq
+
+def computeEaxSourceFilterParams
+    (lDirectHf lRoomHf lObstruction obsLfRatioMilli
+     lOcclusion occLfRatioMilli lExclusion exclLfRatioMilli : Int) : EaxSourceFilterFlat :=
+  let dirHf : Int := clampInt lDirectHf (-10000) 0
+  let roomHf : Int := clampInt lRoomHf (-10000) 0
+  let obsNeg : Nat := if lObstruction < 0 then min (0 - lObstruction).toNat 10000 else 0
+  let occNeg : Nat := if lOcclusion < 0 then min (0 - lOcclusion).toNat 10000 else 0
+  let exclNeg : Nat := if lExclusion < 0 then min (0 - lExclusion).toNat 10000 else 0
+  let obsHfWeight : Nat := 1000 - (clampInt obsLfRatioMilli 0 1000).toNat
+  let occHfWeight : Nat := 1000 - (clampInt occLfRatioMilli 0 1000).toNat
+  let exclHfWeight : Nat := 1000 - (clampInt exclLfRatioMilli 0 1000).toNat
+  let obsHfAtten : Int := -(Int.ofNat ((obsNeg * obsHfWeight) / 1000))
+  let occHfAtten : Int := -(Int.ofNat ((occNeg * occHfWeight) / 1000))
+  let exclHfAtten : Int := -(Int.ofNat ((exclNeg * exclHfWeight) / 1000))
+  let dirTotalMb : Int := clampInt (dirHf + obsHfAtten + occHfAtten) (-10000) 0
+  let roomTotalMb : Int := clampInt (roomHf + occHfAtten + exclHfAtten) (-10000) 0
+  { directLpGainHfMilli := mbToGainMilli dirTotalMb 1000
+    roomLpGainHfMilli := mbToGainMilli roomTotalMb 1000 }
+
+theorem computeEaxSourceFilterParams_bounds
+    (lDirectHf lRoomHf lObstruction obsLfRatioMilli
+     lOcclusion occLfRatioMilli lExclusion exclLfRatioMilli : Int) :
+    let f := computeEaxSourceFilterParams lDirectHf lRoomHf lObstruction obsLfRatioMilli
+               lOcclusion occLfRatioMilli lExclusion exclLfRatioMilli
+    f.directLpGainHfMilli ≤ 1000 ∧ f.roomLpGainHfMilli ≤ 1000 := by
+  unfold computeEaxSourceFilterParams
+  exact ⟨mbToGainMilli_le_max _ 1000, mbToGainMilli_le_max _ 1000⟩
+
+theorem computeEaxSourceFilterParams_unity_defaults :
+    computeEaxSourceFilterParams 0 0 0 0 0 250 0 1000 = ⟨1000, 1000⟩ := by
+  decide
+
+theorem computeEaxSourceFilterParams_full_lf_ratio_no_extra_muffle
+    (lObstruction lOcclusion lExclusion : Int) :
+    (computeEaxSourceFilterParams 0 0 lObstruction 1000 lOcclusion 1000 lExclusion 1000) = ⟨1000, 1000⟩ := by
+  unfold computeEaxSourceFilterParams
+  have hc1000 : clampInt 1000 0 1000 = 1000 := by decide
+  have ht1000 : (1000 : Int).toNat = 1000 := by decide
+  have hc0 : clampInt 0 (-10000) 0 = 0 := by decide
+  simp only [hc1000, ht1000, hc0, Nat.sub_self, Nat.mul_zero, Nat.zero_div]
+  decide
+
+theorem computeEaxSourceFilterParams_zero_lf_ratio_muffles_hf
+    (lObstruction : Int) (hMute : lObstruction ≤ -10000) :
+    (computeEaxSourceFilterParams 0 0 lObstruction 0 0 250 0 1000).directLpGainHfMilli = 0 := by
+  unfold computeEaxSourceFilterParams
+  simp only
+  have hNeg : lObstruction < 0 := by omega
+  have hMin : min (0 - lObstruction).toNat 10000 = 10000 := by omega
+  have hc0a : clampInt 0 (-10000) 0 = 0 := by decide
+  have hc0b : clampInt 0 0 1000 = 0 := by decide
+  have hOcc0 : ¬ ((0 : Int) < 0) := by omega
+  simp only [hNeg, hMin, hc0a, hc0b, hOcc0, ↓reduceIte]
+  decide
+
+/-- EAX 4.0 / 5.0 FX slot lock policy (`EAXFXSLOT_LOCKED`):
+    loading a new effect or overwriting all slot params is rejected while `slotLocked = true`,
+    except modifying the lock property itself (`isLockProp = true`). -/
+def eax45SlotWriteAllowed (slotLocked isLockProp : Bool) : Bool :=
+  !slotLocked || isLockProp
+
+theorem eax45SlotWriteAllowed_unlocked (isLockProp : Bool) :
+    eax45SlotWriteAllowed false isLockProp = true := by
+  cases isLockProp <;> decide
+
+theorem eax45SlotWriteAllowed_locked_rejects_load :
+    eax45SlotWriteAllowed true false = false := by
+  decide
+
+theorem eax45SlotWriteAllowed_lock_prop_allowed (slotLocked : Bool) :
+    eax45SlotWriteAllowed slotLocked true = true := by
+  cases slotLocked <;> decide
+
+/-- EAX 3.0 / 4.0 / 5.0 per-source 3D rolloff & Doppler factor combination. -/
+structure EaxSource3dFactorsFlat where
+  effectiveRolloffMilli : Nat
+  effectiveDopplerMilli : Nat
+  deriving Repr, DecidableEq
+
+def computeEaxSource3dFactors
+    (listenerRolloffMilli srcRolloffMilli listenerDopplerMilli srcDopplerMilli : Int)
+    (activeVer : Nat) : EaxSource3dFactorsFlat :=
+  let lRoll : Nat := (clampInt listenerRolloffMilli 0 10000).toNat
+  let lDopp : Nat := (clampInt listenerDopplerMilli 0 10000).toNat
+  if activeVer < 3 then
+    { effectiveRolloffMilli := lRoll, effectiveDopplerMilli := lDopp }
+  else
+    let sRoll : Nat := (clampInt srcRolloffMilli 0 10000).toNat
+    let sDopp : Nat := (clampInt srcDopplerMilli 0 10000).toNat
+    let effRoll : Nat := if sRoll == 0 then lRoll else min ((lRoll * sRoll) / 1000) 10000
+    let effDopp : Nat := if sDopp == 0 then lDopp else min ((lDopp * sDopp) / 1000) 10000
+    { effectiveRolloffMilli := effRoll, effectiveDopplerMilli := effDopp }
+
+theorem computeEaxSource3dFactors_bounds
+    (listenerRolloffMilli srcRolloffMilli listenerDopplerMilli srcDopplerMilli : Int)
+    (activeVer : Nat) :
+    let r := computeEaxSource3dFactors listenerRolloffMilli srcRolloffMilli
+               listenerDopplerMilli srcDopplerMilli activeVer
+    r.effectiveRolloffMilli ≤ 10000 ∧ r.effectiveDopplerMilli ≤ 10000 := by
+  unfold computeEaxSource3dFactors
+  simp only
+  have hR := clampInt_bounds listenerRolloffMilli 0 10000 (by omega)
+  have hD := clampInt_bounds listenerDopplerMilli 0 10000 (by omega)
+  split
+  · dsimp only; exact ⟨by omega, by omega⟩
+  · dsimp only; constructor <;> (split <;> omega)
+
+theorem computeEaxSource3dFactors_eax2_keeps_listener
+    (listenerRolloffMilli srcRolloffMilli listenerDopplerMilli srcDopplerMilli : Int) :
+    computeEaxSource3dFactors listenerRolloffMilli srcRolloffMilli
+      listenerDopplerMilli srcDopplerMilli 2 =
+    ⟨(clampInt listenerRolloffMilli 0 10000).toNat, (clampInt listenerDopplerMilli 0 10000).toNat⟩ := by
+  unfold computeEaxSource3dFactors
+  have h2 : (2 : Nat) < 3 := by omega
+  simp [h2]
+
+/-- EAX 5.0 2D 8-speaker level mix (`EAXSOURCE_SPEAKERLEVELS`) -> stereo `(gainMilli, panMilli)`. -/
+structure Eax50SpeakerMixFlat where
+  gainMilli : Nat
+  panMilli : Int
+  deriving Repr, DecidableEq
+
+def computeEax50SpeakerGainPanMilli
+    (flMb frMb cMb lfeMb rlMb rrMb slMb srMb : Int) : Eax50SpeakerMixFlat :=
+  let gFL := mbToGainMilli (clampInt flMb (-10000) 0) 1000
+  let gFR := mbToGainMilli (clampInt frMb (-10000) 0) 1000
+  let gC  := mbToGainMilli (clampInt cMb (-10000) 0) 1000
+  let gLfe := mbToGainMilli (clampInt lfeMb (-10000) 0) 1000
+  let gRL := mbToGainMilli (clampInt rlMb (-10000) 0) 1000
+  let gRR := mbToGainMilli (clampInt rrMb (-10000) 0) 1000
+  let gSL := mbToGainMilli (clampInt slMb (-10000) 0) 1000
+  let gSR := mbToGainMilli (clampInt srMb (-10000) 0) 1000
+  let centerHalf := (gC * 707 + gLfe * 500) / 1000
+  let leftSum := gFL + (gRL * 707 + gSL * 707) / 1000 + centerHalf
+  let rightSum := gFR + (gRR * 707 + gSR * 707) / 1000 + centerHalf
+  let maxLR := max leftSum rightSum
+  let gainM := min maxLR 1000
+  let total := leftSum + rightSum
+  let panM : Int :=
+    if total == 0 then 0
+    else if rightSum ≥ leftSum then
+      Int.ofNat (((rightSum - leftSum) * 1000) / total)
+    else
+      -(Int.ofNat (((leftSum - rightSum) * 1000) / total))
+  { gainMilli := gainM, panMilli := clampInt panM (-1000) 1000 }
+
+theorem computeEax50SpeakerGainPanMilli_bounds
+    (flMb frMb cMb lfeMb rlMb rrMb slMb srMb : Int) :
+    let m := computeEax50SpeakerGainPanMilli flMb frMb cMb lfeMb rlMb rrMb slMb srMb
+    m.gainMilli ≤ 1000 ∧ (-1000 : Int) ≤ m.panMilli ∧ m.panMilli ≤ 1000 := by
+  unfold computeEax50SpeakerGainPanMilli
+  dsimp only
+  have hp := clampInt_bounds
+    (if (mbToGainMilli (clampInt flMb (-10000) 0) 1000 +
+          (mbToGainMilli (clampInt rlMb (-10000) 0) 1000 * 707 +
+           mbToGainMilli (clampInt slMb (-10000) 0) 1000 * 707) / 1000 +
+          (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+           mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000 +
+         (mbToGainMilli (clampInt frMb (-10000) 0) 1000 +
+          (mbToGainMilli (clampInt rrMb (-10000) 0) 1000 * 707 +
+           mbToGainMilli (clampInt srMb (-10000) 0) 1000 * 707) / 1000 +
+          (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+           mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000) == 0)
+     then 0
+     else if (mbToGainMilli (clampInt frMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rrMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt srMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000) ≥
+             (mbToGainMilli (clampInt flMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rlMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt slMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000)
+     then Int.ofNat (((mbToGainMilli (clampInt frMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rrMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt srMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000 -
+             (mbToGainMilli (clampInt flMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rlMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt slMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000)) * 1000) /
+            (mbToGainMilli (clampInt flMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rlMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt slMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000 +
+             (mbToGainMilli (clampInt frMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rrMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt srMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000)))
+     else -(Int.ofNat (((mbToGainMilli (clampInt flMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rlMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt slMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000 -
+             (mbToGainMilli (clampInt frMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rrMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt srMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000)) * 1000) /
+            (mbToGainMilli (clampInt flMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rlMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt slMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000 +
+             (mbToGainMilli (clampInt frMb (-10000) 0) 1000 +
+               (mbToGainMilli (clampInt rrMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt srMb (-10000) 0) 1000 * 707) / 1000 +
+               (mbToGainMilli (clampInt cMb (-10000) 0) 1000 * 707 +
+                mbToGainMilli (clampInt lfeMb (-10000) 0) 1000 * 500) / 1000)))))
+    (-1000) 1000 (by omega)
+  exact ⟨Nat.min_le_right _ _, hp.1, hp.2⟩
+
+theorem computeEax50SpeakerGainPanMilli_all_muted :
+    computeEax50SpeakerGainPanMilli (-10000) (-10000) (-10000) (-10000) (-10000) (-10000) (-10000) (-10000) = ⟨0, 0⟩ := by
+  unfold computeEax50SpeakerGainPanMilli
+  have hcM : clampInt (-10000) (-10000) 0 = -10000 := by decide
+  have hmM : mbToGainMilli (-10000) 1000 = 0 := mbToGainMilli_mute (-10000) 1000 (by omega)
+  simp only [hcM, hmM]
+  decide
+
+theorem computeEax50SpeakerGainPanMilli_balanced_stereo :
+    computeEax50SpeakerGainPanMilli 0 0 (-10000) (-10000) (-10000) (-10000) (-10000) (-10000) = ⟨1000, 0⟩ := by
+  unfold computeEax50SpeakerGainPanMilli
+  have hc0 : clampInt 0 (-10000) 0 = 0 := by decide
+  have hcM : clampInt (-10000) (-10000) 0 = -10000 := by decide
+  have hm0 : mbToGainMilli 0 1000 = 1000 := by rw [mbToGainMilli_zero]; decide
+  have hmM : mbToGainMilli (-10000) 1000 = 0 := mbToGainMilli_mute (-10000) 1000 (by omega)
+  simp only [hc0, hcM, hm0, hmM]
+  decide
+
 end DxcaCore.EaxLowering

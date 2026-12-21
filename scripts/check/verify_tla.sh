@@ -35,6 +35,7 @@ expected_tla_tables=(
   EpochLifetimeTransitionTable.tla
   ComLifecycleTransitionTable.tla
   LockHierarchyTable.tla
+  EaxDeferredCommitTable.tla
 )
 for tbl in "${expected_tla_tables[@]}"; do
   if [[ ! -f "$tla_gen_dir/$tbl" ]]; then
@@ -55,6 +56,7 @@ normal_models=(
   XAudio2VoiceGraph
   ComLifecycleAndCallback
   LockHierarchy
+  EaxDeferredCommit
 )
 
 progress_configs=(
@@ -78,11 +80,12 @@ counterexample_models=(
   "ComLifecycleAndCallback|.resurrection.counterexample|Invariant NoResurrection is violated"
   "ComLifecycleAndCallback|.lock-callback.counterexample|Invariant NoLockHeldCallback is violated"
   "LockHierarchy|.abba.counterexample|Invariant NoAbbaDeadlock is violated"
+  "EaxDeferredCommit|.leak-deferred.counterexample|Invariant NoUncommittedLiveLeak is violated"
 )
 
-expected_normal_count=11
+expected_normal_count=12
 expected_progress_count=3
-expected_counterexample_count=14
+expected_counterexample_count=15
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||

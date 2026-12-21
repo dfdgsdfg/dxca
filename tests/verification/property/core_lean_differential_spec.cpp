@@ -1706,7 +1706,7 @@ bool checkIdSpace(LeanOracleClient& oracle) {
                   {{"openal", DXCA_OPENAL_EFFECT_BASE, DXCA_OPENAL_EFFECT_COUNT},
                    {"dsound_fx", DXCA_DSOUND_FX_EFFECT_BASE, DXCA_DSOUND_FX_EFFECT_COUNT},
                    {"dsound_eax", DXCA_DSOUND_EAX_EFFECT_BASE, DXCA_DSOUND_EAX_EFFECT_COUNT},
-                   {"openal_eax20", DXCA_OPENAL_EAX20_EFFECT_ID, 1u},
+                   {"openal_eax", DXCA_OPENAL_EAX_EFFECT_BASE, DXCA_OPENAL_EAX_EFFECT_COUNT},
                    {"xaudio2_fx", DXCA_XAUDIO2_FX_EFFECT_ID, 1u},
                    {"xaudio2_reverb", DXCA_XAUDIO2_REVERB_EFFECT_ID, 1u}},
                   DXCA_ID_MAX_EFX_EFFECTS)) {
@@ -1714,6 +1714,8 @@ bool checkIdSpace(LeanOracleClient& oracle) {
   }
   if (!checkTable("id_filters",
                   {{"openal", DXCA_OPENAL_FILTER_BASE, DXCA_OPENAL_FILTER_COUNT},
+                   {"openal_eax", DXCA_OPENAL_EAX_FILTER_BASE, DXCA_OPENAL_EAX_FILTER_COUNT},
+                   {"dsound_eax", DXCA_DSOUND_EAX_FILTER_BASE, DXCA_DSOUND_EAX_FILTER_COUNT},
                    {"xaudio2", DXCA_XAUDIO2_FILTER_BASE, DXCA_XAUDIO2_FILTER_COUNT}},
                   DXCA_ID_MAX_EFX_FILTERS)) {
     return false;
@@ -2572,6 +2574,106 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     cppF << fs.freqMilliHz << ' ' << fs.packedDirs;
     qF << "eax_lower_fshift " << (100000ll * static_cast<int64_t>(wv)) << ' ' << wv << ' ' << (4u - wv);
     if (!expectEq("eax_lower_fshift", cppF.str(), oracle.query(qF.str()))) return false;
+  }
+
+  // 5. EAX environment-size scaling, EAX 3.0 extended reverb, HF LPF filters, slot lock, 3D factors, 5.0 speakers.
+  for (int i = 0; i < 32; ++i) {
+    const int64_t oldSz = (i == 0) ? 7500ll : static_cast<int64_t>(rng.range(500u, 110000u));
+    const int64_t newSz = (i == 0) ? 7500ll : static_cast<int64_t>(rng.range(500u, 110000u));
+    const int64_t dm = static_cast<int64_t>(rng.range(50u, 25000u));
+    const int64_t rd = static_cast<int64_t>(rng.range(0u, 350000u));
+    const int64_t vd = static_cast<int64_t>(rng.range(0u, 120000u));
+    const int32_t rm = static_cast<int32_t>(rng.range(0u, 12000u)) - 10500;
+    const int32_t vm = static_cast<int32_t>(rng.range(0u, 13000u)) - 10500;
+    const uint32_t fl = rng.range(0u, 63u);
+    const auto sc = efx::scaleEaxReverbByEnvSize(oldSz, newSz, dm, rd, vd, rm, vm, fl);
+    std::ostringstream cpp, q;
+    cpp << sc.decayTimeMs << ' ' << sc.reflDelayUs << ' ' << sc.reverbDelayUs << ' '
+        << sc.reflMb << ' ' << sc.reverbMb;
+    q << "eax_env_scale " << oldSz << ' ' << newSz << ' ' << dm << ' ' << rd << ' ' << vd << ' '
+      << rm << ' ' << vm << ' ' << fl;
+    if (!expectEq("eax_env_scale", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 24; ++i) {
+    const int32_t lr = (i == 0) ? -10000 : static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int32_t lrh = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int32_t lrl = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int32_t lrf = static_cast<int32_t>(rng.range(0u, 12000u)) - 10500;
+    const int32_t lrv = static_cast<int32_t>(rng.range(0u, 13000u)) - 10500;
+    const int32_t aa = static_cast<int32_t>(rng.range(0u, 200u)) - 150;
+    const int64_t es = static_cast<int64_t>(rng.range(500u, 110000u));
+    const int64_t df = static_cast<int64_t>(rng.range(0u, 1200u));
+    const int64_t dt = static_cast<int64_t>(rng.range(50u, 25000u));
+    const int64_t dhf = static_cast<int64_t>(rng.range(50u, 2500u));
+    const int64_t dlf = static_cast<int64_t>(rng.range(50u, 2500u));
+    const int64_t rd = static_cast<int64_t>(rng.range(0u, 320000u));
+    const int64_t ld = static_cast<int64_t>(rng.range(0u, 120000u));
+    const int64_t ed = static_cast<int64_t>(rng.range(0u, 1200u));
+    const int64_t md = static_cast<int64_t>(rng.range(0u, 1200u));
+    const int64_t rr = static_cast<int64_t>(rng.range(0u, 12000u));
+    const uint32_t fl = rng.range(0u, 63u);
+    const auto r = efx::lowerEax30ReverbIr(lr, lrh, lrl, lrf, lrv, aa, es, df, dt, dhf, dlf,
+                                           rd, ld, ed, md, rr, fl);
+    std::ostringstream cpp, q;
+    cpp << r.densityMilli << ' ' << r.diffusionMilli << ' ' << r.gainMilli << ' ' << r.gainHfMilli
+        << ' ' << r.gainLfMilli << ' ' << r.decayTimeMs << ' ' << r.decayHfRatioMilli << ' '
+        << r.reflGainMilli << ' ' << r.reflDelayUs << ' ' << r.lateGainMilli << ' '
+        << r.lateDelayUs << ' ' << r.airAbsMilli << ' ' << r.roomRolloffMilli << ' '
+        << r.decayHfLimit;
+    q << "eax30_lower_reverb " << lr << ' ' << lrh << ' ' << lrl << ' ' << lrf << ' ' << lrv << ' '
+      << aa << ' ' << es << ' ' << df << ' ' << dt << ' ' << dhf << ' ' << dlf << ' ' << rd << ' '
+      << ld << ' ' << ed << ' ' << md << ' ' << rr << ' ' << fl;
+    if (!expectEq("eax30_lower_reverb", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 32; ++i) {
+    const int32_t dhf = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int32_t rhf = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int32_t lob = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int64_t obl = static_cast<int64_t>(rng.range(0u, 1200u)) - 100;
+    const int32_t loc = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int64_t ocl = static_cast<int64_t>(rng.range(0u, 1200u)) - 100;
+    const int32_t lex = static_cast<int32_t>(rng.range(0u, 11000u)) - 10500;
+    const int64_t exl = static_cast<int64_t>(rng.range(0u, 1200u)) - 100;
+    const auto f = efx::computeEaxSourceFilterParams(dhf, rhf, lob, obl, loc, ocl, lex, exl);
+    std::ostringstream cpp, q;
+    cpp << f.directLpGainHfMilli << ' ' << f.roomLpGainHfMilli;
+    q << "eax_src_filter " << dhf << ' ' << rhf << ' ' << lob << ' ' << obl << ' '
+      << loc << ' ' << ocl << ' ' << lex << ' ' << exl;
+    if (!expectEq("eax_src_filter", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (uint32_t lk = 0u; lk <= 1u; ++lk) {
+    for (uint32_t isL = 0u; isL <= 1u; ++isL) {
+      const bool ok = efx::eax45SlotWriteAllowed(lk != 0u, isL != 0u);
+      std::ostringstream q;
+      q << "eax45_slot_lock " << lk << ' ' << isL;
+      if (!expectEq("eax45_slot_lock", ok ? "1" : "0", oracle.query(q.str()))) return false;
+    }
+  }
+  for (uint32_t ver : {0u, 2u, 3u, 4u}) {
+    for (int i = 0; i < 8; ++i) {
+      const int64_t lr = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+      const int64_t sr = (i == 0) ? 0ll : static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+      const int64_t ld = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+      const int64_t sd = (i == 1) ? 0ll : static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
+      const auto f = efx::computeEaxSource3dFactors(lr, sr, ld, sd, ver);
+      std::ostringstream cpp, q;
+      cpp << f.effectiveRolloffMilli << ' ' << f.effectiveDopplerMilli;
+      q << "eax_src_3d_factors " << lr << ' ' << sr << ' ' << ld << ' ' << sd << ' ' << ver;
+      if (!expectEq("eax_src_3d_factors", cpp.str(), oracle.query(q.str()))) return false;
+    }
+  }
+  for (int i = 0; i < 24; ++i) {
+    int32_t sp[8]{};
+    for (int k = 0; k < 8; ++k) {
+      sp[k] = (i == 0) ? -10000 : ((i == 1) ? 0 : static_cast<int32_t>(rng.range(0u, 11000u)) - 10500);
+    }
+    const auto m = efx::computeEax50SpeakerGainPanMilli(
+        sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+    std::ostringstream cpp, q;
+    cpp << m.gainMilli << ' ' << m.panMilli;
+    q << "eax50_speaker_mix";
+    for (int k = 0; k < 8; ++k) q << ' ' << sp[k];
+    if (!expectEq("eax50_speaker_mix", cpp.str(), oracle.query(q.str()))) return false;
   }
   return true;
 }

@@ -282,4 +282,42 @@ inline FreqShifterIrFlat unpackFreqShifterPayload(const DxcaCmdEfxEffectPayload&
       unpackFreqShifterDirR(p.decayHfLimit));
 }
 
+namespace detail {
+inline constexpr bool eaxStrEq(const char* a, const char* b) noexcept {
+  while (*a != '\0' && *b != '\0') {
+    if (*a != *b) return false;
+    ++a;
+    ++b;
+  }
+  return *a == *b;
+}
+}  // namespace detail
+
+struct EaxDeferredTransition {
+  bool nextDirty = false;
+  bool publishesLive = false;
+  bool updatesStaged = false;
+};
+
+// Bidirectional deferred-commit transition table generated from formal/specs/protocol_tables.toml
+// (SSOT with formal/tla/generated/EaxDeferredCommitTable.tla & EaxDeferredCommit.tla).
+inline constexpr EaxDeferredTransition stepEaxDeferred(bool isDirty, const char* evt) noexcept {
+  const char* from = isDirty ? "Dirty" : "Clean";
+#define DXCA_EAX_DEFERRED_TRANSITION(FROM, EVT, NEXT, PUB, STG)                   \
+  if (detail::eaxStrEq(FROM, from) && detail::eaxStrEq(EVT, evt)) {               \
+    return EaxDeferredTransition{detail::eaxStrEq(NEXT, "Dirty"), (PUB), (STG)};  \
+  }
+#include "dxca/generated/eax_deferred_commit_table.generated.inc"
+#undef DXCA_EAX_DEFERRED_TRANSITION
+  return EaxDeferredTransition{isDirty, false, false};
+}
+
+static_assert(stepEaxDeferred(false, "SetDeferred").nextDirty &&
+              !stepEaxDeferred(false, "SetDeferred").publishesLive);
+static_assert(!stepEaxDeferred(true, "Commit").nextDirty &&
+              stepEaxDeferred(true, "Commit").publishesLive);
+static_assert(!stepEaxDeferred(false, "Commit").publishesLive);
+static_assert(!stepEaxDeferred(true, "SetImmediate").nextDirty &&
+              stepEaxDeferred(true, "SetImmediate").publishesLive);
+
 }  // namespace dxca::efx_ir

@@ -75,11 +75,17 @@ private def renderIdSpaceHeader : String :=
     s!"inline constexpr uint32_t kDsoundEaxEffectBase = {IdSpace.rDsoundEaxEffect.base}u;",
     s!"inline constexpr uint32_t kDsoundEaxEffectCount = {IdSpace.rDsoundEaxEffect.count}u;",
     s!"inline constexpr uint32_t kOpenAlEax20EffectId = {IdSpace.rOpenAlEax20Effect.base}u;",
+    s!"inline constexpr uint32_t kOpenAlEaxEffectBase = {IdSpace.rOpenAlEax20Effect.base}u;",
+    s!"inline constexpr uint32_t kOpenAlEaxEffectCount = {IdSpace.rOpenAlEax20Effect.count}u;",
     s!"inline constexpr uint32_t kXAudio2FxEffectId = {IdSpace.rXAudio2FxEffect.base}u;",
     s!"inline constexpr uint32_t kXAudio2ReverbEffectId = {IdSpace.rXAudio2ReverbEffect.base}u;",
     "",
     s!"inline constexpr uint32_t kOpenAlFilterBase = {IdSpace.rOpenAlFilter.base}u;",
     s!"inline constexpr uint32_t kOpenAlFilterCount = {IdSpace.rOpenAlFilter.count}u;",
+    s!"inline constexpr uint32_t kOpenAlEaxFilterBase = {IdSpace.rOpenAlEaxFilter.base}u;",
+    s!"inline constexpr uint32_t kOpenAlEaxFilterCount = {IdSpace.rOpenAlEaxFilter.count}u;",
+    s!"inline constexpr uint32_t kDsoundEaxFilterBase = {IdSpace.rDsoundEaxFilter.base}u;",
+    s!"inline constexpr uint32_t kDsoundEaxFilterCount = {IdSpace.rDsoundEaxFilter.count}u;",
     s!"inline constexpr uint32_t kXAudio2FilterBase = {IdSpace.rXAudio2Filter.base}u;",
     s!"inline constexpr uint32_t kXAudio2FilterCount = {IdSpace.rXAudio2Filter.count}u;",
     "",
@@ -831,6 +837,29 @@ private def renderEfxSchemaHeader : String :=
     "  std::uint64_t macroFxMilli = 0u;",
     "};",
     "",
+    "struct EaxEnvSizeScaledFlat {",
+    "  std::uint64_t decayTimeMs = 1490u;",
+    "  std::uint64_t reflDelayUs = 7000u;",
+    "  std::uint64_t reverbDelayUs = 11000u;",
+    "  std::int64_t reflMb = -2602;",
+    "  std::int64_t reverbMb = 200;",
+    "};",
+    "",
+    "struct EaxSourceFilterFlat {",
+    "  std::uint64_t directLpGainHfMilli = 1000u;",
+    "  std::uint64_t roomLpGainHfMilli = 1000u;",
+    "};",
+    "",
+    "struct EaxSource3dFactorsFlat {",
+    "  std::uint64_t effectiveRolloffMilli = 1000u;",
+    "  std::uint64_t effectiveDopplerMilli = 1000u;",
+    "};",
+    "",
+    "struct Eax50SpeakerMixFlat {",
+    "  std::uint64_t gainMilli = 1000u;",
+    "  std::int64_t panMilli = 0;",
+    "};",
+    "",
     "struct EaxSourceMbFlat {",
     "  std::int64_t directMb = 0;",
     "  std::int64_t occlusionMb = 0;",
@@ -1201,6 +1230,65 @@ private def renderEfxSchemaHeader : String :=
       (freqMilliHz : "std::int64_t", dirL : "std::uint32_t",
        dirR : "std::uint32_t") -> "FreqShifterIrFlat"
       using (DxcaCore.EfxSchema.sanitizeFreqShifterIr => "sanitizeFreqShifterIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.scaleEaxReverbByEnvSize
+      as "scaleEaxReverbByEnvSize"
+      (oldSizeMm : "std::int64_t", newSizeMm : "std::int64_t",
+       decayMs : "std::int64_t", reflDelayUs : "std::int64_t",
+       reverbDelayUs : "std::int64_t", reflMb : "std::int32_t",
+       reverbMb : "std::int32_t", flags : "std::uint32_t") -> "EaxEnvSizeScaledFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EaxLowering.EaxEnvSizeScaledFlat.mk => "EaxEnvSizeScaledFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.lowerEax30ReverbIr
+      as "lowerEax30ReverbIr"
+      (lRoom : "std::int32_t", lRoomHf : "std::int32_t", lRoomLf : "std::int32_t",
+       lReflections : "std::int32_t", lReverb : "std::int32_t", airAbsMb : "std::int32_t",
+       envSizeMilli : "std::int64_t", diffusionMilli : "std::int64_t",
+       decayTimeMs : "std::int64_t", decayHfRatioMilli : "std::int64_t",
+       decayLfRatioMilli : "std::int64_t", reflDelayUs : "std::int64_t",
+       lateDelayUs : "std::int64_t", echoDepthMilli : "std::int64_t",
+       modDepthMilli : "std::int64_t", roomRolloffMilli : "std::int64_t",
+       flags : "std::uint32_t") -> "ReverbIrFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.eaxEnvSizeToDensityMilli => "eaxEnvSizeToDensityMilli",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli",
+             DxcaCore.EfxSchema.sanitizeReverbIr => "sanitizeReverbIr")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.computeEaxSourceFilterParams
+      as "computeEaxSourceFilterParams"
+      (lDirectHf : "std::int32_t", lRoomHf : "std::int32_t",
+       lObstruction : "std::int32_t", obsLfRatioMilli : "std::int64_t",
+       lOcclusion : "std::int32_t", occLfRatioMilli : "std::int64_t",
+       lExclusion : "std::int32_t", exclLfRatioMilli : "std::int64_t") -> "EaxSourceFilterFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      structs (DxcaCore.EaxLowering.EaxSourceFilterFlat.mk => "EaxSourceFilterFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.eax45SlotWriteAllowed
+      as "eax45SlotWriteAllowed"
+      (slotLocked : "bool", isLockProp : "bool") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.computeEaxSource3dFactors
+      as "computeEaxSource3dFactors"
+      (listenerRolloffMilli : "std::int64_t", srcRolloffMilli : "std::int64_t",
+       listenerDopplerMilli : "std::int64_t", srcDopplerMilli : "std::int64_t",
+       activeVer : "std::uint32_t") -> "EaxSource3dFactorsFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt")
+      structs (DxcaCore.EaxLowering.EaxSource3dFactorsFlat.mk => "EaxSource3dFactorsFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.EaxLowering.computeEax50SpeakerGainPanMilli
+      as "computeEax50SpeakerGainPanMilli"
+      (flMb : "std::int32_t", frMb : "std::int32_t", cMb : "std::int32_t", lfeMb : "std::int32_t",
+       rlMb : "std::int32_t", rrMb : "std::int32_t", slMb : "std::int32_t", srMb : "std::int32_t") -> "Eax50SpeakerMixFlat"
+      using (DxcaCore.EfxSchema.clampInt => "clampInt",
+             DxcaCore.EaxLowering.mbToGainMilli => "mbToGainMilli")
+      structs (DxcaCore.EaxLowering.Eax50SpeakerMixFlat.mk => "Eax50SpeakerMixFlat")
       wide64,
     "",
     "}  // namespace dxca::generated::efx_schema",

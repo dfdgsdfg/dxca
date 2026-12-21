@@ -74,10 +74,10 @@ def bufferRanges : List IdRange :=
    rDmusBuffer, rAsioBuffer, rWasapiBuffer, rSapiBuffer]
 
 -- EFX/EAX Effect ranges within [1, 63].
-def rOpenAlEffect : IdRange := ⟨1, 51⟩
-def rDsoundFxEffect : IdRange := ⟨52, 4⟩
-def rDsoundEaxEffect : IdRange := ⟨56, 4⟩
-def rOpenAlEax20Effect : IdRange := ⟨60, 1⟩
+def rOpenAlEffect : IdRange := ⟨1, 48⟩
+def rDsoundFxEffect : IdRange := ⟨49, 4⟩
+def rDsoundEaxEffect : IdRange := ⟨53, 4⟩
+def rOpenAlEax20Effect : IdRange := ⟨57, 4⟩
 def rXAudio2FxEffect : IdRange := ⟨61, 1⟩
 def rXAudio2ReverbEffect : IdRange := ⟨62, 1⟩
 
@@ -86,11 +86,13 @@ def effectRanges : List IdRange :=
    rOpenAlEax20Effect, rXAudio2FxEffect, rXAudio2ReverbEffect]
 
 -- EFX Filter ranges: exact partition of [1, 63].
-def rOpenAlFilter : IdRange := ⟨1, 47⟩
+def rOpenAlFilter : IdRange := ⟨1, 32⟩
+def rOpenAlEaxFilter : IdRange := ⟨33, 8⟩
+def rDsoundEaxFilter : IdRange := ⟨41, 7⟩
 def rXAudio2Filter : IdRange := ⟨48, 16⟩
 
 def filterRanges : List IdRange :=
-  [rOpenAlFilter, rXAudio2Filter]
+  [rOpenAlFilter, rOpenAlEaxFilter, rDsoundEaxFilter, rXAudio2Filter]
 
 /-- Soundness of the boolean `disjoint` check: no ID can belong to both ranges. -/
 theorem disjoint_no_overlap (a b : IdRange) (h : a.disjoint b = true) (id : Nat)
@@ -136,6 +138,24 @@ theorem dsound_eax45_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
 theorem dsound_fx_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
     1 ≤ rDsoundFxEffect.base + slotIdx ∧ rDsoundFxEffect.base + slotIdx < kMaxEfxEffects := by
   simp only [rDsoundFxEffect, kMaxEfxEffects]
+  omega
+
+/-- OpenAL EAX 2.0-5.0 4-slot effect IDs (`base + slotIdx`) stay strictly in `[1, 64)`. -/
+theorem openal_eax45_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
+    1 ≤ rOpenAlEax20Effect.base + slotIdx ∧ rOpenAlEax20Effect.base + slotIdx < kMaxEfxEffects := by
+  simp only [rOpenAlEax20Effect, kMaxEfxEffects]
+  omega
+
+/-- DirectSound EAX Direct+Aux filter IDs (`base + idx`) stay strictly in `[1, 64)`. -/
+theorem dsound_eax_filters_in_bounds (idx : Nat) (h : idx < 7) :
+    1 ≤ rDsoundEaxFilter.base + idx ∧ rDsoundEaxFilter.base + idx < kMaxEfxFilters := by
+  simp only [rDsoundEaxFilter, kMaxEfxFilters]
+  omega
+
+/-- OpenAL EAX Direct+Aux filter IDs (`base + idx`) stay strictly in `[1, 64)`. -/
+theorem openal_eax_filters_in_bounds (idx : Nat) (h : idx < 8) :
+    1 ≤ rOpenAlEaxFilter.base + idx ∧ rOpenAlEaxFilter.base + idx < kMaxEfxFilters := by
+  simp only [rOpenAlEaxFilter, kMaxEfxFilters]
   omega
 
 /-- Owned slot lease projection: returns `0` (invalid sentinel) whenever a frontend

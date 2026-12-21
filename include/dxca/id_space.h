@@ -62,11 +62,17 @@
 #define DXCA_DSOUND_EAX_EFFECT_BASE (dxca::generated::id_space::kDsoundEaxEffectBase)
 #define DXCA_DSOUND_EAX_EFFECT_COUNT (dxca::generated::id_space::kDsoundEaxEffectCount)
 #define DXCA_OPENAL_EAX20_EFFECT_ID (dxca::generated::id_space::kOpenAlEax20EffectId)
+#define DXCA_OPENAL_EAX_EFFECT_BASE (dxca::generated::id_space::kOpenAlEaxEffectBase)
+#define DXCA_OPENAL_EAX_EFFECT_COUNT (dxca::generated::id_space::kOpenAlEaxEffectCount)
 #define DXCA_XAUDIO2_FX_EFFECT_ID (dxca::generated::id_space::kXAudio2FxEffectId)
 #define DXCA_XAUDIO2_REVERB_EFFECT_ID (dxca::generated::id_space::kXAudio2ReverbEffectId)
 
 // EFX Filters: exact pairwise-disjoint partition of [1, 63].
 #define DXCA_OPENAL_FILTER_BASE (dxca::generated::id_space::kOpenAlFilterBase)
 #define DXCA_OPENAL_FILTER_COUNT (dxca::generated::id_space::kOpenAlFilterCount)
+#define DXCA_OPENAL_EAX_FILTER_BASE (dxca::generated::id_space::kOpenAlEaxFilterBase)
+#define DXCA_OPENAL_EAX_FILTER_COUNT (dxca::generated::id_space::kOpenAlEaxFilterCount)
+#define DXCA_DSOUND_EAX_FILTER_BASE (dxca::generated::id_space::kDsoundEaxFilterBase)
+#define DXCA_DSOUND_EAX_FILTER_COUNT (dxca::generated::id_space::kDsoundEaxFilterCount)
 #define DXCA_XAUDIO2_FILTER_BASE (dxca::generated::id_space::kXAudio2FilterBase)
 #define DXCA_XAUDIO2_FILTER_COUNT (dxca::generated::id_space::kXAudio2FilterCount)
