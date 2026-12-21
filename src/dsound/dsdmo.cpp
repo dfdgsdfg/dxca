@@ -34,6 +34,7 @@ inline constexpr HRESULT kDmoErrInvalidStreamIndex = static_cast<HRESULT>(0x8004
 inline constexpr HRESULT kDmoErrInvalidType = static_cast<HRESULT>(0x80040202u);
 inline constexpr HRESULT kDmoErrTypeNotSet = static_cast<HRESULT>(0x80040203u);
 inline constexpr HRESULT kDmoErrNotAccepting = static_cast<HRESULT>(0x80040204u);
+inline constexpr HRESULT kDmoErrNoMoreItems = static_cast<HRESULT>(0x80040206u);
 inline constexpr DWORD kDmoInputStreamFWholeSamples = 0x00000001u;
 inline constexpr DWORD kDmoInputDatafSyncPoint = 0x00000001u;
 
@@ -59,7 +60,7 @@ bool parseWaveMediaType(const DMO_MEDIA_TYPE* pmt, WAVEFORMATEX* outWfx, bool* o
     *outIsFloat = true;
     return true;
   }
-  if (subPcm && wfx->wBitsPerSample == 16u) {
+  if (subPcm && (wfx->wBitsPerSample == 16u || wfx->wBitsPerSample == 8u)) {
     *outWfx = *wfx;
     *outIsFloat = false;
     return true;
@@ -71,7 +72,8 @@ bool parseWaveMediaType(const DMO_MEDIA_TYPE* pmt, WAVEFORMATEX* outWfx, bool* o
       *outIsFloat = true;
       return true;
     }
-    if (IsEqualGUID(ext->SubFormat, kMediaSubtypePcm) && ext->Format.wBitsPerSample == 16u) {
+    if (IsEqualGUID(ext->SubFormat, kMediaSubtypePcm) &&
+        (ext->Format.wBitsPerSample == 16u || ext->Format.wBitsPerSample == 8u)) {
       *outWfx = ext->Format;
       *outIsFloat = false;
       return true;
@@ -359,7 +361,7 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
 
  private:
   HRESULT querySupportedType(DWORD typeIdx, DMO_MEDIA_TYPE* pmt) const {
-    if (typeIdx >= 2u) return static_cast<HRESULT>(0x00000001L);  // DMO_E_NO_MORE_ITEMS / S_FALSE
+    if (typeIdx >= 2u) return kDmoErrNoMoreItems;
     if (pmt) {
       std::memset(pmt, 0, sizeof(*pmt));
       pmt->majortype = kMediaTypeAudio;
@@ -887,7 +889,14 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE SetPreset(DWORD preset) override {
+    if (preset > 29u) return DSERR_INVALIDPARAM;
     preset_ = preset;
+    static constexpr float kDecays[30] = {
+        1.49f, 1.49f, 2.31f, 0.43f, 0.38f, 1.22f, 1.49f, 2.39f, 4.31f, 3.92f,
+        2.71f, 4.18f, 2.86f, 2.39f, 1.49f, 2.91f, 7.24f, 1.54f, 1.69f, 1.99f,
+        1.38f, 1.72f, 1.49f, 1.80f, 1.65f, 1.50f, 2.32f, 3.12f, 1.20f, 1.49f};
+    params_.flDecayTime = kDecays[preset];
+    params_.lRoom = (preset == 0u) ? -1000 : -1000;
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE GetPreset(LPDWORD preset) override {
@@ -896,6 +905,7 @@ class DmoI3dl2Reverb final : public DmoDelayModBase, public IDirectSoundFXI3DL2R
     return DS_OK;
   }
   HRESULT STDMETHODCALLTYPE SetQuality(LONG quality) override {
+    if (quality < 0 || quality > 3) return DSERR_INVALIDPARAM;
     quality_ = quality;
     return DS_OK;
   }

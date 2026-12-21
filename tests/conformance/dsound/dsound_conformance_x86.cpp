@@ -29,8 +29,18 @@ constexpr GUID kEax40SlotGuids[4] = {
 };
 constexpr GUID kEax40SourceGuid = {
     0x1b86b823u, 0x22dfu, 0x4eaeu, {0x8bu, 0x3cu, 0x12u, 0x78u, 0xceu, 0x54u, 0x42u, 0x27u}};
+constexpr GUID kEax50ContextGuid = {
+    0x57e13437u, 0xb932u, 0x4ab2u, {0xb8u, 0xbdu, 0x52u, 0x66u, 0xc1u, 0xa8u, 0x87u, 0xeeu}};
+constexpr GUID kEax50Slot1Guid = {
+    0x8f5f7acau, 0x9608u, 0x4965u, {0x81u, 0x37u, 0x82u, 0x13u, 0xc7u, 0xb9u, 0xd9u, 0xdeu}};
+constexpr GUID kEax50SourceGuid = {
+    0x5edf82f0u, 0x24a7u, 0x4f38u, {0x8eu, 0x64u, 0x2fu, 0x09u, 0xcau, 0x05u, 0xdeu, 0xe1u}};
 constexpr GUID kEaxEffectReverb = {
     0x0cf95c8fu, 0xa3ccu, 0x4849u, {0xb0u, 0xb6u, 0x83u, 0x2eu, 0xccu, 0x18u, 0x22u, 0xdfu}};
+constexpr GUID kEaxEffectEcho = {
+    0x0e9f1bc0u, 0xac82u, 0x11d2u, {0x88u, 0xddu, 0x00u, 0xa0u, 0x24u, 0xd1u, 0x3cu, 0xe1u}};
+constexpr GUID kDsPropSetVoiceManagerGuid = {
+    0x62a69baeu, 0xdf9du, 0x11d1u, {0x99u, 0xa6u, 0x00u, 0xc0u, 0x4fu, 0xc9u, 0x9du, 0x46u}};
 constexpr GUID kBogusPropSetGuid = {
     0x11223344u, 0x5566u, 0x7788u, {0x99u, 0xAAu, 0xBBu, 0xCCu, 0xDDu, 0xEEu, 0xFFu, 0x00u}};
 
@@ -657,10 +667,27 @@ bool suitePropsetNotify() {
 
         GUID loadedEff = GUID_NULL;
         ret = 0u;
-        ctx.expect(SUCCEEDED(ks->Get(kEax40SlotGuids[0], 2u, nullptr, 0u, &loadedEff,
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SlotGuids[0], 0x10002u, nullptr, 0u, &loadedEff,
                                      sizeof(loadedEff), &ret)) &&
                        ret == sizeof(GUID) && IsEqualGUID(loadedEff, kEaxEffectReverb),
-                   "EAX4.0 slot default effect == real EAX_REVERB_EFFECT");
+                   "EAX4.0 EAXFXSLOT_LOADEFFECT (0x10002) default == real EAX_REVERB_EFFECT");
+
+        // EAX 5.0 real GUIDs (FXSlot1, Source, EAXSESSION, EAX_ECHO_EFFECT) + VoiceManager.
+        ctx.expect(SUCCEEDED(ks->QuerySupport(kEax50Slot1Guid, 0x10002u, &sup)) &&
+                       SUCCEEDED(ks->QuerySupport(kEax50SourceGuid, 0x1Bu, &sup)),
+                   "EAX5.0 real FXSlot1 + Source GUID QuerySupport");
+        struct EaxSessionWire {
+          uint32_t ver;
+          uint32_t maxSends;
+        } sess{5u, 4u};
+        ctx.expect(SUCCEEDED(ks->Set(kEax50ContextGuid, 8u, nullptr, 0u, &sess, sizeof(sess))),
+                   "EAX5.0 EAXCONTEXT_EAXSESSION (8) Set");
+        GUID echoEff = kEaxEffectEcho;
+        ctx.expect(SUCCEEDED(ks->Set(kEax50Slot1Guid, 0x10002u, nullptr, 0u, &echoEff,
+                                     sizeof(echoEff))),
+                   "EAX5.0 FXSlot1 LOADEFFECT real EAX_ECHO_EFFECT");
+        ctx.expect(SUCCEEDED(ks->QuerySupport(kDsPropSetVoiceManagerGuid, 0u, &sup)),
+                   "DSPROPSETID_VoiceManager QuerySupport");
 
         GUID activeOut[2]{};
         ret = 0u;

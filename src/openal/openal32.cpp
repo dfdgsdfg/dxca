@@ -146,6 +146,9 @@ struct SourceMeta {
   ALint directChannelsSoft = AL_FALSE;
   ALint spatializeSoft = AL_AUTO_SOFT;
   ALint resamplerSoft = 0;
+  ALint directFilterGainHfAuto = AL_TRUE;
+  ALint auxSendFilterGainAuto = AL_TRUE;
+  ALint auxSendFilterGainHfAuto = AL_TRUE;
 
   uint32_t directFilterId = 0u;
   std::array<uint32_t, kMaxAuxSends> auxSlotId{};
@@ -329,10 +332,10 @@ const char kAlExtensionsNoEax[] =
     "AL_SOFT_direct_channels AL_SOFT_source_spatialize AL_SOFT_source_resampler "
     "AL_SOFT_loop_points AL_SOFT_source_latency AL_SOFT_block_alignment AL_SOFT_MSADPCM";
 const char kAlcExtensionsWithEfx[] =
-    "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE "
+    "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE ALC_EXT_DISCONNECT "
     "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback ALC_EXT_EFX";
 const char kAlcExtensionsNoEfx[] =
-    "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE "
+    "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE ALC_EXT_DISCONNECT "
     "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback";
 
 bool isOutputDeviceOpen(const ALCdevice* dev) {
@@ -959,6 +962,15 @@ ALenum handleEaxListenerPropSet(ALuint baseProp, bool deferred, const ALvoid* va
       break;
     case 11u:
       ok = readVal(value, size, &dst.dwEnvironment);
+      if (ok) {
+        static constexpr float kEaxDecays[26] = {
+            1.49f, 1.49f, 2.31f, 0.43f, 0.38f, 1.22f, 1.49f, 2.39f, 4.31f,
+            3.92f, 2.71f, 4.18f, 2.86f, 2.39f, 1.49f, 2.91f, 7.24f, 1.54f,
+            1.69f, 1.99f, 1.38f, 1.72f, 1.49f, 1.80f, 1.65f, 1.50f};
+        dst.lRoom = -1000;
+        dst.lRoomHF = (dst.dwEnvironment == 0u) ? -100 : -300;
+        dst.flDecayTime = (dst.dwEnvironment < 26u) ? kEaxDecays[dst.dwEnvironment] : 1.49f;
+      }
       break;
     case 12u:
       ok = readVal(value, size, &dst.flEnvironmentSize);
@@ -1536,6 +1548,7 @@ ALCboolean __cdecl alcIsExtensionPresent(ALCdevice* device, const ALCchar* extna
   if (std::strcmp(extname, "ALC_ENUMERATION_EXT") == 0 ||
       std::strcmp(extname, "ALC_ENUMERATE_ALL_EXT") == 0 ||
       std::strcmp(extname, "ALC_EXT_CAPTURE") == 0 ||
+      std::strcmp(extname, "ALC_EXT_DISCONNECT") == 0 ||
       std::strcmp(extname, "ALC_EXT_THREAD_LOCAL_CONTEXT") == 0 ||
       std::strcmp(extname, "ALC_SOFT_HRTF") == 0 ||
       std::strcmp(extname, "ALC_SOFT_pause_device") == 0 ||
@@ -1606,15 +1619,59 @@ ALCenum __cdecl alcGetEnumValue(ALCdevice* device, const ALCchar* enumname) {
     ALCenum val;
   };
   static const EnumEntry kEnums[] = {
+      {"ALC_FALSE", ALC_FALSE},
+      {"ALC_TRUE", ALC_TRUE},
+      {"ALC_FREQUENCY", ALC_FREQUENCY},
+      {"ALC_REFRESH", ALC_REFRESH},
+      {"ALC_SYNC", ALC_SYNC},
+      {"ALC_MONO_SOURCES", ALC_MONO_SOURCES},
+      {"ALC_STEREO_SOURCES", ALC_STEREO_SOURCES},
+      {"ALC_NO_ERROR", ALC_NO_ERROR},
+      {"ALC_INVALID_DEVICE", ALC_INVALID_DEVICE},
+      {"ALC_INVALID_CONTEXT", ALC_INVALID_CONTEXT},
+      {"ALC_INVALID_ENUM", ALC_INVALID_ENUM},
+      {"ALC_INVALID_VALUE", ALC_INVALID_VALUE},
+      {"ALC_OUT_OF_MEMORY", ALC_OUT_OF_MEMORY},
+      {"ALC_MAJOR_VERSION", ALC_MAJOR_VERSION},
+      {"ALC_MINOR_VERSION", ALC_MINOR_VERSION},
+      {"ALC_ATTRIBUTES_SIZE", ALC_ATTRIBUTES_SIZE},
+      {"ALC_ALL_ATTRIBUTES", ALC_ALL_ATTRIBUTES},
+      {"ALC_DEFAULT_DEVICE_SPECIFIER", ALC_DEFAULT_DEVICE_SPECIFIER},
+      {"ALC_DEVICE_SPECIFIER", ALC_DEVICE_SPECIFIER},
+      {"ALC_EXTENSIONS", ALC_EXTENSIONS},
+      {"ALC_DEFAULT_ALL_DEVICES_SPECIFIER", ALC_DEFAULT_ALL_DEVICES_SPECIFIER},
+      {"ALC_ALL_DEVICES_SPECIFIER", ALC_ALL_DEVICES_SPECIFIER},
+      {"ALC_CONNECTED", ALC_CONNECTED},
       {"ALC_EFX_MAJOR_VERSION", ALC_EFX_MAJOR_VERSION},
       {"ALC_EFX_MINOR_VERSION", ALC_EFX_MINOR_VERSION},
       {"ALC_MAX_AUXILIARY_SENDS", ALC_MAX_AUXILIARY_SENDS},
       {"ALC_CAPTURE_DEVICE_SPECIFIER", ALC_CAPTURE_DEVICE_SPECIFIER},
       {"ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER", ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER},
       {"ALC_CAPTURE_SAMPLES", ALC_CAPTURE_SAMPLES},
+      {"ALC_FORMAT_CHANNELS_SOFT", ALC_FORMAT_CHANNELS_SOFT},
+      {"ALC_FORMAT_TYPE_SOFT", ALC_FORMAT_TYPE_SOFT},
+      {"ALC_BYTE_SOFT", ALC_BYTE_SOFT},
+      {"ALC_UNSIGNED_BYTE_SOFT", ALC_UNSIGNED_BYTE_SOFT},
+      {"ALC_SHORT_SOFT", ALC_SHORT_SOFT},
+      {"ALC_UNSIGNED_SHORT_SOFT", ALC_UNSIGNED_SHORT_SOFT},
+      {"ALC_INT_SOFT", ALC_INT_SOFT},
+      {"ALC_UNSIGNED_INT_SOFT", ALC_UNSIGNED_INT_SOFT},
+      {"ALC_FLOAT_SOFT", ALC_FLOAT_SOFT},
+      {"ALC_MONO_SOFT", ALC_MONO_SOFT},
+      {"ALC_STEREO_SOFT", ALC_STEREO_SOFT},
+      {"ALC_QUAD_SOFT", ALC_QUAD_SOFT},
+      {"ALC_5POINT1_SOFT", ALC_5POINT1_SOFT},
+      {"ALC_6POINT1_SOFT", ALC_6POINT1_SOFT},
+      {"ALC_7POINT1_SOFT", ALC_7POINT1_SOFT},
       {"ALC_HRTF_SOFT", ALC_HRTF_SOFT},
       {"ALC_DONT_CARE_SOFT", ALC_DONT_CARE_SOFT},
       {"ALC_HRTF_STATUS_SOFT", ALC_HRTF_STATUS_SOFT},
+      {"ALC_HRTF_DISABLED_SOFT", ALC_HRTF_DISABLED_SOFT},
+      {"ALC_HRTF_ENABLED_SOFT", ALC_HRTF_ENABLED_SOFT},
+      {"ALC_HRTF_DENIED_SOFT", ALC_HRTF_DENIED_SOFT},
+      {"ALC_HRTF_REQUIRED_SOFT", ALC_HRTF_REQUIRED_SOFT},
+      {"ALC_HRTF_HEADPHONES_DETECTED_SOFT", ALC_HRTF_HEADPHONES_DETECTED_SOFT},
+      {"ALC_HRTF_UNSUPPORTED_FORMAT_SOFT", ALC_HRTF_UNSUPPORTED_FORMAT_SOFT},
       {"ALC_NUM_HRTF_SPECIFIERS_SOFT", ALC_NUM_HRTF_SPECIFIERS_SOFT},
       {"ALC_HRTF_SPECIFIER_SOFT", ALC_HRTF_SPECIFIER_SOFT},
       {"ALC_HRTF_ID_SOFT", ALC_HRTF_ID_SOFT},
@@ -1651,6 +1708,24 @@ const ALCchar* __cdecl alcGetString(ALCdevice* device, ALCenum param) {
     case ALC_EXTENSIONS:
       result = isEaxEnabled() ? kAlcExtensionsWithEfx : kAlcExtensionsNoEfx;
       break;
+    case ALC_NO_ERROR:
+      result = "No Error";
+      break;
+    case ALC_INVALID_DEVICE:
+      result = "Invalid Device";
+      break;
+    case ALC_INVALID_CONTEXT:
+      result = "Invalid Context";
+      break;
+    case ALC_INVALID_ENUM:
+      result = "Invalid Enum";
+      break;
+    case ALC_INVALID_VALUE:
+      result = "Invalid Value";
+      break;
+    case ALC_OUT_OF_MEMORY:
+      result = "Out of Memory";
+      break;
     default:
       setAlcError(device, ALC_INVALID_ENUM);
       break;
@@ -1664,6 +1739,21 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
     setAlcError(device, ALC_INVALID_VALUE);
     return;
   }
+  const ALCint freq = (device == &gLoopbackDevice)
+                          ? static_cast<ALCint>(gLoopbackDevice.loopbackFreq)
+                          : 48000;
+  const ALCint maxSends = isEaxEnabled() ? static_cast<ALCint>(kMaxAuxSends) : 0;
+  const ALCint monoSources = static_cast<ALCint>(DXCA_OPENAL_VOICE_COUNT);
+  const ALCint stereoSources = static_cast<ALCint>(DXCA_OPENAL_VOICE_COUNT);
+  const ALCint attrs[13] = {
+      ALC_FREQUENCY, freq,
+      ALC_REFRESH, 60,
+      ALC_SYNC, ALC_FALSE,
+      ALC_MONO_SOURCES, monoSources,
+      ALC_STEREO_SOURCES, stereoSources,
+      ALC_MAX_AUXILIARY_SENDS, maxSends,
+      0,
+  };
   switch (param) {
     case ALC_MAJOR_VERSION:
       values[0] = 1;
@@ -1671,14 +1761,39 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
     case ALC_MINOR_VERSION:
       values[0] = 1;
       break;
+    case ALC_FREQUENCY:
+      values[0] = freq;
+      break;
+    case ALC_REFRESH:
+      values[0] = 60;
+      break;
+    case ALC_SYNC:
+      values[0] = ALC_FALSE;
+      break;
+    case ALC_MONO_SOURCES:
+      values[0] = monoSources;
+      break;
+    case ALC_STEREO_SOURCES:
+      values[0] = stereoSources;
+      break;
     case ALC_ATTRIBUTES_SIZE:
-      values[0] = 1;
+      values[0] = 13;
       break;
     case ALC_ALL_ATTRIBUTES:
-      values[0] = 0;
+      if (size < 13) {
+        setAlcError(device, ALC_INVALID_VALUE);
+        return;
+      }
+      std::memcpy(values, attrs, sizeof(attrs));
       break;
     case ALC_CONNECTED:
       values[0] = 1;
+      break;
+    case ALC_FORMAT_CHANNELS_SOFT:
+      values[0] = (device == &gLoopbackDevice) ? gLoopbackDevice.loopbackChannels : ALC_STEREO_SOFT;
+      break;
+    case ALC_FORMAT_TYPE_SOFT:
+      values[0] = (device == &gLoopbackDevice) ? gLoopbackDevice.loopbackType : ALC_FLOAT_SOFT;
       break;
     case ALC_EFX_MAJOR_VERSION:
       values[0] = 1;
@@ -1687,7 +1802,7 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
       values[0] = 0;
       break;
     case ALC_MAX_AUXILIARY_SENDS:
-      values[0] = isEaxEnabled() ? static_cast<ALCint>(kMaxAuxSends) : 0;
+      values[0] = maxSends;
       break;
     case ALC_HRTF_SOFT:
     case ALC_HRTF_STATUS_SOFT: {
@@ -1702,6 +1817,9 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
     }
     case ALC_NUM_HRTF_SPECIFIERS_SOFT:
       values[0] = 1;
+      break;
+    case ALC_HRTF_ID_SOFT:
+      values[0] = 0;
       break;
     case ALC_CAPTURE_SAMPLES: {
       if (device != &gCaptureDevice || !gCaptureDevice.open) {
@@ -1938,8 +2056,9 @@ ALboolean __cdecl alIsExtensionPresent(const ALchar* extname) {
       return AL_TRUE;
     }
   }
-  // X-Ray 1.6 (xrSound.dll) queries "ALC_EXT_EFX" and "EAX2.0" via alIsExtensionPresent.
-  if (std::strcmp(extname, "ALC_EXT_EFX") == 0 || std::strcmp(extname, "EAX2.0") == 0) {
+  // X-Ray 1.6 (xrSound.dll) and legacy EAX callers query "ALC_EXT_EFX", "EAX", and "EAX2.0".
+  if (std::strcmp(extname, "ALC_EXT_EFX") == 0 || std::strcmp(extname, "EAX2.0") == 0 ||
+      std::strcmp(extname, "EAX") == 0) {
     return isEaxEnabled() ? AL_TRUE : AL_FALSE;
   }
   return AL_FALSE;
@@ -2094,6 +2213,54 @@ ALenum __cdecl alGetEnumValue(const ALchar* ename) {
     ALenum val;
   };
   static const EnumEntry kEnums[] = {
+      {"AL_NONE", AL_NONE},
+      {"AL_FALSE", AL_FALSE},
+      {"AL_TRUE", AL_TRUE},
+      {"AL_SOURCE_RELATIVE", AL_SOURCE_RELATIVE},
+      {"AL_CONE_INNER_ANGLE", AL_CONE_INNER_ANGLE},
+      {"AL_CONE_OUTER_ANGLE", AL_CONE_OUTER_ANGLE},
+      {"AL_PITCH", AL_PITCH},
+      {"AL_POSITION", AL_POSITION},
+      {"AL_DIRECTION", AL_DIRECTION},
+      {"AL_VELOCITY", AL_VELOCITY},
+      {"AL_LOOPING", AL_LOOPING},
+      {"AL_BUFFER", AL_BUFFER},
+      {"AL_GAIN", AL_GAIN},
+      {"AL_MIN_GAIN", AL_MIN_GAIN},
+      {"AL_MAX_GAIN", AL_MAX_GAIN},
+      {"AL_ORIENTATION", AL_ORIENTATION},
+      {"AL_SOURCE_STATE", AL_SOURCE_STATE},
+      {"AL_INITIAL", AL_INITIAL},
+      {"AL_PLAYING", AL_PLAYING},
+      {"AL_PAUSED", AL_PAUSED},
+      {"AL_STOPPED", AL_STOPPED},
+      {"AL_BUFFERS_QUEUED", AL_BUFFERS_QUEUED},
+      {"AL_BUFFERS_PROCESSED", AL_BUFFERS_PROCESSED},
+      {"AL_REFERENCE_DISTANCE", AL_REFERENCE_DISTANCE},
+      {"AL_ROLLOFF_FACTOR", AL_ROLLOFF_FACTOR},
+      {"AL_CONE_OUTER_GAIN", AL_CONE_OUTER_GAIN},
+      {"AL_MAX_DISTANCE", AL_MAX_DISTANCE},
+      {"AL_SEC_OFFSET", AL_SEC_OFFSET},
+      {"AL_SAMPLE_OFFSET", AL_SAMPLE_OFFSET},
+      {"AL_BYTE_OFFSET", AL_BYTE_OFFSET},
+      {"AL_SOURCE_TYPE", AL_SOURCE_TYPE},
+      {"AL_STATIC", AL_STATIC},
+      {"AL_STREAMING", AL_STREAMING},
+      {"AL_UNDETERMINED", AL_UNDETERMINED},
+      {"AL_FORMAT_MONO8", AL_FORMAT_MONO8},
+      {"AL_FORMAT_MONO16", AL_FORMAT_MONO16},
+      {"AL_FORMAT_STEREO8", AL_FORMAT_STEREO8},
+      {"AL_FORMAT_STEREO16", AL_FORMAT_STEREO16},
+      {"AL_FREQUENCY", AL_FREQUENCY},
+      {"AL_BITS", AL_BITS},
+      {"AL_CHANNELS", AL_CHANNELS},
+      {"AL_SIZE", AL_SIZE},
+      {"AL_DOPPLER_FACTOR", AL_DOPPLER_FACTOR},
+      {"AL_DOPPLER_VELOCITY", AL_DOPPLER_VELOCITY},
+      {"AL_SPEED_OF_SOUND", AL_SPEED_OF_SOUND},
+      {"AL_DISTANCE_MODEL", AL_DISTANCE_MODEL},
+      {"AL_INVERSE_DISTANCE", AL_INVERSE_DISTANCE},
+      {"AL_INVERSE_DISTANCE_CLAMPED", AL_INVERSE_DISTANCE_CLAMPED},
       {"AL_FORMAT_MONO_FLOAT32", AL_FORMAT_MONO_FLOAT32},
       {"AL_FORMAT_STEREO_FLOAT32", AL_FORMAT_STEREO_FLOAT32},
       {"AL_FORMAT_QUAD8", AL_FORMAT_QUAD8},
@@ -2120,7 +2287,11 @@ ALenum __cdecl alGetEnumValue(const ALchar* ename) {
       {"AL_AIR_ABSORPTION_FACTOR", AL_AIR_ABSORPTION_FACTOR},
       {"AL_ROOM_ROLLOFF_FACTOR", AL_ROOM_ROLLOFF_FACTOR},
       {"AL_CONE_OUTER_GAINHF", AL_CONE_OUTER_GAINHF},
+      {"AL_DIRECT_FILTER_GAINHF_AUTO", AL_DIRECT_FILTER_GAINHF_AUTO},
+      {"AL_AUXILIARY_SEND_FILTER_GAIN_AUTO", AL_AUXILIARY_SEND_FILTER_GAIN_AUTO},
+      {"AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO", AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO},
       {"AL_METERS_PER_UNIT", AL_METERS_PER_UNIT},
+      {"AL_EFFECT_NULL", AL_EFFECT_NULL},
       {"AL_EFFECT_REVERB", AL_EFFECT_REVERB},
       {"AL_EFFECT_EAXREVERB", AL_EFFECT_EAXREVERB},
       {"AL_EFFECT_CHORUS", AL_EFFECT_CHORUS},
@@ -2153,12 +2324,15 @@ ALenum __cdecl alGetEnumValue(const ALchar* ename) {
       {"AL_FORMAT_STEREO_IMA4", AL_FORMAT_STEREO_IMA4},
       {"AL_FORMAT_MONO_MSADPCM_SOFT", AL_FORMAT_MONO_MSADPCM_SOFT},
       {"AL_FORMAT_STEREO_MSADPCM_SOFT", AL_FORMAT_STEREO_MSADPCM_SOFT},
+      {"AL_FILTER_NULL", AL_FILTER_NULL},
       {"AL_FILTER_LOWPASS", AL_FILTER_LOWPASS},
       {"AL_FILTER_HIGHPASS", AL_FILTER_HIGHPASS},
       {"AL_FILTER_BANDPASS", AL_FILTER_BANDPASS},
       {"AL_FILTER_TYPE", AL_FILTER_TYPE},
+      {"AL_EFFECTSLOT_NULL", AL_EFFECTSLOT_NULL},
       {"AL_EFFECTSLOT_EFFECT", AL_EFFECTSLOT_EFFECT},
       {"AL_EFFECTSLOT_GAIN", AL_EFFECTSLOT_GAIN},
+      {"AL_EFFECTSLOT_AUXILIARY_SEND_AUTO", AL_EFFECTSLOT_AUXILIARY_SEND_AUTO},
   };
   for (const auto& e : kEnums) {
     if (std::strcmp(ename, e.name) == 0) {
@@ -2179,17 +2353,31 @@ ALboolean __cdecl alIsEnabled(ALenum capability) {
   return AL_FALSE;
 }
 ALboolean __cdecl alGetBoolean(ALenum param) {
-  (void)param;
-  return AL_FALSE;
+  switch (param) {
+    case AL_DOPPLER_FACTOR: return gDopplerFactor != 0.0f ? AL_TRUE : AL_FALSE;
+    case AL_DOPPLER_VELOCITY: return gDopplerVelocity != 0.0f ? AL_TRUE : AL_FALSE;
+    case AL_SPEED_OF_SOUND: return gSpeedOfSound != 0.0f ? AL_TRUE : AL_FALSE;
+    case AL_DISTANCE_MODEL: return gDistanceModel != AL_NONE ? AL_TRUE : AL_FALSE;
+    default:
+      setAlError(AL_INVALID_ENUM);
+      return AL_FALSE;
+  }
 }
 ALint __cdecl alGetInteger(ALenum param) {
-  if (param == AL_DISTANCE_MODEL) return gDistanceModel;
-  if (param == AL_NUM_RESAMPLERS_SOFT) return 3;
-  if (param == AL_DEFAULT_RESAMPLER_SOFT) {
-    const DxcaRuntimeConfig* cfg = winedxca_get_config();
-    return cfg ? static_cast<ALint>(cfg->resamplerMode) : 0;
+  switch (param) {
+    case AL_DISTANCE_MODEL: return gDistanceModel;
+    case AL_DOPPLER_FACTOR: return static_cast<ALint>(gDopplerFactor);
+    case AL_DOPPLER_VELOCITY: return static_cast<ALint>(gDopplerVelocity);
+    case AL_SPEED_OF_SOUND: return static_cast<ALint>(gSpeedOfSound);
+    case AL_NUM_RESAMPLERS_SOFT: return 3;
+    case AL_DEFAULT_RESAMPLER_SOFT: {
+      const DxcaRuntimeConfig* cfg = winedxca_get_config();
+      return cfg ? static_cast<ALint>(cfg->resamplerMode) : 0;
+    }
+    default:
+      setAlError(AL_INVALID_ENUM);
+      return 0;
   }
-  return 0;
 }
 
 const ALchar* __cdecl alGetStringiSOFT(ALenum pname, ALsizei index) {
@@ -3487,25 +3675,19 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       break;
     }
     case AL_DIRECT_FILTER_GAINHF_AUTO:
+      s.directFilterGainHfAuto = value ? AL_TRUE : AL_FALSE;
+      break;
     case AL_AUXILIARY_SEND_FILTER_GAIN_AUTO:
+      s.auxSendFilterGainAuto = value ? AL_TRUE : AL_FALSE;
+      break;
     case AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO:
+      s.auxSendFilterGainHfAuto = value ? AL_TRUE : AL_FALSE;
       break;
     case AL_DIRECT_CHANNELS_SOFT:
       s.directChannelsSoft = value ? AL_TRUE : AL_FALSE;
-      if (s.directChannelsSoft && !s.sourceRelative) {
-        s.sourceRelative = 1u;
-        pushSourceParams(source, s, DXCA_VPARAM_SOURCE_REL);
-      }
       break;
     case AL_SOURCE_SPATIALIZE_SOFT:
       s.spatializeSoft = value;
-      if (value == AL_FALSE && !s.sourceRelative) {
-        s.sourceRelative = 1u;
-        pushSourceParams(source, s, DXCA_VPARAM_SOURCE_REL);
-      } else if (value == AL_TRUE && s.sourceRelative) {
-        s.sourceRelative = 0u;
-        pushSourceParams(source, s, DXCA_VPARAM_SOURCE_REL);
-      }
       break;
     case AL_SOURCE_RESAMPLER_SOFT:
       s.resamplerSoft = std::max(0, std::min(2, value));
@@ -3608,6 +3790,30 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
     case AL_DIRECT_FILTER:
       *value = static_cast<ALint>(s.directFilterId);
       break;
+    case AL_DIRECT_FILTER_GAINHF_AUTO:
+      *value = s.directFilterGainHfAuto;
+      break;
+    case AL_AUXILIARY_SEND_FILTER_GAIN_AUTO:
+      *value = s.auxSendFilterGainAuto;
+      break;
+    case AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO:
+      *value = s.auxSendFilterGainHfAuto;
+      break;
+    case AL_CONE_INNER_ANGLE:
+      *value = static_cast<ALint>(s.coneInnerAngle);
+      break;
+    case AL_CONE_OUTER_ANGLE:
+      *value = static_cast<ALint>(s.coneOuterAngle);
+      break;
+    case AL_REFERENCE_DISTANCE:
+      *value = static_cast<ALint>(s.refDist);
+      break;
+    case AL_MAX_DISTANCE:
+      *value = static_cast<ALint>(s.maxDist);
+      break;
+    case AL_ROLLOFF_FACTOR:
+      *value = static_cast<ALint>(s.rolloff);
+      break;
     case AL_DIRECT_CHANNELS_SOFT:
       *value = s.directChannelsSoft;
       break;
@@ -3649,15 +3855,44 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
 }
 
 void __cdecl alGetSource3i(ALuint source, ALenum param, ALint* v1, ALint* v2, ALint* v3) {
-  (void)source;
-  (void)param;
-  (void)v1;
-  (void)v2;
-  (void)v3;
-  setAlError(AL_INVALID_ENUM);
+  if (!v1 || !v2 || !v3) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  const SourceMeta& s = gSources[source];
+  if (param == AL_POSITION) {
+    *v1 = static_cast<ALint>(s.pos[0]);
+    *v2 = static_cast<ALint>(s.pos[1]);
+    *v3 = static_cast<ALint>(s.pos[2]);
+  } else if (param == AL_VELOCITY) {
+    *v1 = static_cast<ALint>(s.vel[0]);
+    *v2 = static_cast<ALint>(s.vel[1]);
+    *v3 = static_cast<ALint>(s.vel[2]);
+  } else if (param == AL_DIRECTION) {
+    *v1 = static_cast<ALint>(s.direction[0]);
+    *v2 = static_cast<ALint>(s.direction[1]);
+    *v3 = static_cast<ALint>(s.direction[2]);
+  } else {
+    setAlError(AL_INVALID_ENUM);
+  }
+  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alGetSourceiv(ALuint source, ALenum param, ALint* values) {
+  if (!values) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (param == AL_POSITION || param == AL_VELOCITY || param == AL_DIRECTION) {
+    alGetSource3i(source, param, &values[0], &values[1], &values[2]);
+    return;
+  }
   alGetSourcei(source, param, values);
 }
 
@@ -4498,8 +4733,12 @@ void __cdecl alGetEffecti(ALuint effect, ALenum param, ALint* piValue) {
     *piValue = e.freqShifterRightDir;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA) {
     *piValue = e.vocalMorpherPhonemeA;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING) {
+    *piValue = e.vocalMorpherPhonemeACoarse;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB) {
     *piValue = e.vocalMorpherPhonemeB;
+  } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING) {
+    *piValue = e.vocalMorpherPhonemeBCoarse;
   } else if (e.type == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_WAVEFORM) {
     *piValue = e.vocalMorpherWaveform;
   } else if (e.type == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_COARSE_TUNE) {
@@ -4537,6 +4776,8 @@ void __cdecl alGetEffectf(ALuint effect, ALenum param, ALfloat* pflValue) {
       case AL_REVERB_REFLECTIONS_DELAY: *pflValue = e.reflectionsDelay; return;
       case AL_REVERB_LATE_REVERB_GAIN: *pflValue = e.lateReverbGain; return;
       case AL_REVERB_LATE_REVERB_DELAY: *pflValue = e.lateReverbDelay; return;
+      case AL_REVERB_AIR_ABSORPTION_GAINHF: *pflValue = e.airAbsorptionGainHf; return;
+      case AL_REVERB_ROOM_ROLLOFF_FACTOR: *pflValue = e.roomRolloffFactor; return;
       default: break;
     }
   } else if (e.type == AL_EFFECT_EAXREVERB) {
@@ -4548,8 +4789,19 @@ void __cdecl alGetEffectf(ALuint effect, ALenum param, ALfloat* pflValue) {
       case AL_EAXREVERB_GAINLF: *pflValue = e.gainLf; return;
       case AL_EAXREVERB_DECAY_TIME: *pflValue = e.decayTime; return;
       case AL_EAXREVERB_DECAY_HFRATIO: *pflValue = e.decayHfRatio; return;
+      case AL_EAXREVERB_DECAY_LFRATIO: *pflValue = e.decayLfRatio; return;
       case AL_EAXREVERB_REFLECTIONS_GAIN: *pflValue = e.reflectionsGain; return;
+      case AL_EAXREVERB_REFLECTIONS_DELAY: *pflValue = e.reflectionsDelay; return;
       case AL_EAXREVERB_LATE_REVERB_GAIN: *pflValue = e.lateReverbGain; return;
+      case AL_EAXREVERB_LATE_REVERB_DELAY: *pflValue = e.lateReverbDelay; return;
+      case AL_EAXREVERB_ECHO_TIME: *pflValue = e.echoTime; return;
+      case AL_EAXREVERB_ECHO_DEPTH: *pflValue = e.echoDepth; return;
+      case AL_EAXREVERB_MODULATION_TIME: *pflValue = e.modTime; return;
+      case AL_EAXREVERB_MODULATION_DEPTH: *pflValue = e.modDepth; return;
+      case AL_EAXREVERB_AIR_ABSORPTION_GAINHF: *pflValue = e.airAbsorptionGainHf; return;
+      case AL_EAXREVERB_HFREFERENCE: *pflValue = e.hfReference; return;
+      case AL_EAXREVERB_LFREFERENCE: *pflValue = e.lfReference; return;
+      case AL_EAXREVERB_ROOM_ROLLOFF_FACTOR: *pflValue = e.roomRolloffFactor; return;
       default: break;
     }
   } else if (e.type == AL_EFFECT_ECHO) {
@@ -4630,6 +4882,23 @@ void __cdecl alGetEffectf(ALuint effect, ALenum param, ALfloat* pflValue) {
 }
 
 void __cdecl alGetEffectfv(ALuint effect, ALenum param, ALfloat* pflValues) {
+  if (!pflValues) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
+  if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
+    setAlError(AL_INVALID_NAME);
+    return;
+  }
+  const EffectMeta& e = gEffects[effect];
+  if (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_REFLECTIONS_PAN) {
+    std::memcpy(pflValues, e.reflectionsPan, sizeof(e.reflectionsPan));
+    return;
+  }
+  if (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_LATE_REVERB_PAN) {
+    std::memcpy(pflValues, e.lateReverbPan, sizeof(e.lateReverbPan));
+    return;
+  }
   alGetEffectf(effect, param, pflValues);
 }
 
@@ -4664,7 +4933,8 @@ void __cdecl alDeleteFilters(ALsizei n, const ALuint* filters) {
   EnterCriticalSection(&gOalCs);
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint fid = filters[i];
-    if (fid == 0u || fid >= kMaxEfxFilters || !gFilters[fid].allocated) {
+    if (fid == 0u) continue;
+    if (fid >= kMaxEfxFilters || !gFilters[fid].allocated) {
       setAlError(AL_INVALID_NAME);
       LeaveCriticalSection(&gOalCs);
       return;
@@ -4672,6 +4942,7 @@ void __cdecl alDeleteFilters(ALsizei n, const ALuint* filters) {
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint fid = filters[i];
+    if (fid == 0u) continue;
     gFilters[fid] = FilterMeta{};
     pushFilterPacketLocked(fid, gFilters[fid]);
   }
@@ -4727,6 +4998,11 @@ void __cdecl alFilterf(ALuint filter, ALenum param, ALfloat flValue) {
     return;
   }
   FilterMeta& f = gFilters[filter];
+  if (f.type == AL_FILTER_NULL) {
+    setAlError(AL_INVALID_ENUM);
+    LeaveCriticalSection(&gOalCs);
+    return;
+  }
   if (param == AL_LOWPASS_GAIN) {
     f.gain = flValue;
   } else if ((f.type == AL_FILTER_LOWPASS && param == AL_LOWPASS_GAINHF) ||
@@ -4782,6 +5058,10 @@ void __cdecl alGetFilterf(ALuint filter, ALenum param, ALfloat* pflValue) {
     return;
   }
   const FilterMeta& f = gFilters[filter];
+  if (f.type == AL_FILTER_NULL) {
+    setAlError(AL_INVALID_ENUM);
+    return;
+  }
   if (param == AL_LOWPASS_GAIN) {
     *pflValue = f.gain;
   } else if ((f.type == AL_FILTER_LOWPASS && param == AL_LOWPASS_GAINHF) ||
@@ -4835,7 +5115,8 @@ void __cdecl alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint* effectslots) 
   EnterCriticalSection(&gOalCs);
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = effectslots[i];
-    if (sid == 0u || sid > kMaxAuxSlots || !gAuxSlots[sid].allocated) {
+    if (sid == 0u) continue;
+    if (sid > kMaxAuxSlots || !gAuxSlots[sid].allocated) {
       setAlError(AL_INVALID_NAME);
       LeaveCriticalSection(&gOalCs);
       return;
@@ -4843,6 +5124,7 @@ void __cdecl alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint* effectslots) 
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = effectslots[i];
+    if (sid == 0u) continue;
     gAuxSlots[sid] = AuxSlotMeta{};
     pushSlotPacketLocked(sid, gAuxSlots[sid]);
   }

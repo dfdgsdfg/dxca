@@ -31,21 +31,21 @@ constexpr GUID kEax50ContextGuid = {
     0x57e13437u, 0xb932u, 0x4ab2u, {0xb8u, 0xbdu, 0x52u, 0x66u, 0xc1u, 0xa8u, 0x87u, 0xeeu}};
 constexpr GUID kEax50SlotGuids[4] = {
     {0x91f9590fu, 0xc388u, 0x407au, {0x84u, 0xb0u, 0x1bu, 0xaeu, 0x0eu, 0xf7u, 0x1au, 0xbcu}},
-    {0x8f5f7edau, 0xf802u, 0x4a2bu, {0x85u, 0xa4u, 0x0eu, 0x74u, 0x0bu, 0x44u, 0xe5u, 0xc8u}},
-    {0x5cb31e10u, 0xb12bu, 0x4729u, {0x8cu, 0x80u, 0x36u, 0xd3u, 0x05u, 0x4fu, 0x34u, 0x4cu}},
-    {0x5210c14cu, 0xd827u, 0x44a4u, {0xbcu, 0x22u, 0x50u, 0x23u, 0x0au, 0x1eu, 0x8fu, 0x8cu}},
+    {0x8f5f7acau, 0x9608u, 0x4965u, {0x81u, 0x37u, 0x82u, 0x13u, 0xc7u, 0xb9u, 0xd9u, 0xdeu}},
+    {0x3c0f5252u, 0x9834u, 0x46f0u, {0xa1u, 0xd8u, 0x5bu, 0x95u, 0xc4u, 0xa0u, 0x0au, 0x30u}},
+    {0xe2eb0eaau, 0xe806u, 0x45e7u, {0x9fu, 0x86u, 0x06u, 0xc1u, 0x57u, 0x1au, 0x6fu, 0xa3u}},
 };
 constexpr GUID kEax50SourceGuid = {
-    0x5eb87c11u, 0x70beu, 0x4773u, {0x84u, 0xc6u, 0x21u, 0x0eu, 0x58u, 0x88u, 0x12u, 0x1du}};
+    0x5edf82f0u, 0x24a7u, 0x4f38u, {0x8eu, 0x64u, 0x2fu, 0x09u, 0xcau, 0x05u, 0xdeu, 0xe1u}};
 
 constexpr GUID kEaxEffectReverb = {
     0x0cf95c8fu, 0xa3ccu, 0x4849u, {0xb0u, 0xb6u, 0x83u, 0x2eu, 0xccu, 0x18u, 0x22u, 0xdfu}};
 constexpr GUID kEaxEffectEcho = {
-    0xc144b572u, 0x2084u, 0x49deu, {0xa9u, 0x50u, 0xcdu, 0xa9u, 0x1au, 0xcbu, 0xd5u, 0x82u}};
+    0x0e9f1bc0u, 0xac82u, 0x11d2u, {0x88u, 0xddu, 0x00u, 0xa0u, 0x24u, 0xd1u, 0x3cu, 0xe1u}};
 constexpr GUID kEaxEffectChorus = {
-    0xde14b590u, 0x4b09u, 0x411du, {0x9au, 0x42u, 0x25u, 0x5cu, 0x87u, 0xd1u, 0x06u, 0x1cu}};
+    0xde6d6fe0u, 0xac79u, 0x11d2u, {0x88u, 0xddu, 0x00u, 0xa0u, 0x24u, 0xd1u, 0x3cu, 0xe1u}};
 constexpr GUID kEaxEffectFlanger = {
-    0xa70007c0u, 0x7d76u, 0x489du, {0xbbu, 0x90u, 0xfbu, 0xd4u, 0x7bu, 0x51u, 0x5au, 0x62u}};
+    0xa70007c0u, 0x07d2u, 0x11d3u, {0x9bu, 0x1eu, 0x00u, 0xa0u, 0x24u, 0xd1u, 0x3cu, 0xe1u}};
 
 constexpr GUID kCustomDmoClsid = {
     0x7e4d1201u, 0x3344u, 0x4567u, {0x89u, 0xabu, 0x12u, 0x34u, 0x56u, 0x78u, 0x9au, 0xbcu}};
@@ -375,12 +375,12 @@ int main() {
   if (SUCCEEDED(primBuf->QueryInterface(IID_IKsPropertySet, reinterpret_cast<void**>(&ksPrimary))) &&
       ksPrimary) {
     ULONG sup = 0u;
-    if (SUCCEEDED(ksPrimary->QuerySupport(kEax50SlotGuids[0], 2u, &sup)) &&
+    if (SUCCEEDED(ksPrimary->QuerySupport(kEax50SlotGuids[0], 0x10002u, &sup)) &&
         (sup & KSPROPERTY_SUPPORT_SET) != 0u) {
       const GUID slotEffs[4] = {kEaxEffectReverb, kEaxEffectEcho, kEaxEffectChorus, kEaxEffectFlanger};
       HRESULT eaxHr = DS_OK;
       for (int s = 0; s < 4; ++s) {
-        eaxHr |= ksPrimary->Set(kEax50SlotGuids[s], 2u, nullptr, 0u,
+        eaxHr |= ksPrimary->Set(kEax50SlotGuids[s], 0x10002u, nullptr, 0u,
                                 const_cast<GUID*>(&slotEffs[s]), sizeof(GUID));
       }
       GUID primarySlot = kEax50SlotGuids[0];
@@ -643,7 +643,7 @@ int main() {
         SUCCEEDED(ds3dBufs[i]->QueryInterface(IID_IKsPropertySet,
                                             reinterpret_cast<void**>(&ds3dKs[i]))) &&
         ds3dKs[i]) {
-      (void)ds3dKs[i]->Set(kEax50SourceGuid, 20u, nullptr, 0u,
+      (void)ds3dKs[i]->Set(kEax50SourceGuid, 0x1Bu, nullptr, 0u,
                            const_cast<GUID*>(&kEax50SlotGuids[i % 4u]), sizeof(GUID));
     }
     (void)ds3dBufs[i]->SetVolume(-900);
@@ -669,10 +669,10 @@ int main() {
 
     if (eax5Supported && ksPrimary && (tick % 15) == 0) {
       const int32_t roomMb = -1200 + ((tick * 17) % 800);
-      (void)ksPrimary->Set(kEax50SlotGuids[0], 0x10005u, nullptr, 0u, const_cast<int32_t*>(&roomMb),
+      (void)ksPrimary->Set(kEax50SlotGuids[0], 5u, nullptr, 0u, const_cast<int32_t*>(&roomMb),
                            sizeof(roomMb));
       const float echoDelay = 0.08f + 0.02f * static_cast<float>((tick / 15) % 5);
-      (void)ksPrimary->Set(kEax50SlotGuids[1], 0x10001u, nullptr, 0u,
+      (void)ksPrimary->Set(kEax50SlotGuids[1], 2u, nullptr, 0u,
                            const_cast<float*>(&echoDelay), sizeof(echoDelay));
     }
 
