@@ -81,10 +81,29 @@ constexpr GUID kIidIDirectMusicCollection = {
     0xd2ac287cu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kIidIDirectMusic8 = {
     0x2d3629f7u, 0x813du, 0x4939u, {0x85u, 0x08u, 0xf0u, 0x5cu, 0x6bu, 0x75u, 0xfdu, 0x97u}};
+constexpr GUID kIidIDirectMusicSynth = {
+    0x09823661u, 0x5c85u, 0x11d2u, {0xafu, 0xa6u, 0x00u, 0xaau, 0x00u, 0x24u, 0xd8u, 0xb6u}};
+constexpr GUID kIidIDirectMusicSynth8 = {
+    0x53cab625u, 0x2711u, 0x4c9fu, {0x9du, 0xe7u, 0x1bu, 0x7fu, 0x92u, 0x5fu, 0x6fu, 0xc8u}};
+constexpr GUID kIidIDirectMusicObject = {
+    0xd2ac28b5u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kIidIDirectMusicBand = {
+    0xd2ac28c0u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kIidIDirectMusicStyle = {
+    0xd2ac28bdu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kIidIDirectMusicStyle8 = {
+    0xfd24ad8au, 0xa260u, 0x453du, {0xbfu, 0x50u, 0x6fu, 0x93u, 0x84u, 0xf7u, 0x09u, 0x85u}};
+constexpr GUID kIidIDirectMusicChordMap = {
+    0xd2ac28beu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kIidIDirectMusicScript = {
+    0x2252373au, 0x5814u, 0x489bu, {0x82u, 0x09u, 0x31u, 0xfeu, 0xdeu, 0xbau, 0xf1u, 0x37u}};
 constexpr GUID kGuidPerfMasterTempo = {
     0xd2ac28b0u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 constexpr GUID kGuidPerfMasterVolume = {
     0xd2ac28b1u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+constexpr GUID kGuidPerfAutoDownload = {
+    0xfb09565bu, 0x3631u, 0x11d2u, {0xa2u, 0x05u, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
+constexpr HRESULT kDmusErrTypeUnsupported = static_cast<HRESULT>(0x88781023u);
 
 constexpr DWORD kDmusObjFilename = 1u << 4;
 constexpr DWORD kDmusObjFullpath = 1u << 5;
@@ -765,14 +784,17 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       initialized_ = true;
     }
     LeaveCriticalSection(&cs_);
-    if (ppDirectMusic) {
+    if (ppDirectMusic && *ppDirectMusic == nullptr) {
       auto* dm = new (std::nothrow) DxcaDirectMusic8();
       *ppDirectMusic = dm;
     }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE InitAudio(
-      void** ppDirectMusic, void**, HWND hWnd, DWORD, DWORD, DWORD, void*) override {
+      void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD, DWORD, DWORD, void*) override {
+    if (ppDirectSound && *ppDirectSound == nullptr) {
+      *ppDirectSound = nullptr;
+    }
     return Init(ppDirectMusic, nullptr, hWnd);
   }
 
@@ -914,37 +936,50 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID rguidType, const void* pParam, DWORD dwSize) override {
-    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo) && pParam && dwSize == sizeof(float)) {
+    if (!pParam) return E_POINTER;
+    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo)) {
+      if (dwSize < sizeof(float)) return E_INVALIDARG;
       float scale = 1.0f;
       std::memcpy(&scale, pParam, sizeof(scale));
       masterTempoScale_.store(std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f),
                               std::memory_order_release);
-    } else if (pParam && dwSize == sizeof(int32_t)) {
+      return S_OK;
+    }
+    if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
+      if (dwSize < sizeof(int32_t)) return E_INVALIDARG;
       int32_t mb = 0;
       std::memcpy(&mb, pParam, sizeof(mb));
       masterVolMb_ = mb;
       masterVolLinear_ = dmusAttenuationMbToLinear(mb);
       (void)winedxca_midi_command(DXCA_MIDI_ACT_SET_VOLUME, dmusAttenuationMbToWinmmVol(mb),
                                   nullptr, 0u, nullptr);
-    } else if (pParam && dwSize == sizeof(float)) {
-      float scale = 1.0f;
-      std::memcpy(&scale, pParam, sizeof(scale));
-      masterTempoScale_.store(std::clamp(std::isfinite(scale) ? scale : 1.0f, 0.25f, 4.0f),
-                              std::memory_order_release);
+      return S_OK;
     }
-    return S_OK;
+    if (IsEqualGUID(rguidType, kGuidPerfAutoDownload)) {
+      return (dwSize >= sizeof(BOOL)) ? S_OK : E_INVALIDARG;
+    }
+    return kDmusErrTypeUnsupported;
   }
   HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID rguidType, void* pParam, DWORD dwSize) override {
-    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo) && pParam && dwSize == sizeof(float)) {
+    if (!pParam) return E_POINTER;
+    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo)) {
+      if (dwSize < sizeof(float)) return E_INVALIDARG;
       const float scale = masterTempoScale_.load(std::memory_order_acquire);
       std::memcpy(pParam, &scale, sizeof(float));
-    } else if (IsEqualGUID(rguidType, kGuidPerfMasterVolume) && pParam &&
-               dwSize == sizeof(int32_t)) {
-      std::memcpy(pParam, &masterVolMb_, sizeof(int32_t));
-    } else if (pParam && dwSize == sizeof(float)) {
-      std::memcpy(pParam, &masterTempoScale_, sizeof(float));
+      return S_OK;
     }
-    return S_OK;
+    if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
+      if (dwSize < sizeof(int32_t)) return E_INVALIDARG;
+      std::memcpy(pParam, &masterVolMb_, sizeof(int32_t));
+      return S_OK;
+    }
+    if (IsEqualGUID(rguidType, kGuidPerfAutoDownload)) {
+      if (dwSize < sizeof(BOOL)) return E_INVALIDARG;
+      const BOOL v = TRUE;
+      std::memcpy(pParam, &v, sizeof(v));
+      return S_OK;
+    }
+    return kDmusErrTypeUnsupported;
   }
   HRESULT STDMETHODCALLTYPE CloseDown() override {
     (void)Stop(nullptr, nullptr, 0, 0u);
@@ -1145,11 +1180,22 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
 
 class DxcaDummyComObject final : public IUnknown {
  public:
-  DxcaDummyComObject() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
+  explicit DxcaDummyComObject(REFCLSID clsid) : clsid_(clsid) {
+    gActiveObjects.fetch_add(1, std::memory_order_relaxed);
+  }
   ~DxcaDummyComObject() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown)) {
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicObject) ||
+        (IsEqualGUID(clsid_, kClsidDirectMusicSynth) &&
+         (IsEqualGUID(riid, kIidIDirectMusicSynth) || IsEqualGUID(riid, kIidIDirectMusicSynth8))) ||
+        (IsEqualGUID(clsid_, kClsidDirectMusicBand) && IsEqualGUID(riid, kIidIDirectMusicBand)) ||
+        (IsEqualGUID(clsid_, kClsidDirectMusicStyle) &&
+         (IsEqualGUID(riid, kIidIDirectMusicStyle) || IsEqualGUID(riid, kIidIDirectMusicStyle8))) ||
+        (IsEqualGUID(clsid_, kClsidDirectMusicChordMap) &&
+         IsEqualGUID(riid, kIidIDirectMusicChordMap)) ||
+        (IsEqualGUID(clsid_, kClsidDirectMusicScript) &&
+         IsEqualGUID(riid, kIidIDirectMusicScript))) {
       *ppv = static_cast<IUnknown*>(this);
       AddRef();
       return S_OK;
@@ -1168,6 +1214,7 @@ class DxcaDummyComObject final : public IUnknown {
 
  private:
   LONG refCount_ = 1;
+  GUID clsid_{};
 };
 
 class DxcaDmusClassFactory final : public IClassFactory {
@@ -1208,10 +1255,10 @@ class DxcaDmusClassFactory final : public IClassFactory {
       obj = new (std::nothrow) DxcaSegment(DmusSegmentData{});
     } else if (IsEqualGUID(clsid_, kClsidDirectMusicCollection)) {
       obj = new (std::nothrow) DxcaCollection({});
-    } else if (IsEqualGUID(clsid_, kClsidDirectMusic) || IsEqualGUID(clsid_, kClsidDirectMusicSynth)) {
+    } else if (IsEqualGUID(clsid_, kClsidDirectMusic)) {
       obj = new (std::nothrow) DxcaDirectMusic8();
     } else {
-      obj = new (std::nothrow) DxcaDummyComObject();
+      obj = new (std::nothrow) DxcaDummyComObject(clsid_);
     }
     if (!obj) return E_OUTOFMEMORY;
     const HRESULT hr = obj->QueryInterface(riid, ppv);

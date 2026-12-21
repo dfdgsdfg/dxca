@@ -68,6 +68,8 @@ constexpr GUID kClsidSpObjectToken = {
     0xef411752u, 0x3736u, 0x4cb4u, {0x9cu, 0x8cu, 0x8eu, 0xf4u, 0xccu, 0xb5u, 0x8eu, 0xfeu}};
 constexpr GUID kClsidSpObjectTokenEnum = {
     0x3918d75fu, 0x0acbu, 0x41f2u, {0xb7u, 0x33u, 0x92u, 0xaau, 0x15u, 0xbcu, 0xecu, 0xf6u}};
+constexpr GUID kClsidSpDataKey = {
+    0xd9f6ee60u, 0x58c9u, 0x458bu, {0x88u, 0xe1u, 0x2fu, 0x90u, 0x8fu, 0xd7u, 0xf8u, 0x7cu}};
 
 // Exact IIDs from Windows / Wine SAPI 5.4 ABI.
 constexpr GUID kIidISpNotifySource = {
@@ -168,10 +170,18 @@ struct SpVoiceStatusWin32 {
   ULONG ulInputSentLen;
   LONG lBookmarkId;
   USHORT PhonemeId;
-  USHORT VisemeId;
+  ULONG VisemeId;
   DWORD dwReserved1;
   DWORD dwReserved2;
 };
+static_assert(sizeof(SpVoiceStatusWin32) == 52u);
+
+struct SpEventSourceInfoWin32 {
+  ULONGLONG ullEventInterest;
+  ULONGLONG ullQueuedInterest;
+  ULONG ulCount;
+};
+static_assert(sizeof(SpEventSourceInfoWin32) == 24u);
 
 struct SpEventWin32 {
   WORD eEventId;
@@ -1317,7 +1327,13 @@ class SpVoice final : public ISpVoiceCom {
   }
   HRESULT STDMETHODCALLTYPE GetInfo(void* pInfo) override {
     if (!pInfo) return E_POINTER;
-    std::memset(pInfo, 0, 16u);
+    SpEventSourceInfoWin32 info{};
+    EnterCriticalSection(&cs_);
+    info.ullEventInterest = eventInterest_;
+    info.ullQueuedInterest = queuedInterest_;
+    info.ulCount = static_cast<ULONG>(events_.size());
+    LeaveCriticalSection(&cs_);
+    std::memcpy(pInfo, &info, sizeof(info));
     return S_OK;
   }
 
@@ -1935,6 +1951,7 @@ enum class SapiClassKind {
   Category,
   Token,
   EnumTokens,
+  DataKey,
 };
 
 class SapiClassFactory final : public IClassFactory {
@@ -1992,6 +2009,13 @@ class SapiClassFactory final : public IClassFactory {
       }
       case SapiClassKind::EnumTokens: {
         auto* obj = new (std::nothrow) EnumSpObjectTokens({});
+        if (!obj) return E_OUTOFMEMORY;
+        const HRESULT hr = obj->QueryInterface(riid, ppvObject);
+        obj->Release();
+        return hr;
+      }
+      case SapiClassKind::DataKey: {
+        auto* obj = new (std::nothrow) SpDataKey();
         if (!obj) return E_OUTOFMEMORY;
         const HRESULT hr = obj->QueryInterface(riid, ppvObject);
         obj->Release();
@@ -2061,6 +2085,8 @@ HRESULT WINAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, void** ppv) {
     kind = SapiClassKind::Token;
   } else if (IsEqualGUID(rclsid, kClsidSpObjectTokenEnum)) {
     kind = SapiClassKind::EnumTokens;
+  } else if (IsEqualGUID(rclsid, kClsidSpDataKey)) {
+    kind = SapiClassKind::DataKey;
   } else {
     return CLASS_E_CLASSNOTAVAILABLE;
   }
@@ -2080,6 +2106,7 @@ HRESULT WINAPI DllRegisterServer(void) {
   registerSapiClsid(kClsidSpObjectTokenCategory, L"DXCA SAPI SpObjectTokenCategory", dllPath);
   registerSapiClsid(kClsidSpObjectToken, L"DXCA SAPI SpObjectToken", dllPath);
   registerSapiClsid(kClsidSpObjectTokenEnum, L"DXCA SAPI SpObjectTokenEnum", dllPath);
+  registerSapiClsid(kClsidSpDataKey, L"DXCA SAPI SpDataKey", dllPath);
   return S_OK;
 }
 
@@ -2088,6 +2115,7 @@ HRESULT WINAPI DllUnregisterServer(void) {
   unregisterSapiClsid(kClsidSpObjectTokenCategory);
   unregisterSapiClsid(kClsidSpObjectToken);
   unregisterSapiClsid(kClsidSpObjectTokenEnum);
+  unregisterSapiClsid(kClsidSpDataKey);
   return S_OK;
 }
 

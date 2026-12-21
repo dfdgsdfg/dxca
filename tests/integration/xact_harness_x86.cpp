@@ -24,30 +24,36 @@ constexpr GUID kIidIXact3Engine = {
 
 constexpr uint32_t kXactStatePlaying = 0x00000008u;
 
-constexpr uint8_t kNotifyCueDestroyed = 1u;
-constexpr uint8_t kNotifyCueStop = 5u;
-constexpr uint8_t kNotifyWaveBankPrepared = 7u;
+constexpr uint8_t kNotifyCueStop = 3u;
+constexpr uint8_t kNotifyCueDestroyed = 4u;
+constexpr uint8_t kNotifyWaveBankPrepared = 17u;
 
+#pragma pack(push, 1)
 struct XactNotificationDesc {
   uint8_t type;
   uint8_t flags;
-  uint16_t cueIndex;
   void* pSoundBank;
   void* pWaveBank;
   void* pCue;
   void* pWave;
+  uint16_t cueIndex;
+  uint16_t waveIndex;
   void* pvContext;
 };
 
 struct XactNotification {
   uint8_t type;
-  uint8_t flags;
+  int32_t timeStamp;
   void* pvContext;
-  uint64_t timeStamp;
   uint8_t payload[32];
 };
 
 using XactNotificationCallback = void(CALLBACK*)(const XactNotification*);
+
+struct XactFileIoCallbacks {
+  void* readFileCallback;
+  void* getOverlappedResultCallback;
+};
 
 struct XactRuntimeParams {
   uint32_t lookAheadTime;
@@ -55,25 +61,35 @@ struct XactRuntimeParams {
   uint32_t globalSettingsBufferSize;
   uint32_t globalSettingsFlags;
   uint32_t globalSettingsAllocAttributes;
-  uint32_t fnComputeEventTimestamp;
+  XactFileIoCallbacks fileIOCallbacks;
   XactNotificationCallback fnNotificationCallback;
   const wchar_t* pRendererID;
 };
 
 struct XactRendererDetails {
-  wchar_t rendererID[256];
-  wchar_t displayName[256];
+  wchar_t rendererID[255];
+  wchar_t displayName[255];
   BOOL defaultDevice;
 };
 
 struct XactCueProperties {
-  char friendlyName[256];
+  char friendlyName[255];
   BOOL interactive;
   uint16_t iaVariableIndex;
   uint16_t numVariations;
   uint8_t maxInstances;
   uint8_t currentInstances;
 };
+
+struct XactCueInstanceProperties {
+  uint32_t allocAttributes;
+  XactCueProperties cueProperties;
+  uint32_t activeVariationIndex;
+  uint8_t activeVariationWeightMin;
+  uint8_t activeVariationWeightMax;
+  uint32_t activeVariationLinger;
+};
+#pragma pack(pop)
 
 struct IXact3WaveCom {
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
@@ -107,7 +123,7 @@ struct IXact3CueCom {
   virtual HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) = 0;
   virtual HRESULT STDMETHODCALLTYPE Pause(BOOL fPause) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetProperties(XactCueProperties* pProperties) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetProperties(XactCueInstanceProperties** ppProperties) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetOutputVoices(const void* pSendList) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetOutputVoiceMatrix(const void* pDestinationVoice,
                                                          uint32_t uSourceChannels,
@@ -550,15 +566,20 @@ int main() {
   IXact3CueCom* cue0 = nullptr;
   IXact3CueCom* cue1 = nullptr;
   DWORD st0 = 0u;
-  XactCueProperties cueProps{};
+  XactCueInstanceProperties* cueProps = nullptr;
   float outMatrix[2] = {1.0f, 1.0f};
-  if (!check(SUCCEEDED(sb->Play(0u, 0u, 0, &cue0)) && cue0 != nullptr &&
-                 SUCCEEDED(cue0->GetState(&st0)) && (st0 & kXactStatePlaying) != 0u &&
-                 SUCCEEDED(cue0->GetProperties(&cueProps)) &&
-                 std::strcmp(cueProps.friendlyName, "UiClick") == 0 &&
-                 SUCCEEDED(cue0->SetOutputVoices(nullptr)) &&
-                 SUCCEEDED(cue0->SetOutputVoiceMatrix(nullptr, 1u, 2u, outMatrix)),
-             "Play cue0 (BeepPcm) / vtable checks failed")) {
+  const bool cue0Ok =
+      SUCCEEDED(sb->Play(0u, 0u, 0, &cue0)) && cue0 != nullptr &&
+      SUCCEEDED(cue0->GetState(&st0)) && (st0 & kXactStatePlaying) != 0u &&
+      SUCCEEDED(cue0->GetProperties(&cueProps)) && cueProps != nullptr &&
+      std::strcmp(cueProps->cueProperties.friendlyName, "UiClick") == 0 &&
+      SUCCEEDED(cue0->SetOutputVoices(nullptr)) &&
+      SUCCEEDED(cue0->SetOutputVoiceMatrix(nullptr, 1u, 2u, outMatrix));
+  if (cueProps) {
+    CoTaskMemFree(cueProps);
+    cueProps = nullptr;
+  }
+  if (!check(cue0Ok, "Play cue0 (BeepPcm) / vtable checks failed")) {
     sb->Destroy();
     wb->Destroy();
     engine->ShutDown();

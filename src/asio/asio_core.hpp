@@ -57,11 +57,14 @@ inline constexpr long kAsioFutureCanInputGain = 13;
 inline constexpr long kAsioFutureCanInputMeter = 14;
 inline constexpr long kAsioFutureCanOutputGain = 15;
 inline constexpr long kAsioFutureCanOutputMeter = 16;
-inline constexpr long kAsioFutureCanDoIoFormat = 0x23111961;
+inline constexpr long kAsioFutureSetIoFormat = 0x23111961;
+inline constexpr long kAsioFutureGetIoFormat = 0x23111983;
+inline constexpr long kAsioFutureCanDoIoFormat = 0x23112004;
 
 inline constexpr long kAsioTimeSystemValid = 1 << 0;
 inline constexpr long kAsioTimeSamplePosValid = 1 << 1;
 inline constexpr long kAsioTimeSampleRateValid = 1 << 2;
+inline constexpr long kAsioTimeSpeedValid = 1 << 3;
 
 #pragma pack(push, 4)
 

@@ -554,7 +554,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     if (tStamp) {
       *tStamp = encodeSplit64(qpcToNs(nowLi.QuadPart, freqLi.QuadPart));
     }
-    return kAsioOk;
+    return running_.load(std::memory_order_acquire) ? kAsioOk : kAsioSpNotAdvancing;
   }
 
   long DXCA_ASIO_THISCALL getChannelInfo(AsioChannelInfo* info) override {
@@ -702,13 +702,23 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     return kAsioOk;
   }
 
-  long DXCA_ASIO_THISCALL future(long selector, void*) override {
+  long DXCA_ASIO_THISCALL future(long selector, void* opt) override {
     switch (selector) {
       case kAsioFutureCanTimeInfo:
       case kAsioFutureEnableTimeCodeRead:
       case kAsioFutureDisableTimeCodeRead:
-      case kAsioFutureCanDoIoFormat:
         return kAsioSuccess;
+      case kAsioFutureSetIoFormat:
+      case kAsioFutureGetIoFormat:
+      case kAsioFutureCanDoIoFormat: {
+        if (!opt) return kAsioInvalidParameter;
+        auto* fmtType = static_cast<long*>(opt);
+        if (selector == kAsioFutureGetIoFormat) {
+          *fmtType = 0;  // kASIOPCMFormat
+          return kAsioSuccess;
+        }
+        return (*fmtType == 0) ? kAsioSuccess : kAsioNotPresent;
+      }
       default:
         return kAsioNotPresent;
     }
@@ -886,7 +896,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       tInfo.timeInfo.systemTime = encodeSplit64(qpcToNs(nowLi.QuadPart, qpcFreq));
       tInfo.timeInfo.samplePosition = encodeSplit64(curPos);
       tInfo.timeInfo.sampleRate = sampleRate_;
-      tInfo.timeInfo.flags = kAsioTimeSystemValid | kAsioTimeSamplePosValid | kAsioTimeSampleRateValid;
+      tInfo.timeInfo.flags = kAsioTimeSystemValid | kAsioTimeSamplePosValid |
+                             kAsioTimeSampleRateValid | kAsioTimeSpeedValid;
 
       if (callbacks_.bufferSwitchTimeInfo && (supportsTimeInfo_ || !callbacks_.bufferSwitch)) {
         callbacks_.bufferSwitchTimeInfo(&tInfo, static_cast<long>(halfIdx), 1);

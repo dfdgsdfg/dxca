@@ -48,7 +48,7 @@ struct SpVoiceStatusWin32 {
   ULONG ulInputSentLen;
   LONG lBookmarkId;
   USHORT PhonemeId;
-  USHORT VisemeId;
+  ULONG VisemeId;
   DWORD dwReserved1;
   DWORD dwReserved2;
 };
