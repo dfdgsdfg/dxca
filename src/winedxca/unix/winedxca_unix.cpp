@@ -248,6 +248,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
   auto& midi = globalMidiSynth();
   auto& midiIn = globalMidiInput();
   auto& midiOut = globalMidiOutput();
+  static std::mutex gMidiOpenMu;
+  static uint32_t gMidiOpenRefs = 0u;
   bool ok = false;
   switch (args->cmd.action) {
     case DXCA_MIDI_ACT_OPEN: {
@@ -275,18 +277,32 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       const float gainDb = static_cast<float>(args->cmd.gainCentiDb) * 0.01f;
       const bool autoDiscover =
           (args->cmd.shortMsg == 0u) ? true : ((args->cmd.flags & 1u) != 0u);
-      if (midi.isOpen()) {
-        midi.setGainDb(gainDb);
-        ok = true;
-      } else {
-        ok = midi.open(false, sfPtr, gainDb, autoDiscover);
+      {
+        std::lock_guard<std::mutex> lk(gMidiOpenMu);
+        if (midi.isOpen()) {
+          midi.setGainDb(gainDb);
+          ++gMidiOpenRefs;
+          ok = true;
+        } else {
+          ok = midi.open(false, sfPtr, gainDb, autoDiscover);
+          if (ok) {
+            gMidiOpenRefs = 1u;
+          }
+        }
       }
       break;
     }
-    case DXCA_MIDI_ACT_CLOSE:
-      midi.close();
+    case DXCA_MIDI_ACT_CLOSE: {
+      std::lock_guard<std::mutex> lk(gMidiOpenMu);
+      if (gMidiOpenRefs > 1u) {
+        --gMidiOpenRefs;
+      } else {
+        gMidiOpenRefs = 0u;
+        midi.close();
+      }
       ok = true;
       break;
+    }
     case DXCA_MIDI_ACT_SHORT_MSG:
       ok = midi.sendShortMsg(args->cmd.shortMsg);
       break;

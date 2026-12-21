@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -143,10 +144,8 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
     return false;
   }
 
-  HMODULE mfplat = GetModuleHandleW(L"mfplat.dll");
-  if (!mfplat) {
-    mfplat = LoadLibraryW(L"mfplat.dll");
-  }
+  static std::atomic<HMODULE> sMfplatMod{nullptr};
+  HMODULE mfplat = dxca::protocol::loadCachedSystemModule(sMfplatMod, L"mfplat.dll");
   if (!mfplat) {
     return false;
   }

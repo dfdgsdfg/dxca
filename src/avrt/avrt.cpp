@@ -5,6 +5,7 @@
 #include <avrt.h>
 
 #include "avrt_policy.hpp"
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>
@@ -41,6 +42,8 @@ struct AvrtOrderGroup {
   std::atomic<int64_t> nextTickQpc{0};
   std::atomic<bool> deleted{false};
   HANDLE wakeEvent = nullptr;
+  std::mutex targetMu{};
+  std::vector<std::pair<DWORD, uint64_t>> threadTargets{};
 
   ~AvrtOrderGroup() {
     if (wakeEvent) {
@@ -414,17 +417,43 @@ WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
     return FALSE;
   }
   if (g->qpcFreq > 0 && g->periodHns > 0) {
-    LARGE_INTEGER now{};
-    if (QueryPerformanceCounter(&now)) {
-      const int64_t periodTicks =
-          std::max<int64_t>(1, (g->periodHns * g->qpcFreq) / 10000000LL);
-      int64_t target = g->nextTickQpc.load(std::memory_order_relaxed);
-      if (target <= now.QuadPart) {
-        g->nextTickQpc.store(now.QuadPart + periodTicks, std::memory_order_relaxed);
-      } else {
-        const int64_t remTicks = target - now.QuadPart;
-        const DWORD waitMs = static_cast<DWORD>(
-            std::clamp<int64_t>((remTicks * 1000LL) / g->qpcFreq, 1LL, 1000LL));
+    const uint64_t qpcFreq = static_cast<uint64_t>(g->qpcFreq);
+    const uint64_t pHns = static_cast<uint64_t>(g->periodHns);
+    const uint64_t periodTicks = std::max<uint64_t>(
+        1ull,
+        (pHns / 10000000ull) * qpcFreq + ((pHns % 10000000ull) * qpcFreq) / 10000000ull);
+    const DWORD tid = GetCurrentThreadId();
+    uint64_t targetTicks = 0ull;
+    {
+      std::lock_guard<std::mutex> tLock(g->targetMu);
+      bool found = false;
+      for (const auto& kv : g->threadTargets) {
+        if (kv.first == tid) {
+          targetTicks = kv.second;
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        LARGE_INTEGER initNow{};
+        const uint64_t base = QueryPerformanceCounter(&initNow)
+                                  ? static_cast<uint64_t>(std::max<int64_t>(0, initNow.QuadPart))
+                                  : 0ull;
+        targetTicks = base + periodTicks;
+        g->threadTargets.push_back({tid, targetTicks});
+      }
+    }
+    for (;;) {
+      LARGE_INTEGER nowLi{};
+      if (!QueryPerformanceCounter(&nowLi)) {
+        break;
+      }
+      const uint64_t nowTicks = static_cast<uint64_t>(std::max<int64_t>(0, nowLi.QuadPart));
+      const auto step = dxca::generated::frontend_math::avrtComputePacing(
+          nowTicks, targetTicks, periodTicks, qpcFreq, 1000u);
+      targetTicks = step.nextTargetTicks;
+      if (step.waitMs > 0u) {
+        const DWORD waitMs = static_cast<DWORD>(step.waitMs);
         if (g->wakeEvent) {
           const DWORD wr = WaitForSingleObject(g->wakeEvent, waitMs);
           if (wr == WAIT_OBJECT_0 || g->deleted.load(std::memory_order_acquire)) {
@@ -434,7 +463,18 @@ WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
         } else {
           Sleep(waitMs);
         }
-        g->nextTickQpc.store(target + periodTicks, std::memory_order_relaxed);
+      }
+      if (step.completed) {
+        break;
+      }
+    }
+    {
+      std::lock_guard<std::mutex> tLock(g->targetMu);
+      for (auto& kv : g->threadTargets) {
+        if (kv.first == tid) {
+          kv.second = targetTicks;
+          break;
+        }
       }
     }
   }

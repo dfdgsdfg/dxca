@@ -5,19 +5,18 @@
 extern "C" {
 #endif
 int winedxca_pe_attach(HINSTANCE instance);
-void winedxca_pe_detach(void);
+void winedxca_pe_detach(int processTerminating);
 #ifdef __cplusplus
 }
 #endif
 
 BOOL WINAPI DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
-  (void)reserved;
   if (reason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(instance);
     return winedxca_pe_attach(instance) ? TRUE : FALSE;
   }
   if (reason == DLL_PROCESS_DETACH) {
-    winedxca_pe_detach();
+    winedxca_pe_detach(reserved != NULL ? 1 : 0);
     return TRUE;
   }
   return TRUE;

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <mutex>
 
 #include "dxca/generated/frontend_math.generated.hpp"
@@ -77,6 +78,11 @@ class DxcaXapoHost {
   virtual void onXapoParametersChanged() = 0;
 };
 
+struct DxcaXapoHostSlot {
+  std::mutex mu;
+  DxcaXapoHost* host = nullptr;
+};
+
 class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
  public:
   enum class Kind {
@@ -112,6 +118,10 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     return reverbParams_;
   }
+  bool reverbDisableLateField() const {
+    std::lock_guard<std::recursive_mutex> lock(mu_);
+    return reverbDisableLateField_ != 0;
+  }
   FxEffectEfxMapping fxToEfxMapping() const {
     std::lock_guard<std::recursive_mutex> lock(mu_);
     switch (kind_) {
@@ -119,17 +129,22 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
         return fxReverbSimpleToEfx(fxReverbParams_);
       case Kind::FxEq:
         return fxEqParamsToEfx(fxEqParams_);
-      case Kind::FxEcho:
-        return fxEchoParamsToEfx(fxEchoParams_);
+      case Kind::FxEcho: {
+        DxcaFxEchoParams clamped = fxEchoParams_;
+        if (std::isfinite(clamped.delay)) {
+          clamped.delay = std::min(clamped.delay, fxEchoMaxDelayMs_);
+        }
+        return fxEchoParamsToEfx(clamped);
+      }
       case Kind::FxMasteringLimiter:
         return fxLimiterParamsToEfx(fxLimiterParams_);
       default:
         return FxEffectEfxMapping{};
     }
   }
-  void setOwnerEngine(DxcaXapoHost* host, uint32_t busId) {
+  void setOwnerEngine(std::shared_ptr<DxcaXapoHostSlot> slot, uint32_t busId) {
     std::lock_guard<std::recursive_mutex> lock(mu_);
-    ownerHost_ = host;
+    ownerSlot_ = std::move(slot);
     ownerBusId_ = busId;
   }
 
@@ -292,67 +307,72 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     if (!params || paramsLen == 0u) {
       return;
     }
-    // Hold recursive mu_ across onXapoParametersChanged so setOwnerEngine(nullptr) in
-    // VoiceCore teardown cannot free ownerHost_ while the notification is in flight.
-    std::lock_guard<std::recursive_mutex> lock(mu_);
-    DxcaXapoHost* host = nullptr;
-    if (kind_ == Kind::Reverb) {
-      if (paramsLen >= sizeof(DxcaXAudio2FxReverbParams29)) {
-        DxcaXAudio2FxReverbParams29 p29{};
-        std::memcpy(&p29, params, sizeof(p29));
-        reverbParams_.wetDryMix = p29.wetDryMix;
-        reverbParams_.reflectionsDelay = p29.reflectionsDelay;
-        reverbParams_.reverbDelay = p29.reverbDelay;
-        reverbParams_.rearDelay = p29.rearDelay;
-        reverbSideDelay_ = p29.sideDelay;
-        reverbParams_.positionLeft = p29.positionLeft;
-        reverbParams_.positionRight = p29.positionRight;
-        reverbParams_.positionMatrixLeft = p29.positionMatrixLeft;
-        reverbParams_.positionMatrixRight = p29.positionMatrixRight;
-        reverbParams_.earlyDiffusion = p29.earlyDiffusion;
-        reverbParams_.lateDiffusion = p29.lateDiffusion;
-        reverbParams_.lowEqGain = p29.lowEqGain;
-        reverbParams_.lowEqCutoff = p29.lowEqCutoff;
-        reverbParams_.highEqGain = p29.highEqGain;
-        reverbParams_.highEqCutoff = p29.highEqCutoff;
-        reverbParams_.roomFilterFreq = p29.roomFilterFreq;
-        reverbParams_.roomFilterMain = p29.roomFilterMain;
-        reverbParams_.roomFilterHf = p29.roomFilterHf;
-        reverbParams_.reflectionsGain = p29.reflectionsGain;
-        reverbParams_.reverbGain = p29.reverbGain;
-        reverbParams_.decayTime = p29.decayTime;
-        reverbParams_.density = p29.density;
-        reverbParams_.roomSize = p29.roomSize;
-        reverbDisableLateField_ = p29.disableLateField;
-      } else {
+    // LockHierarchy.tla: snapshot ownerSlot_ under Xapo::mu_ (rank 1), release mu_,
+    // then acquire hostSlot->mu (rank 4) before notifying host (rank 3 -> 2 -> 1).
+    std::shared_ptr<DxcaXapoHostSlot> slot;
+    {
+      std::lock_guard<std::recursive_mutex> lock(mu_);
+      if (kind_ == Kind::Reverb) {
+        if (paramsLen >= sizeof(DxcaXAudio2FxReverbParams29)) {
+          DxcaXAudio2FxReverbParams29 p29{};
+          std::memcpy(&p29, params, sizeof(p29));
+          reverbParams_.wetDryMix = p29.wetDryMix;
+          reverbParams_.reflectionsDelay = p29.reflectionsDelay;
+          reverbParams_.reverbDelay = p29.reverbDelay;
+          reverbParams_.rearDelay = p29.rearDelay;
+          reverbSideDelay_ = p29.sideDelay;
+          reverbParams_.positionLeft = p29.positionLeft;
+          reverbParams_.positionRight = p29.positionRight;
+          reverbParams_.positionMatrixLeft = p29.positionMatrixLeft;
+          reverbParams_.positionMatrixRight = p29.positionMatrixRight;
+          reverbParams_.earlyDiffusion = p29.earlyDiffusion;
+          reverbParams_.lateDiffusion = p29.lateDiffusion;
+          reverbParams_.lowEqGain = p29.lowEqGain;
+          reverbParams_.lowEqCutoff = p29.lowEqCutoff;
+          reverbParams_.highEqGain = p29.highEqGain;
+          reverbParams_.highEqCutoff = p29.highEqCutoff;
+          reverbParams_.roomFilterFreq = p29.roomFilterFreq;
+          reverbParams_.roomFilterMain = p29.roomFilterMain;
+          reverbParams_.roomFilterHf = p29.roomFilterHf;
+          reverbParams_.reflectionsGain = p29.reflectionsGain;
+          reverbParams_.reverbGain = p29.reverbGain;
+          reverbParams_.decayTime = p29.decayTime;
+          reverbParams_.density = p29.density;
+          reverbParams_.roomSize = p29.roomSize;
+          reverbDisableLateField_ = p29.disableLateField;
+        } else {
+          const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+              paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams)));
+          std::memcpy(&reverbParams_, params, copyBytes);
+        }
+        slot = ownerSlot_;
+      } else if (kind_ == Kind::FxReverb) {
         const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
-            paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams)));
-        std::memcpy(&reverbParams_, params, copyBytes);
+            paramsLen, static_cast<uint32_t>(sizeof(DxcaFxReverbSimpleParams)));
+        std::memcpy(&fxReverbParams_, params, copyBytes);
+        slot = ownerSlot_;
+      } else if (kind_ == Kind::FxEq) {
+        const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+            paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEqParams)));
+        std::memcpy(&fxEqParams_, params, copyBytes);
+        slot = ownerSlot_;
+      } else if (kind_ == Kind::FxEcho) {
+        const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+            paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEchoParams)));
+        std::memcpy(&fxEchoParams_, params, copyBytes);
+        slot = ownerSlot_;
+      } else if (kind_ == Kind::FxMasteringLimiter) {
+        const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
+            paramsLen, static_cast<uint32_t>(sizeof(DxcaFxLimiterParams)));
+        std::memcpy(&fxLimiterParams_, params, copyBytes);
+        slot = ownerSlot_;
       }
-      host = ownerHost_;
-    } else if (kind_ == Kind::FxReverb) {
-      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
-          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxReverbSimpleParams)));
-      std::memcpy(&fxReverbParams_, params, copyBytes);
-      host = ownerHost_;
-    } else if (kind_ == Kind::FxEq) {
-      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
-          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEqParams)));
-      std::memcpy(&fxEqParams_, params, copyBytes);
-      host = ownerHost_;
-    } else if (kind_ == Kind::FxEcho) {
-      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
-          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxEchoParams)));
-      std::memcpy(&fxEchoParams_, params, copyBytes);
-      host = ownerHost_;
-    } else if (kind_ == Kind::FxMasteringLimiter) {
-      const size_t copyBytes = dxca::generated::frontend_math::boundedOutCopyBytes(
-          paramsLen, static_cast<uint32_t>(sizeof(DxcaFxLimiterParams)));
-      std::memcpy(&fxLimiterParams_, params, copyBytes);
-      host = ownerHost_;
     }
-    if (host) {
-      host->onXapoParametersChanged();
+    if (slot) {
+      std::lock_guard<std::mutex> hostLock(slot->mu);
+      if (slot->host) {
+        slot->host->onXapoParametersChanged();
+      }
     }
   }
 
@@ -452,7 +472,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   DxcaFxLimiterParams fxLimiterParams_{};
   float lastPeak_ = 0.0f;
   float lastRms_ = 0.0f;
-  DxcaXapoHost* ownerHost_ = nullptr;
+  std::shared_ptr<DxcaXapoHostSlot> ownerSlot_{};
   uint32_t ownerBusId_ = 0u;
 };
 

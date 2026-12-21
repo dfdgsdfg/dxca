@@ -56,6 +56,40 @@ struct PrimaryCursorFlat {
   std::uint64_t writeCursor = 0u;
 };
 
+struct Xa2LoopPlanFlat {
+  bool hasLoop = false;
+  bool infinite = false;
+  std::uint64_t introFrames = 0u;
+  std::uint64_t loopStart = 0u;
+  std::uint64_t loopFrames = 0u;
+  std::uint64_t loopReps = 0u;
+  std::uint64_t outroStart = 0u;
+  std::uint64_t outroFrames = 0u;
+};
+
+struct AvrtPacingFlat {
+  std::uint64_t waitMs = 0u;
+  std::uint64_t nextTargetTicks = 0u;
+  bool completed = false;
+};
+
+struct OalLoopbackStepFlat {
+  std::uint64_t fifoCount = 0u;
+  std::uint64_t queueIdx = 0u;
+  std::uint64_t framePos = 0u;
+  bool seekPending = false;
+};
+
+inline constexpr std::uint32_t kX3dCalcMatrix = 1u;
+inline constexpr std::uint32_t kX3dCalcDelay = 2u;
+inline constexpr std::uint32_t kX3dCalcLpfDirect = 4u;
+inline constexpr std::uint32_t kX3dCalcLpfReverb = 8u;
+inline constexpr std::uint32_t kX3dCalcReverb = 16u;
+inline constexpr std::uint32_t kX3dCalcDoppler = 32u;
+inline constexpr std::uint32_t kX3dCalcEmitterAngle = 64u;
+inline constexpr std::uint32_t kX3dCalcZeroCenter = 65536u;
+inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
+
 // @lean-extracted: DxcaCore.CircularCursor.computeCircularLockSlicesFlat
 [[nodiscard]] inline constexpr LockSlicesFlat computeCircularLockSlices(std::uint32_t bufBytes, std::uint32_t offset, std::uint32_t reqBytes, bool entireBuffer) noexcept {
   if ((static_cast<std::uint64_t>(bufBytes)) == (0ull)) {
@@ -399,6 +433,115 @@ struct PrimaryCursorFlat {
             return AvrtPriorityFlat{true, 2ull, (-1ll)};
           } else {
             return AvrtPriorityFlat{true, 1ull, (-2ll)};
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.dsPrivatePropKind
+[[nodiscard]] inline constexpr std::uint32_t dsPrivatePropKind(std::uint32_t propId) noexcept {
+  if ((((1u) <= (propId))) && (((propId) <= (8u)))) {
+    return static_cast<std::uint32_t>(propId);
+  } else {
+    return static_cast<std::uint32_t>(0u);
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.computeXa2LoopPlan
+[[nodiscard]] inline constexpr Xa2LoopPlanFlat computeXa2LoopPlan(std::uint32_t effPlayFrames, std::uint32_t relLoopStart, std::uint32_t loopLength, std::uint32_t loopCount) noexcept {
+  if ((((static_cast<std::uint64_t>(loopCount)) == (0ull))) || (((static_cast<std::uint64_t>(effPlayFrames)) == (0ull)))) {
+    return Xa2LoopPlanFlat{false, false, static_cast<std::uint64_t>(effPlayFrames), 0ull, 0ull, 0ull, static_cast<std::uint64_t>(effPlayFrames), 0ull};
+  } else {
+    if ((((static_cast<std::uint64_t>(loopCount)) == (255ull))) || (((static_cast<std::uint64_t>(loopCount)) == (4294967295ull)))) {
+      const auto ls_0 = ((((static_cast<std::uint64_t>(relLoopStart)) <= (static_cast<std::uint64_t>(effPlayFrames)))) ? (static_cast<std::uint64_t>(relLoopStart)) : (static_cast<std::uint64_t>(effPlayFrames)));
+      const auto avail_1 = ((static_cast<std::uint64_t>(effPlayFrames)) > (ls_0) ? ((static_cast<std::uint64_t>(effPlayFrames)) - (ls_0)) : 0ull);
+      const auto lf_2 = ((((static_cast<std::uint64_t>(loopLength)) == (0ull))) ? (avail_1) : (((((static_cast<std::uint64_t>(loopLength)) <= (avail_1))) ? (static_cast<std::uint64_t>(loopLength)) : (avail_1))));
+      return Xa2LoopPlanFlat{true, true, static_cast<std::uint64_t>(effPlayFrames), ls_0, lf_2, 0ull, static_cast<std::uint64_t>(effPlayFrames), 0ull};
+    } else {
+      const auto ls_0 = ((((static_cast<std::uint64_t>(relLoopStart)) <= (static_cast<std::uint64_t>(effPlayFrames)))) ? (static_cast<std::uint64_t>(relLoopStart)) : (static_cast<std::uint64_t>(effPlayFrames)));
+      const auto avail_1 = ((static_cast<std::uint64_t>(effPlayFrames)) > (ls_0) ? ((static_cast<std::uint64_t>(effPlayFrames)) - (ls_0)) : 0ull);
+      const auto lf_2 = ((((static_cast<std::uint64_t>(loopLength)) == (0ull))) ? (avail_1) : (((((static_cast<std::uint64_t>(loopLength)) <= (avail_1))) ? (static_cast<std::uint64_t>(loopLength)) : (avail_1))));
+      const auto reps_3 = ((((static_cast<std::uint64_t>(loopCount)) <= (8ull))) ? (static_cast<std::uint64_t>(loopCount)) : (8ull));
+      if ((lf_2) == (0ull)) {
+        return Xa2LoopPlanFlat{false, false, static_cast<std::uint64_t>(effPlayFrames), ls_0, 0ull, 0ull, static_cast<std::uint64_t>(effPlayFrames), 0ull};
+      } else {
+        const auto outStart_4 = ((ls_0) + (lf_2));
+        return Xa2LoopPlanFlat{true, false, ls_0, ls_0, lf_2, ((reps_3) + (1ull)), outStart_4, ((static_cast<std::uint64_t>(effPlayFrames)) > (outStart_4) ? ((static_cast<std::uint64_t>(effPlayFrames)) - (outStart_4)) : 0ull)};
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.stepXa2Discontinuity
+[[nodiscard]] inline constexpr bool stepXa2Discontinuity(bool cur, std::uint32_t op) noexcept {
+  if ((op) == (0u)) {
+    return true;
+  } else {
+    if ((op) <= (3u)) {
+      return false;
+    } else {
+      return cur;
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.xa2ResolveBusGainMilli
+[[nodiscard]] inline constexpr std::uint32_t xa2ResolveBusGainMilli(bool hasExplicitSends, std::uint32_t sendCount, std::uint32_t maxSendGainMilli, bool routesViaSubmix, std::uint32_t masterGainMilli) noexcept {
+  if (!(hasExplicitSends)) {
+    return static_cast<std::uint32_t>(static_cast<std::uint64_t>(masterGainMilli));
+  } else {
+    if ((static_cast<std::uint64_t>(sendCount)) == (0ull)) {
+      return static_cast<std::uint32_t>(0ull);
+    } else {
+      if (routesViaSubmix) {
+        return static_cast<std::uint32_t>(((1000ull) == 0ull ? 0ull : ((((static_cast<std::uint64_t>(maxSendGainMilli)) * (static_cast<std::uint64_t>(masterGainMilli)))) / (1000ull))));
+      } else {
+        return static_cast<std::uint32_t>(static_cast<std::uint64_t>(maxSendGainMilli));
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.FrontendProtocols.avrtComputePacing
+[[nodiscard]] inline constexpr AvrtPacingFlat avrtComputePacing(std::uint64_t nowTicks, std::uint64_t targetTicks, std::uint64_t periodTicks, std::uint64_t qpcFreq, std::uint32_t maxWaitMs) noexcept {
+  const auto effPeriod_0 = ((((periodTicks) == (0ull))) ? (1ull) : (periodTicks));
+  if ((((qpcFreq) == (0ull))) || (((targetTicks) <= (nowTicks)))) {
+    return AvrtPacingFlat{0ull, ((nowTicks) + (effPeriod_0)), true};
+  } else {
+    const auto remTicks_1 = ((targetTicks) > (nowTicks) ? ((targetTicks) - (nowTicks)) : 0ull);
+    const auto rawMs_2 = ((qpcFreq) == 0ull ? 0ull : ((((remTicks_1) * (1000ull))) / (qpcFreq)));
+    const auto fullMs_3 = ((((rawMs_2) == (0ull))) ? (1ull) : (rawMs_2));
+    if ((fullMs_3) <= (static_cast<std::uint64_t>(maxWaitMs))) {
+      return AvrtPacingFlat{fullMs_3, ((targetTicks) + (effPeriod_0)), true};
+    } else {
+      return AvrtPacingFlat{static_cast<std::uint64_t>(maxWaitMs), targetTicks, false};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.oalLoopbackStep
+[[nodiscard]] inline constexpr OalLoopbackStepFlat oalLoopbackStep(std::uint32_t fifoCount, std::uint32_t queueIdx, std::uint64_t framePos, bool seekPending, std::uint32_t op, std::uint64_t arg) noexcept {
+  const auto safeIdx_0 = ((((static_cast<std::uint64_t>(queueIdx)) <= (static_cast<std::uint64_t>(fifoCount)))) ? (static_cast<std::uint64_t>(queueIdx)) : (static_cast<std::uint64_t>(fifoCount)));
+  if ((static_cast<std::uint64_t>(op)) == (0ull)) {
+    return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), safeIdx_0, ((seekPending) ? (framePos) : (0ull)), false};
+  } else {
+    if ((static_cast<std::uint64_t>(op)) == (1ull)) {
+      return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), safeIdx_0, arg, true};
+    } else {
+      if ((static_cast<std::uint64_t>(op)) == (2ull)) {
+        const auto nextIdx_1 = ((((safeIdx_0) < (static_cast<std::uint64_t>(fifoCount)))) ? (((safeIdx_0) + (1ull))) : (static_cast<std::uint64_t>(fifoCount)));
+        return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), nextIdx_1, 0ull, false};
+      } else {
+        if ((static_cast<std::uint64_t>(op)) == (3ull)) {
+          return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), static_cast<std::uint64_t>(fifoCount), 0ull, false};
+        } else {
+          if ((static_cast<std::uint64_t>(op)) == (4ull)) {
+            const auto nb_1 = ((((arg) <= (safeIdx_0))) ? (arg) : (0ull));
+            return OalLoopbackStepFlat{((static_cast<std::uint64_t>(fifoCount)) > (nb_1) ? ((static_cast<std::uint64_t>(fifoCount)) - (nb_1)) : 0ull), ((safeIdx_0) > (nb_1) ? ((safeIdx_0) - (nb_1)) : 0ull), framePos, seekPending};
+          } else {
+            return OalLoopbackStepFlat{static_cast<std::uint64_t>(fifoCount), safeIdx_0, framePos, seekPending};
           }
         }
       }

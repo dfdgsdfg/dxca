@@ -11,6 +11,7 @@
 #include <span>
 #include <vector>
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 
@@ -22,14 +23,15 @@ inline constexpr uint16_t kWaveFormatIeeeFloat = 0x0003u;
 inline constexpr uint16_t kWaveFormatImaAdpcm = 0x0011u;
 inline constexpr uint16_t kWaveFormatExtensible = 0xFFFEu;
 
-inline constexpr uint32_t kX3dCalculateMatrix = 0x00000001u;
-inline constexpr uint32_t kX3dCalculateDelay = 0x00000002u;
-inline constexpr uint32_t kX3dCalculateLpfDirect = 0x00000004u;
-inline constexpr uint32_t kX3dCalculateLpfReverb = 0x00000008u;
-inline constexpr uint32_t kX3dCalculateReverb = 0x00000010u;
-inline constexpr uint32_t kX3dCalculateDoppler = 0x00000020u;
-inline constexpr uint32_t kX3dCalculateEmitterAngle = 0x00000040u;
-inline constexpr uint32_t kX3dCalculateZeroCenter = 0x00010000u;
+inline constexpr uint32_t kX3dCalculateMatrix = dxca::generated::frontend_math::kX3dCalcMatrix;
+inline constexpr uint32_t kX3dCalculateDelay = dxca::generated::frontend_math::kX3dCalcDelay;
+inline constexpr uint32_t kX3dCalculateLpfDirect = dxca::generated::frontend_math::kX3dCalcLpfDirect;
+inline constexpr uint32_t kX3dCalculateLpfReverb = dxca::generated::frontend_math::kX3dCalcLpfReverb;
+inline constexpr uint32_t kX3dCalculateReverb = dxca::generated::frontend_math::kX3dCalcReverb;
+inline constexpr uint32_t kX3dCalculateDoppler = dxca::generated::frontend_math::kX3dCalcDoppler;
+inline constexpr uint32_t kX3dCalculateEmitterAngle = dxca::generated::frontend_math::kX3dCalcEmitterAngle;
+inline constexpr uint32_t kX3dCalculateZeroCenter = dxca::generated::frontend_math::kX3dCalcZeroCenter;
+inline constexpr uint32_t kX3dCalculateRedirectToLfe = dxca::generated::frontend_math::kX3dCalcRedirectToLfe;
 
 inline constexpr std::array<std::array<int32_t, 2>, 7> kDefaultMsAdpcmCoefs{{
     {256, 0},
@@ -511,6 +513,8 @@ inline void x3dAudioCalculate(
   if (listener.cone != nullptr) {
     const float c = dot3(forward, toEmitter);
     distGain *= std::clamp(evalConeGain(*listener.cone, c, false, false), 0.0f, 2.0f);
+    lpfDirect *= std::clamp(1.0f - 0.5f * evalConeGain(*listener.cone, c, true, false), 0.05f, 1.0f);
+    reverbLevel *= std::clamp(evalConeGain(*listener.cone, c, false, true), 0.0f, 1.0f);
   }
   distGain = std::clamp(distGain, 0.0f, 1.0f);
 
@@ -537,7 +541,6 @@ inline void x3dAudioCalculate(
   const uint32_t dstCh = std::max(1u, out.dstChannelCount);
 
   if ((flags & kX3dCalculateMatrix) != 0u && out.matrixCoefficients != nullptr) {
-    constexpr uint32_t kX3dCalcRedirectToLfe = 0x00010000u;
     const float lfeGain = std::clamp(
         evalCurve(emitter.lfeCurve, emitter.lfeCurveCount, normDist, distGain), 0.0f, 1.0f);
     const bool hasCenter = (state.speakerChannelMask & 0x04u) != 0u && dstCh >= 3u;
@@ -547,10 +550,13 @@ inline void x3dAudioCalculate(
     const float baseFront = dist > 1e-6f ? std::clamp(dot3(toEmitter, forward), -1.0f, 1.0f) : 1.0f;
     float innerSpread = 1.0f;
     if (emitter.innerRadius > 0.0f && dist < emitter.innerRadius) {
-      innerSpread = std::clamp(dist / emitter.innerRadius, 0.0f, 1.0f);
-    } else if (emitter.innerRadiusAngle > 0.0f) {
-      innerSpread = std::clamp(1.0f - (emitter.innerRadiusAngle / 3.14159265358979323846f) * 0.5f,
-                               0.0f, 1.0f);
+      const float rFrac = std::clamp(dist / emitter.innerRadius, 0.0f, 1.0f);
+      const float angScale =
+          (emitter.innerRadiusAngle > 0.0f)
+              ? std::clamp(1.0f - (emitter.innerRadiusAngle / 3.14159265358979323846f) * 0.5f,
+                           0.0f, 1.0f)
+              : 1.0f;
+      innerSpread = rFrac * angScale;
     }
 
     for (uint32_t s = 0; s < srcCh; ++s) {
@@ -597,9 +603,9 @@ inline void x3dAudioCalculate(
         if (dstCh > 2u && (flags & kX3dCalculateZeroCenter) == 0u) {
           row[2] = distGain * std::max(0.0f, frontDot) * (1.0f - std::abs(pan)) * 0.5f;
         }
-        if (dstCh > 3u && (hasLfe || (flags & kX3dCalcRedirectToLfe) != 0u ||
+        if (dstCh > 3u && (hasLfe || (flags & kX3dCalculateRedirectToLfe) != 0u ||
                            emitter.lfeCurve != nullptr)) {
-          row[3] = ((flags & kX3dCalcRedirectToLfe) != 0u || emitter.lfeCurve != nullptr)
+          row[3] = ((flags & kX3dCalculateRedirectToLfe) != 0u || emitter.lfeCurve != nullptr)
                        ? lfeGain
                        : 0.0f;
         }
@@ -805,9 +811,31 @@ inline void computeMatrixGainPan(
     const float* row = matrix + static_cast<size_t>(s) * dstChannels;
     leftSum += safePos(row[0]);
     rightSum += safePos(row[1]);
-    if (dstChannels >= 6u) {
-      leftSum += safePos(row[4]) * 0.7f;
-      rightSum += safePos(row[5]) * 0.7f;
+    if (dstChannels == 3u) {
+      const float c = safePos(row[2]) * 0.70710678f;
+      leftSum += c;
+      rightSum += c;
+    } else if (dstChannels == 4u) {
+      leftSum += safePos(row[2]) * 0.70710678f;
+      rightSum += safePos(row[3]) * 0.70710678f;
+    } else if (dstChannels >= 5u) {
+      const float c = safePos(row[2]) * 0.70710678f;
+      leftSum += c;
+      rightSum += c;
+      if (dstChannels >= 6u) {
+        const float lfe = safePos(row[3]) * 0.5f;
+        leftSum += lfe;
+        rightSum += lfe;
+        leftSum += safePos(row[4]) * 0.70710678f;
+        rightSum += safePos(row[5]) * 0.70710678f;
+        if (dstChannels >= 8u) {
+          leftSum += safePos(row[6]) * 0.70710678f;
+          rightSum += safePos(row[7]) * 0.70710678f;
+        }
+      } else {
+        leftSum += safePos(row[3]) * 0.70710678f;
+        rightSum += safePos(row[4]) * 0.70710678f;
+      }
     }
   }
   const float peakLR = std::max(leftSum, rightSum);

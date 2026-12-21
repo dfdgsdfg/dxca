@@ -776,8 +776,8 @@ void AuxEffectState::processBlock(const float* inStereo,
         const float hpR = xR - bpR2 - damp * bpR1;
         bpR1 = flushDenormal(bpR1 + f * hpR);
         bpR2 = flushDenormal(bpR2 + f * bpR1);
-        outStereo[i * 2u] += softClip(bpL1 * (0.25f + 0.1f * peakGain));
-        outStereo[i * 2u + 1u] += softClip(bpR1 * (0.25f + 0.1f * peakGain));
+        outStereo[i * 2u] += softClip(bpL1 * (0.25f * sGain + 0.1f * peakGain));
+        outStereo[i * 2u + 1u] += softClip(bpR1 * (0.25f * sGain + 0.1f * peakGain));
       }
       break;
     }
@@ -991,8 +991,11 @@ void MixerRt::reset() noexcept {
   hrtfMode_.store(0u, std::memory_order_release);
   hrtfProfile_.store(DXCA_HRTF_PROFILE_FAST, std::memory_order_release);
   customHrirTable_.store(nullptr, std::memory_order_release);
+  defaultKemarOverride_.store(nullptr, std::memory_order_release);
   buildDefaultKemarTable(48000u, defaultKemarTable_);
-  defaultKemarSampleRate_ = 48000u;
+  if (!sincLutReady_) {
+    buildSincLut();
+  }
   headQuatSeq_.store(0u, std::memory_order_relaxed);
   headQuatW_.store(1.0f, std::memory_order_relaxed);
   headQuatX_.store(0.0f, std::memory_order_relaxed);
@@ -1179,7 +1182,16 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
   if (cmd.op == RtOp::SetEfxEffect) {
     const uint32_t eid = cmd.efxEffect.effectId;
     if (eid > 0u && eid < kMaxEfxEffects) {
+      const uint32_t prevType = effects_[eid].effectType;
       effects_[eid] = cmd.efxEffect;
+      if (prevType != cmd.efxEffect.effectType) {
+        for (uint32_t s = 0u; s < kMaxAuxSlots; ++s) {
+          if (auxSlots_[s].effectId == eid) {
+            reverbStates_[s].reset();
+            auxEffectStates_[s].reset();
+          }
+        }
+      }
     }
     return;
   }
@@ -1212,7 +1224,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
         slot.gain = clampFloat(cmd.efxSlot.gain, 0.0f, 1.0f);
       }
       slot.auxSendAuto = cmd.efxSlot.auxSendAuto;
-      if (prevEffect != slot.effectId && slot.effectId == 0u) {
+      if (prevEffect != slot.effectId) {
         reverbStates_[sid - 1u].reset();
         auxEffectStates_[sid - 1u].reset();
       }
@@ -1769,8 +1781,10 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
       elDeg = std::atan2(upv, horiz) * (180.0f / kPi);
     }
     const HrirTable* custom = customHrirTable_.load(std::memory_order_acquire);
+    const HrirTable* kemarOverride = defaultKemarOverride_.load(std::memory_order_acquire);
+    const HrirTable* fallbackKemar = kemarOverride != nullptr ? kemarOverride : &defaultKemarTable_;
     const HrirTable* hrirTable =
-        (profile == DXCA_HRTF_PROFILE_SOFA && custom != nullptr) ? custom : &defaultKemarTable_;
+        (profile == DXCA_HRTF_PROFILE_SOFA && custom != nullptr) ? custom : fallbackKemar;
     sampleHrirPair(*hrirTable, azDeg, elDeg, hrirPair);
   }
 
@@ -2031,12 +2045,6 @@ void MixerRt::renderBlock(float* outStereo,
     r = (r + 1u) & (kRtCmdCapacity - 1u);
   }
   cmdReadIdx_.store(r, std::memory_order_release);
-
-  if (hrtfProfile_.load(std::memory_order_relaxed) != DXCA_HRTF_PROFILE_FAST &&
-      hrtfMode_.load(std::memory_order_relaxed) != 0u && defaultKemarSampleRate_ != outputSampleRate) {
-    buildDefaultKemarTable(outputSampleRate, defaultKemarTable_);
-    defaultKemarSampleRate_ = outputSampleRate;
-  }
 
   float listenerForward[3] = {listener_.at[0], listener_.at[1], listener_.at[2]};
   float listenerUp[3] = {listener_.up[0], listener_.up[1], listener_.up[2]};

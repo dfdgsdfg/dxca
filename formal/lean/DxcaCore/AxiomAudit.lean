@@ -276,3 +276,24 @@ import DxcaCore
 #print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_bytes_le_caller
 #print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_zero_elem_safe
 #print axioms DxcaCore.FrontendProtocols.eax4SendArrayCount_exact_fit
+
+-- Area 15: Pass 3 Formal SSOT Extensions (SlotLease, PackedWave Round-Trip, X3D/DSPrivate,
+--          XAudio2 Loop/Discontinuity/BusGain, AVRT Pacing, OpenAL Loopback FSM)
+#print axioms DxcaCore.IdSpace.slotLeaseId_zero_when_unowned
+#print axioms DxcaCore.IdSpace.slotLeaseId_in_range
+#print axioms DxcaCore.AssetCodecs.encodePackedWaveFormat_roundtrip_pcm
+#print axioms DxcaCore.AssetCodecs.encodePackedWaveFormat_roundtrip_adpcm
+#print axioms DxcaCore.FrontendProtocols.x3dFlags_zeroCenter_redirectToLfe_disjoint
+#print axioms DxcaCore.FrontendProtocols.dsPrivatePropKind_spec_distinct
+#print axioms DxcaCore.FrontendProtocols.xa2LoopPlan_slices_in_bounds
+#print axioms DxcaCore.FrontendProtocols.xa2LoopPlan_zero_length_loops_to_end
+#print axioms DxcaCore.FrontendProtocols.xa2Discontinuity_cleared_on_submit_flush_start
+#print axioms DxcaCore.FrontendProtocols.xa2BusGain_sinkless_is_zero
+#print axioms DxcaCore.FrontendProtocols.xa2BusGain_default_uses_master
+#print axioms DxcaCore.FrontendProtocols.xa2BusGain_direct_master_no_double
+#print axioms DxcaCore.FrontendProtocols.avrtPacing_wait_bounded
+#print axioms DxcaCore.FrontendProtocols.avrtPacing_no_premature_advance_on_chunk
+#print axioms DxcaCore.OpenAlAndDspBounds.oalLoopbackStep_preserves_bound
+#print axioms DxcaCore.OpenAlAndDspBounds.oalLoopbackStop_marks_all_processed
+#print axioms DxcaCore.OpenAlAndDspBounds.oalLoopbackUnqueue_decrements_both
+#print axioms DxcaCore.OpenAlAndDspBounds.oalLoopbackPlay_preserves_seek

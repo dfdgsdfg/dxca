@@ -208,6 +208,10 @@ struct MixerRt {
     customHrirTable_.store(table, std::memory_order_release);
   }
 
+  void setDefaultKemarTable(const HrirTable* table) noexcept {
+    defaultKemarOverride_.store(table, std::memory_order_release);
+  }
+
   void setHeadTrackQuaternion(float w, float x, float y, float z) noexcept;
 
   void setFocusGain(float gain) noexcept;
@@ -327,8 +331,8 @@ struct MixerRt {
   std::atomic<uint32_t> hrtfMode_{0u};
   std::atomic<uint32_t> hrtfProfile_{DXCA_HRTF_PROFILE_FAST};
   std::atomic<const HrirTable*> customHrirTable_{nullptr};
+  std::atomic<const HrirTable*> defaultKemarOverride_{nullptr};
   HrirTable defaultKemarTable_{};
-  uint32_t defaultKemarSampleRate_ = 0u;
   std::atomic<uint32_t> headQuatSeq_{0u};
   std::atomic<float> headQuatW_{1.0f};
   std::atomic<float> headQuatX_{0.0f};

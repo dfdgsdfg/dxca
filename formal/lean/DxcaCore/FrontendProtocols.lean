@@ -904,4 +904,228 @@ theorem eax4SendArrayCount_exact_fit (n elem maxE : Nat) (he : elem > 0) (hle : 
   have hne : elem ≠ 0 := by omega
   simp [hne, Nat.mul_div_cancel _ he, hle]
 
+/-! ## 6. X3DAudio Flags, DSPROPERTY_DIRECTSOUNDDEVICE SSOT, XAudio2 Loop/Bus & AVRT Pacing -/
+
+def kX3dCalcMatrix : Nat := 0x00000001
+def kX3dCalcDelay : Nat := 0x00000002
+def kX3dCalcLpfDirect : Nat := 0x00000004
+def kX3dCalcLpfReverb : Nat := 0x00000008
+def kX3dCalcReverb : Nat := 0x00000010
+def kX3dCalcDoppler : Nat := 0x00000020
+def kX3dCalcEmitterAngle : Nat := 0x00000040
+def kX3dCalcZeroCenter : Nat := 0x00010000
+def kX3dCalcRedirectToLfe : Nat := 0x00020000
+
+/-- Guarantees `X3DAUDIO_CALCULATE_ZEROCENTER` (0x10000) and `X3DAUDIO_CALCULATE_REDIRECT_TO_LFE`
+    (0x20000) are strictly disjoint bits. -/
+theorem x3dFlags_zeroCenter_redirectToLfe_disjoint :
+    Nat.land kX3dCalcZeroCenter kX3dCalcRedirectToLfe = 0 ∧
+    kX3dCalcZeroCenter ≠ kX3dCalcRedirectToLfe := by
+  decide
+
+/-- Canonical `dsconf.h` `DSPROPERTY_DIRECTSOUNDDEVICE_*` property ID classifier:
+    1=WaveMapA, 2=Desc1, 3=Enum1, 4=WaveMapW, 5=DescA, 6=DescW, 7=EnumA, 8=EnumW, 0=Unsupported. -/
+def dsPrivatePropKind (propId : Nat) : Nat :=
+  if 1 ≤ propId ∧ propId ≤ 8 then propId else 0
+
+theorem dsPrivatePropKind_spec_distinct :
+    dsPrivatePropKind 1 = 1 ∧
+    dsPrivatePropKind 4 = 4 ∧
+    dsPrivatePropKind 5 = 5 ∧
+    dsPrivatePropKind 7 = 7 ∧
+    dsPrivatePropKind 8 = 8 ∧
+    dsPrivatePropKind 0 = 0 ∧
+    dsPrivatePropKind 9 = 0 := by
+  decide
+
+/-- XAudio2 finite/infinite loop expansion plan (`[intro][loop * reps][outro]`).
+    Fixes outro-before-loop ordering and `LoopLength == 0` (loop to end of buffer). -/
+structure Xa2LoopPlanFlat where
+  hasLoop : Bool
+  infinite : Bool
+  introFrames : Nat
+  loopStart : Nat
+  loopFrames : Nat
+  loopReps : Nat
+  outroStart : Nat
+  outroFrames : Nat
+  deriving DecidableEq, Repr
+
+def computeXa2LoopPlan (effPlayFrames relLoopStart loopLength loopCount : Nat) : Xa2LoopPlanFlat :=
+  if loopCount = 0 ∨ effPlayFrames = 0 then
+    { hasLoop := false, infinite := false, introFrames := effPlayFrames,
+      loopStart := 0, loopFrames := 0, loopReps := 0,
+      outroStart := effPlayFrames, outroFrames := 0 }
+  else if loopCount = 255 ∨ loopCount = 0xFFFFFFFF then
+    let ls := if relLoopStart ≤ effPlayFrames then relLoopStart else effPlayFrames
+    let avail := effPlayFrames - ls
+    let lf := if loopLength = 0 then avail else if loopLength ≤ avail then loopLength else avail
+    { hasLoop := true, infinite := true, introFrames := effPlayFrames,
+      loopStart := ls, loopFrames := lf, loopReps := 0,
+      outroStart := effPlayFrames, outroFrames := 0 }
+  else
+    let ls := if relLoopStart ≤ effPlayFrames then relLoopStart else effPlayFrames
+    let avail := effPlayFrames - ls
+    let lf := if loopLength = 0 then avail else if loopLength ≤ avail then loopLength else avail
+    let reps := if loopCount ≤ 8 then loopCount else 8
+    if lf = 0 then
+      { hasLoop := false, infinite := false, introFrames := effPlayFrames,
+        loopStart := ls, loopFrames := 0, loopReps := 0,
+        outroStart := effPlayFrames, outroFrames := 0 }
+    else
+      let outStart := ls + lf
+      { hasLoop := true, infinite := false, introFrames := ls,
+        loopStart := ls, loopFrames := lf, loopReps := reps + 1,
+        outroStart := outStart, outroFrames := effPlayFrames - outStart }
+
+theorem xa2LoopPlan_slices_in_bounds (eff rel len cnt : Nat) :
+    let p := computeXa2LoopPlan eff rel len cnt
+    p.introFrames ≤ eff ∧
+    p.loopStart + p.loopFrames ≤ eff ∧
+    p.outroStart ≤ eff ∧
+    p.outroStart + p.outroFrames = eff := by
+  unfold computeXa2LoopPlan
+  by_cases h0 : cnt = 0 ∨ eff = 0
+  · simp only [h0, ↓reduceIte]; omega
+  · simp only [h0, ↓reduceIte]
+    by_cases hinf : cnt = 255 ∨ cnt = 0xFFFFFFFF
+    · simp only [hinf, ↓reduceIte]
+      by_cases hrel : rel ≤ eff
+      · simp only [hrel, ↓reduceIte]
+        by_cases hlen : len = 0
+        · simp only [hlen, ↓reduceIte]; omega
+        · simp only [hlen, ↓reduceIte]
+          by_cases hle : len ≤ eff - rel
+          · simp only [hle, ↓reduceIte]; omega
+          · simp only [hle, ↓reduceIte]; omega
+      · simp only [hrel, ↓reduceIte]
+        by_cases hlen : len = 0
+        · simp only [hlen, ↓reduceIte]; omega
+        · simp only [hlen, ↓reduceIte]
+          by_cases hle : len ≤ eff - eff
+          · simp only [hle, ↓reduceIte]; omega
+          · simp only [hle, ↓reduceIte]; omega
+    · simp only [hinf, ↓reduceIte]
+      by_cases hrel : rel ≤ eff
+      · simp only [hrel, ↓reduceIte]
+        by_cases hlen : len = 0
+        · simp only [hlen, ↓reduceIte]
+          split <;> (dsimp only; omega)
+        · simp only [hlen, ↓reduceIte]
+          by_cases hle : len ≤ eff - rel
+          · simp only [hle, ↓reduceIte]
+            split <;> (dsimp only; omega)
+          · simp only [hle, ↓reduceIte]
+            split <;> (dsimp only; omega)
+      · simp only [hrel, ↓reduceIte]
+        by_cases hlen : len = 0
+        · simp only [hlen, ↓reduceIte]
+          split <;> (dsimp only; omega)
+        · simp only [hlen, ↓reduceIte]
+          by_cases hle : len ≤ eff - eff
+          · simp only [hle, ↓reduceIte]
+            split <;> (dsimp only; omega)
+          · simp only [hle, ↓reduceIte]
+            split <;> (dsimp only; omega)
+
+theorem xa2LoopPlan_zero_length_loops_to_end (eff rel cnt : Nat)
+    (heff : eff > 0) (hrel : rel < eff) (hcnt1 : cnt ≥ 1) (hcnt2 : cnt < 255) :
+    let p := computeXa2LoopPlan eff rel 0 cnt
+    p.hasLoop = true ∧ p.infinite = false ∧ p.loopStart = rel ∧
+    p.loopFrames = eff - rel ∧ p.outroFrames = 0 := by
+  unfold computeXa2LoopPlan
+  have h1 : ¬(cnt = 0 ∨ eff = 0) := by omega
+  have h2 : ¬(cnt = 255 ∨ cnt = 0xFFFFFFFF) := by omega
+  have h3 : rel ≤ eff := by omega
+  have h4 : eff - rel ≠ 0 := by omega
+  simp [h1, h2, h3, h4]
+
+/-- XAudio2 stream discontinuity state transition:
+    op=0 (Discontinuity) -> true; op=1 (Submit) | op=2 (Flush) | op=3 (Start) -> false;
+    other ops preserve `cur`. -/
+def stepXa2Discontinuity (cur : Bool) (op : Nat) : Bool :=
+  if op = 0 then true
+  else if op ≤ 3 then false
+  else cur
+
+theorem xa2Discontinuity_cleared_on_submit_flush_start (cur : Bool) (op : Nat)
+    (h1 : 1 ≤ op) (h2 : op ≤ 3) :
+    stepXa2Discontinuity cur op = false := by
+  unfold stepXa2Discontinuity
+  have hne : op ≠ 0 := by omega
+  simp only [hne, h2, ↓reduceIte]
+
+/-- XAudio2 bus gain combiner in milli-gain units (1000 = 1.0x):
+    - `hasExplicitSends = true` with `sendCount = 0` is sinkless (gain = 0).
+    - `hasExplicitSends = false` routes directly to MasteringVoice (`masterGainMilli`).
+    - Explicit sends use `maxSendGainMilli` (no averaging dilution with muted aux sends)
+      and multiply by `masterGainMilli` only when routing via a submix (no double master). -/
+def xa2ResolveBusGainMilli
+    (hasExplicitSends : Bool) (sendCount maxSendGainMilli : Nat)
+    (routesViaSubmix : Bool) (masterGainMilli : Nat) : Nat :=
+  if !hasExplicitSends then
+    masterGainMilli
+  else if sendCount = 0 then
+    0
+  else if routesViaSubmix then
+    (maxSendGainMilli * masterGainMilli) / 1000
+  else
+    maxSendGainMilli
+
+theorem xa2BusGain_sinkless_is_zero (maxG mG : Nat) (sub : Bool) :
+    xa2ResolveBusGainMilli true 0 maxG sub mG = 0 := rfl
+
+theorem xa2BusGain_default_uses_master (sc maxG mG : Nat) (sub : Bool) :
+    xa2ResolveBusGainMilli false sc maxG sub mG = mG := rfl
+
+theorem xa2BusGain_direct_master_no_double (sc maxG mG : Nat) (hsc : sc > 0) :
+    xa2ResolveBusGainMilli true sc maxG false mG = maxG := by
+  unfold xa2ResolveBusGainMilli
+  have hne : sc ≠ 0 := by omega
+  simp [hne]
+
+/-- AVRT thread-ordering-group deadline pacing without >1s drift or 64-bit overflow. -/
+structure AvrtPacingFlat where
+  waitMs : Nat
+  nextTargetTicks : Nat
+  completed : Bool
+  deriving DecidableEq, Repr
+
+def avrtComputePacing
+    (nowTicks targetTicks periodTicks qpcFreq maxWaitMs : Nat) : AvrtPacingFlat :=
+  let effPeriod := if periodTicks = 0 then 1 else periodTicks
+  if qpcFreq = 0 ∨ targetTicks ≤ nowTicks then
+    { waitMs := 0, nextTargetTicks := nowTicks + effPeriod, completed := true }
+  else
+    let remTicks := targetTicks - nowTicks
+    let rawMs := (remTicks * 1000) / qpcFreq
+    let fullMs := if rawMs = 0 then 1 else rawMs
+    if fullMs ≤ maxWaitMs then
+      { waitMs := fullMs, nextTargetTicks := targetTicks + effPeriod, completed := true }
+    else
+      { waitMs := maxWaitMs, nextTargetTicks := targetTicks, completed := false }
+
+theorem avrtPacing_wait_bounded (now target per freq maxW : Nat) :
+    (avrtComputePacing now target per freq maxW).waitMs ≤ maxW := by
+  unfold avrtComputePacing
+  by_cases h1 : freq = 0 ∨ target ≤ now
+  · simp only [h1, ↓reduceIte]; exact Nat.zero_le _
+  · simp only [h1, ↓reduceIte]
+    by_cases h2 : (if (target - now) * 1000 / freq = 0 then 1 else (target - now) * 1000 / freq) ≤ maxW
+    · simp only [h2, ↓reduceIte]
+    · simp only [h2, ↓reduceIte]; exact Nat.le_refl _
+
+theorem avrtPacing_no_premature_advance_on_chunk (now target per freq maxW : Nat)
+    (hchunk : (avrtComputePacing now target per freq maxW).completed = false) :
+    (avrtComputePacing now target per freq maxW).nextTargetTicks = target := by
+  unfold avrtComputePacing at hchunk ⊢
+  by_cases h1 : freq = 0 ∨ target ≤ now
+  · simp only [h1, ↓reduceIte] at hchunk
+    exact absurd hchunk (by decide)
+  · simp only [h1, ↓reduceIte] at hchunk ⊢
+    by_cases h2 : (if (target - now) * 1000 / freq = 0 then 1 else (target - now) * 1000 / freq) ≤ maxW
+    · simp only [h2, ↓reduceIte] at hchunk
+      exact absurd hchunk (by decide)
+    · simp only [h2, ↓reduceIte]
+
 end DxcaCore.FrontendProtocols

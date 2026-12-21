@@ -9,6 +9,7 @@
 #include "dxca/audio_c.h"
 #include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/id_space.h"
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
 #include "winedxca_pe.h"
@@ -133,7 +134,8 @@ HRESULT createDsoundObjectForPath(REFIID riid, void** ppv) {
   if (!wantListener && !wantBuf) {
     return E_NOINTERFACE;
   }
-  HMODULE dsMod = LoadLibraryW(L"dsound.dll");
+  static std::atomic<HMODULE> sDsoundMod{nullptr};
+  HMODULE dsMod = dxca::protocol::loadCachedSystemModule(sDsoundMod, L"dsound.dll");
   if (!dsMod) return E_NOINTERFACE;
   using FnDsCreate8 = HRESULT(WINAPI*)(LPCGUID, void**, IUnknown*);
   auto fn = reinterpret_cast<FnDsCreate8>(GetProcAddress(dsMod, "DirectSoundCreate8"));
@@ -427,7 +429,7 @@ class DxcaSegment final : public IDirectMusicSegment8Com {
   HRESULT STDMETHODCALLTYPE AddNotificationType(REFGUID) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE RemoveNotificationType(REFGUID) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) override {
-    return S_OK;
+    return kDmusErrNotFound;
   }
   HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) override {
     return S_OK;
@@ -682,7 +684,10 @@ class DxcaDirectMusic8 final : public IDirectMusic8Com {
   HRESULT STDMETHODCALLTYPE EnumMasterClock(DWORD, void*) override { return S_FALSE; }
   HRESULT STDMETHODCALLTYPE GetMasterClock(GUID* g, IUnknown** pp) override {
     if (g) *g = GUID{};
-    if (pp) *pp = nullptr;
+    if (pp) {
+      *pp = nullptr;
+      return E_NOTIMPL;
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetMasterClock(REFGUID) override { return S_OK; }
@@ -895,7 +900,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   HRESULT STDMETHODCALLTYPE InitAudio(
       void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD, DWORD, DWORD, void*) override {
     if (ppDirectSound && *ppDirectSound == nullptr) {
-      HMODULE dsMod = LoadLibraryW(L"dsound.dll");
+      static std::atomic<HMODULE> sDsoundMod{nullptr};
+      HMODULE dsMod = dxca::protocol::loadCachedSystemModule(sDsoundMod, L"dsound.dll");
       if (dsMod) {
         using FnDsCreate8 = HRESULT(WINAPI*)(LPCGUID, void**, IUnknown*);
         auto fn = reinterpret_cast<FnDsCreate8>(GetProcAddress(dsMod, "DirectSoundCreate8"));
@@ -938,6 +944,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       uint32_t slot = 0u;
       if (isSecondary && DXCA_DMUS_VOICE_COUNT > 1u) {
         EnterCriticalSection(&cs_);
+        reapFinishedSecondaryLocked();
         slot = 1u + (nextSecondarySlot_++ % (DXCA_DMUS_VOICE_COUNT - 1u));
         LeaveCriticalSection(&cs_);
       } else {
@@ -972,9 +979,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       }
       LeaveCriticalSection(&cs_);
     } else if (!data.midiEvents.empty()) {
-      if (!isSecondary) {
-        stopSequencerThread();
-      }
+      // Always stop the previous sequencer thread before overwriting activeSegData_/seqThread_.
+      stopSequencerThread();
       EnterCriticalSection(&cs_);
       if (activeState_) activeState_->Release();
       activeState_ = state;
@@ -1068,18 +1074,49 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE StopEx(IUnknown*, int64_t, DWORD dwFlags) override {
+  HRESULT STDMETHODCALLTYPE StopEx(IUnknown* pObjToStop, int64_t, DWORD dwFlags) override {
+    if (!pObjToStop) {
+      return Stop(nullptr, nullptr, 0, dwFlags);
+    }
+    IDirectMusicSegment8Com* seg = nullptr;
+    if (SUCCEEDED(pObjToStop->QueryInterface(kIidIDirectMusicSegment8,
+                                             reinterpret_cast<void**>(&seg))) &&
+        seg) {
+      const HRESULT hr = Stop(seg, nullptr, 0, dwFlags);
+      seg->Release();
+      return hr;
+    }
+    IDirectMusicSegmentState8Com* st = nullptr;
+    if (SUCCEEDED(pObjToStop->QueryInterface(kIidIDirectMusicSegmentState8,
+                                             reinterpret_cast<void**>(&st))) &&
+        st) {
+      const HRESULT hr = Stop(nullptr, st, 0, dwFlags);
+      st->Release();
+      return hr;
+    }
     return Stop(nullptr, nullptr, 0, dwFlags);
   }
 
   HRESULT STDMETHODCALLTYPE IsPlaying(IDirectMusicSegment8Com* pSeg,
                                       IDirectMusicSegmentState8Com* pState) override {
     if (pState) {
+      EnterCriticalSection(&cs_);
+      reapFinishedSecondaryLocked();
+      LeaveCriticalSection(&cs_);
       return static_cast<DxcaSegmentState*>(pState)->isPlaying() ? S_OK : S_FALSE;
     }
     EnterCriticalSection(&cs_);
-    const bool playing =
+    reapFinishedSecondaryLocked();
+    bool playing =
         activeState_ && activeState_->isPlaying() && (!pSeg || activeState_->segment() == pSeg);
+    if (!playing) {
+      for (DxcaSegmentState* st : secondaryStates_) {
+        if (st && st->isPlaying() && (!pSeg || st->segment() == pSeg)) {
+          playing = true;
+          break;
+        }
+      }
+    }
     LeaveCriticalSection(&cs_);
     return playing ? S_OK : S_FALSE;
   }
@@ -1242,7 +1279,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       DWORD*) override {
     if (ppDownInst) *ppDownInst = nullptr;
     if (ppPort) *ppPort = nullptr;
-    return S_OK;
+    return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) override {
@@ -1282,6 +1319,29 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   static DWORD WINAPI sequencerEntry(LPVOID param) {
     static_cast<DxcaPerformance*>(param)->sequencerLoop();
     return 0u;
+  }
+
+  void reapFinishedSecondaryLocked() {
+    for (auto it = secondaryStates_.begin(); it != secondaryStates_.end();) {
+      DxcaSegmentState* st = *it;
+      if (!st || !st->isPlaying()) {
+        if (st) st->Release();
+        it = secondaryStates_.erase(it);
+        continue;
+      }
+      if (st->voiceId() != 0u) {
+        if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(st->voiceId())) {
+          (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+          if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+            st->setPlaying(false);
+            st->Release();
+            it = secondaryStates_.erase(it);
+            continue;
+          }
+        }
+      }
+      ++it;
+    }
   }
 
   void stopSequencerThread() {
@@ -1482,11 +1542,24 @@ class DxcaStubSynth final : public IDirectMusicSynth8Com, public IDirectMusicObj
   HRESULT STDMETHODCALLTYPE PlayBuffer(int64_t, uint8_t*, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetRunningStats(void* pStats) override {
     if (!pStats) return E_POINTER;
-    std::memset(pStats, 0, 32u);
+    DWORD dwSize = 0u;
+    std::memcpy(&dwSize, pStats, sizeof(DWORD));
+    if (dwSize < sizeof(DWORD)) return E_INVALIDARG;
+    const DWORD clearLen = std::min<DWORD>(dwSize, 32u);
+    if (clearLen > sizeof(DWORD)) {
+      std::memset(static_cast<uint8_t*>(pStats) + sizeof(DWORD), 0, clearLen - sizeof(DWORD));
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetPortCaps(void* pCaps) override {
     if (!pCaps) return E_POINTER;
+    DWORD dwSize = 0u;
+    std::memcpy(&dwSize, pCaps, sizeof(DWORD));
+    if (dwSize < sizeof(DWORD)) return E_INVALIDARG;
+    const DWORD clearLen = std::min<DWORD>(dwSize, 320u);
+    if (clearLen > sizeof(DWORD)) {
+      std::memset(static_cast<uint8_t*>(pCaps) + sizeof(DWORD), 0, clearLen - sizeof(DWORD));
+    }
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetMasterClock(IUnknown*) override { return S_OK; }
@@ -1533,7 +1606,14 @@ class DxcaStubSynth final : public IDirectMusicSynth8Com, public IDirectMusicObj
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE StopVoice(int64_t, DWORD) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE GetVoiceState(DWORD*, DWORD, void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetVoiceState(DWORD*, DWORD cbVoice, void* pState) override {
+    if (cbVoice > 0u && !pState) return E_POINTER;
+    if (pState && cbVoice > 0u) {
+      const size_t n = std::min<size_t>(cbVoice, 256u);
+      std::memset(pState, 0, n * 16u);
+    }
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE Refresh(DWORD, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE AssignChannelToBuses(DWORD, DWORD, DWORD*, DWORD) override {
     return S_OK;

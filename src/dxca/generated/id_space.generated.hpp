@@ -22,15 +22,15 @@ inline constexpr uint32_t kDsoundVoiceCount = 64u;
 inline constexpr uint32_t kXAudio2VoiceBase = 129u;
 inline constexpr uint32_t kXAudio2VoiceCount = 64u;
 inline constexpr uint32_t kXactVoiceBase = 193u;
-inline constexpr uint32_t kXactVoiceCount = 32u;
-inline constexpr uint32_t kWasapiVoiceBase = 225u;
+inline constexpr uint32_t kXactVoiceCount = 28u;
+inline constexpr uint32_t kWasapiVoiceBase = 221u;
 inline constexpr uint32_t kWasapiVoiceCount = 16u;
-inline constexpr uint32_t kSapiVoiceBase = 241u;
+inline constexpr uint32_t kSapiVoiceBase = 237u;
 inline constexpr uint32_t kSapiVoiceCount = 7u;
-inline constexpr uint32_t kAsioVoiceBase = 248u;
-inline constexpr uint32_t kAsioVoiceCount = 6u;
-inline constexpr uint32_t kDmusVoiceBase = 254u;
-inline constexpr uint32_t kDmusVoiceCount = 2u;
+inline constexpr uint32_t kAsioVoiceBase = 244u;
+inline constexpr uint32_t kAsioVoiceCount = 4u;
+inline constexpr uint32_t kDmusVoiceBase = 248u;
+inline constexpr uint32_t kDmusVoiceCount = 8u;
 
 inline constexpr uint32_t kOpenAlBufferBase = 1u;
 inline constexpr uint32_t kOpenAlBufferCount = 1535u;
@@ -63,5 +63,14 @@ inline constexpr uint32_t kOpenAlFilterBase = 1u;
 inline constexpr uint32_t kOpenAlFilterCount = 47u;
 inline constexpr uint32_t kXAudio2FilterBase = 48u;
 inline constexpr uint32_t kXAudio2FilterCount = 16u;
+
+// @lean-extracted: DxcaCore.IdSpace.slotLeaseId
+[[nodiscard]] inline constexpr std::uint32_t slotLeaseId(bool owned, std::uint32_t slotIdx, std::uint32_t base, std::uint32_t count) noexcept {
+  if ((owned) && (((slotIdx) < (count)))) {
+    return static_cast<std::uint32_t>(((base) + (slotIdx)));
+  } else {
+    return static_cast<std::uint32_t>(0u);
+  }
+}
 
 }  // namespace dxca::generated::id_space

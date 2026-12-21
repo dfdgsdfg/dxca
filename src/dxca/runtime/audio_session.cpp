@@ -119,6 +119,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   mixer_->reset();
   mixer_->setHrtfMode(desc.config.hrtfMode == 1u ? 1u : 0u);
   mixer_->setHrtfProfile(desc.config.hrtfProfile);
+  updateDefaultKemarForSampleRate(desc.config.sampleRate > 0u ? desc.config.sampleRate : 48000u);
   if (desc.config.hrtfProfile == DXCA_HRTF_PROFILE_SOFA && desc.hrtfSofaPathUtf8[0] != '\0') {
     (void)reloadHrirTableFromPath(desc.hrtfSofaPathUtf8);
   }
@@ -371,6 +372,7 @@ void AudioSession::controlThreadLoop() {
       &AudioSession::rtRenderTrampoline, this, &AudioSession::onOutputDeviceChanged, this,
       desc_.config.btPopGuardEnabled != 0u);
   if (started && mixer_) {
+    updateDefaultKemarForSampleRate(auhal_.sampleRate() > 0u ? auhal_.sampleRate() : 48000u);
     const bool isHeadphone = auhal_.isHeadphoneOutput();
     if (desc_.config.hrtfMode == 2u) {
       mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
@@ -397,6 +399,7 @@ void AudioSession::controlThreadLoop() {
 
   while (!stopRequested_.load(std::memory_order_acquire)) {
     if (auhal_.pollReconfigure() && mixer_) {
+      updateDefaultKemarForSampleRate(auhal_.sampleRate() > 0u ? auhal_.sampleRate() : 48000u);
       const bool isHeadphone = auhal_.isHeadphoneOutput();
       if (desc_.config.hrtfMode == 2u) {
         mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
@@ -965,6 +968,28 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
     retiredHrirTables_.push_back(std::move(retired));
   }
   return true;
+}
+
+void AudioSession::updateDefaultKemarForSampleRate(uint32_t sampleRate) {
+  if (!mixer_ || sampleRate == 0u) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(hrirMu_);
+  if (activeDefaultKemarSr_ == sampleRate && activeDefaultKemar_ != nullptr) {
+    return;
+  }
+  auto table = std::make_unique<dsp::HrirTable>();
+  dsp::buildDefaultKemarTable(sampleRate, *table);
+  auto previous = std::move(activeDefaultKemar_);
+  activeDefaultKemar_ = std::move(table);
+  activeDefaultKemarSr_ = sampleRate;
+  mixer_->setDefaultKemarTable(activeDefaultKemar_.get());
+  if (previous) {
+    RetiredHrirTable retired{};
+    retired.table = std::move(previous);
+    retired.retireEpoch = mixer_->completedRenderEpoch() + 2u;
+    retiredHrirTables_.push_back(std::move(retired));
+  }
 }
 
 void AudioSession::reapRetiredSlabs() noexcept {

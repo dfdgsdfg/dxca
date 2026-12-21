@@ -11,14 +11,18 @@
 #include <dsound.h>
 
 #include "dsound_math.hpp"
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/id_space.h"
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <cwchar>
 #include <new>
 #include <vector>
 
@@ -257,7 +261,7 @@ struct Eax45SlotProps {
   int32_t lOcclusion = 0;
   float flOcclusionLFRatio = 0.25f;
   Eax30ListenerProps reverb{};
-  std::array<float, 12u> fxParams{};
+  std::array<uint32_t, 12u> fxRawWords{};
 };
 
 struct Eax45SourceProps {
@@ -790,6 +794,7 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   Eax30BufferProps eax30BufDeferred_{};
   bool eax30BufDirty_ = false;
   Eax45SourceProps eax45Source_{};
+  uint8_t activeEaxVersion_ = 0u;
   float eax10ReverbMix_ = 0.0f;
   uint32_t voiceManagerMode_ = 0u;
   uint32_t voiceManagerPriority_ = 0u;
@@ -1107,7 +1112,13 @@ void DxcaDirectSound::pushListenerToUnix() {
   lp.up[0] = listenerCommitted_.vOrientTop.x;
   lp.up[1] = listenerCommitted_.vOrientTop.y;
   lp.up[2] = -listenerCommitted_.vOrientTop.z;
-  lp.gain = primaryBuffer_ ? dxca::dsound::dsoundVolumeMbToGain(primaryBuffer_->volumeMb_) : 1.0f;
+  LONG primaryVolMb = 0;
+  EnterCriticalSection(&cs_);
+  if (primaryBuffer_) {
+    primaryVolMb = primaryBuffer_->volumeMb_;
+  }
+  LeaveCriticalSection(&cs_);
+  lp.gain = dxca::dsound::dsoundVolumeMbToGain(primaryVolMb);
   winedxca_submit_packet(DXCA_CMD_SET_LISTENER, 0u, &lp, sizeof(lp), 0, nullptr);
 
   const DxcaRuntimeConfig* cfg = winedxca_get_config();
@@ -1212,90 +1223,103 @@ void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {
   } else {
     eff.effectId = effId;
     eff.effectType = effType;
-    const auto fp = [&st](size_t idx, float def) noexcept -> float {
-      const float v = st.fxParams[idx];
+    const auto readFxF32 = [&st](size_t idx, float def) noexcept -> float {
+      float v = 0.0f;
+      std::memcpy(&v, &st.fxRawWords[idx], sizeof(float));
       return (std::isfinite(v) && v != 0.0f) ? v : def;
     };
-    const auto fpAny = [&st](size_t idx) noexcept -> float {
-      const float v = st.fxParams[idx];
+    const auto readFxF32Any = [&st](size_t idx) noexcept -> float {
+      float v = 0.0f;
+      std::memcpy(&v, &st.fxRawWords[idx], sizeof(float));
       return std::isfinite(v) ? v : 0.0f;
+    };
+    const auto readFxI32 = [&st](size_t idx) noexcept -> int32_t {
+      int32_t v = 0;
+      std::memcpy(&v, &st.fxRawWords[idx], sizeof(int32_t));
+      return v;
+    };
+    const auto readFxU32 = [&st](size_t idx) noexcept -> uint32_t {
+      return st.fxRawWords[idx];
     };
     switch (effType) {
       case DXCA_EFX_EFFECT_ECHO:
         // EAX Echo: [0]=flDelay, [1]=flLRDelay, [2]=flDamping, [3]=flFeedback, [4]=flSpread
-        eff.reflectionsDelay = fp(0u, 0.1f);
-        eff.lateReverbDelay = fp(1u, 0.1f);
-        eff.decayHfRatio = fp(2u, 0.5f);
-        eff.reflectionsGain = fp(3u, 0.5f);
-        eff.diffusion = fpAny(4u);
+        eff.reflectionsDelay = readFxF32(0u, 0.1f);
+        eff.lateReverbDelay = readFxF32(1u, 0.1f);
+        eff.decayHfRatio = readFxF32(2u, 0.5f);
+        eff.reflectionsGain = readFxF32(3u, 0.5f);
+        eff.diffusion = readFxF32Any(4u);
         break;
       case DXCA_EFX_EFFECT_CHORUS:
       case DXCA_EFX_EFFECT_FLANGER: {
-        // EAX Chorus/Flanger: [0]=ulWaveform, [1]=lPhase, [2]=flRate, [3]=flDepth, [4]=flFeedback, [5]=flDelay
+        // EAX Chorus/Flanger: [0]=ulWaveform(u32), [1]=lPhase(i32), [2]=flRate, [3]=flDepth, [4]=flFeedback, [5]=flDelay
         const bool isFlanger = (effType == DXCA_EFX_EFFECT_FLANGER);
-        eff.decayHfLimit = (static_cast<int32_t>(fpAny(0u)) != 0) ? 1u : 0u;
-        eff.density = fpAny(1u);
-        eff.decayTime = fp(2u, isFlanger ? 0.27f : 1.1f);
-        eff.diffusion = fp(3u, isFlanger ? 1.0f : 0.1f);
-        eff.reflectionsGain = fpAny(4u);
-        eff.reflectionsDelay = fp(5u, isFlanger ? 0.002f : 0.016f);
+        eff.decayHfLimit = (readFxU32(0u) != 0u) ? 1u : 0u;
+        eff.density = static_cast<float>(readFxI32(1u));
+        eff.decayTime = readFxF32(2u, isFlanger ? 0.27f : 1.1f);
+        eff.diffusion = readFxF32(3u, isFlanger ? 1.0f : 0.1f);
+        eff.reflectionsGain = readFxF32Any(4u);
+        eff.reflectionsDelay = readFxF32(5u, isFlanger ? 0.002f : 0.016f);
         eff.gain = 1.0f;
         break;
       }
-      case DXCA_EFX_EFFECT_DISTORTION:
-        // EAX Distortion: [0]=flEdge, [1]=lGain(mB), [2]=flLowPassCutOff, [3]=flEQCenter, [4]=flEQBandWidth
-        eff.density = fp(0u, 0.2f);
-        eff.gain = (st.fxParams[1u] < 0.0f) ? eaxMbToGain(static_cast<int32_t>(st.fxParams[1u]))
-                                            : fp(1u, 0.25f);
-        eff.gainHf = fp(2u, 8000.0f);
-        eff.reflectionsDelay = fp(3u, 3600.0f);
-        eff.diffusion = fp(4u, 3600.0f);
+      case DXCA_EFX_EFFECT_DISTORTION: {
+        // EAX Distortion: [0]=flEdge, [1]=lGain(i32 mB), [2]=flLowPassCutOff, [3]=flEQCenter, [4]=flEQBandWidth
+        eff.density = readFxF32(0u, 0.2f);
+        const int32_t gainMb = readFxI32(1u);
+        eff.gain = (gainMb != 0) ? eaxMbToGain(gainMb) : 0.25f;
+        eff.gainHf = readFxF32(2u, 8000.0f);
+        eff.reflectionsDelay = readFxF32(3u, 3600.0f);
+        eff.diffusion = readFxF32(4u, 3600.0f);
         break;
+      }
       case DXCA_EFX_EFFECT_EQUALIZER:
-        // EAX Equalizer: [0]=lLowGain(mB), [1]=flLowCutOff, [2]=lMid1Gain, [3]=flMid1Center,
-        //   [4]=flMid1Width, [5]=lMid2Gain, [6]=flMid2Center, [7]=flMid2Width, [8]=lHighGain, [9]=flHighCutOff
-        eff.gainLf = std::pow(10.0f, fpAny(0u) / 2000.0f);
-        eff.reflectionsDelay = fp(1u, 200.0f);
-        eff.gain = std::pow(10.0f, fpAny(2u) / 2000.0f);
-        eff.decayTime = fp(3u, 500.0f);
-        eff.density = fp(4u, 1.0f);
-        eff.lateReverbGain = std::pow(10.0f, fpAny(5u) / 2000.0f);
-        eff.lateReverbDelay = fp(6u, 3000.0f);
-        eff.diffusion = fp(7u, 1.0f);
-        eff.gainHf = std::pow(10.0f, fpAny(8u) / 2000.0f);
-        eff.airAbsorptionGainHf = fp(9u, 6000.0f);
+        // EAX Equalizer: [0]=lLowGain(i32 mB), [1]=flLowCutOff, [2]=lMid1Gain(i32 mB), [3]=flMid1Center,
+        //   [4]=flMid1Width, [5]=lMid2Gain(i32 mB), [6]=flMid2Center, [7]=flMid2Width, [8]=lHighGain(i32 mB), [9]=flHighCutOff
+        eff.gainLf = std::pow(10.0f, static_cast<float>(readFxI32(0u)) / 2000.0f);
+        eff.reflectionsDelay = readFxF32(1u, 200.0f);
+        eff.gain = std::pow(10.0f, static_cast<float>(readFxI32(2u)) / 2000.0f);
+        eff.decayTime = readFxF32(3u, 500.0f);
+        eff.density = readFxF32(4u, 1.0f);
+        eff.lateReverbGain = std::pow(10.0f, static_cast<float>(readFxI32(5u)) / 2000.0f);
+        eff.lateReverbDelay = readFxF32(6u, 3000.0f);
+        eff.diffusion = readFxF32(7u, 1.0f);
+        eff.gainHf = std::pow(10.0f, static_cast<float>(readFxI32(8u)) / 2000.0f);
+        eff.airAbsorptionGainHf = readFxF32(9u, 6000.0f);
         break;
       case DXCA_EFX_EFFECT_COMPRESSOR:
-        eff.decayHfLimit = (fp(0u, 1.0f) != 0.0f) ? 1u : 0u;
+        eff.decayHfLimit = (readFxU32(0u) != 0u) ? 1u : 0u;
         eff.gain = 1.0f;
         break;
-      case DXCA_EFX_EFFECT_AUTOWAH:
-        // EAX AutoWah: [0]=flAttackTime, [1]=flReleaseTime, [2]=lResonance, [3]=lPeakLevel
-        eff.reflectionsDelay = fp(0u, 0.06f);
-        eff.lateReverbDelay = fp(1u, 0.06f);
-        eff.density = fp(2u, 100.0f);
-        eff.gain = fp(3u, 1.0f);
+      case DXCA_EFX_EFFECT_AUTOWAH: {
+        // EAX AutoWah: [0]=flAttackTime, [1]=flReleaseTime, [2]=lResonance(i32 mB), [3]=lPeakLevel(i32 mB)
+        eff.reflectionsDelay = readFxF32(0u, 0.06f);
+        eff.lateReverbDelay = readFxF32(1u, 0.06f);
+        const int32_t resMb = readFxI32(2u);
+        eff.density = (resMb != 0) ? std::clamp(eaxMbToGain(resMb) * 100.0f, 2.0f, 1000.0f) : 100.0f;
+        const int32_t peakMb = readFxI32(3u);
+        eff.gain = (peakMb != 0) ? eaxMbToGain(peakMb) : 1.0f;
         break;
+      }
       case DXCA_EFX_EFFECT_RING_MODULATOR:
-        // EAX RingMod: [0]=flFrequency, [1]=flHighPassCutOff, [2]=ulWaveform
-        eff.decayTime = fp(0u, 440.0f);
-        eff.gainHf = fp(1u, 800.0f);
-        eff.decayHfLimit = static_cast<uint32_t>(std::max(0.0f, fpAny(2u)));
+        // EAX RingMod: [0]=flFrequency, [1]=flHighPassCutOff, [2]=ulWaveform(u32)
+        eff.decayTime = readFxF32(0u, 440.0f);
+        eff.gainHf = readFxF32(1u, 800.0f);
+        eff.decayHfLimit = readFxU32(2u);
         break;
       case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER:
-        eff.decayTime = fp(0u, 0.0f);
-        eff.decayHfLimit = static_cast<uint32_t>(std::max(0.0f, fpAny(1u))) |
-                           (static_cast<uint32_t>(std::max(0.0f, fpAny(2u))) << 2u);
+        eff.decayTime = readFxF32(0u, 0.0f);
+        eff.decayHfLimit = (readFxU32(1u) & 0x3u) | ((readFxU32(2u) & 0x3u) << 2u);
         break;
       case DXCA_EFX_EFFECT_VOCAL_MORPHER:
-        eff.density = fpAny(0u);
-        eff.diffusion = fpAny(2u);
-        eff.decayHfLimit = static_cast<uint32_t>(std::max(0.0f, fpAny(4u)));
-        eff.decayTime = fp(5u, 1.41f);
+        eff.density = static_cast<float>(readFxU32(0u));
+        eff.diffusion = static_cast<float>(readFxU32(2u));
+        eff.decayHfLimit = readFxU32(4u);
+        eff.decayTime = readFxF32(5u, 1.41f);
         break;
       case DXCA_EFX_EFFECT_PITCH_SHIFTER:
-        eff.density = fpAny(0u);
-        eff.diffusion = fpAny(1u);
+        eff.density = static_cast<float>(readFxI32(0u));
+        eff.diffusion = static_cast<float>(readFxI32(1u));
         break;
       default:
         eff.gain = 0.5f;
@@ -1502,7 +1526,9 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
     gState.freeVoice(newVoiceId);
     return DSERR_OUTOFMEMORY;
   }
+  EnterCriticalSection(&orig->cs_);
   dup->copyPlayStateFrom(*orig);
+  LeaveCriticalSection(&orig->cs_);
   winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, newVoiceId, nullptr, 0u, 1,
                          &dup->lastLifecycleSeq_);
   dup->bindSlabToVoice();
@@ -1734,6 +1760,7 @@ void DxcaDirectSoundBuffer::copyPlayStateFrom(const DxcaDirectSoundBuffer& src) 
   eax30BufCommitted_ = src.eax30BufCommitted_;
   eax30BufDeferred_ = src.eax30BufDeferred_;
   eax45Source_ = src.eax45Source_;
+  activeEaxVersion_ = src.activeEaxVersion_;
   eax10ReverbMix_ = src.eax10ReverbMix_;
   voiceManagerMode_ = src.voiceManagerMode_;
   voiceManagerPriority_ = src.voiceManagerPriority_;
@@ -1743,22 +1770,45 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   if (isPrimary_ || voiceId_ == 0u || !slab_) {
     return false;
   }
+  // Lock hierarchy: acquire device_->cs_ before buf->cs_ (never nest device_->cs_ inside cs_).
+  LONG primaryPanMb = 0;
+  float listenerRolloff = 1.0f;
+  if (device_) {
+    EnterCriticalSection(&device_->cs_);
+    if (device_->primaryBuffer_) {
+      primaryPanMb = device_->primaryBuffer_->panMb_;
+    }
+    listenerRolloff = device_->listenerCommitted_.flRolloffFactor;
+    LeaveCriticalSection(&device_->cs_);
+  }
+  EnterCriticalSection(&cs_);
   DxcaCmdVoiceParamsPayload vp{};
-  const int32_t eaxDirectMb =
-      eaxBufCommitted_.lDirect + eax30BufCommitted_.lDirect + eax45Source_.base.lDirect;
-  const int32_t eaxOccMb =
-      eaxBufCommitted_.lOcclusion + eax30BufCommitted_.lOcclusion + eax45Source_.base.lOcclusion;
-  const int32_t eaxObsMb = eaxBufCommitted_.lObstruction + eax30BufCommitted_.lObstruction +
-                           eax45Source_.base.lObstruction;
+  int32_t eaxDirectMb = 0;
+  int32_t eaxOccMb = 0;
+  int32_t eaxObsMb = 0;
+  if (activeEaxVersion_ == 4u) {
+    eaxDirectMb = eax45Source_.base.lDirect;
+    eaxOccMb = eax45Source_.base.lOcclusion;
+    eaxObsMb = eax45Source_.base.lObstruction;
+  } else if (activeEaxVersion_ == 3u) {
+    eaxDirectMb = eax30BufCommitted_.lDirect;
+    eaxOccMb = eax30BufCommitted_.lOcclusion;
+    eaxObsMb = eax30BufCommitted_.lObstruction;
+  } else if (activeEaxVersion_ == 2u) {
+    eaxDirectMb = eaxBufCommitted_.lDirect;
+    eaxOccMb = eaxBufCommitted_.lOcclusion;
+    eaxObsMb = eaxBufCommitted_.lObstruction;
+  }
   const float eaxScale =
       eaxMbToGain(eaxDirectMb) * eaxMbToGain(eaxOccMb) * eaxMbToGain(eaxObsMb);
   vp.gain = dxca::dsound::dsoundVolumeMbToGain(volumeMb_) * eaxScale;
   const uint32_t baseRate = slab_->fmt.Format.nSamplesPerSec;
   vp.pitch = baseRate > 0u ? (static_cast<float>(frequency_) / static_cast<float>(baseRate)) : 1.0f;
   vp.looping = looping_ ? 1u : 0u;
-  vp.pan = dxca::dsound::dsoundPanMbToNormalized(panMb_);
+  const LONG effectivePanMb = std::clamp<LONG>(panMb_ + primaryPanMb, DSBPAN_LEFT, DSBPAN_RIGHT);
+  vp.pan = dxca::dsound::dsoundPanMbToNormalized(effectivePanMb);
   vp.minGain = 0.0f;
-  vp.maxGain = 1.0f;
+  vp.maxGain = std::clamp(std::max(1.0f, vp.gain), 1.0f, 32.0f);
 
   uint32_t mask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_PAN |
                   DXCA_VPARAM_MIN_GAIN | DXCA_VPARAM_MAX_GAIN;
@@ -1767,7 +1817,7 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
   if (use3D) {
     vp.refDist = std::max(0.01f, ds3dCommitted_.flMinDistance);
     vp.maxDist = std::max(vp.refDist, ds3dCommitted_.flMaxDistance);
-    vp.rolloff = device_ ? device_->listenerCommitted_.flRolloffFactor : 1.0f;
+    vp.rolloff = listenerRolloff;
     vp.pos[0] = ds3dCommitted_.vPosition.x;
     vp.pos[1] = ds3dCommitted_.vPosition.y;
     vp.pos[2] = -ds3dCommitted_.vPosition.z;
@@ -1844,6 +1894,7 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     vefx.updateMask = DXCA_VEFX_AUX_SEND;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, voiceId_, &vefx, sizeof(vefx), 0, nullptr);
   }
+  LeaveCriticalSection(&cs_);
   return true;
 }
 
@@ -2065,7 +2116,25 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetPan(LONG lPan) {
     return DSERR_INVALIDPARAM;
   }
   panMb_ = lPan;
-  pushVoiceParams();
+  if (isPrimary_) {
+    if (device_) {
+      std::vector<DxcaDirectSoundBuffer*> snap;
+      EnterCriticalSection(&device_->cs_);
+      snap.reserve(device_->buffers_.size());
+      for (DxcaDirectSoundBuffer* b : device_->buffers_) {
+        if (b && !b->isPrimary_ && b->tryAddRefInternal()) {
+          snap.push_back(b);
+        }
+      }
+      LeaveCriticalSection(&device_->cs_);
+      for (DxcaDirectSoundBuffer* b : snap) {
+        b->pushVoiceParams();
+        b->releaseInternal();
+      }
+    }
+  } else {
+    pushVoiceParams();
+  }
   return DS_OK;
 }
 
@@ -3968,12 +4037,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Get(REFGUID guidPropSet
     }
     if (prop == 1u) {
       const ULONG cpy = dxca::dsound::boundedOutCopyBytes(
-          cbPropData, static_cast<uint32_t>(sizeof(sl.fxParams)));
-      if (cpy < sizeof(float)) return DSERR_INVALIDPARAM;
-      return retVal(sl.fxParams.data(), cpy);
+          cbPropData, static_cast<uint32_t>(sizeof(sl.fxRawWords)));
+      if (cpy < sizeof(uint32_t)) return DSERR_INVALIDPARAM;
+      return retVal(sl.fxRawWords.data(), cpy);
     }
     if (prop >= 2u && prop <= 13u) {
-      return retVal(&sl.fxParams[prop - 2u], sizeof(float));
+      return retVal(&sl.fxRawWords[prop - 2u], sizeof(uint32_t));
     }
     return DSERR_UNSUPPORTED;
   }
@@ -4245,6 +4314,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
     if (!deferred) {
       owner_->eaxBufCommitted_ = dst;
       owner_->eaxBufDirty_ = false;
+      owner_->activeEaxVersion_ = 2u;
       owner_->pushVoiceParams();
     } else {
       owner_->eaxBufDirty_ = true;
@@ -4311,6 +4381,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
     if (!deferred) {
       owner_->eax30BufCommitted_ = dst;
       owner_->eax30BufDirty_ = false;
+      owner_->activeEaxVersion_ = 3u;
       owner_->pushVoiceParams();
     } else {
       owner_->eax30BufDirty_ = true;
@@ -4399,12 +4470,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
         if (FAILED(hr)) return hr;
       } else if (prop == 1u) {
         const ULONG cpy = dxca::dsound::boundedOutCopyBytes(
-            cbPropData, static_cast<uint32_t>(sizeof(sl.fxParams)));
-        if (cpy < sizeof(float)) return DSERR_INVALIDPARAM;
-        std::memcpy(sl.fxParams.data(), pPropData, cpy);
+            cbPropData, static_cast<uint32_t>(sizeof(sl.fxRawWords)));
+        if (cpy < sizeof(uint32_t)) return DSERR_INVALIDPARAM;
+        std::memcpy(sl.fxRawWords.data(), pPropData, cpy);
       } else if (prop >= 2u && prop <= 13u) {
         if (cbPropData < 4u) return DSERR_INVALIDPARAM;
-        std::memcpy(&sl.fxParams[prop - 2u], pPropData, 4u);
+        std::memcpy(&sl.fxRawWords[prop - 2u], pPropData, 4u);
       } else {
         return DSERR_UNSUPPORTED;
       }
@@ -4416,10 +4487,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::KsPropertyTearoff::Set(REFGUID guidPropSet
   }
   if (IsEqualGUID(guidPropSet, kEax40SourceGuid) || IsEqualGUID(guidPropSet, kEax50SourceGuid)) {
     if (prop == 0u) {
+      owner_->activeEaxVersion_ = 4u;
       owner_->pushVoiceParams();
       return DS_OK;
     }
     if (!pPropData) return DSERR_INVALIDPARAM;
+    owner_->activeEaxVersion_ = 4u;
     auto& src = owner_->eax45Source_;
     switch (prop) {
       case 1u: {
@@ -4770,18 +4843,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   }
 
   void stopNotifyThread() {
-    if (notifyStopEvent_) {
-      SetEvent(notifyStopEvent_);
-    }
-    if (notifyThread_) {
-      WaitForSingleObject(notifyThread_, 1000u);
-      CloseHandle(notifyThread_);
-      notifyThread_ = nullptr;
-    }
-    if (notifyStopEvent_) {
-      CloseHandle(notifyStopEvent_);
-      notifyStopEvent_ = nullptr;
-    }
+    dxca::protocol::joinWorkerThread(notifyThread_, notifyStopEvent_);
   }
 
   void attachFxList(DWORD dwFxCount, const DSCEFFECTDESC* descs) {
@@ -4937,11 +4999,13 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
 
   HRESULT WINAPI GetStatus(LPDWORD lpdwStatus) override {
     if (!lpdwStatus) return DSERR_INVALIDPARAM;
+    EnterCriticalSection(&cs_);
     DWORD st = 0u;
     if (capturing_) {
       st |= DSCBSTATUS_CAPTURING;
       if (looping_) st |= DSCBSTATUS_LOOPING;
     }
+    LeaveCriticalSection(&cs_);
     *lpdwStatus = st;
     return DS_OK;
   }
@@ -5042,7 +5106,6 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   }
 
   HRESULT setNotifies(DWORD c, LPCDSBPOSITIONNOTIFY p) {
-    if (capturing_) return DSERR_INVALIDCALL;
     if (c > 0u && !p) return DSERR_INVALIDPARAM;
     for (DWORD i = 0u; i < c; ++i) {
       if (p[i].dwOffset != static_cast<DWORD>(DSBPN_OFFSETSTOP) && p[i].dwOffset >= bufBytes_) {
@@ -5050,6 +5113,10 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
       }
     }
     EnterCriticalSection(&cs_);
+    if (capturing_) {
+      LeaveCriticalSection(&cs_);
+      return DSERR_INVALIDCALL;
+    }
     notifies_.assign(p, p + c);
     if (!notifies_.empty()) {
       ensureNotifyThread();
@@ -5250,35 +5317,198 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
       return DSERR_UNSUPPORTED;
     }
     if (!pPropData || cbPropData == 0u) return DSERR_INVALIDPARAM;
-    // DSPROPERTY_DIRECTSOUNDDEVICE_WAVEDEVICEMAPPING_A(1) / W(5) / DESCRIPTION_1(2)/A(6)/W(7)
-    // / ENUMERATE_1(3)/A(8)/W(9) / DEFAULT_PLAYBACK(4)...
-    if (dwPropID == 1u || dwPropID == 5u) {
-      // Write default device GUID into the trailing GUID field if struct is large enough.
-      if (cbPropData >= sizeof(GUID)) {
-        std::memcpy(static_cast<uint8_t*>(pPropData) + (cbPropData - sizeof(GUID)),
-                    &kDefaultPlaybackGuid, sizeof(GUID));
+    // Canonical dsconf.h property IDs verified in Lean (`DxcaCore.FrontendProtocols.dsPrivatePropKind`):
+    // 1=WAVEDEVICEMAPPING_A, 2=DESCRIPTION_1, 3=ENUMERATE_1, 4=WAVEDEVICEMAPPING_W,
+    // 5=DESCRIPTION_A, 6=DESCRIPTION_W, 7=ENUMERATE_A, 8=ENUMERATE_W.
+    struct DsPropWaveMapA {
+      LPCSTR DeviceName;
+      ULONG DataFlow;
+      GUID DeviceId;
+    };
+    struct DsPropWaveMapW {
+      LPCWSTR DeviceName;
+      ULONG DataFlow;
+      GUID DeviceId;
+    };
+    struct DsPropDesc1 {
+      GUID DeviceId;
+      CHAR DescriptionA[256];
+      WCHAR DescriptionW[256];
+      CHAR ModuleA[260];
+      WCHAR ModuleW[260];
+      ULONG Type;
+      ULONG DataFlow;
+      ULONG WaveDeviceId;
+      ULONG Devnode;
+    };
+    struct DsPropDescA {
+      ULONG Type;
+      ULONG DataFlow;
+      GUID DeviceId;
+      LPSTR Description;
+      LPSTR Module;
+      LPSTR Interface;
+      ULONG WaveDeviceId;
+    };
+    struct DsPropDescW {
+      ULONG Type;
+      ULONG DataFlow;
+      GUID DeviceId;
+      LPWSTR Description;
+      LPWSTR Module;
+      LPWSTR Interface;
+      ULONG WaveDeviceId;
+    };
+    using EnumCb1 = BOOL(CALLBACK*)(DsPropDesc1*, LPVOID);
+    using EnumCbA = BOOL(CALLBACK*)(DsPropDescA*, LPVOID);
+    using EnumCbW = BOOL(CALLBACK*)(DsPropDescW*, LPVOID);
+    struct DsPropEnum1 {
+      EnumCb1 Callback;
+      LPVOID Context;
+    };
+    struct DsPropEnumA {
+      EnumCbA Callback;
+      LPVOID Context;
+    };
+    struct DsPropEnumW {
+      EnumCbW Callback;
+      LPVOID Context;
+    };
+
+    const uint32_t kind = dxca::generated::frontend_math::dsPrivatePropKind(dwPropID);
+    switch (kind) {
+      case 1u: {  // WAVEDEVICEMAPPING_A
+        if (cbPropData < sizeof(DsPropWaveMapA)) return DSERR_INVALIDPARAM;
+        auto* d = static_cast<DsPropWaveMapA*>(pPropData);
+        d->DeviceId = (d->DataFlow == 1u) ? kDefaultCaptureGuid : kDefaultPlaybackGuid;
+        if (pcbReturned) *pcbReturned = sizeof(DsPropWaveMapA);
+        return DS_OK;
       }
-      if (pcbReturned) *pcbReturned = cbPropData;
-      return DS_OK;
+      case 4u: {  // WAVEDEVICEMAPPING_W
+        if (cbPropData < sizeof(DsPropWaveMapW)) return DSERR_INVALIDPARAM;
+        auto* d = static_cast<DsPropWaveMapW*>(pPropData);
+        d->DeviceId = (d->DataFlow == 1u) ? kDefaultCaptureGuid : kDefaultPlaybackGuid;
+        if (pcbReturned) *pcbReturned = sizeof(DsPropWaveMapW);
+        return DS_OK;
+      }
+      case 2u: {  // DESCRIPTION_1
+        if (cbPropData < sizeof(DsPropDesc1)) return DSERR_INVALIDPARAM;
+        auto* d = static_cast<DsPropDesc1*>(pPropData);
+        const bool cap = (d->DataFlow == 1u) || IsEqualGUID(d->DeviceId, kDefaultCaptureGuid);
+        d->DeviceId = cap ? kDefaultCaptureGuid : kDefaultPlaybackGuid;
+        std::snprintf(d->DescriptionA, sizeof(d->DescriptionA), "%s",
+                      cap ? "dxca CoreAudio Capture" : "dxca CoreAudio AUHAL");
+        for (size_t i = 0; i < 255u && d->DescriptionA[i]; ++i) {
+          d->DescriptionW[i] = static_cast<WCHAR>(static_cast<unsigned char>(d->DescriptionA[i]));
+          d->DescriptionW[i + 1u] = L'\0';
+        }
+        std::snprintf(d->ModuleA, sizeof(d->ModuleA), "%s", cap ? "capture0" : "auhal0");
+        for (size_t i = 0; i < 259u && d->ModuleA[i]; ++i) {
+          d->ModuleW[i] = static_cast<WCHAR>(static_cast<unsigned char>(d->ModuleA[i]));
+          d->ModuleW[i + 1u] = L'\0';
+        }
+        d->Type = 2u;  // DIRECTSOUNDDEVICE_TYPE_WDM
+        d->DataFlow = cap ? 1u : 0u;
+        d->WaveDeviceId = 0u;
+        d->Devnode = 0u;
+        if (pcbReturned) *pcbReturned = sizeof(DsPropDesc1);
+        return DS_OK;
+      }
+      case 5u: {  // DESCRIPTION_A
+        if (cbPropData < sizeof(DsPropDescA)) return DSERR_INVALIDPARAM;
+        auto* d = static_cast<DsPropDescA*>(pPropData);
+        const bool cap = (d->DataFlow == 1u) || IsEqualGUID(d->DeviceId, kDefaultCaptureGuid);
+        static char kRenderDescA[] = "dxca CoreAudio AUHAL";
+        static char kCapDescA[] = "dxca CoreAudio Capture";
+        static char kRenderModA[] = "auhal0";
+        static char kCapModA[] = "capture0";
+        static char kIfaceA[] = "dxca://coreaudio";
+        d->Type = 2u;
+        d->DataFlow = cap ? 1u : 0u;
+        d->DeviceId = cap ? kDefaultCaptureGuid : kDefaultPlaybackGuid;
+        d->Description = cap ? kCapDescA : kRenderDescA;
+        d->Module = cap ? kCapModA : kRenderModA;
+        d->Interface = kIfaceA;
+        d->WaveDeviceId = 0u;
+        if (pcbReturned) *pcbReturned = sizeof(DsPropDescA);
+        return DS_OK;
+      }
+      case 6u: {  // DESCRIPTION_W
+        if (cbPropData < sizeof(DsPropDescW)) return DSERR_INVALIDPARAM;
+        auto* d = static_cast<DsPropDescW*>(pPropData);
+        const bool cap = (d->DataFlow == 1u) || IsEqualGUID(d->DeviceId, kDefaultCaptureGuid);
+        static WCHAR kRenderDescW[] = L"dxca CoreAudio AUHAL";
+        static WCHAR kCapDescW[] = L"dxca CoreAudio Capture";
+        static WCHAR kRenderModW[] = L"auhal0";
+        static WCHAR kCapModW[] = L"capture0";
+        static WCHAR kIfaceW[] = L"dxca://coreaudio";
+        d->Type = 2u;
+        d->DataFlow = cap ? 1u : 0u;
+        d->DeviceId = cap ? kDefaultCaptureGuid : kDefaultPlaybackGuid;
+        d->Description = cap ? kCapDescW : kRenderDescW;
+        d->Module = cap ? kCapModW : kRenderModW;
+        d->Interface = kIfaceW;
+        d->WaveDeviceId = 0u;
+        if (pcbReturned) *pcbReturned = sizeof(DsPropDescW);
+        return DS_OK;
+      }
+      case 3u: {  // ENUMERATE_1
+        if (cbPropData < sizeof(DsPropEnum1)) return DSERR_INVALIDPARAM;
+        auto* e = static_cast<DsPropEnum1*>(pPropData);
+        if (e->Callback) {
+          DsPropDesc1 desc{};
+          desc.DataFlow = 0u;
+          ULONG ret = 0u;
+          Get(guidPropSet, 2u, nullptr, 0u, &desc, sizeof(desc), &ret);
+          if (e->Callback(&desc, e->Context)) {
+            DsPropDesc1 capDesc{};
+            capDesc.DataFlow = 1u;
+            Get(guidPropSet, 2u, nullptr, 0u, &capDesc, sizeof(capDesc), &ret);
+            e->Callback(&capDesc, e->Context);
+          }
+        }
+        if (pcbReturned) *pcbReturned = sizeof(DsPropEnum1);
+        return DS_OK;
+      }
+      case 7u: {  // ENUMERATE_A
+        if (cbPropData < sizeof(DsPropEnumA)) return DSERR_INVALIDPARAM;
+        auto* e = static_cast<DsPropEnumA*>(pPropData);
+        if (e->Callback) {
+          DsPropDescA desc{};
+          desc.DataFlow = 0u;
+          ULONG ret = 0u;
+          Get(guidPropSet, 5u, nullptr, 0u, &desc, sizeof(desc), &ret);
+          if (e->Callback(&desc, e->Context)) {
+            DsPropDescA capDesc{};
+            capDesc.DataFlow = 1u;
+            Get(guidPropSet, 5u, nullptr, 0u, &capDesc, sizeof(capDesc), &ret);
+            e->Callback(&capDesc, e->Context);
+          }
+        }
+        if (pcbReturned) *pcbReturned = sizeof(DsPropEnumA);
+        return DS_OK;
+      }
+      case 8u: {  // ENUMERATE_W
+        if (cbPropData < sizeof(DsPropEnumW)) return DSERR_INVALIDPARAM;
+        auto* e = static_cast<DsPropEnumW*>(pPropData);
+        if (e->Callback) {
+          DsPropDescW desc{};
+          desc.DataFlow = 0u;
+          ULONG ret = 0u;
+          Get(guidPropSet, 6u, nullptr, 0u, &desc, sizeof(desc), &ret);
+          if (e->Callback(&desc, e->Context)) {
+            DsPropDescW capDesc{};
+            capDesc.DataFlow = 1u;
+            Get(guidPropSet, 6u, nullptr, 0u, &capDesc, sizeof(capDesc), &ret);
+            e->Callback(&capDesc, e->Context);
+          }
+        }
+        if (pcbReturned) *pcbReturned = sizeof(DsPropEnumW);
+        return DS_OK;
+      }
+      default:
+        return DSERR_UNSUPPORTED;
     }
-    if (dwPropID == 2u || dwPropID == 6u || dwPropID == 7u) {
-      const ULONG zeroLen = dxca::dsound::boundedOutCopyBytes(cbPropData, 256u);
-      std::memset(pPropData, 0, zeroLen);
-      if (pcbReturned) *pcbReturned = zeroLen;
-      return DS_OK;
-    }
-    if (dwPropID == 3u || dwPropID == 8u || dwPropID == 9u) {
-      if (pcbReturned) *pcbReturned = cbPropData;
-      return DS_OK;
-    }
-    if (dwPropID >= 10u && dwPropID <= 13u && cbPropData >= sizeof(GUID)) {
-      const GUID& g = (dwPropID == 10u || dwPropID == 12u) ? kDefaultPlaybackGuid
-                                                           : kDefaultCaptureGuid;
-      std::memcpy(pPropData, &g, sizeof(GUID));
-      if (pcbReturned) *pcbReturned = sizeof(GUID);
-      return DS_OK;
-    }
-    return DSERR_UNSUPPORTED;
   }
   HRESULT WINAPI Set(REFGUID guidPropSet, ULONG, LPVOID, ULONG, LPVOID, ULONG) override {
     return IsEqualGUID(guidPropSet, kPropSetDirectSoundDevice) ? DSERR_ACCESSDENIED
@@ -5286,7 +5516,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
   }
   HRESULT WINAPI QuerySupport(REFGUID guidPropSet, ULONG dwPropID, PULONG pTypeSupport) override {
     if (!pTypeSupport) return DSERR_INVALIDPARAM;
-    if (IsEqualGUID(guidPropSet, kPropSetDirectSoundDevice) && dwPropID >= 1u && dwPropID <= 13u) {
+    if (IsEqualGUID(guidPropSet, kPropSetDirectSoundDevice) &&
+        dxca::generated::frontend_math::dsPrivatePropKind(dwPropID) != 0u) {
       *pTypeSupport = KSPROPERTY_SUPPORT_GET;
       return DS_OK;
     }
@@ -5394,17 +5625,45 @@ HRESULT WINAPI DirectSoundCreate8(LPCGUID lpcGuid, LPDIRECTSOUND8* ppDS8, LPUNKN
 
 HRESULT WINAPI DirectSoundEnumerateA(LPDSENUMCALLBACKA cb, LPVOID ctx) {
   if (!cb) return DSERR_INVALIDPARAM;
-  cb(nullptr, "Primary Sound Driver", "", ctx);
-  GUID g = kDefaultPlaybackGuid;
-  cb(&g, "dxca CoreAudio AUHAL", "auhal0", ctx);
+  if (!cb(nullptr, "Primary Sound Driver", "", ctx)) return DS_OK;
+  bool foundAny = false;
+  char name[128] = {};
+  for (uint32_t i = 0u; i < 16u; ++i) {
+    if (winedxca_enumerate_device(0u, i, name, sizeof(name)) <= 0) break;
+    foundAny = true;
+    GUID g = kDefaultPlaybackGuid;
+    g.Data4[7] = static_cast<BYTE>(g.Data4[7] + i);
+    char mod[32] = {};
+    std::snprintf(mod, sizeof(mod), "auhal%u", i);
+    if (!cb(&g, name, mod, ctx)) return DS_OK;
+  }
+  if (!foundAny) {
+    GUID g = kDefaultPlaybackGuid;
+    cb(&g, "dxca CoreAudio AUHAL", "auhal0", ctx);
+  }
   return DS_OK;
 }
 
 HRESULT WINAPI DirectSoundEnumerateW(LPDSENUMCALLBACKW cb, LPVOID ctx) {
   if (!cb) return DSERR_INVALIDPARAM;
-  cb(nullptr, L"Primary Sound Driver", L"", ctx);
-  GUID g = kDefaultPlaybackGuid;
-  cb(&g, L"dxca CoreAudio AUHAL", L"auhal0", ctx);
+  if (!cb(nullptr, L"Primary Sound Driver", L"", ctx)) return DS_OK;
+  bool foundAny = false;
+  char name[128] = {};
+  for (uint32_t i = 0u; i < 16u; ++i) {
+    if (winedxca_enumerate_device(0u, i, name, sizeof(name)) <= 0) break;
+    foundAny = true;
+    GUID g = kDefaultPlaybackGuid;
+    g.Data4[7] = static_cast<BYTE>(g.Data4[7] + i);
+    WCHAR wname[128] = {};
+    MultiByteToWideChar(CP_UTF8, 0u, name, -1, wname, 128);
+    WCHAR wmod[32] = {};
+    std::swprintf(wmod, 32, L"auhal%u", i);
+    if (!cb(&g, wname, wmod, ctx)) return DS_OK;
+  }
+  if (!foundAny) {
+    GUID g = kDefaultPlaybackGuid;
+    cb(&g, L"dxca CoreAudio AUHAL", L"auhal0", ctx);
+  }
   return DS_OK;
 }
 
@@ -5433,17 +5692,45 @@ HRESULT WINAPI DirectSoundCaptureCreate8(LPCGUID lpcGuid,
 
 HRESULT WINAPI DirectSoundCaptureEnumerateA(LPDSENUMCALLBACKA cb, LPVOID ctx) {
   if (!cb) return DSERR_INVALIDPARAM;
-  cb(nullptr, "Primary Sound Capture Driver", "", ctx);
-  GUID g = kDefaultCaptureGuid;
-  cb(&g, "dxca CoreAudio Capture", "capture0", ctx);
+  if (!cb(nullptr, "Primary Sound Capture Driver", "", ctx)) return DS_OK;
+  bool foundAny = false;
+  char name[128] = {};
+  for (uint32_t i = 0u; i < 16u; ++i) {
+    if (winedxca_enumerate_device(1u, i, name, sizeof(name)) <= 0) break;
+    foundAny = true;
+    GUID g = kDefaultCaptureGuid;
+    g.Data4[7] = static_cast<BYTE>(g.Data4[7] + i);
+    char mod[32] = {};
+    std::snprintf(mod, sizeof(mod), "capture%u", i);
+    if (!cb(&g, name, mod, ctx)) return DS_OK;
+  }
+  if (!foundAny) {
+    GUID g = kDefaultCaptureGuid;
+    cb(&g, "dxca CoreAudio Capture", "capture0", ctx);
+  }
   return DS_OK;
 }
 
 HRESULT WINAPI DirectSoundCaptureEnumerateW(LPDSENUMCALLBACKW cb, LPVOID ctx) {
   if (!cb) return DSERR_INVALIDPARAM;
-  cb(nullptr, L"Primary Sound Capture Driver", L"", ctx);
-  GUID g = kDefaultCaptureGuid;
-  cb(&g, L"dxca CoreAudio Capture", L"capture0", ctx);
+  if (!cb(nullptr, L"Primary Sound Capture Driver", L"", ctx)) return DS_OK;
+  bool foundAny = false;
+  char name[128] = {};
+  for (uint32_t i = 0u; i < 16u; ++i) {
+    if (winedxca_enumerate_device(1u, i, name, sizeof(name)) <= 0) break;
+    foundAny = true;
+    GUID g = kDefaultCaptureGuid;
+    g.Data4[7] = static_cast<BYTE>(g.Data4[7] + i);
+    WCHAR wname[128] = {};
+    MultiByteToWideChar(CP_UTF8, 0u, name, -1, wname, 128);
+    WCHAR wmod[32] = {};
+    std::swprintf(wmod, 32, L"capture%u", i);
+    if (!cb(&g, wname, wmod, ctx)) return DS_OK;
+  }
+  if (!foundAny) {
+    GUID g = kDefaultCaptureGuid;
+    cb(&g, L"dxca CoreAudio Capture", L"capture0", ctx);
+  }
   return DS_OK;
 }
 

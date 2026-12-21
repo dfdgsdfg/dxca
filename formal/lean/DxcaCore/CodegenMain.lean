@@ -83,6 +83,10 @@ private def renderIdSpaceHeader : String :=
     s!"inline constexpr uint32_t kXAudio2FilterBase = {IdSpace.rXAudio2Filter.base}u;",
     s!"inline constexpr uint32_t kXAudio2FilterCount = {IdSpace.rXAudio2Filter.count}u;",
     "",
+    dxca_cpp_fn% DxcaCore.IdSpace.slotLeaseId
+      as "slotLeaseId"
+      (owned : "bool", slotIdx : "std::uint32_t", base : "std::uint32_t", count : "std::uint32_t") -> "std::uint32_t",
+    "",
     "}  // namespace dxca::generated::id_space",
     ""
   ]
@@ -365,6 +369,12 @@ private def renderWireValidateHeader : String :=
       structs (DxcaCore.AssetCodecs.PackedWaveInfo.mk => "PackedWaveInfo")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.AssetCodecs.encodePackedWaveFormat
+      as "encodePackedWaveFormat"
+      (codec : "std::uint32_t", channels : "std::uint32_t", sampleRate : "std::uint32_t",
+       blockAlign : "std::uint32_t", is16Bit : "bool") -> "std::uint32_t"
+      wide64,
+    "",
     dxca_cpp_fn% DxcaCore.AssetCodecs.stepRiffChunkFlat
       as "stepRiffChunk" (total : "std::uint64_t", pos : "std::uint64_t", chunkSize : "std::uint32_t") -> "RiffChunkStepFlat"
       structs (DxcaCore.AssetCodecs.RiffChunkStepFlat.mk => "RiffChunkStepFlat")
@@ -476,6 +486,40 @@ private def renderFrontendMathHeader : String :=
     "  std::uint64_t playCursor = 0u;",
     "  std::uint64_t writeCursor = 0u;",
     "};",
+    "",
+    "struct Xa2LoopPlanFlat {",
+    "  bool hasLoop = false;",
+    "  bool infinite = false;",
+    "  std::uint64_t introFrames = 0u;",
+    "  std::uint64_t loopStart = 0u;",
+    "  std::uint64_t loopFrames = 0u;",
+    "  std::uint64_t loopReps = 0u;",
+    "  std::uint64_t outroStart = 0u;",
+    "  std::uint64_t outroFrames = 0u;",
+    "};",
+    "",
+    "struct AvrtPacingFlat {",
+    "  std::uint64_t waitMs = 0u;",
+    "  std::uint64_t nextTargetTicks = 0u;",
+    "  bool completed = false;",
+    "};",
+    "",
+    "struct OalLoopbackStepFlat {",
+    "  std::uint64_t fifoCount = 0u;",
+    "  std::uint64_t queueIdx = 0u;",
+    "  std::uint64_t framePos = 0u;",
+    "  bool seekPending = false;",
+    "};",
+    "",
+    s!"inline constexpr std::uint32_t kX3dCalcMatrix = {FrontendProtocols.kX3dCalcMatrix}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcDelay = {FrontendProtocols.kX3dCalcDelay}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcLpfDirect = {FrontendProtocols.kX3dCalcLpfDirect}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcLpfReverb = {FrontendProtocols.kX3dCalcLpfReverb}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcReverb = {FrontendProtocols.kX3dCalcReverb}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcDoppler = {FrontendProtocols.kX3dCalcDoppler}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcEmitterAngle = {FrontendProtocols.kX3dCalcEmitterAngle}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcZeroCenter = {FrontendProtocols.kX3dCalcZeroCenter}u;",
+    s!"inline constexpr std::uint32_t kX3dCalcRedirectToLfe = {FrontendProtocols.kX3dCalcRedirectToLfe}u;",
     "",
     dxca_cpp_fn% DxcaCore.CircularCursor.computeCircularLockSlicesFlat
       as "computeCircularLockSlices"
@@ -603,6 +647,42 @@ private def renderFrontendMathHeader : String :=
       (baseQos : "std::uint32_t", baseWinPrio : "std::int32_t",
        isAudioRealtime : "bool", prio : "std::int32_t") -> "AvrtPriorityFlat"
       structs (DxcaCore.UpperStateMachines.AvrtPriorityFlat.mk => "AvrtPriorityFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.dsPrivatePropKind
+      as "dsPrivatePropKind"
+      (propId : "std::uint32_t") -> "std::uint32_t",
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.computeXa2LoopPlan
+      as "computeXa2LoopPlan"
+      (effPlayFrames : "std::uint32_t", relLoopStart : "std::uint32_t",
+       loopLength : "std::uint32_t", loopCount : "std::uint32_t") -> "Xa2LoopPlanFlat"
+      structs (DxcaCore.FrontendProtocols.Xa2LoopPlanFlat.mk => "Xa2LoopPlanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.stepXa2Discontinuity
+      as "stepXa2Discontinuity"
+      (cur : "bool", op : "std::uint32_t") -> "bool",
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.xa2ResolveBusGainMilli
+      as "xa2ResolveBusGainMilli"
+      (hasExplicitSends : "bool", sendCount : "std::uint32_t", maxSendGainMilli : "std::uint32_t",
+       routesViaSubmix : "bool", masterGainMilli : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.FrontendProtocols.avrtComputePacing
+      as "avrtComputePacing"
+      (nowTicks : "std::uint64_t", targetTicks : "std::uint64_t",
+       periodTicks : "std::uint64_t", qpcFreq : "std::uint64_t",
+       maxWaitMs : "std::uint32_t") -> "AvrtPacingFlat"
+      structs (DxcaCore.FrontendProtocols.AvrtPacingFlat.mk => "AvrtPacingFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.oalLoopbackStep
+      as "oalLoopbackStep"
+      (fifoCount : "std::uint32_t", queueIdx : "std::uint32_t", framePos : "std::uint64_t",
+       seekPending : "bool", op : "std::uint32_t", arg : "std::uint64_t") -> "OalLoopbackStepFlat"
+      structs (DxcaCore.OpenAlAndDspBounds.OalLoopbackStepFlat.mk => "OalLoopbackStepFlat")
       wide64,
     "",
     "}  // namespace dxca::generated::frontend_math",

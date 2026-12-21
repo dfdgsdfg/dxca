@@ -206,13 +206,10 @@ inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed, uint32_t durationS
 inline uint32_t encodePackedWaveFormat(CodecTag codec,
                                        uint16_t channels,
                                        uint32_t sampleRate,
-                                       uint16_t alignField,
+                                       uint16_t blockAlign,
                                        bool is16Bit) noexcept {
-  return (static_cast<uint32_t>(codec) & 0x3u) |
-         ((static_cast<uint32_t>(channels) & 0x7u) << 2u) |
-         ((sampleRate & 0x3FFFFu) << 5u) |
-         ((static_cast<uint32_t>(alignField) & 0xFFu) << 23u) |
-         (is16Bit ? (1u << 31u) : 0u);
+  return dxca::generated::wire::encodePackedWaveFormat(
+      static_cast<uint32_t>(codec), channels, sampleRate, blockAlign, is16Bit);
 }
 
 inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {

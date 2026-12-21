@@ -89,6 +89,154 @@ def decodePackedWaveFormat (packed : Nat) : PackedWaveInfo :=
     { codec := codec, channels := channels, sampleRate := sampleRate,
       bitsPerSample := bits0, blockAlign := ba }
 
+/-- Inverse encoder for XACT packed wave mini-format header (`XACT_WAVEBANKMINIWAVEFORMAT`).
+    For ADPCM (`codec = 2`), encodes `alignField = (blockAlign / channels) - 22` so
+    `decodePackedWaveFormat (encodePackedWaveFormat ...)` round-trips cleanly. -/
+def encodePackedWaveFormat (codec channels sampleRate blockAlign : Nat) (is16Bit : Bool) : Nat :=
+  let ch := if channels = 0 then 1 else if channels > 7 then 7 else channels
+  let alignField :=
+    if codec = 2 then
+      let perCh := blockAlign / ch
+      if perCh ≥ 22 then (perCh - 22) % 256 else 0
+    else
+      blockAlign % 256
+  let bitsBit := if is16Bit then 2147483648 else 0
+  (codec % 4) + (ch % 8) * 4 + (sampleRate % 262144) * 32 + (alignField % 256) * 8388608 + bitsBit
+
+private theorem packed_div_mod (a q m : Nat) (hm : m > 0) (ha : a < m) :
+    (a + q * m) / m = q ∧ (a + q * m) % m = a := by
+  constructor
+  · rw [Nat.add_mul_div_right _ _ hm, Nat.div_eq_of_lt ha, Nat.zero_add]
+  · rw [Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt ha]
+
+private theorem unpack_packed_fields (c ch sr af b : Nat)
+    (hc : c < 4) (hch : ch < 8) (hsr : sr < 262144) (haf : af < 256) (hb : b < 2) :
+    let p := c + ch * 4 + sr * 32 + af * 8388608 + 2147483648 * b
+    p % 4 = c ∧ (p / 4) % 8 = ch ∧ (p / 32) % 262144 = sr ∧
+    (p / 8388608) % 256 = af ∧ (p / 2147483648) % 2 = b := by
+  have h1 : c + ch * 4 + sr * 32 + af * 8388608 + 2147483648 * b =
+      c + (ch + sr * 8 + af * 2097152 + 536870912 * b) * 4 := by omega
+  have h2 : c + ch * 4 + sr * 32 + af * 8388608 + 2147483648 * b =
+      (c + ch * 4) + (sr + af * 262144 + 67108864 * b) * 32 := by omega
+  have h3 : c + ch * 4 + sr * 32 + af * 8388608 + 2147483648 * b =
+      (c + ch * 4 + sr * 32) + (af + 256 * b) * 8388608 := by omega
+  have h4 : c + ch * 4 + sr * 32 + af * 8388608 + 2147483648 * b =
+      (c + ch * 4 + sr * 32 + af * 8388608) + b * 2147483648 := by omega
+  have hc4 : (c + (ch + sr * 8 + af * 2097152 + 536870912 * b) * 4) / 4 =
+      ch + (sr + af * 262144 + 67108864 * b) * 8 := by
+    rw [(packed_div_mod c _ 4 (by omega) hc).1]; omega
+  have hMod4 : (c + (ch + sr * 8 + af * 2097152 + 536870912 * b) * 4) % 4 = c :=
+    (packed_div_mod c _ 4 (by omega) hc).2
+  have hDiv32 : ((c + ch * 4) + (sr + af * 262144 + 67108864 * b) * 32) / 32 =
+      sr + (af + 256 * b) * 262144 := by
+    rw [(packed_div_mod (c + ch * 4) _ 32 (by omega) (by omega)).1]; omega
+  have hDiv8M : ((c + ch * 4 + sr * 32) + (af + 256 * b) * 8388608) / 8388608 =
+      af + 256 * b :=
+    (packed_div_mod (c + ch * 4 + sr * 32) _ 8388608 (by omega) (by omega)).1
+  have hDiv2G : ((c + ch * 4 + sr * 32 + af * 8388608) + b * 2147483648) / 2147483648 = b :=
+    (packed_div_mod (c + ch * 4 + sr * 32 + af * 8388608) _ 2147483648 (by omega) (by omega)).1
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · rw [h1]; exact hMod4
+  · rw [h1, hc4]; exact (packed_div_mod ch _ 8 (by omega) hch).2
+  · rw [h2, hDiv32]; exact (packed_div_mod sr _ 262144 (by omega) hsr).2
+  · rw [h3, hDiv8M, Nat.mul_comm 256 b]; exact (packed_div_mod af b 256 (by omega) haf).2
+  · rw [h4, hDiv2G, Nat.mod_eq_of_lt hb]
+
+theorem encodePackedWaveFormat_roundtrip_pcm
+    (channels sampleRate blockAlign : Nat) (is16 : Bool)
+    (hch1 : 1 ≤ channels) (hch2 : channels ≤ 7)
+    (hsr1 : 1 ≤ sampleRate) (hsr2 : sampleRate < 262144)
+    (hba1 : 1 ≤ blockAlign) (hba2 : blockAlign < 256) :
+    let f := decodePackedWaveFormat (encodePackedWaveFormat 0 channels sampleRate blockAlign is16)
+    f.codec = 0 ∧ f.channels = channels ∧ f.sampleRate = sampleRate ∧
+    f.blockAlign = blockAlign ∧ f.bitsPerSample = (if is16 then 16 else 8) := by
+  have hch0 : channels ≠ 0 := by omega
+  have hchgt : ¬(channels > 7) := by omega
+  have hchM : channels % 8 = channels := Nat.mod_eq_of_lt (by omega)
+  have hsrM : sampleRate % 262144 = sampleRate := Nat.mod_eq_of_lt hsr2
+  have hbaM : blockAlign % 256 = blockAlign := Nat.mod_eq_of_lt hba2
+  have hsr0 : sampleRate ≠ 0 := by omega
+  have hba0 : blockAlign ≠ 0 := by omega
+  have h02 : (0 : Nat) ≠ 2 := by omega
+  cases is16
+  · have hp : encodePackedWaveFormat 0 channels sampleRate blockAlign false =
+        0 + channels * 4 + sampleRate * 32 + blockAlign * 8388608 + 2147483648 * 0 := by
+      unfold encodePackedWaveFormat
+      simp only [hch0, hchgt, h02, ↓reduceIte, Bool.false_eq_true, Nat.zero_mod, hchM, hsrM, hbaM,
+                 Nat.mul_zero]
+    have hu := unpack_packed_fields 0 channels sampleRate blockAlign 0
+      (by omega) (by omega) hsr2 hba2 (by omega)
+    dsimp only at hu
+    have hf : decodePackedWaveFormat (encodePackedWaveFormat 0 channels sampleRate blockAlign false) =
+        { codec := 0, channels := channels, sampleRate := sampleRate,
+          bitsPerSample := 8, blockAlign := blockAlign } := by
+      rw [hp]
+      unfold decodePackedWaveFormat
+      dsimp only
+      rw [hu.1, hu.2.1, hu.2.2.1, hu.2.2.2.1, hu.2.2.2.2]
+      simp only [hch0, hsr0, hba0, ↓reduceIte, Nat.zero_ne_one, ne_eq, not_false_eq_true]
+    dsimp only
+    rw [hf]
+    simp
+  · have hp : encodePackedWaveFormat 0 channels sampleRate blockAlign true =
+        0 + channels * 4 + sampleRate * 32 + blockAlign * 8388608 + 2147483648 * 1 := by
+      unfold encodePackedWaveFormat
+      simp only [hch0, hchgt, h02, ↓reduceIte, Nat.zero_mod, hchM, hsrM, hbaM, Nat.mul_one]
+    have hu := unpack_packed_fields 0 channels sampleRate blockAlign 1
+      (by omega) (by omega) hsr2 hba2 (by omega)
+    dsimp only at hu
+    have hf : decodePackedWaveFormat (encodePackedWaveFormat 0 channels sampleRate blockAlign true) =
+        { codec := 0, channels := channels, sampleRate := sampleRate,
+          bitsPerSample := 16, blockAlign := blockAlign } := by
+      rw [hp]
+      unfold decodePackedWaveFormat
+      dsimp only
+      rw [hu.1, hu.2.1, hu.2.2.1, hu.2.2.2.1, hu.2.2.2.2]
+      simp only [hch0, hsr0, hba0, ↓reduceIte, ne_eq, not_false_eq_true]
+    dsimp only
+    rw [hf]
+    simp
+
+theorem encodePackedWaveFormat_roundtrip_adpcm
+    (channels sampleRate alignField : Nat)
+    (hch1 : 1 ≤ channels) (hch2 : channels ≤ 7)
+    (hsr1 : 1 ≤ sampleRate) (hsr2 : sampleRate < 262144)
+    (haf : alignField < 256) :
+    let ba := (alignField + 22) * channels
+    let f := decodePackedWaveFormat (encodePackedWaveFormat 2 channels sampleRate ba false)
+    f.codec = 2 ∧ f.channels = channels ∧ f.sampleRate = sampleRate ∧
+    f.bitsPerSample = 4 ∧ f.blockAlign = ba := by
+  have hch0 : channels ≠ 0 := by omega
+  have hchgt : ¬(channels > 7) := by omega
+  have hdiv : ((alignField + 22) * channels) / channels = alignField + 22 :=
+    Nat.mul_div_cancel (alignField + 22) (by omega)
+  have hge : alignField + 22 ≥ 22 := by omega
+  have hsub : alignField + 22 - 22 = alignField := by omega
+  have hchM : channels % 8 = channels := Nat.mod_eq_of_lt (by omega)
+  have hsrM : sampleRate % 262144 = sampleRate := Nat.mod_eq_of_lt hsr2
+  have hafM : alignField % 256 = alignField := Nat.mod_eq_of_lt haf
+  have hsr0 : sampleRate ≠ 0 := by omega
+  have h20 : (2 : Nat) ≠ 0 := by omega
+  have hp : encodePackedWaveFormat 2 channels sampleRate ((alignField + 22) * channels) false =
+      2 + channels * 4 + sampleRate * 32 + alignField * 8388608 + 2147483648 * 0 := by
+    unfold encodePackedWaveFormat
+    simp only [hch0, hchgt, ↓reduceIte, Bool.false_eq_true, hdiv, hge, hsub,
+               hchM, hsrM, hafM, Nat.mul_zero]
+  have hu := unpack_packed_fields 2 channels sampleRate alignField 0
+    (by omega) (by omega) hsr2 haf (by omega)
+  dsimp only at hu
+  have hf : decodePackedWaveFormat (encodePackedWaveFormat 2 channels sampleRate ((alignField + 22) * channels) false) =
+      { codec := 2, channels := channels, sampleRate := sampleRate,
+        bitsPerSample := 4, blockAlign := (alignField + 22) * channels } := by
+    rw [hp]
+    unfold decodePackedWaveFormat
+    dsimp only
+    rw [hu.1, hu.2.1, hu.2.2.1, hu.2.2.2.1, hu.2.2.2.2]
+    simp only [hch0, hsr0, h20, ↓reduceIte]
+  dsimp only
+  rw [hf]
+  simp
+
 theorem decodePackedWaveFormat_nonzero (packed : Nat) :
     let f := decodePackedWaveFormat packed
     f.channels ≥ 1 ∧ f.channels ≤ 7 ∧ f.sampleRate ≥ 1 ∧ f.blockAlign ≥ 1 := by

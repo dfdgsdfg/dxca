@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include "al_types.h"
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
@@ -166,6 +167,7 @@ struct SourceMeta {
   bool unixQueueCleared = false;
   double loopbackFramePos = 0.0;
   uint32_t loopbackQueueIdx = 0u;
+  bool loopbackSeekPending = false;
   Eax20BufferProps eaxCommitted{};
   Eax20BufferProps eaxDeferred{};
 };
@@ -641,10 +643,17 @@ void pushListenerState() {
 
 void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
   DxcaCmdVoiceParamsPayload p{};
-  p.gain = s.gain;
+  const float eaxScale =
+      gEaxActive
+          ? (std::pow(10.0f, static_cast<float>(s.eaxCommitted.lDirect +
+                                                s.eaxCommitted.lOcclusion +
+                                                s.eaxCommitted.lObstruction) /
+                                 2000.0f))
+          : 1.0f;
+  p.gain = s.gain * eaxScale;
   p.pitch = s.pitch;
   p.minGain = s.minGain;
-  p.maxGain = s.maxGain;
+  p.maxGain = std::max(s.maxGain, p.gain);
   p.refDist = s.refDist;
   p.maxDist = s.maxDist;
   p.rolloff = s.rolloff;
@@ -900,6 +909,7 @@ void applyEax20SourceLocked(ALuint sid, SourceMeta& s) {
   if (gEaxActive && s.auxSlotId[0] == 0u) {
     s.auxSlotId[0] = kEax20SlotId;
   }
+  pushSourceParams(sid, s, DXCA_VPARAM_GAIN | DXCA_VPARAM_MAX_GAIN);
   pushSourceEfxLocked(sid, s, DXCA_VEFX_AIR_ROOM | DXCA_VEFX_AUX_SEND);
 }
 
@@ -2068,6 +2078,7 @@ ALboolean __cdecl alIsExtensionPresent(const ALchar* extname) {
       "AL_SOFT_source_resampler",
       "AL_SOFT_loop_points",
       "AL_SOFT_source_latency",
+      "AL_SOFT_source_length",
       "AL_SOFT_block_alignment",
       "AL_SOFT_MSADPCM",
       "AL_EXT_IMA4",
@@ -2655,64 +2666,83 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
       const float panR = dstCh >= 2u ? std::sqrt(std::max(0.0f, 0.5f * (1.0f + pan))) : 1.0f;
 
       for (ALCsizei f = 0; f < samples; ++f) {
-        const ALuint curBid =
-            s.queueMode
-                ? (s.loopbackQueueIdx < s.fifoCount
-                       ? s.fifo[(s.fifoHead + s.loopbackQueueIdx) % kMaxSourceFifo]
-                       : 0u)
-                : s.staticBufferId;
-        if (curBid == 0u || curBid >= kMaxPeBuffers || !gBuffers[curBid].allocated) {
-          s.expectedState = AL_STOPPED;
-          s.loopbackFramePos = 0.0;
-          break;
-        }
-        const BufferMeta& curBuf = gBuffers[curBid];
-        if (curBuf.frameCount == 0u || curBuf.loopbackPcm.empty()) {
-          s.expectedState = AL_STOPPED;
-          s.loopbackFramePos = 0.0;
-          break;
-        }
-        const uint32_t curSrcCh = std::min<uint32_t>(std::max<uint32_t>(1u, curBuf.channels), 2u);
-        const uint32_t curLoopStart =
-            (!s.queueMode && curBuf.loopEnd > curBuf.loopStart &&
-             static_cast<uint32_t>(curBuf.loopEnd) <= curBuf.frameCount)
-                ? static_cast<uint32_t>(curBuf.loopStart)
-                : 0u;
-        const uint32_t curLoopEnd =
-            (!s.queueMode && curBuf.loopEnd > curBuf.loopStart &&
-             static_cast<uint32_t>(curBuf.loopEnd) <= curBuf.frameCount)
-                ? static_cast<uint32_t>(curBuf.loopEnd)
-                : curBuf.frameCount;
-        const uint32_t curLoopSpan =
-            curLoopEnd > curLoopStart ? (curLoopEnd - curLoopStart) : curBuf.frameCount;
-        const double curStep = std::max(
-            0.01, static_cast<double>(s.pitch) * (static_cast<double>(curBuf.sampleRate) / dstSr));
-        if (s.loopbackFramePos >= static_cast<double>(curBuf.frameCount)) {
-          if (s.queueMode && s.fifoCount > 0u) {
-            s.loopbackFramePos -= static_cast<double>(curBuf.frameCount);
-            if (s.loopbackQueueIdx < s.fifoCount) {
-              ++s.loopbackQueueIdx;
-            }
-            if (s.loopbackQueueIdx >= s.fifoCount) {
-              if (s.looping != 0u) {
-                s.loopbackQueueIdx = 0u;
-              } else {
-                s.expectedState = AL_STOPPED;
-                s.loopbackFramePos = 0.0;
-                break;
-              }
-            }
-            continue;
-          } else if (s.looping != 0u && curLoopSpan > 0u) {
-            while (s.loopbackFramePos >= static_cast<double>(curLoopEnd)) {
-              s.loopbackFramePos -= static_cast<double>(curLoopSpan);
-            }
-          } else {
+        ALuint curBid = 0u;
+        const BufferMeta* curBufPtr = nullptr;
+        uint32_t curLoopStart = 0u;
+        uint32_t curLoopEnd = 0u;
+        uint32_t curLoopSpan = 0u;
+        double curStep = 1.0;
+        bool sourceStopped = false;
+        while (true) {
+          curBid = s.queueMode
+                       ? (s.loopbackQueueIdx < s.fifoCount
+                              ? s.fifo[(s.fifoHead + s.loopbackQueueIdx) % kMaxSourceFifo]
+                              : 0u)
+                       : s.staticBufferId;
+          if (curBid == 0u || curBid >= kMaxPeBuffers || !gBuffers[curBid].allocated) {
             s.expectedState = AL_STOPPED;
             s.loopbackFramePos = 0.0;
+            sourceStopped = true;
             break;
           }
+          curBufPtr = &gBuffers[curBid];
+          if (curBufPtr->frameCount == 0u || curBufPtr->loopbackPcm.empty()) {
+            s.expectedState = AL_STOPPED;
+            s.loopbackFramePos = 0.0;
+            sourceStopped = true;
+            break;
+          }
+          curLoopStart =
+              (!s.queueMode && curBufPtr->loopEnd > curBufPtr->loopStart &&
+               static_cast<uint32_t>(curBufPtr->loopEnd) <= curBufPtr->frameCount)
+                  ? static_cast<uint32_t>(curBufPtr->loopStart)
+                  : 0u;
+          curLoopEnd =
+              (!s.queueMode && curBufPtr->loopEnd > curBufPtr->loopStart &&
+               static_cast<uint32_t>(curBufPtr->loopEnd) <= curBufPtr->frameCount)
+                  ? static_cast<uint32_t>(curBufPtr->loopEnd)
+                  : curBufPtr->frameCount;
+          curLoopSpan =
+              curLoopEnd > curLoopStart ? (curLoopEnd - curLoopStart) : curBufPtr->frameCount;
+          curStep = std::max(
+              0.01, static_cast<double>(s.pitch) *
+                        (static_cast<double>(curBufPtr->sampleRate) / dstSr));
+          if (s.loopbackFramePos >= static_cast<double>(curBufPtr->frameCount)) {
+            if (s.queueMode && s.fifoCount > 0u) {
+              s.loopbackFramePos -= static_cast<double>(curBufPtr->frameCount);
+              if (s.loopbackQueueIdx < s.fifoCount) {
+                ++s.loopbackQueueIdx;
+              }
+              if (s.loopbackQueueIdx >= s.fifoCount) {
+                if (s.looping != 0u) {
+                  s.loopbackQueueIdx = 0u;
+                } else {
+                  s.expectedState = AL_STOPPED;
+                  s.loopbackFramePos = 0.0;
+                  sourceStopped = true;
+                  break;
+                }
+              }
+              continue;
+            } else if (s.looping != 0u && curLoopSpan > 0u) {
+              while (s.loopbackFramePos >= static_cast<double>(curLoopEnd)) {
+                s.loopbackFramePos -= static_cast<double>(curLoopSpan);
+              }
+              break;
+            } else {
+              s.expectedState = AL_STOPPED;
+              s.loopbackFramePos = 0.0;
+              sourceStopped = true;
+              break;
+            }
+          }
+          break;
         }
+        if (sourceStopped || !curBufPtr) {
+          break;
+        }
+        const BufferMeta& curBuf = *curBufPtr;
+        const uint32_t curSrcCh = std::min<uint32_t>(std::max<uint32_t>(1u, curBuf.channels), 2u);
         const uint32_t idx0 = std::min<uint32_t>(static_cast<uint32_t>(s.loopbackFramePos),
                                                  curBuf.frameCount - 1u);
         const uint32_t idx1 = (idx0 + 1u < curBuf.frameCount) ? (idx0 + 1u) : idx0;
@@ -3017,26 +3047,35 @@ void __cdecl alGetListenerf(ALenum param, ALfloat* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (param == AL_GAIN) {
     *value = gListener.gain;
   } else if (param == AL_METERS_PER_UNIT) {
     *value = gListener.metersPerUnit;
   } else {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_ENUM);
+    return;
   }
+  LeaveCriticalSection(&gOalCs);
 }
 void __cdecl alGetListener3f(ALenum param, ALfloat* v1, ALfloat* v2, ALfloat* v3) {
   if (!v1 || !v2 || !v3) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   const float* src =
       param == AL_POSITION ? gListener.pos : (param == AL_VELOCITY ? gListener.vel : nullptr);
   if (src) {
     *v1 = src[0];
     *v2 = src[1];
     *v3 = src[2];
+    LeaveCriticalSection(&gOalCs);
   } else {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_ENUM);
   }
 }
@@ -3046,8 +3085,11 @@ void __cdecl alGetListenerfv(ALenum param, ALfloat* values) {
     return;
   }
   if (param == AL_ORIENTATION) {
+    ensureOalLockReady();
+    EnterCriticalSection(&gOalCs);
     std::memcpy(values, gListener.at, 12u);
     std::memcpy(values + 3, gListener.up, 12u);
+    LeaveCriticalSection(&gOalCs);
   } else if (param == AL_GAIN || param == AL_METERS_PER_UNIT) {
     alGetListenerf(param, values);
   } else if (param == AL_POSITION || param == AL_VELOCITY) {
@@ -3251,7 +3293,10 @@ void __cdecl alGetBufferi(ALuint buffer, ALenum param, ALint* value) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (buffer == 0u || buffer >= kMaxPeBuffers || !gBuffers[buffer].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -3276,9 +3321,11 @@ void __cdecl alGetBufferi(ALuint buffer, ALenum param, ALint* value) {
       *value = meta.packBlockAlign;
       break;
     default:
+      LeaveCriticalSection(&gOalCs);
       setAlError(AL_INVALID_ENUM);
-      break;
+      return;
   }
+  LeaveCriticalSection(&gOalCs);
 }
 
 void __cdecl alBufferf(ALuint buffer, ALenum param, ALfloat value) {
@@ -3677,7 +3724,11 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
           return;
         }
       }
-      s.loopbackFramePos = static_cast<double>(targetFrame);
+      const auto lbSeek = dxca::generated::frontend_math::oalLoopbackStep(
+          s.fifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
+          s.loopbackSeekPending, 1u, targetFrame);
+      s.loopbackFramePos = static_cast<double>(lbSeek.framePos);
+      s.loopbackSeekPending = lbSeek.seekPending;
       if (!isCurrentContextLoopback()) {
         DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
         uint32_t seq = 0u;
@@ -4210,7 +4261,10 @@ void __cdecl alGetSource3f(ALuint source, ALenum param, ALfloat* v1, ALfloat* v2
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (source == 0u || source >= kMaxPeSources || !gSources[source].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
@@ -4223,7 +4277,9 @@ void __cdecl alGetSource3f(ALuint source, ALenum param, ALfloat* v1, ALfloat* v2
     *v1 = ptr[0];
     *v2 = ptr[1];
     *v3 = ptr[2];
+    LeaveCriticalSection(&gOalCs);
   } else {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_ENUM);
   }
 }
@@ -4374,8 +4430,12 @@ void __cdecl alSourcePlay(ALuint source) {
   s.optimisticStop = false;
   const bool hasAudio = s.queueMode ? (s.fifoCount > 0u) : (s.staticBufferId != 0u);
   if (s.expectedState == AL_INITIAL || s.expectedState == AL_STOPPED) {
-    s.loopbackFramePos = 0.0;
-    s.loopbackQueueIdx = 0u;
+    const auto lbPlay = dxca::generated::frontend_math::oalLoopbackStep(
+        s.fifoCount, (s.expectedState == AL_STOPPED ? 0u : s.loopbackQueueIdx),
+        static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)), s.loopbackSeekPending, 0u, 0u);
+    s.loopbackQueueIdx = static_cast<uint32_t>(lbPlay.queueIdx);
+    s.loopbackFramePos = static_cast<double>(lbPlay.framePos);
+    s.loopbackSeekPending = lbPlay.seekPending;
   }
   if (!isCurrentContextLoopback()) {
     if (s.queueMode && s.unixQueueCleared && s.fifoCount > 0u) {
@@ -4410,8 +4470,12 @@ void __cdecl alSourceStop(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  s.loopbackFramePos = 0.0;
-  s.loopbackQueueIdx = 0u;
+  const auto lbStop = dxca::generated::frontend_math::oalLoopbackStep(
+      s.fifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
+      s.loopbackSeekPending, 3u, 0u);
+  s.loopbackQueueIdx = static_cast<uint32_t>(lbStop.queueIdx);
+  s.loopbackFramePos = static_cast<double>(lbStop.framePos);
+  s.loopbackSeekPending = lbStop.seekPending;
   s.expectedState = AL_STOPPED;
   if (s.queueMode) {
     s.optimisticStop = true;
@@ -4451,8 +4515,9 @@ void __cdecl alSourceRewind(ALuint source) {
   }
   SourceMeta& s = gSources[source];
   s.optimisticStop = false;
-  s.loopbackFramePos = 0.0;
   s.loopbackQueueIdx = 0u;
+  s.loopbackFramePos = 0.0;
+  s.loopbackSeekPending = false;
   if (!isCurrentContextLoopback()) {
     if (s.queueMode) {
       winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, nullptr);
@@ -4576,6 +4641,7 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
     return;
   }
 
+  const uint32_t prevFifoCount = s.fifoCount;
   for (ALsizei i = 0; i < nb; ++i) {
     const ALuint bid = s.fifo[s.fifoHead];
     buffers[i] = bid;
@@ -4583,6 +4649,11 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
     s.fifoHead = (s.fifoHead + 1u) % kMaxSourceFifo;
     --s.fifoCount;
   }
+  const auto lbUnq = dxca::generated::frontend_math::oalLoopbackStep(
+      prevFifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
+      s.loopbackSeekPending, 4u, static_cast<uint64_t>(nb));
+  s.loopbackQueueIdx = static_cast<uint32_t>(lbUnq.queueIdx);
+  s.loopbackSeekPending = lbUnq.seekPending;
   s.unqueuedTotal += static_cast<uint32_t>(nb);
   if (s.fifoCount == 0u) {
     s.unixQueueCleared = false;
@@ -4632,6 +4703,13 @@ void __cdecl alDeleteEffects(ALsizei n, const ALuint* effects) {
       setAlError(AL_INVALID_NAME);
       LeaveCriticalSection(&gOalCs);
       return;
+    }
+    for (uint32_t s = 1u; s <= kMaxAuxSlots; ++s) {
+      if (gAuxSlots[s].allocated && gAuxSlots[s].effectId == eid) {
+        setAlError(AL_INVALID_OPERATION);
+        LeaveCriticalSection(&gOalCs);
+        return;
+      }
     }
   }
   for (ALsizei i = 0; i < n; ++i) {
@@ -4935,11 +5013,15 @@ void __cdecl alGetEffecti(ALuint effect, ALenum param, ALint* piValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
-  const EffectMeta& e = gEffects[effect];
+  const EffectMeta e = gEffects[effect];
+  LeaveCriticalSection(&gOalCs);
   if (param == AL_EFFECT_TYPE) {
     *piValue = e.type;
   } else if ((e.type == AL_EFFECT_REVERB && param == AL_REVERB_DECAY_HFLIMIT) ||
@@ -4989,11 +5071,15 @@ void __cdecl alGetEffectf(ALuint effect, ALenum param, ALfloat* pflValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
-  const EffectMeta& e = gEffects[effect];
+  const EffectMeta e = gEffects[effect];
+  LeaveCriticalSection(&gOalCs);
   if (e.type == AL_EFFECT_REVERB) {
     switch (param) {
       case AL_REVERB_DENSITY: *pflValue = e.density; return;
@@ -5116,11 +5202,15 @@ void __cdecl alGetEffectfv(ALuint effect, ALenum param, ALfloat* pflValues) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (effect == 0u || effect >= kMaxEfxEffects || !gEffects[effect].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
-  const EffectMeta& e = gEffects[effect];
+  const EffectMeta e = gEffects[effect];
+  LeaveCriticalSection(&gOalCs);
   if (e.type == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_REFLECTIONS_PAN) {
     std::memcpy(pflValues, e.reflectionsPan, sizeof(e.reflectionsPan));
     return;
@@ -5169,6 +5259,18 @@ void __cdecl alDeleteFilters(ALsizei n, const ALuint* filters) {
       LeaveCriticalSection(&gOalCs);
       return;
     }
+    for (uint32_t s = 1u; s < kMaxPeSources; ++s) {
+      if (!gSources[s].allocated) continue;
+      bool inUse = (gSources[s].directFilterId == fid);
+      for (uint32_t k = 0u; k < kMaxAuxSends && !inUse; ++k) {
+        if (gSources[s].auxFilterId[k] == fid) inUse = true;
+      }
+      if (inUse) {
+        setAlError(AL_INVALID_OPERATION);
+        LeaveCriticalSection(&gOalCs);
+        return;
+      }
+    }
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint fid = filters[i];
@@ -5180,7 +5282,12 @@ void __cdecl alDeleteFilters(ALsizei n, const ALuint* filters) {
 }
 
 ALboolean __cdecl alIsFilter(ALuint filter) {
-  return (filter > 0u && filter < kMaxEfxFilters && gFilters[filter].allocated) ? AL_TRUE : AL_FALSE;
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  const ALboolean ok =
+      (filter > 0u && filter < kMaxEfxFilters && gFilters[filter].allocated) ? AL_TRUE : AL_FALSE;
+  LeaveCriticalSection(&gOalCs);
+  return ok;
 }
 
 void __cdecl alFilteri(ALuint filter, ALenum param, ALint iValue) {
@@ -5263,12 +5370,17 @@ void __cdecl alGetFilteri(ALuint filter, ALenum param, ALint* piValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (filter == 0u || filter >= kMaxEfxFilters || !gFilters[filter].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
+  const FilterMeta f = gFilters[filter];
+  LeaveCriticalSection(&gOalCs);
   if (param == AL_FILTER_TYPE) {
-    *piValue = gFilters[filter].type;
+    *piValue = f.type;
   } else {
     setAlError(AL_INVALID_ENUM);
   }
@@ -5283,11 +5395,15 @@ void __cdecl alGetFilterf(ALuint filter, ALenum param, ALfloat* pflValue) {
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (filter == 0u || filter >= kMaxEfxFilters || !gFilters[filter].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
-  const FilterMeta& f = gFilters[filter];
+  const FilterMeta f = gFilters[filter];
+  LeaveCriticalSection(&gOalCs);
   if (f.type == AL_FILTER_NULL) {
     setAlError(AL_INVALID_ENUM);
     return;
@@ -5351,6 +5467,16 @@ void __cdecl alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint* effectslots) 
       LeaveCriticalSection(&gOalCs);
       return;
     }
+    for (uint32_t s = 1u; s < kMaxPeSources; ++s) {
+      if (!gSources[s].allocated) continue;
+      for (uint32_t k = 0u; k < kMaxAuxSends; ++k) {
+        if (gSources[s].auxSlotId[k] == sid) {
+          setAlError(AL_INVALID_OPERATION);
+          LeaveCriticalSection(&gOalCs);
+          return;
+        }
+      }
+    }
   }
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = effectslots[i];
@@ -5362,9 +5488,14 @@ void __cdecl alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint* effectslots) 
 }
 
 ALboolean __cdecl alIsAuxiliaryEffectSlot(ALuint effectslot) {
-  return (effectslot > 0u && effectslot <= kMaxAuxSlots && gAuxSlots[effectslot].allocated)
-             ? AL_TRUE
-             : AL_FALSE;
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
+  const ALboolean ok =
+      (effectslot > 0u && effectslot <= kMaxAuxSlots && gAuxSlots[effectslot].allocated)
+          ? AL_TRUE
+          : AL_FALSE;
+  LeaveCriticalSection(&gOalCs);
+  return ok;
 }
 
 void __cdecl alAuxiliaryEffectSloti(ALuint effectslot, ALenum param, ALint iValue) {
@@ -5436,14 +5567,19 @@ void __cdecl alGetAuxiliaryEffectSloti(ALuint effectslot, ALenum param, ALint* p
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (effectslot == 0u || effectslot > kMaxAuxSlots || !gAuxSlots[effectslot].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
+  const AuxSlotMeta sl = gAuxSlots[effectslot];
+  LeaveCriticalSection(&gOalCs);
   if (param == AL_EFFECTSLOT_EFFECT) {
-    *piValue = static_cast<ALint>(gAuxSlots[effectslot].effectId);
+    *piValue = static_cast<ALint>(sl.effectId);
   } else if (param == AL_EFFECTSLOT_AUXILIARY_SEND_AUTO) {
-    *piValue = gAuxSlots[effectslot].auxSendAuto;
+    *piValue = sl.auxSendAuto;
   } else {
     setAlError(AL_INVALID_ENUM);
   }
@@ -5458,12 +5594,17 @@ void __cdecl alGetAuxiliaryEffectSlotf(ALuint effectslot, ALenum param, ALfloat*
     setAlError(AL_INVALID_VALUE);
     return;
   }
+  ensureOalLockReady();
+  EnterCriticalSection(&gOalCs);
   if (effectslot == 0u || effectslot > kMaxAuxSlots || !gAuxSlots[effectslot].allocated) {
+    LeaveCriticalSection(&gOalCs);
     setAlError(AL_INVALID_NAME);
     return;
   }
+  const float g = gAuxSlots[effectslot].gain;
+  LeaveCriticalSection(&gOalCs);
   if (param == AL_EFFECTSLOT_GAIN) {
-    *pflValue = gAuxSlots[effectslot].gain;
+    *pflValue = g;
   } else {
     setAlError(AL_INVALID_ENUM);
   }

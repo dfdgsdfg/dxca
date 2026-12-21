@@ -433,22 +433,39 @@ int winedxca_pe_attach(HINSTANCE instance) {
   return 1;
 }
 
-void winedxca_pe_detach(void) {
+void winedxca_pe_detach(int processTerminating) {
   if (!gState.csInitialized) {
     return;
   }
-  EnterCriticalSection(&gState.cs);
-  if (gState.config.metricsEnabled && gState.sessionOpen) {
-    LeaveCriticalSection(&gState.cs);
-    winedxca_report_metrics();
-    EnterCriticalSection(&gState.cs);
+  // Never block on worker threads or acquire cross-thread locks during process teardown
+  // (DLL_PROCESS_DETACH under PE loader lock): OS reclaims threads and mappings safely.
+  if (processTerminating != 0) {
+    if (gState.focusStopEvent) {
+      SetEvent(gState.focusStopEvent);
+    }
+    return;
   }
-  stopFocusWatcherRelocking();
-  cleanupSessionResourcesLocked();
-  gState.sessionRefCount = 0u;
-  LeaveCriticalSection(&gState.cs);
-  DeleteCriticalSection(&gState.cs);
-  gState.csInitialized = false;
+  // Even on explicit FreeLibrary, avoid WaitForSingleObject under the PE loader lock.
+  if (gState.focusStopEvent) {
+    SetEvent(gState.focusStopEvent);
+    gState.focusStopEvent = nullptr;
+  }
+  if (gState.focusThread) {
+    CloseHandle(gState.focusThread);
+    gState.focusThread = nullptr;
+  }
+  if (TryEnterCriticalSection(&gState.cs)) {
+    if (gState.config.metricsEnabled && gState.sessionOpen) {
+      LeaveCriticalSection(&gState.cs);
+      winedxca_report_metrics();
+      EnterCriticalSection(&gState.cs);
+    }
+    cleanupSessionResourcesLocked();
+    gState.sessionRefCount = 0u;
+    LeaveCriticalSection(&gState.cs);
+    DeleteCriticalSection(&gState.cs);
+    gState.csInitialized = false;
+  }
 }
 
 int32_t winedxca_session_open(void) {

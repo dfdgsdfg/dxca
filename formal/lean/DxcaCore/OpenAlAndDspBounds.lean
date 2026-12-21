@@ -328,4 +328,82 @@ theorem pcmLayout_rejects_invalid_format (fmt byteLen : Nat) (hbad : fmt = 0 ∨
     split <;> first | rfl | omega
   simp [computeDecodedLayout, hnone]
 
+/-! ## 4. OpenAL Loopback Queue & Offset FSM (`openal32.cpp`) -/
+
+structure OalLoopbackStepFlat where
+  fifoCount : Nat
+  queueIdx : Nat
+  framePos : Nat
+  seekPending : Bool
+  deriving DecidableEq, Repr
+
+/-- Discrete transition for OpenAL loopback source queue & seek cursor:
+    - op=0 (Play): preserves `framePos` if `seekPending`, else resets `framePos = 0`; clears `seekPending`.
+    - op=1 (Seek): sets `framePos = arg` and `seekPending = true`.
+    - op=2 (AdvanceBuffer): increments `queueIdx` (clamped to `fifoCount`), resets `framePos = 0`.
+    - op=3 (Stop): marks all queued buffers processed (`queueIdx = fifoCount`), resets `framePos = 0`.
+    - op=4 (Unqueue(nb)): decrements both `fifoCount` and `queueIdx` by `nb` (when `nb ≤ queueIdx ∧ nb ≤ fifoCount`). -/
+def oalLoopbackStep
+    (fifoCount queueIdx framePos : Nat) (seekPending : Bool) (op arg : Nat) :
+    OalLoopbackStepFlat :=
+  let safeIdx := if queueIdx ≤ fifoCount then queueIdx else fifoCount
+  if op = 0 then
+    { fifoCount := fifoCount
+      queueIdx := safeIdx
+      framePos := if seekPending then framePos else 0
+      seekPending := false }
+  else if op = 1 then
+    { fifoCount := fifoCount
+      queueIdx := safeIdx
+      framePos := arg
+      seekPending := true }
+  else if op = 2 then
+    let nextIdx := if safeIdx < fifoCount then safeIdx + 1 else fifoCount
+    { fifoCount := fifoCount, queueIdx := nextIdx, framePos := 0, seekPending := false }
+  else if op = 3 then
+    { fifoCount := fifoCount, queueIdx := fifoCount, framePos := 0, seekPending := false }
+  else if op = 4 then
+    let nb := if arg ≤ safeIdx then arg else 0
+    { fifoCount := fifoCount - nb
+      queueIdx := safeIdx - nb
+      framePos := framePos
+      seekPending := seekPending }
+  else
+    { fifoCount := fifoCount, queueIdx := safeIdx, framePos := framePos, seekPending := seekPending }
+
+theorem oalLoopbackStep_preserves_bound (fc qi fp : Nat) (sp : Bool) (op arg : Nat) :
+    let r := oalLoopbackStep fc qi fp sp op arg
+    r.queueIdx ≤ r.fifoCount := by
+  unfold oalLoopbackStep
+  dsimp only
+  split
+  · dsimp only; split <;> omega
+  · split
+    · dsimp only; split <;> omega
+    · split
+      · dsimp only; split <;> (split <;> omega)
+      · split
+        · dsimp only; omega
+        · split
+          · dsimp only; split <;> (split <;> omega)
+          · dsimp only; split <;> omega
+
+theorem oalLoopbackStop_marks_all_processed (fc qi fp : Nat) (sp : Bool) :
+    let r := oalLoopbackStep fc qi fp sp 3 0
+    r.queueIdx = fc ∧ r.framePos = 0 ∧ r.seekPending = false := by
+  simp [oalLoopbackStep]
+
+theorem oalLoopbackUnqueue_decrements_both (fc qi fp nb : Nat) (sp : Bool)
+    (hle : qi ≤ fc) (hnb : nb ≤ qi) :
+    let r := oalLoopbackStep fc qi fp sp 4 nb
+    r.fifoCount = fc - nb ∧ r.queueIdx = qi - nb := by
+  unfold oalLoopbackStep
+  simp [hle, hnb]
+
+theorem oalLoopbackPlay_preserves_seek (fc qi seekFrame : Nat) :
+    let s1 := oalLoopbackStep fc qi 0 false 1 seekFrame
+    let s2 := oalLoopbackStep s1.fifoCount s1.queueIdx s1.framePos s1.seekPending 0 0
+    s2.framePos = seekFrame ∧ s2.seekPending = false := by
+  simp [oalLoopbackStep]
+
 end DxcaCore.OpenAlAndDspBounds

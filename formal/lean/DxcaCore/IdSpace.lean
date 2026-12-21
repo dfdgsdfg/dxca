@@ -49,11 +49,11 @@ def kMaxAuxSlots : Nat := 4
 def rOpenAlVoice : IdRange := ⟨1, 64⟩
 def rDsoundVoice : IdRange := ⟨65, 64⟩
 def rXAudio2Voice : IdRange := ⟨129, 64⟩
-def rXactVoice : IdRange := ⟨193, 32⟩
-def rWasapiVoice : IdRange := ⟨225, 16⟩
-def rSapiVoice : IdRange := ⟨241, 7⟩
-def rAsioVoice : IdRange := ⟨248, 6⟩
-def rDmusVoice : IdRange := ⟨254, 2⟩
+def rXactVoice : IdRange := ⟨193, 28⟩
+def rWasapiVoice : IdRange := ⟨221, 16⟩
+def rSapiVoice : IdRange := ⟨237, 7⟩
+def rAsioVoice : IdRange := ⟨244, 4⟩
+def rDmusVoice : IdRange := ⟨248, 8⟩
 
 def voiceRanges : List IdRange :=
   [rOpenAlVoice, rDsoundVoice, rXAudio2Voice, rXactVoice,
@@ -136,6 +136,22 @@ theorem dsound_eax45_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
 theorem dsound_fx_slots_in_bounds (slotIdx : Nat) (h : slotIdx < 4) :
     1 ≤ rDsoundFxEffect.base + slotIdx ∧ rDsoundFxEffect.base + slotIdx < kMaxEfxEffects := by
   simp only [rDsoundFxEffect, kMaxEfxEffects]
+  omega
+
+/-- Owned slot lease projection: returns `0` (invalid sentinel) whenever a frontend
+    failed to acquire a slot (`owned = false`) or `slotIdx ≥ count`, preventing slot-0 aliasing. -/
+def slotLeaseId (owned : Bool) (slotIdx base count : Nat) : Nat :=
+  if owned = true ∧ slotIdx < count then base + slotIdx else 0
+
+theorem slotLeaseId_zero_when_unowned (slotIdx base count : Nat) :
+    slotLeaseId false slotIdx base count = 0 := rfl
+
+theorem slotLeaseId_in_range (slotIdx base count : Nat) (h : slotIdx < count) :
+    slotLeaseId true slotIdx base count = base + slotIdx ∧
+    base ≤ slotLeaseId true slotIdx base count ∧
+    slotLeaseId true slotIdx base count < base + count := by
+  unfold slotLeaseId
+  simp only [true_and, h, ↓reduceIte]
   omega
 
 /-- Oracle helper: validate a single range `(base, count, cap)`. -/

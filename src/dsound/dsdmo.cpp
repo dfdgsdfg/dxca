@@ -161,6 +161,11 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     if (!parseWaveMediaType(pmt, &wfx, &isF32)) {
       return kDmoErrInvalidType;
     }
+    if (outputSet_ &&
+        (wfx.nChannels != wfx_.nChannels || wfx.nSamplesPerSec != wfx_.nSamplesPerSec ||
+         wfx.wBitsPerSample != wfx_.wBitsPerSample || isF32 != isFloat_)) {
+      return kDmoErrInvalidType;
+    }
     if (flags & DMO_SET_TYPEF_TEST_ONLY) {
       return S_OK;
     }
@@ -275,11 +280,22 @@ class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ProcessOutput(
-      DWORD, DWORD count, DMO_OUTPUT_DATA_BUFFER* outBufs, DWORD* status) override {
+      DWORD dwFlags, DWORD count, DMO_OUTPUT_DATA_BUFFER* outBufs, DWORD* status) override {
     if (status) *status = 0u;
     if (count == 0u || !outBufs) return E_INVALIDARG;
     if (!inputSet_ || !outputSet_) return kDmoErrTypeNotSet;
-    if (stagedBytes_.empty() || !outBufs[0].pBuffer) {
+    if (stagedBytes_.empty()) {
+      return S_FALSE;
+    }
+    if (!outBufs[0].pBuffer) {
+      constexpr DWORD kDiscardWhenNoBuffer = 0x00000001u;
+      if ((dwFlags & kDiscardWhenNoBuffer) != 0u) {
+        Process(static_cast<ULONG>(stagedBytes_.size()), stagedBytes_.data(), lastTs_,
+                DMO_INPLACE_NORMAL);
+        stagedBytes_.clear();
+        outBufs[0].dwStatus = 0u;
+        return S_OK;
+      }
       return S_FALSE;
     }
     BYTE* dst = nullptr;

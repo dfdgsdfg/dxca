@@ -456,14 +456,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     LeaveCriticalSection(&cs_);
 
     if (hThread) {
-      const DWORD waitRes = WaitForSingleObject(hThread, 5000u);
-      if (waitRes != WAIT_OBJECT_0) {
-        EnterCriticalSection(&cs_);
-        pumpThread_ = hThread;
-        LeaveCriticalSection(&cs_);
-        copyAsciiTrunc(lastErr_, sizeof(lastErr_), "ASIO pump thread failed to stop in time");
-        return kAsioHwm;
-      }
+      WaitForSingleObject(hThread, INFINITE);
       CloseHandle(hThread);
     }
 
@@ -639,6 +632,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       }
     }
 
+    captureF32Scratch_.assign(static_cast<size_t>(effFrames) * 2u, 0.0f);
     buffersCreated_ = true;
     LeaveCriticalSection(&cs_);
 
@@ -843,17 +837,17 @@ class DxcaAsioDriver final : public IAsioDriverCom {
           static_cast<uint16_t>(data[p0]) | (static_cast<uint16_t>(data[p1]) << 8u);
       return static_cast<int16_t>(u);
     };
-    if (gotFrames > 0u) {
-      std::vector<float> f32(static_cast<size_t>(frames) * 2u, 0.0f);
+    if (gotFrames > 0u && captureF32Scratch_.size() >= static_cast<size_t>(frames) * 2u) {
+      std::fill(captureF32Scratch_.begin(), captureF32Scratch_.end(), 0.0f);
       for (uint32_t f = 0u; f < gotFrames; ++f) {
         const uint64_t baseOff = readOff + static_cast<uint64_t>(f) * srcBpf;
         const int16_t sL = readRingI16(baseOff);
         const int16_t sR = readRingI16(baseOff + 2u);
-        f32[f * 2u] = static_cast<float>(sL) / 32768.0f;
-        f32[f * 2u + 1u] = static_cast<float>(sR) / 32768.0f;
+        captureF32Scratch_[f * 2u] = static_cast<float>(sL) / 32768.0f;
+        captureF32Scratch_[f * 2u + 1u] = static_cast<float>(sR) / 32768.0f;
       }
       __atomic_store_n(&hdr->readByteOffset, readOff + consumedBytes, __ATOMIC_RELEASE);
-      deinterleaveFloat32ToPlanarInt32(f32.data(),
+      deinterleaveFloat32ToPlanarInt32(captureF32Scratch_.data(),
                                        inActive_[0] ? inBufs_[0][halfIdx].data() : nullptr,
                                        inActive_[1] ? inBufs_[1][halfIdx].data() : nullptr, frames);
     }
@@ -920,11 +914,12 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       submitOutputBlock(bufId, interleaved.data(), frames, rate, false);
 
       samplePos_.fetch_add(frames, std::memory_order_release);
-      ++blockSeq;
-      halfIdx ^= 1u;
-
+      // After pre-priming block 0 and submitting block 1, pace to (blockSeq) * blockTicksD
+      // BEFORE incrementing blockSeq so steady-state keeps exact 1-block headroom (not 2).
       const int64_t nextTarget =
           startLi.QuadPart + static_cast<int64_t>(std::llround(static_cast<double>(blockSeq) * blockTicksD));
+      ++blockSeq;
+      halfIdx ^= 1u;
       for (;;) {
         if (stopReq_.load(std::memory_order_acquire)) {
           break;
@@ -971,6 +966,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   std::array<bool, kMaxOutputChannels> outActive_{};
   uint32_t activeInputCount_ = 0u;
   uint32_t activeOutputCount_ = 0u;
+  std::vector<float> captureF32Scratch_{};
 
   std::atomic<bool> running_{false};
   std::atomic<bool> stopReq_{false};

@@ -346,6 +346,14 @@ struct DecodedLayoutFlat {
   }
 }
 
+// @lean-extracted: DxcaCore.AssetCodecs.encodePackedWaveFormat
+[[nodiscard]] inline constexpr std::uint32_t encodePackedWaveFormat(std::uint32_t codec, std::uint32_t channels, std::uint32_t sampleRate, std::uint32_t blockAlign, bool is16Bit) noexcept {
+  const auto ch_0 = ((((static_cast<std::uint64_t>(channels)) == (0ull))) ? (1ull) : (((((static_cast<std::uint64_t>(channels)) > (7ull))) ? (7ull) : (static_cast<std::uint64_t>(channels)))));
+  const auto alignField_1 = ((((static_cast<std::uint64_t>(codec)) == (2ull))) ? (([&]() constexpr noexcept { const auto perCh_1 = ((ch_0) == 0ull ? 0ull : ((static_cast<std::uint64_t>(blockAlign)) / (ch_0))); return ((((perCh_1) >= (22ull))) ? (((256ull) == 0ull ? (((perCh_1) > (22ull) ? ((perCh_1) - (22ull)) : 0ull)) : ((((perCh_1) > (22ull) ? ((perCh_1) - (22ull)) : 0ull)) % (256ull)))) : (0ull)); }())) : (((256ull) == 0ull ? (static_cast<std::uint64_t>(blockAlign)) : ((static_cast<std::uint64_t>(blockAlign)) % (256ull)))));
+  const auto bitsBit_2 = ((is16Bit) ? (2147483648ull) : (0ull));
+  return static_cast<std::uint32_t>(((((((((((4ull) == 0ull ? (static_cast<std::uint64_t>(codec)) : ((static_cast<std::uint64_t>(codec)) % (4ull)))) + (((((8ull) == 0ull ? (ch_0) : ((ch_0) % (8ull)))) * (4ull))))) + (((((262144ull) == 0ull ? (static_cast<std::uint64_t>(sampleRate)) : ((static_cast<std::uint64_t>(sampleRate)) % (262144ull)))) * (32ull))))) + (((((256ull) == 0ull ? (alignField_1) : ((alignField_1) % (256ull)))) * (8388608ull))))) + (bitsBit_2)));
+}
+
 // @lean-extracted: DxcaCore.AssetCodecs.stepRiffChunkFlat
 [[nodiscard]] inline constexpr RiffChunkStepFlat stepRiffChunk(std::uint64_t total, std::uint64_t pos, std::uint32_t chunkSize) noexcept {
   if ((((pos) > (total))) || (((((total) > (pos) ? ((total) - (pos)) : 0ull)) < (8ull)))) {

@@ -415,6 +415,11 @@ struct QueuedUtterance {
   uint32_t generation = 0u;
   std::string voiceNameOrId;
   std::vector<SapiSegment> segments;
+  bool isRawWav = false;
+  uint32_t rawWavDxcaFmt = 0u;
+  uint32_t rawWavSampleRate = 22050u;
+  uint32_t rawWavBpf = 2u;
+  std::vector<uint8_t> rawWavBytes;
 };
 
 class SapiQueueState {

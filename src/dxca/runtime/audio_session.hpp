@@ -123,6 +123,7 @@ class AudioSession {
   bool pushRtCommandWithWait(const dsp::RtCommand& cmd);
   bool bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab);
   bool retireBufferSlot(uint32_t bufferId);
+  void updateDefaultKemarForSampleRate(uint32_t sampleRate);
   void reapRetiredSlabs() noexcept;
   void drainWavTap();
   void openWavTap(const char* path);
@@ -166,6 +167,8 @@ class AudioSession {
 
   mutable std::mutex hrirMu_{};
   std::unique_ptr<dsp::HrirTable> activeHrirTable_{};
+  std::unique_ptr<dsp::HrirTable> activeDefaultKemar_{};
+  uint32_t activeDefaultKemarSr_ = 0u;
   std::vector<RetiredHrirTable> retiredHrirTables_{};
   std::atomic<uint64_t> reclaimedHrirCount_{0u};
 

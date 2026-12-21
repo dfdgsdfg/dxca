@@ -45,6 +45,14 @@ FORBIDDEN_PATTERNS = (
         re.compile(r"\b(?:std::)?memset\s*\([^,]+,\s*0\s*,\s*(?:dwParam2|paramsLen|cbPropData)\s*\)"),
         "unbounded caller length passed directly to memset",
     ),
+    (
+        re.compile(r'\bLoadLibraryW\s*\(\s*L"(?:dsound|mfplat)\.dll"\s*\)'),
+        "uncached LoadLibraryW handle leak (use dxca::protocol::loadCachedSystemModule)",
+    ),
+    (
+        re.compile(r"\bWaitForSingleObject\s*\([^,]*Thread[^,]*,\s*\d+u?\s*\)"),
+        "finite-timeout worker thread join risking UAF (use dxca::protocol::joinWorkerThread)",
+    ),
 )
 
 
