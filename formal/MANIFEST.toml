@@ -70,13 +70,14 @@ safety_models = [
   "LockHierarchy",
   "EaxDeferredCommit",
   "Xa2OperationSet",
+  "DsNotifyProtocol",
 ]
 progress_configs = [
   "SharedControlRing.progress",
   "AudioEpochLifetime.progress",
   "WasapiEventRing.progress",
 ]
-counterexample_count = 18
+counterexample_count = 20
 generated_dir = "formal/tla/generated"
 transition_table_spec = "formal/specs/protocol_tables.toml"
 transition_table_generator = "formal/generator/gen_protocol_tables.py"
@@ -87,6 +88,7 @@ generated_tables = [
   "formal/tla/generated/LockHierarchyTable.tla",
   "formal/tla/generated/EaxDeferredCommitTable.tla",
   "formal/tla/generated/Xa2OperationSetTable.tla",
+  "formal/tla/generated/DsNotifyProtocolTable.tla",
 ]
 generated_incs = [
   "src/dxca/generated/control_ring_transition_table.generated.inc",
@@ -95,6 +97,7 @@ generated_incs = [
   "src/dxca/generated/lock_hierarchy_table.generated.inc",
   "src/dxca/generated/eax_deferred_commit_table.generated.inc",
   "src/dxca/generated/xa2_opset_table.generated.inc",
+  "src/dxca/generated/ds_notify_protocol_table.generated.inc",
 ]
 
 [verification]
@@ -161,7 +164,7 @@ bound_sources = [
   "src/dsound/dsound_math.hpp",
 ]
 lean_modules = ["CircularCursor", "IdSpace", "EfxSchema", "EaxLowering"]
-tla_models = ["AudioCircularCursor", "EaxDeferredCommit"]
+tla_models = ["AudioCircularCursor", "EaxDeferredCommit", "DsNotifyProtocol"]
 
 [[domain]]
 name = "wasapi"

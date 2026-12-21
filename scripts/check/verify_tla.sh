@@ -37,6 +37,7 @@ expected_tla_tables=(
   LockHierarchyTable.tla
   EaxDeferredCommitTable.tla
   Xa2OperationSetTable.tla
+  DsNotifyProtocolTable.tla
 )
 for tbl in "${expected_tla_tables[@]}"; do
   if [[ ! -f "$tla_gen_dir/$tbl" ]]; then
@@ -59,6 +60,7 @@ normal_models=(
   LockHierarchy
   EaxDeferredCommit
   Xa2OperationSet
+  DsNotifyProtocol
 )
 
 progress_configs=(
@@ -86,11 +88,13 @@ counterexample_models=(
   "EaxDeferredCommit|.torn-batch.counterexample|Invariant NoTornBatchRender is violated"
   "Xa2OperationSet|.leak.counterexample|Invariant NoUncommittedOpLeak is violated"
   "Xa2OperationSet|.torn-batch.counterexample|Invariant NoTornCommitBatch is violated"
+  "DsNotifyProtocol|.double-stop.counterexample|Invariant NoDoubleOffsetStop is violated"
+  "DsNotifyProtocol|.zero-eob.counterexample|Invariant NoSpuriousZeroOnOneShotEob is violated"
 )
 
-expected_normal_count=13
+expected_normal_count=14
 expected_progress_count=3
-expected_counterexample_count=18
+expected_counterexample_count=20
 expected_cfg_count=$((expected_normal_count + expected_progress_count + expected_counterexample_count))
 
 if (( ${#normal_models[@]} != expected_normal_count )) ||

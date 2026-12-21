@@ -264,6 +264,54 @@ int main() {
                "computeCaptureCursors block alignment mismatch")) {
       return 1;
     }
+
+    // 2e. Phase D2 DirectSound P1 validators + DsNotifyProtocol bidirectional TLA+ table.
+    const auto gfExtTrunc = dxca::dsound::planDsGetFormat(true, true, 18u, true);
+    const auto gfExtOk = dxca::dsound::planDsGetFormat(true, true, 40u, true);
+    const auto gfPcm16 = dxca::dsound::planDsGetFormat(false, true, 16u, true);
+    const auto gfQuery = dxca::dsound::planDsGetFormat(true, false, 0u, true);
+    if (!check(dxca::dsound::validateDsBufferDescFlags(true, true, 0x81u, 0u, 0u, 0u) == 1u &&
+                   dxca::dsound::validateDsBufferDescFlags(false, false, 0x80u, 65536u, 4u, 192000u) == 1u &&
+                   dxca::dsound::validateDsBufferDescFlags(true, false, 0x80u, 4096u, 4u, 192000u) == 2u &&
+                   dxca::dsound::validateDsBufferDescFlags(true, false, 0x80u, 32768u, 4u, 192000u) == 0u &&
+                   !dxca::dsound::resolveDsBufferQi(false, false, 0x10u, 1u) &&
+                   dxca::dsound::resolveDsBufferQi(true, false, 0x10u, 1u) &&
+                   !dxca::dsound::resolveDsBufferQi(true, true, 0x1u, 2u) &&
+                   dxca::dsound::resolveDsBufferQi(true, true, 0x11u, 2u) &&
+                   !dxca::dsound::validateDsPlayFlags(true, 0x1u, 0u, 0u, 0u) &&
+                   dxca::dsound::validateDsPlayFlags(true, 0x1u, 0u, 0u, 1u) &&
+                   !dxca::dsound::validateDsPlayFlags(false, 0x0u, 0u, 0u, 0x6u) &&
+                   !gfExtTrunc.ok && gfExtOk.ok && gfExtOk.copyBytes == 40u &&
+                   gfPcm16.ok && gfPcm16.writtenBytes == 16u &&
+                   gfQuery.ok && gfQuery.writtenBytes == 40u &&
+                   !dxca::dsound::validateDs3dApply(2u) &&
+                   !dxca::dsound::validateDs3dBufferScalars(120u, 60u, 0u, 1000000, 10000000, 0) &&
+                   !dxca::dsound::validateDs3dBufferScalars(30u, 90u, 0u, 20000000, 10000000, 0) &&
+                   dxca::dsound::validateDs3dBufferScalars(30u, 90u, 0u, 1000000, 10000000, -600) &&
+                   !dxca::dsound::validateDs3dListenerScalars(0, 1000, 1000) &&
+                   dxca::dsound::validateDs3dListenerScalars(1000000, 1000, 1000) &&
+                   dxca::dsound::validateSetFxPreconditions(false, true, false, false, 0u, true, false) == 3u &&
+                   dxca::dsound::validateSetFxPreconditions(false, true, false, false, 0u, false, false) == 0u &&
+                   dxca::dsound::classifyDsEffectDesc(36u, 36u, 1u, 0u, 0u, true) == 1u &&
+                   dxca::dsound::classifyDsEffectDesc(36u, 36u, 2u, 0u, 0u, false) == 2u &&
+                   dxca::dsound::classifyDsEffectDesc(36u, 36u, 2u, 0u, 0u, true) == 0u &&
+                   dxca::dsound::validateAcquireResources(false, true, false, 0x4u, 2u, 4u, true) == 3u &&
+                   dxca::dsound::validateAcquireResources(false, true, false, 0x4u, 4u, 4u, true) == 0u &&
+                   dxca::dsound::validateDsCaptureCreate(0u, 4096u, 4u, 1u, true) == 1u &&
+                   dxca::dsound::validateDsCaptureCreate(0x80000000u, 4096u, 4u, 1u, true) == 0u,
+               "DirectSound Phase D2 Lean validators mismatch")) {
+      return 1;
+    }
+
+    const auto nEob = dxca::dsound::stepDsNotifyProtocol("PlayingOneShot", "OneShotEob");
+    const auto nStop2 = dxca::dsound::stepDsNotifyProtocol("Stopped", "StopCall");
+    const auto nSetPlay = dxca::dsound::stepDsNotifyProtocol("PlayingLoop", "SetNotifies");
+    const auto nSetStop = dxca::dsound::stepDsNotifyProtocol("Stopped", "SetNotifies");
+    if (!check(nEob.nextState == "Stopped" && nEob.firesOffsetStop && nEob.suppressZeroCross &&
+                   !nStop2.firesOffsetStop && !nSetPlay.allowsSetNotifies && nSetStop.allowsSetNotifies,
+               "DsNotifyProtocol bidirectional table invariants mismatch")) {
+      return 1;
+    }
   }
 
   // 3. DirectSound SetFX (all 9 DMO effects) & EAX 1.0/3.0-5.0 lowering invariants.

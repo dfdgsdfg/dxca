@@ -61,6 +61,12 @@ struct CaptureCursorFlat {
   std::uint64_t readPos = 0u;
 };
 
+struct DsGetFormatPlanFlat {
+  bool ok = false;
+  std::uint64_t copyBytes = 0u;
+  std::uint64_t writtenBytes = 0u;
+};
+
 struct Xa2LoopPlanFlat {
   bool hasLoop = false;
   bool infinite = false;
@@ -188,6 +194,223 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
       const auto lead_2 = ((((static_cast<std::uint64_t>(blockAlign)) * (64ull))) < (maxLead_1) ? (((static_cast<std::uint64_t>(blockAlign)) * (64ull))) : (maxLead_1));
       const auto cp_3 = ((static_cast<std::uint64_t>(bufBytes)) == 0ull ? (((rp_0) + (lead_2))) : ((((rp_0) + (lead_2))) % (static_cast<std::uint64_t>(bufBytes))));
       return CaptureCursorFlat{cp_3, rp_0};
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsBufferDescFlags
+[[nodiscard]] inline constexpr std::uint32_t validateDsBufferDescFlags(bool isDs8, bool isPrimary, std::uint32_t dwFlags, std::uint32_t bufBytes, std::uint32_t blockAlign, std::uint32_t avgBytesPerSec) noexcept {
+  if (isPrimary) {
+    if ((((static_cast<std::uint64_t>(dwFlags)) & (508322ull))) != (0ull)) {
+      return static_cast<std::uint32_t>(1ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  } else {
+    if ((((static_cast<std::uint64_t>(dwFlags)) & (12ull))) == (12ull)) {
+      return static_cast<std::uint32_t>(1ull);
+    } else {
+      if ((((((static_cast<std::uint64_t>(dwFlags)) & (262144ull))) != (0ull))) && (((((static_cast<std::uint64_t>(dwFlags)) & (12ull))) != (0ull)))) {
+        return static_cast<std::uint32_t>(1ull);
+      } else {
+        if ((isDs8) && (((((static_cast<std::uint64_t>(dwFlags)) & (80ull))) == (80ull)))) {
+          return static_cast<std::uint32_t>(1ull);
+        } else {
+          if ((((((static_cast<std::uint64_t>(dwFlags)) & (131072ull))) != (0ull))) && (((((static_cast<std::uint64_t>(dwFlags)) & (16ull))) == (0ull)))) {
+            return static_cast<std::uint32_t>(1ull);
+          } else {
+            if ((((((static_cast<std::uint64_t>(dwFlags)) & (128ull))) != (0ull))) && ((((!(isDs8))) || (((((static_cast<std::uint64_t>(dwFlags)) & (6ull))) != (0ull)))))) {
+              return static_cast<std::uint32_t>(1ull);
+            } else {
+              if ((((static_cast<std::uint64_t>(blockAlign)) == (0ull))) || (((((static_cast<std::uint64_t>(bufBytes)) < (4ull))) || (((((static_cast<std::uint64_t>(bufBytes)) > (268435456ull))) || (((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? (static_cast<std::uint64_t>(bufBytes)) : ((static_cast<std::uint64_t>(bufBytes)) % (static_cast<std::uint64_t>(blockAlign))))) != (0ull)))))))) {
+                return static_cast<std::uint32_t>(1ull);
+              } else {
+                if ((((((static_cast<std::uint64_t>(dwFlags)) & (128ull))) != (0ull))) && (((((static_cast<std::uint64_t>(bufBytes)) * (1000ull))) < (((static_cast<std::uint64_t>(avgBytesPerSec)) * (150ull)))))) {
+                  return static_cast<std::uint32_t>(2ull);
+                } else {
+                  return static_cast<std::uint32_t>(0ull);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.resolveDsBufferQi
+[[nodiscard]] inline constexpr bool resolveDsBufferQi(bool isDs8, bool isPrimary, std::uint32_t dwFlags, std::uint32_t riidKind) noexcept {
+  if ((static_cast<std::uint64_t>(riidKind)) == (0ull)) {
+    return true;
+  } else {
+    if ((static_cast<std::uint64_t>(riidKind)) == (1ull)) {
+      return ((isDs8) && ((!(isPrimary))));
+    } else {
+      if ((static_cast<std::uint64_t>(riidKind)) == (2ull)) {
+        return ((isPrimary) && (((((static_cast<std::uint64_t>(dwFlags)) & (16ull))) != (0ull))));
+      } else {
+        if ((static_cast<std::uint64_t>(riidKind)) == (3ull)) {
+          return (((!(isPrimary))) && (((((static_cast<std::uint64_t>(dwFlags)) & (16ull))) != (0ull))));
+        } else {
+          if ((static_cast<std::uint64_t>(riidKind)) == (4ull)) {
+            return (((!(isPrimary))) && (((((static_cast<std::uint64_t>(dwFlags)) & (256ull))) != (0ull))));
+          } else {
+            if ((static_cast<std::uint64_t>(riidKind)) == (5ull)) {
+              return true;
+            } else {
+              return false;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsPlayFlags
+[[nodiscard]] inline constexpr bool validateDsPlayFlags(bool isPrimary, std::uint32_t bufFlags, std::uint32_t dwReserved1, std::uint32_t dwReserved2, std::uint32_t dwFlags) noexcept {
+  if ((static_cast<std::uint64_t>(dwReserved1)) != (0ull)) {
+    return false;
+  } else {
+    if ((((static_cast<std::uint64_t>(dwReserved2)) != (0ull))) && (((((static_cast<std::uint64_t>(bufFlags)) & (262144ull))) == (0ull)))) {
+      return false;
+    } else {
+      if ((static_cast<std::uint64_t>(dwFlags)) > (63ull)) {
+        return false;
+      } else {
+        if (isPrimary) {
+          return ((((static_cast<std::uint64_t>(dwFlags)) & (1ull))) != (0ull));
+        } else {
+          if ((((static_cast<std::uint64_t>(dwFlags)) & (6ull))) == (6ull)) {
+            return false;
+          } else {
+            if ((((((static_cast<std::uint64_t>(dwFlags)) & (56ull))) != (0ull))) && (((((static_cast<std::uint64_t>(bufFlags)) & (262144ull))) == (0ull)))) {
+              return false;
+            } else {
+              return true;
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.planDsGetFormat
+[[nodiscard]] inline constexpr DsGetFormatPlanFlat planDsGetFormat(bool isExtensible, bool hasOutPtr, std::uint32_t allocBytes, bool hasWrittenPtr) noexcept {
+  const auto need_0 = ((isExtensible) ? (40ull) : (18ull));
+  if (!(hasOutPtr)) {
+    return DsGetFormatPlanFlat{hasWrittenPtr, 0ull, need_0};
+  } else {
+    if ((isExtensible) && (((static_cast<std::uint64_t>(allocBytes)) < (40ull)))) {
+      return DsGetFormatPlanFlat{false, 0ull, 0ull};
+    } else {
+      if ((static_cast<std::uint64_t>(allocBytes)) < (16ull)) {
+        return DsGetFormatPlanFlat{false, 0ull, 0ull};
+      } else {
+        const auto cpy_1 = ((static_cast<std::uint64_t>(allocBytes)) < (need_0) ? (static_cast<std::uint64_t>(allocBytes)) : (need_0));
+        return DsGetFormatPlanFlat{true, cpy_1, cpy_1};
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDs3dApply
+[[nodiscard]] inline constexpr bool validateDs3dApply(std::uint32_t dwApply) noexcept {
+  if ((static_cast<std::uint64_t>(dwApply)) <= (1ull)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDs3dBufferScalars
+[[nodiscard]] inline constexpr bool validateDs3dBufferScalars(std::uint32_t inConeDeg, std::uint32_t outConeDeg, std::uint32_t dwMode, std::int64_t minDistMicro, std::int64_t maxDistMicro, std::int32_t coneVolMb) noexcept {
+  if ((((static_cast<std::uint64_t>(inConeDeg)) <= (static_cast<std::uint64_t>(outConeDeg)))) && (((((static_cast<std::uint64_t>(outConeDeg)) <= (360ull))) && (((((static_cast<std::uint64_t>(dwMode)) <= (2ull))) && (((((minDistMicro) > (0ll))) && (((((minDistMicro) <= (maxDistMicro))) && ((((((-10000ll)) <= (coneVolMb))) && (((coneVolMb) <= (0ll)))))))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDs3dListenerScalars
+[[nodiscard]] inline constexpr bool validateDs3dListenerScalars(std::int64_t distFactorMicro, std::int64_t dopplerMilli, std::int64_t rolloffMilli) noexcept {
+  if ((((distFactorMicro) > (0ll))) && (((((0ll) <= (dopplerMilli))) && (((((dopplerMilli) <= (10000ll))) && (((((0ll) <= (rolloffMilli))) && (((rolloffMilli) <= (10000ll)))))))))) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateSetFxPreconditions
+[[nodiscard]] inline constexpr std::uint32_t validateSetFxPreconditions(bool isPrimary, bool hasCtrlFx, bool isPlaying, bool hasLocks, std::uint32_t effectsCount, bool hasDescPtr, bool hasResultPtr) noexcept {
+  if ((isPrimary) || ((!(hasCtrlFx)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((isPlaying) || (hasLocks)) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      if ((((static_cast<std::uint64_t>(effectsCount)) == (0ull))) && (((hasDescPtr) || (hasResultPtr)))) {
+        return static_cast<std::uint32_t>(3ull);
+      } else {
+        if ((((static_cast<std::uint64_t>(effectsCount)) != (0ull))) && ((!(hasDescPtr)))) {
+          return static_cast<std::uint32_t>(3ull);
+        } else {
+          return static_cast<std::uint32_t>(0ull);
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.classifyDsEffectDesc
+[[nodiscard]] inline constexpr std::uint32_t classifyDsEffectDesc(std::uint32_t dwSize, std::uint32_t expectedSize, std::uint32_t dwFlags, std::uint32_t dwReserved1, std::uint32_t dwReserved2, bool knownDmo) noexcept {
+  if ((((((static_cast<std::uint64_t>(dwSize)) != (static_cast<std::uint64_t>(expectedSize)))) || (((static_cast<std::uint64_t>(dwReserved1)) != (0ull))))) || (((static_cast<std::uint64_t>(dwReserved2)) != (0ull)))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((((static_cast<std::uint64_t>(dwFlags)) > (3ull))) || (((static_cast<std::uint64_t>(dwFlags)) == (3ull))))) || (((static_cast<std::uint64_t>(dwFlags)) == (1ull)))) {
+      return static_cast<std::uint32_t>(1ull);
+    } else {
+      if (!(knownDmo)) {
+        return static_cast<std::uint32_t>(2ull);
+      } else {
+        return static_cast<std::uint32_t>(0ull);
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateAcquireResources
+[[nodiscard]] inline constexpr std::uint32_t validateAcquireResources(bool isPrimary, bool hasCtrlFx, bool hasLocDefer, std::uint32_t dwFlags, std::uint32_t effectsCount, std::uint32_t chainLen, bool hasResultPtr) noexcept {
+  if ((isPrimary) || ((((!(hasLocDefer))) && ((!(hasCtrlFx)))))) {
+    return static_cast<std::uint32_t>(2ull);
+  } else {
+    if ((((static_cast<std::uint64_t>(dwFlags)) > (63ull))) || (((((static_cast<std::uint64_t>(dwFlags)) & (6ull))) == (6ull)))) {
+      return static_cast<std::uint32_t>(3ull);
+    } else {
+      if ((((static_cast<std::uint64_t>(effectsCount)) != (0ull))) && ((!(hasCtrlFx)))) {
+        return static_cast<std::uint32_t>(1ull);
+      } else {
+        if ((((static_cast<std::uint64_t>(effectsCount)) != (0ull))) && ((((!(hasResultPtr))) || (((static_cast<std::uint64_t>(effectsCount)) != (static_cast<std::uint64_t>(chainLen))))))) {
+          return static_cast<std::uint32_t>(3ull);
+        } else {
+          return static_cast<std::uint32_t>(0ull);
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.CircularCursor.validateDsCaptureCreate
+[[nodiscard]] inline constexpr std::uint32_t validateDsCaptureCreate(std::uint32_t dwFlags, std::uint32_t bufBytes, std::uint32_t blockAlign, std::uint32_t fxCount, bool hasFxPtr) noexcept {
+  if ((((static_cast<std::uint64_t>(blockAlign)) == (0ull))) || (((((static_cast<std::uint64_t>(bufBytes)) < (4ull))) || (((((static_cast<std::uint64_t>(bufBytes)) > (268435456ull))) || (((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? (static_cast<std::uint64_t>(bufBytes)) : ((static_cast<std::uint64_t>(bufBytes)) % (static_cast<std::uint64_t>(blockAlign))))) != (0ull)))))))) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if ((((static_cast<std::uint64_t>(fxCount)) != (0ull))) && (((((((static_cast<std::uint64_t>(dwFlags)) & (2147483648ull))) == (0ull))) || ((!(hasFxPtr)))))) {
+      return static_cast<std::uint32_t>(1ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
     }
   }
 }

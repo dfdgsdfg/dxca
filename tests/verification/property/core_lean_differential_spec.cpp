@@ -3023,6 +3023,85 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       if (!expectEq("ds_combine_pan", cpp.str(), oracle.query(q.str()))) return false;
     }
   }
+
+  // 12. DirectSound Phase D2 P1 validators (buffer flags, QI, Play, GetFormat, DS3D, SetFX, Acquire, Capture).
+  for (int i = 0; i < 40; ++i) {
+    const bool d8 = (i & 1) != 0;
+    const bool pr = (i % 5 == 0);
+    const uint32_t fl = rng.range(0u, 0xFFFFFu);
+    const uint32_t bb = (i % 4 == 0) ? 4096u : (4u * rng.range(0u, 20000u));
+    const uint32_t ba = (i == 0) ? 0u : 4u;
+    const uint32_t bps = 192000u;
+    std::ostringstream q;
+    q << "ds_p1_buf_flags " << (d8 ? 1 : 0) << ' ' << (pr ? 1 : 0) << ' ' << fl << ' ' << bb
+      << ' ' << ba << ' ' << bps;
+    if (!expectEq("ds_p1_buf_flags",
+                  std::to_string(dxca::dsound::validateDsBufferDescFlags(d8, pr, fl, bb, ba, bps)),
+                  oracle.query(q.str()))) {
+      return false;
+    }
+  }
+  for (int i = 0; i < 32; ++i) {
+    const bool d8 = (i & 1) != 0;
+    const bool pr = (i & 2) != 0;
+    const uint32_t bf = rng.range(0u, 0x7FFFFu);
+    const uint32_t rk = static_cast<uint32_t>(i % 7);
+    const uint32_t r1 = (i % 6 == 0) ? 1u : 0u;
+    const uint32_t r2 = (i % 5 == 0) ? 2u : 0u;
+    const uint32_t pf = rng.range(0u, 0x7Fu);
+    const bool ext = (i & 4) != 0;
+    const uint32_t alloc = std::array<uint32_t, 5>{0u, 15u, 16u, 18u, 40u}[i % 5];
+    const auto gf = dxca::dsound::planDsGetFormat(ext, r1 == 0u, alloc, r2 == 0u);
+    std::ostringstream cpp, q;
+    cpp << (dxca::dsound::resolveDsBufferQi(d8, pr, bf, rk) ? "1" : "0") << ' '
+        << (dxca::dsound::validateDsPlayFlags(pr, bf, r1, r2, pf) ? "1" : "0") << ' '
+        << (gf.ok ? "1" : "0") << ' ' << gf.copyBytes << ' ' << gf.writtenBytes;
+    q << "ds_p1_qi_play_fmt " << (d8 ? 1 : 0) << ' ' << (pr ? 1 : 0) << ' ' << bf << ' ' << rk
+      << ' ' << r1 << ' ' << r2 << ' ' << pf << ' ' << (ext ? 1 : 0) << ' ' << alloc;
+    if (!expectEq("ds_p1_qi_play_fmt", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 32; ++i) {
+    const uint32_t ap = static_cast<uint32_t>(i % 4);
+    const uint32_t ic = rng.range(0u, 400u);
+    const uint32_t oc = rng.range(0u, 400u);
+    const uint32_t md = static_cast<uint32_t>(i % 4);
+    const int64_t mn = static_cast<int64_t>(rng.range(0u, 20000u)) - 1000;
+    const int64_t mx = static_cast<int64_t>(rng.range(0u, 20000u)) - 1000;
+    const int32_t cv = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
+    const int64_t df = static_cast<int64_t>(rng.range(0u, 10000u)) - 1000;
+    const int64_t dp = static_cast<int64_t>(rng.range(0u, 12000u)) - 1000;
+    const int64_t ro = static_cast<int64_t>(rng.range(0u, 12000u)) - 1000;
+    std::ostringstream cpp, q;
+    cpp << (dxca::dsound::validateDs3dApply(ap) ? "1" : "0") << ' '
+        << (dxca::dsound::validateDs3dBufferScalars(ic, oc, md, mn, mx, cv) ? "1" : "0") << ' '
+        << (dxca::dsound::validateDs3dListenerScalars(df, dp, ro) ? "1" : "0");
+    q << "ds_p1_3d " << ap << ' ' << ic << ' ' << oc << ' ' << md << ' ' << mn << ' ' << mx
+      << ' ' << cv << ' ' << df << ' ' << dp << ' ' << ro;
+    if (!expectEq("ds_p1_3d", cpp.str(), oracle.query(q.str()))) return false;
+  }
+  for (int i = 0; i < 40; ++i) {
+    const uint32_t bm = rng.range(0u, 127u);
+    const uint32_t ec = static_cast<uint32_t>(i % 6);
+    const uint32_t cl = static_cast<uint32_t>((i + 1) % 6);
+    const uint32_t sz = (i % 3 == 0) ? 36u : 20u;
+    const uint32_t fl = (i % 2 == 0) ? 0x80000000u : rng.range(0u, 0x4Fu);
+    const uint32_t r1 = (i % 7 == 0) ? 1u : 0u;
+    const uint32_t bb = 4u * rng.range(0u, 4096u);
+    const uint32_t ba = (i == 0) ? 0u : 4u;
+    const uint32_t fxc = static_cast<uint32_t>(i % 3);
+    const bool kd = (i % 2) == 0;
+    std::ostringstream cpp, q;
+    cpp << dxca::dsound::validateSetFxPreconditions(
+               (bm & 1u) != 0u, (bm & 2u) != 0u, (bm & 4u) != 0u, (bm & 8u) != 0u,
+               ec, (bm & 16u) != 0u, (bm & 32u) != 0u)
+        << ' ' << dxca::dsound::classifyDsEffectDesc(sz, 36u, fl, r1, 0u, kd) << ' '
+        << dxca::dsound::validateAcquireResources(
+               (bm & 1u) != 0u, (bm & 2u) != 0u, (bm & 64u) != 0u, fl, ec, cl, (bm & 32u) != 0u)
+        << ' ' << dxca::dsound::validateDsCaptureCreate(fl, bb, ba, fxc, (bm & 16u) != 0u);
+    q << "ds_p1_fx_cap " << bm << ' ' << ec << ' ' << cl << ' ' << sz << ' ' << fl << ' ' << r1
+      << ' ' << bb << ' ' << ba << ' ' << fxc << ' ' << (kd ? 1 : 0);
+    if (!expectEq("ds_p1_fx_cap", cpp.str(), oracle.query(q.str()))) return false;
+  }
   return true;
 }
 

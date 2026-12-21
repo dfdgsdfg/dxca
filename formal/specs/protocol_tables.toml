@@ -226,3 +226,152 @@ next_state = "Empty"
 publishes_live = false
 clears_staged = true
 
+# =============================================================================
+# 7. DirectSound IDirectSoundNotify & Secondary Playback Protocol
+# =============================================================================
+# States: "Stopped", "PlayingOneShot", "PlayingLoop"
+# Events: "PlayOneShot", "PlayLoop", "Advance", "OneShotEob", "StopCall", "SetNotifies"
+[[ds_notify.transition]]
+from_state = "Stopped"
+event = "PlayOneShot"
+next_state = "PlayingOneShot"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "Stopped"
+event = "PlayLoop"
+next_state = "PlayingLoop"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "Stopped"
+event = "Advance"
+next_state = "Stopped"
+fires_offset_stop = false
+suppress_zero_cross = true
+allows_set_notifies = true
+
+[[ds_notify.transition]]
+from_state = "Stopped"
+event = "OneShotEob"
+next_state = "Stopped"
+fires_offset_stop = false
+suppress_zero_cross = true
+allows_set_notifies = true
+
+[[ds_notify.transition]]
+from_state = "Stopped"
+event = "StopCall"
+next_state = "Stopped"
+fires_offset_stop = false
+suppress_zero_cross = true
+allows_set_notifies = true
+
+[[ds_notify.transition]]
+from_state = "Stopped"
+event = "SetNotifies"
+next_state = "Stopped"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = true
+
+[[ds_notify.transition]]
+from_state = "PlayingOneShot"
+event = "PlayOneShot"
+next_state = "PlayingOneShot"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingOneShot"
+event = "PlayLoop"
+next_state = "PlayingLoop"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingOneShot"
+event = "Advance"
+next_state = "PlayingOneShot"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingOneShot"
+event = "OneShotEob"
+next_state = "Stopped"
+fires_offset_stop = true
+suppress_zero_cross = true
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingOneShot"
+event = "StopCall"
+next_state = "Stopped"
+fires_offset_stop = true
+suppress_zero_cross = true
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingOneShot"
+event = "SetNotifies"
+next_state = "PlayingOneShot"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingLoop"
+event = "PlayOneShot"
+next_state = "PlayingOneShot"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingLoop"
+event = "PlayLoop"
+next_state = "PlayingLoop"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingLoop"
+event = "Advance"
+next_state = "PlayingLoop"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingLoop"
+event = "OneShotEob"
+next_state = "PlayingLoop"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingLoop"
+event = "StopCall"
+next_state = "Stopped"
+fires_offset_stop = true
+suppress_zero_cross = false
+allows_set_notifies = false
+
+[[ds_notify.transition]]
+from_state = "PlayingLoop"
+event = "SetNotifies"
+next_state = "PlayingLoop"
+fires_offset_stop = false
+suppress_zero_cross = false
+allows_set_notifies = false
+

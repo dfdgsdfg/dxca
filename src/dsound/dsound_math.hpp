@@ -1,4 +1,4 @@
-// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: AudioCircularCursor.tla
+// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: AudioCircularCursor.tla, DsNotifyProtocol.tla
 #pragma once
 
 #include "dxca/generated/frontend_math.generated.hpp"
@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <string_view>
 
 namespace dxca::dsound {
 
@@ -105,6 +106,121 @@ inline dxca::generated::efx_schema::Eax50SpeakerMixFlat combineDsPanGainMilli(
     int32_t secPanMb,
     int32_t priPanMb) noexcept {
   return dxca::generated::efx_schema::combineDsPanGainMilli(secPanMb, priPanMb);
+}
+
+inline uint32_t validateDsBufferDescFlags(bool isDs8,
+                                          bool isPrimary,
+                                          uint32_t dwFlags,
+                                          uint32_t bufBytes,
+                                          uint32_t blockAlign,
+                                          uint32_t avgBytesPerSec) noexcept {
+  return dxca::generated::frontend_math::validateDsBufferDescFlags(
+      isDs8, isPrimary, dwFlags, bufBytes, blockAlign, avgBytesPerSec);
+}
+
+inline bool resolveDsBufferQi(bool isDs8,
+                              bool isPrimary,
+                              uint32_t dwFlags,
+                              uint32_t riidKind) noexcept {
+  return dxca::generated::frontend_math::resolveDsBufferQi(isDs8, isPrimary, dwFlags, riidKind);
+}
+
+inline bool validateDsPlayFlags(bool isPrimary,
+                                uint32_t bufFlags,
+                                uint32_t dwReserved1,
+                                uint32_t dwReserved2,
+                                uint32_t dwFlags) noexcept {
+  return dxca::generated::frontend_math::validateDsPlayFlags(
+      isPrimary, bufFlags, dwReserved1, dwReserved2, dwFlags);
+}
+
+inline dxca::generated::frontend_math::DsGetFormatPlanFlat planDsGetFormat(
+    bool isExtensible,
+    bool hasOutPtr,
+    uint32_t allocBytes,
+    bool hasWrittenPtr) noexcept {
+  return dxca::generated::frontend_math::planDsGetFormat(isExtensible, hasOutPtr, allocBytes,
+                                                         hasWrittenPtr);
+}
+
+inline bool validateDs3dApply(uint32_t dwApply) noexcept {
+  return dxca::generated::frontend_math::validateDs3dApply(dwApply);
+}
+
+inline bool validateDs3dBufferScalars(uint32_t inConeDeg,
+                                      uint32_t outConeDeg,
+                                      uint32_t dwMode,
+                                      int64_t minDistMicro,
+                                      int64_t maxDistMicro,
+                                      int32_t coneVolMb) noexcept {
+  return dxca::generated::frontend_math::validateDs3dBufferScalars(
+      inConeDeg, outConeDeg, dwMode, minDistMicro, maxDistMicro, coneVolMb);
+}
+
+inline bool validateDs3dListenerScalars(int64_t distFactorMicro,
+                                        int64_t dopplerMilli,
+                                        int64_t rolloffMilli) noexcept {
+  return dxca::generated::frontend_math::validateDs3dListenerScalars(distFactorMicro, dopplerMilli,
+                                                                     rolloffMilli);
+}
+
+inline uint32_t validateSetFxPreconditions(bool isPrimary,
+                                           bool hasCtrlFx,
+                                           bool isPlaying,
+                                           bool hasLocks,
+                                           uint32_t effectsCount,
+                                           bool hasDescPtr,
+                                           bool hasResultPtr) noexcept {
+  return dxca::generated::frontend_math::validateSetFxPreconditions(
+      isPrimary, hasCtrlFx, isPlaying, hasLocks, effectsCount, hasDescPtr, hasResultPtr);
+}
+
+inline uint32_t classifyDsEffectDesc(uint32_t dwSize,
+                                     uint32_t expectedSize,
+                                     uint32_t dwFlags,
+                                     uint32_t dwReserved1,
+                                     uint32_t dwReserved2,
+                                     bool knownDmo) noexcept {
+  return dxca::generated::frontend_math::classifyDsEffectDesc(
+      dwSize, expectedSize, dwFlags, dwReserved1, dwReserved2, knownDmo);
+}
+
+inline uint32_t validateAcquireResources(bool isPrimary,
+                                         bool hasCtrlFx,
+                                         bool hasLocDefer,
+                                         uint32_t dwFlags,
+                                         uint32_t effectsCount,
+                                         uint32_t chainLen,
+                                         bool hasResultPtr) noexcept {
+  return dxca::generated::frontend_math::validateAcquireResources(
+      isPrimary, hasCtrlFx, hasLocDefer, dwFlags, effectsCount, chainLen, hasResultPtr);
+}
+
+inline uint32_t validateDsCaptureCreate(uint32_t dwFlags,
+                                        uint32_t bufBytes,
+                                        uint32_t blockAlign,
+                                        uint32_t fxCount,
+                                        bool hasFxPtr) noexcept {
+  return dxca::generated::frontend_math::validateDsCaptureCreate(dwFlags, bufBytes, blockAlign,
+                                                                 fxCount, hasFxPtr);
+}
+
+struct DsNotifyStepResult {
+  std::string_view nextState = "Stopped";
+  bool firesOffsetStop = false;
+  bool suppressZeroCross = false;
+  bool allowsSetNotifies = false;
+};
+
+inline DsNotifyStepResult stepDsNotifyProtocol(std::string_view fromState,
+                                               std::string_view eventName) noexcept {
+#define DXCA_DS_NOTIFY_TRANSITION(FromState, Event, NextState, FiresStop, SuppressZero, AllowSet) \
+  if (fromState == std::string_view(FromState) && eventName == std::string_view(Event)) {         \
+    return {NextState, FiresStop, SuppressZero, AllowSet};                                        \
+  }
+#include "dxca/generated/ds_notify_protocol_table.generated.inc"
+#undef DXCA_DS_NOTIFY_TRANSITION
+  return {fromState, false, false, false};
 }
 
 inline bool validateDsStructSize(uint32_t actualSize, uint32_t expectedSize) noexcept {

@@ -528,6 +528,12 @@ private def renderFrontendMathHeader : String :=
     "  std::uint64_t readPos = 0u;",
     "};",
     "",
+    "struct DsGetFormatPlanFlat {",
+    "  bool ok = false;",
+    "  std::uint64_t copyBytes = 0u;",
+    "  std::uint64_t writtenBytes = 0u;",
+    "};",
+    "",
     "struct Xa2LoopPlanFlat {",
     "  bool hasLoop = false;",
     "  bool infinite = false;",
@@ -596,6 +602,75 @@ private def renderFrontendMathHeader : String :=
       (readCursor : "std::uint32_t", blockAlign : "std::uint32_t", bufBytes : "std::uint32_t",
        capturing : "bool") -> "CaptureCursorFlat"
       structs (DxcaCore.CircularCursor.CaptureCursorFlat.mk => "CaptureCursorFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsBufferDescFlags
+      as "validateDsBufferDescFlags"
+      (isDs8 : "bool", isPrimary : "bool", dwFlags : "std::uint32_t",
+       bufBytes : "std::uint32_t", blockAlign : "std::uint32_t",
+       avgBytesPerSec : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.resolveDsBufferQi
+      as "resolveDsBufferQi"
+      (isDs8 : "bool", isPrimary : "bool", dwFlags : "std::uint32_t",
+       riidKind : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsPlayFlags
+      as "validateDsPlayFlags"
+      (isPrimary : "bool", bufFlags : "std::uint32_t", dwReserved1 : "std::uint32_t",
+       dwReserved2 : "std::uint32_t", dwFlags : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.planDsGetFormat
+      as "planDsGetFormat"
+      (isExtensible : "bool", hasOutPtr : "bool", allocBytes : "std::uint32_t",
+       hasWrittenPtr : "bool") -> "DsGetFormatPlanFlat"
+      structs (DxcaCore.CircularCursor.DsGetFormatPlanFlat.mk => "DsGetFormatPlanFlat")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDs3dApply
+      as "validateDs3dApply" (dwApply : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDs3dBufferScalars
+      as "validateDs3dBufferScalars"
+      (inConeDeg : "std::uint32_t", outConeDeg : "std::uint32_t", dwMode : "std::uint32_t",
+       minDistMicro : "std::int64_t", maxDistMicro : "std::int64_t",
+       coneVolMb : "std::int32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDs3dListenerScalars
+      as "validateDs3dListenerScalars"
+      (distFactorMicro : "std::int64_t", dopplerMilli : "std::int64_t",
+       rolloffMilli : "std::int64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateSetFxPreconditions
+      as "validateSetFxPreconditions"
+      (isPrimary : "bool", hasCtrlFx : "bool", isPlaying : "bool", hasLocks : "bool",
+       effectsCount : "std::uint32_t", hasDescPtr : "bool", hasResultPtr : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.classifyDsEffectDesc
+      as "classifyDsEffectDesc"
+      (dwSize : "std::uint32_t", expectedSize : "std::uint32_t", dwFlags : "std::uint32_t",
+       dwReserved1 : "std::uint32_t", dwReserved2 : "std::uint32_t",
+       knownDmo : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateAcquireResources
+      as "validateAcquireResources"
+      (isPrimary : "bool", hasCtrlFx : "bool", hasLocDefer : "bool",
+       dwFlags : "std::uint32_t", effectsCount : "std::uint32_t",
+       chainLen : "std::uint32_t", hasResultPtr : "bool") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.CircularCursor.validateDsCaptureCreate
+      as "validateDsCaptureCreate"
+      (dwFlags : "std::uint32_t", bufBytes : "std::uint32_t", blockAlign : "std::uint32_t",
+       fxCount : "std::uint32_t", hasFxPtr : "bool") -> "std::uint32_t"
       wide64,
     "",
     dxca_cpp_fn% DxcaCore.CircularCursor.validateDsStructSize

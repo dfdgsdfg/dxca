@@ -592,4 +592,265 @@ theorem computeCaptureCursorsFlat_aligned (readCursor blockAlign bufBytes : Nat)
       rw [hmod]
       exact hsum
 
+/-- DirectSound `CreateSoundBuffer` flag & buffer-size validation (DS7 & DS8):
+    returns `0 = DS_OK`, `1 = DSERR_INVALIDPARAM`, `2 = DSERR_BUFFERTOOSMALL`.
+    Enforces primary illegal-flag mask (`0x7C1A2`), secondary `LOCHARDWARE|LOCSOFTWARE` and
+    `LOCDEFER` exclusions, DS8 `CTRL3D|CTRLPAN`, `MUTE3DATMAXDISTANCE -> CTRL3D`,
+    DS8-only `CTRLFX` (no `STATIC`/`LOCHARDWARE`, min 150 ms `DSBSIZE_FX_MIN`),
+    and `[DSBSIZE_MIN=4, DSBSIZE_MAX=0x10000000]` block-aligned size. -/
+def validateDsBufferDescFlags
+    (isDs8 isPrimary : Bool) (dwFlags bufBytes blockAlign avgBytesPerSec : Nat) : Nat :=
+  if isPrimary then
+    if (dwFlags &&& 0x7C1A2) != 0 then 1 else 0
+  else if (dwFlags &&& 0xC) == 0xC then
+    1
+  else if ((dwFlags &&& 0x40000) != 0) && ((dwFlags &&& 0xC) != 0) then
+    1
+  else if isDs8 && ((dwFlags &&& 0x50) == 0x50) then
+    1
+  else if ((dwFlags &&& 0x20000) != 0) && ((dwFlags &&& 0x10) == 0) then
+    1
+  else if ((dwFlags &&& 0x80) != 0) && (!isDs8 || ((dwFlags &&& 0x6) != 0)) then
+    1
+  else if blockAlign == 0 ∨ bufBytes < 4 ∨ bufBytes > 268435456 ∨ (bufBytes % blockAlign != 0) then
+    1
+  else if ((dwFlags &&& 0x80) != 0) && (bufBytes * 1000 < avgBytesPerSec * 150) then
+    2
+  else
+    0
+
+theorem validateDsBufferDescFlags_primary_rejects_ctrlfx (isDs8 : Bool) (b ba bps : Nat) :
+    validateDsBufferDescFlags isDs8 true 0x81 b ba bps = 1 := by
+  unfold validateDsBufferDescFlags; simp
+
+theorem validateDsBufferDescFlags_ds7_rejects_ctrlfx (b ba bps : Nat) :
+    validateDsBufferDescFlags false false 0x80 b ba bps = 1 := by
+  unfold validateDsBufferDescFlags; simp
+
+theorem validateDsBufferDescFlags_ctrlfx_too_small :
+    validateDsBufferDescFlags true false 0x80 4096 4 192000 = 2 := by
+  decide
+
+/-- Capability-gated `IDirectSoundBuffer::QueryInterface` permission check:
+    `riidKind`: `0=IUnknown/DSB, 1=DSB8, 2=DS3DListener, 3=DS3DBuffer, 4=DSNotify, 5=IKsPropertySet`. -/
+def resolveDsBufferQi (isDs8 isPrimary : Bool) (dwFlags riidKind : Nat) : Bool :=
+  if riidKind == 0 then true
+  else if riidKind == 1 then isDs8 && !isPrimary
+  else if riidKind == 2 then isPrimary && ((dwFlags &&& 0x10) != 0)
+  else if riidKind == 3 then !isPrimary && ((dwFlags &&& 0x10) != 0)
+  else if riidKind == 4 then !isPrimary && ((dwFlags &&& 0x100) != 0)
+  else if riidKind == 5 then true
+  else false
+
+theorem resolveDsBufferQi_ds7_rejects_dsb8 (isPrimary : Bool) (dwFlags : Nat) :
+    resolveDsBufferQi false isPrimary dwFlags 1 = false := by
+  unfold resolveDsBufferQi; simp
+
+theorem resolveDsBufferQi_listener_requires_primary_ctrl3d (isDs8 : Bool) :
+    resolveDsBufferQi isDs8 true 0x1 2 = false ∧
+    resolveDsBufferQi isDs8 true 0x11 2 = true ∧
+    resolveDsBufferQi isDs8 false 0x10 2 = false := by
+  cases isDs8 <;> decide
+
+/-- DirectSound `IDirectSoundBuffer::Play` argument & flag validation. -/
+def validateDsPlayFlags
+    (isPrimary : Bool) (bufFlags dwReserved1 dwReserved2 dwFlags : Nat) : Bool :=
+  if dwReserved1 != 0 then false
+  else if (dwReserved2 != 0) && ((bufFlags &&& 0x40000) == 0) then false
+  else if dwFlags > 0x3F then false
+  else if isPrimary then
+    (dwFlags &&& 0x1) != 0
+  else if (dwFlags &&& 0x6) == 0x6 then
+    false
+  else if ((dwFlags &&& 0x38) != 0) && ((bufFlags &&& 0x40000) == 0) then
+    false
+  else
+    true
+
+theorem validateDsPlayFlags_primary_requires_looping (bf : Nat) :
+    validateDsPlayFlags true bf 0 0 0 = false ∧
+    validateDsPlayFlags true bf 0 0 1 = true := by
+  unfold validateDsPlayFlags; simp
+
+theorem validateDsPlayFlags_rejects_hw_sw_conflict (bf : Nat) :
+    validateDsPlayFlags false bf 0 0 0x6 = false := by
+  unfold validateDsPlayFlags; simp
+
+/-- Result plan for `IDirectSoundBuffer::GetFormat` / `IDirectSoundCaptureBuffer::GetFormat`. -/
+structure DsGetFormatPlanFlat where
+  ok : Bool
+  copyBytes : Nat
+  writtenBytes : Nat
+  deriving DecidableEq, Repr
+
+def planDsGetFormat
+    (isExtensible hasOutPtr : Bool) (allocBytes : Nat) (hasWrittenPtr : Bool) :
+    DsGetFormatPlanFlat :=
+  let need := if isExtensible then 40 else 18
+  if !hasOutPtr then
+    { ok := hasWrittenPtr, copyBytes := 0, writtenBytes := need }
+  else if isExtensible && (allocBytes < 40) then
+    { ok := false, copyBytes := 0, writtenBytes := 0 }
+  else if allocBytes < 16 then
+    { ok := false, copyBytes := 0, writtenBytes := 0 }
+  else
+    let cpy := min allocBytes need
+    { ok := true, copyBytes := cpy, writtenBytes := cpy }
+
+theorem planDsGetFormat_no_extensible_truncation (alloc : Nat) (hw : Bool) (hlt : alloc < 40) :
+    (planDsGetFormat true true alloc hw).ok = false := by
+  unfold planDsGetFormat
+  have h1 : decide (alloc < 40) = true := decide_eq_true hlt
+  simp [h1]
+
+theorem planDsGetFormat_copy_le_alloc (isExt hasOut : Bool) (alloc : Nat) (hw : Bool) :
+    (planDsGetFormat isExt hasOut alloc hw).copyBytes ≤ alloc := by
+  unfold planDsGetFormat
+  cases isExt <;> cases hasOut <;>
+    simp only [Bool.not_false, Bool.not_true, Bool.false_and, Bool.true_and,
+               Bool.false_eq_true, ↓reduceIte]
+  · omega
+  · split <;> dsimp <;> omega
+  · omega
+  · split
+    · dsimp; omega
+    · split <;> dsimp <;> omega
+
+/-- Validates `dwApply` for DirectSound 3D (`DS3D_IMMEDIATE=0`, `DS3D_DEFERRED=1`). -/
+def validateDs3dApply (dwApply : Nat) : Bool :=
+  if dwApply ≤ 1 then true else false
+
+theorem validateDs3dApply_rejects_gt1 (a : Nat) (h : a > 1) :
+    validateDs3dApply a = false := by
+  unfold validateDs3dApply
+  have hle : ¬ (a ≤ 1) := by omega
+  simp [hle]
+
+/-- Validates scalar parameters of `DS3DBUFFER` (`inCone ≤ outCone ≤ 360`, `dwMode ≤ 2`,
+    `0 < minDist ≤ maxDist`, `coneVol ∈ [-10000, 0]`). -/
+def validateDs3dBufferScalars
+    (inConeDeg outConeDeg dwMode : Nat) (minDistMicro maxDistMicro coneVolMb : Int) : Bool :=
+  if inConeDeg ≤ outConeDeg ∧ outConeDeg ≤ 360 ∧ dwMode ≤ 2 ∧
+     minDistMicro > 0 ∧ minDistMicro ≤ maxDistMicro ∧
+     -10000 ≤ coneVolMb ∧ coneVolMb ≤ 0 then
+    true
+  else
+    false
+
+theorem validateDs3dBufferScalars_rejects_inverted_cones
+    (i o m : Nat) (mn mx cv : Int) (h : o < i) :
+    validateDs3dBufferScalars i o m mn mx cv = false := by
+  unfold validateDs3dBufferScalars
+  have hn : ¬ (i ≤ o ∧ o ≤ 360 ∧ m ≤ 2 ∧ mn > 0 ∧ mn ≤ mx ∧ -10000 ≤ cv ∧ cv ≤ 0) := by omega
+  simp [hn]
+
+theorem validateDs3dBufferScalars_rejects_min_gt_max
+    (i o m : Nat) (mn mx cv : Int) (h : mx < mn) :
+    validateDs3dBufferScalars i o m mn mx cv = false := by
+  unfold validateDs3dBufferScalars
+  have hn : ¬ (i ≤ o ∧ o ≤ 360 ∧ m ≤ 2 ∧ mn > 0 ∧ mn ≤ mx ∧ -10000 ≤ cv ∧ cv ≤ 0) := by omega
+  simp [hn]
+
+/-- Validates scalar parameters of `DS3DLISTENER` (`distFactor > 0`, `doppler/rolloff ∈ [0, 10.0]`). -/
+def validateDs3dListenerScalars (distFactorMicro dopplerMilli rolloffMilli : Int) : Bool :=
+  if distFactorMicro > 0 ∧ 0 ≤ dopplerMilli ∧ dopplerMilli ≤ 10000 ∧
+     0 ≤ rolloffMilli ∧ rolloffMilli ≤ 10000 then
+    true
+  else
+    false
+
+theorem validateDs3dListenerScalars_rejects_nonpositive_dist (d dp ro : Int) (h : d ≤ 0) :
+    validateDs3dListenerScalars d dp ro = false := by
+  unfold validateDs3dListenerScalars
+  have hn : ¬ (d > 0 ∧ 0 ≤ dp ∧ dp ≤ 10000 ∧ 0 ≤ ro ∧ ro ≤ 10000) := by omega
+  simp [hn]
+
+/-- Validates `IDirectSoundBuffer8::SetFX` preconditions:
+    `0=DS_OK`, `1=DSERR_CONTROLUNAVAIL`, `2=DSERR_INVALIDCALL`, `3=DSERR_INVALIDPARAM`. -/
+def validateSetFxPreconditions
+    (isPrimary hasCtrlFx isPlaying hasLocks : Bool)
+    (effectsCount : Nat) (hasDescPtr hasResultPtr : Bool) : Nat :=
+  if isPrimary || !hasCtrlFx then 1
+  else if isPlaying || hasLocks then 2
+  else if (effectsCount == 0) && (hasDescPtr || hasResultPtr) then 3
+  else if (effectsCount != 0) && !hasDescPtr then 3
+  else 0
+
+theorem validateSetFxPreconditions_rejects_no_ctrlfx
+    (pl lk hd hr : Bool) (c : Nat) :
+    validateSetFxPreconditions false false pl lk c hd hr = 1 := by
+  unfold validateSetFxPreconditions; rfl
+
+theorem validateSetFxPreconditions_zero_requires_null (pl lk : Bool) :
+    validateSetFxPreconditions false true false false 0 true false = 3 ∧
+    validateSetFxPreconditions false true false false 0 false true = 3 ∧
+    validateSetFxPreconditions false true false false 0 false false = 0 ∧
+    (pl = true → validateSetFxPreconditions false true pl lk 0 false false = 2) := by
+  refine ⟨by decide, by decide, by decide, ?_⟩
+  intro h; subst h; unfold validateSetFxPreconditions; rfl
+
+/-- Classifies a `DSEFFECTDESC` entry for `SetFX`:
+    `0=DSFXR_LOCSOFTWARE` (valid), `1=DSFXR_FAILED` (invalid size/flags/reserved/HW-only),
+    `2=DSFXR_UNKNOWN` (unknown CLSID). -/
+def classifyDsEffectDesc
+    (dwSize expectedSize dwFlags dwReserved1 dwReserved2 : Nat) (knownDmo : Bool) : Nat :=
+  if dwSize != expectedSize || dwReserved1 != 0 || dwReserved2 != 0 then 1
+  else if dwFlags > 3 || dwFlags == 3 || dwFlags == 1 then 1
+  else if !knownDmo then 2
+  else 0
+
+theorem classifyDsEffectDesc_rejects_bad_size (sz exp fl r1 r2 : Nat) (k : Bool) (h : sz ≠ exp) :
+    classifyDsEffectDesc sz exp fl r1 r2 k = 1 := by
+  unfold classifyDsEffectDesc
+  have hne : (sz != exp) = true := by
+    cases hc : (sz == exp)
+    · simp [bne, hc]
+    · exfalso; exact h (beq_iff_eq.mp hc)
+  simp [hne]
+
+theorem classifyDsEffectDesc_rejects_hw_only (sz : Nat) (k : Bool) :
+    classifyDsEffectDesc sz sz 1 0 0 k = 1 := by
+  unfold classifyDsEffectDesc; simp
+
+/-- Validates `IDirectSoundBuffer8::AcquireResources`:
+    `0=DS_OK`, `1=DSERR_CONTROLUNAVAIL`, `2=DSERR_INVALIDCALL`, `3=DSERR_INVALIDPARAM`. -/
+def validateAcquireResources
+    (isPrimary hasCtrlFx hasLocDefer : Bool)
+    (dwFlags effectsCount chainLen : Nat) (hasResultPtr : Bool) : Nat :=
+  if isPrimary || (!hasLocDefer && !hasCtrlFx) then 2
+  else if dwFlags > 0x3F || ((dwFlags &&& 0x6) == 0x6) then 3
+  else if (effectsCount != 0) && !hasCtrlFx then 1
+  else if (effectsCount != 0) && (!hasResultPtr || effectsCount != chainLen) then 3
+  else 0
+
+theorem validateAcquireResources_rejects_primary (cf ld hr : Bool) (fl ec cl : Nat) :
+    validateAcquireResources true cf ld fl ec cl hr = 2 := rfl
+
+theorem validateAcquireResources_exact_count (ld : Bool) :
+    validateAcquireResources false true ld 0x4 2 4 true = 3 ∧
+    validateAcquireResources false true ld 0x4 4 4 true = 0 := by
+  cases ld <;> decide
+
+/-- Validates `IDirectSoundCapture::CreateCaptureBuffer` parameters:
+    `0=DS_OK`, `1=DSERR_INVALIDPARAM`. -/
+def validateDsCaptureCreate
+    (dwFlags bufBytes blockAlign fxCount : Nat) (hasFxPtr : Bool) : Nat :=
+  if blockAlign == 0 ∨ bufBytes < 4 ∨ bufBytes > 268435456 ∨ (bufBytes % blockAlign != 0) then
+    1
+  else if (fxCount != 0) && (((dwFlags &&& 0x80000000) == 0) || !hasFxPtr) then
+    1
+  else
+    0
+
+theorem validateDsCaptureCreate_fx_requires_flag (buf ba : Nat) (h : fxCount > 0) :
+    validateDsCaptureCreate 0 buf ba fxCount true = 1 := by
+  unfold validateDsCaptureCreate
+  split
+  · rfl
+  · have hne : (fxCount != 0) = true := by
+      cases hc : (fxCount == 0)
+      · simp [bne, hc]
+      · exfalso; have := beq_iff_eq.mp hc; omega
+    simp [hne]
+
 end DxcaCore.CircularCursor

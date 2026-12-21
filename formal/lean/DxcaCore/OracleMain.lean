@@ -1332,6 +1332,55 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{m.gainMilli} {m.panMilli}")
         | _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "ds_p1_buf_flags" =>
+      if toks.size == 7 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]! with
+        | some d8, some pr, some fl, some bb, some ba, some bps =>
+          (sess, some s!"{CircularCursor.validateDsBufferDescFlags (d8 != 0) (pr != 0) fl bb ba bps}")
+        | _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_p1_qi_play_fmt" =>
+      if toks.size == 10 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]! with
+        | some d8, some pr, some bf, some rk, some r1, some r2, some pf, some ext, some alloc =>
+          let qi := boolTo01 (CircularCursor.resolveDsBufferQi (d8 != 0) (pr != 0) bf rk)
+          let pl := boolTo01 (CircularCursor.validateDsPlayFlags (pr != 0) bf r1 r2 pf)
+          let gf := CircularCursor.planDsGetFormat (ext != 0) (r1 == 0) alloc (r2 == 0)
+          (sess, some s!"{qi} {pl} {boolTo01 gf.ok} {gf.copyBytes} {gf.writtenBytes}")
+        | _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_p1_3d" =>
+      if toks.size == 11 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseInt? toks[5]!, parseInt? toks[6]!, parseInt? toks[7]!, parseInt? toks[8]!,
+              parseInt? toks[9]!, parseInt? toks[10]! with
+        | some ap, some ic, some oc, some md, some mn, some mx, some cv, some df, some dp, some ro =>
+          let va := boolTo01 (CircularCursor.validateDs3dApply ap)
+          let vb := boolTo01 (CircularCursor.validateDs3dBufferScalars ic oc md mn mx cv)
+          let vl := boolTo01 (CircularCursor.validateDs3dListenerScalars df dp ro)
+          (sess, some s!"{va} {vb} {vl}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
+    | "ds_p1_fx_cap" =>
+      if toks.size == 11 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseNat? toks[7]!, parseNat? toks[8]!,
+              parseNat? toks[9]!, parseNat? toks[10]! with
+        | some bmask, some ec, some cl, some sz, some fl, some r1, some bb, some ba, some fxc, some kd =>
+          let pre := CircularCursor.validateSetFxPreconditions
+            ((bmask &&& 1) != 0) ((bmask &&& 2) != 0) ((bmask &&& 4) != 0) ((bmask &&& 8) != 0)
+            ec ((bmask &&& 16) != 0) ((bmask &&& 32) != 0)
+          let desc := CircularCursor.classifyDsEffectDesc sz 36 fl r1 0 (kd != 0)
+          let acq := CircularCursor.validateAcquireResources
+            ((bmask &&& 1) != 0) ((bmask &&& 2) != 0) ((bmask &&& 64) != 0)
+            fl ec cl ((bmask &&& 32) != 0)
+          let cap := CircularCursor.validateDsCaptureCreate fl bb ba fxc ((bmask &&& 16) != 0)
+          (sess, some s!"{pre} {desc} {acq} {cap}")
+        | _, _, _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 
