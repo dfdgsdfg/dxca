@@ -1282,6 +1282,25 @@ private def handleLine (sess : Session) (line : String) : Session × Option Stri
           (sess, some s!"{wm} {wd} {wa}")
         | _, _, _, _ => (sess, some "error bad_args")
       else (sess, some "error bad_args")
+    | "x3d_glue" =>
+      if toks.size == 9 then
+        match parseNat? toks[1]!, parseNat? toks[2]!, parseNat? toks[3]!, parseNat? toks[4]!,
+              parseNat? toks[5]!, parseNat? toks[6]!, parseInt? toks[7]!, parseNat? toks[8]! with
+        | some mask, some role, some lfeM, some fl, some kind, some nd, some spd, some ptrBits =>
+          let sur := boolTo01 (SpatialAndCoreAudio.x3dHasSurroundSpeakers mask)
+          let isL := boolTo01 (SpatialAndCoreAudio.x3dRoleIsLeft role)
+          let isR := boolTo01 (SpatialAndCoreAudio.x3dRoleIsRight role)
+          let lfeSlot := SpatialAndCoreAudio.x3dComputeDedicatedLfeSlotGainMilli role lfeM
+          let scW := boolTo01 (SpatialAndCoreAudio.x3dShouldWriteFlaggedOutput fl kind)
+          let segM := boolTo01 (SpatialAndCoreAudio.x3dCurveSegmentMatches nd lfeM)
+          let sanS := SpatialAndCoreAudio.x3dSanitizeSpeedOfSoundMm spd
+          let initV := SpatialAndCoreAudio.x3dValidateInitArgs ((ptrBits &&& 1) != 0) mask spd
+          let calcV := boolTo01 (SpatialAndCoreAudio.x3dValidateCalcArgs
+            ((ptrBits &&& 1) != 0) ((ptrBits &&& 2) != 0)
+            ((ptrBits &&& 4) != 0) ((ptrBits &&& 8) != 0))
+          (sess, some s!"{sur} {isL} {isR} {lfeSlot} {scW} {segM} {sanS} {initV} {calcV}")
+        | _, _, _, _, _, _, _, _ => (sess, some "error bad_args")
+      else (sess, some "error bad_args")
 
     | _ => (sess, some "error unknown_command")
 

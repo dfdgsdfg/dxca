@@ -504,6 +504,15 @@ import DxcaCore
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteMatrix_zero_ch_safe
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteDelay_zero_ch_safe
 #print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteEmitterAngle_cone_forces_write
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dHasSurroundSpeakers_layouts
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dRoleLeftRight_disjoint
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeDedicatedLfeSlotGainMilli_bounds
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dComputeDedicatedLfeSlotGainMilli_non_lfe_zero
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dShouldWriteFlaggedOutput_zero_flags
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dCurveSegmentMatches_mono
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dSanitizeSpeedOfSoundMm_positive
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dValidateInitArgs_null_rejects
+#print axioms DxcaCore.SpatialAndCoreAudio.x3dValidateCalcArgs_requires_all
 
 -- Area 18: Phase S3 Peripheral Audio Semantics (WinMM/DLSSynth, DirectMusic, SAPI 5, ASIO)
 #print axioms DxcaCore.PeripheralSemantics.winmmVolWordToMilli_zero

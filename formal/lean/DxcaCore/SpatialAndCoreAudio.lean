@@ -1304,4 +1304,110 @@ theorem x3dShouldWriteEmitterAngle_cone_forces_write (flags : Nat) :
     x3dShouldWriteEmitterAngle flags true = true := by
   unfold x3dShouldWriteEmitterAngle; simp
 
+/-- Returns true iff `speakerMask` includes any surround speaker bit
+    (`BL=0x10 | BR=0x20 | BC=0x100 | SL=0x200 | SR=0x400`, mask `0x730`). -/
+def x3dHasSurroundSpeakers (speakerMask : Nat) : Bool :=
+  (speakerMask &&& 0x730) != 0
+
+theorem x3dHasSurroundSpeakers_layouts :
+    x3dHasSurroundSpeakers 0x003 = false ∧
+    x3dHasSurroundSpeakers 0x00B = false ∧
+    x3dHasSurroundSpeakers 0x03F = true ∧
+    x3dHasSurroundSpeakers 0x63F = true := by
+  decide
+
+/-- Classifies a canonical speaker role as left-side (`FL=0`, `BL=4`, `SL=7`) for ITD delay. -/
+def x3dRoleIsLeft (role : Nat) : Bool :=
+  (role == 0) || (role == 4) || (role == 7)
+
+/-- Classifies a canonical speaker role as right-side (`FR=1`, `BR=5`, `SR=8`) for ITD delay. -/
+def x3dRoleIsRight (role : Nat) : Bool :=
+  (role == 1) || (role == 5) || (role == 8)
+
+theorem x3dRoleLeftRight_disjoint (role : Nat) :
+    ¬ (x3dRoleIsLeft role = true ∧ x3dRoleIsRight role = true) := by
+  unfold x3dRoleIsLeft x3dRoleIsRight
+  match role with
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 => decide
+  | n + 9 => simp
+
+/-- Matrix coefficient for a dedicated LFE source channel (`azimuth ≥ X3DAUDIO_2PI`):
+    routes `min lfeGainMilli 2000` exclusively to LFE output (`role == 3`), `0` elsewhere. -/
+def x3dComputeDedicatedLfeSlotGainMilli (role lfeGainMilli : Nat) : Nat :=
+  if role == 3 then min lfeGainMilli 2000 else 0
+
+theorem x3dComputeDedicatedLfeSlotGainMilli_bounds (role lfeGainMilli : Nat) :
+    x3dComputeDedicatedLfeSlotGainMilli role lfeGainMilli ≤ 2000 := by
+  unfold x3dComputeDedicatedLfeSlotGainMilli
+  split
+  · exact Nat.min_le_right _ _
+  · omega
+
+theorem x3dComputeDedicatedLfeSlotGainMilli_non_lfe_zero (role lfeGainMilli : Nat) (h : role ≠ 3) :
+    x3dComputeDedicatedLfeSlotGainMilli role lfeGainMilli = 0 := by
+  unfold x3dComputeDedicatedLfeSlotGainMilli
+  have hne : (role == 3) = false := by
+    cases hc : (role == 3)
+    · rfl
+    · exfalso; exact h (beq_iff_eq.mp hc)
+  simp [hne]
+
+/-- Conditional write guard for scalar X3DAudio DSP output fields:
+    `kind = 0 -> LPFDirect (0x4)`, `1 -> LPFReverb (0x8)`,
+    `2 -> Reverb (0x10)`, `3 -> Doppler (0x20)`. -/
+def x3dShouldWriteFlaggedOutput (flags kind : Nat) : Bool :=
+  if kind == 0 then (flags &&& 0x4) != 0
+  else if kind == 1 then (flags &&& 0x8) != 0
+  else if kind == 2 then (flags &&& 0x10) != 0
+  else if kind == 3 then (flags &&& 0x20) != 0
+  else false
+
+theorem x3dShouldWriteFlaggedOutput_zero_flags (kind : Nat) :
+    x3dShouldWriteFlaggedOutput 0 kind = false := by
+  unfold x3dShouldWriteFlaggedOutput
+  match kind with
+  | 0 | 1 | 2 | 3 => decide
+  | n + 4 => simp
+
+/-- Piecewise distance curve segment-match predicate (`normDistMilli ≤ segD1Milli`). -/
+def x3dCurveSegmentMatches (normDistMilli segD1Milli : Nat) : Bool :=
+  if normDistMilli ≤ segD1Milli then true else false
+
+theorem x3dCurveSegmentMatches_mono (nd d1 d2 : Nat) (h : d1 ≤ d2)
+    (hm : x3dCurveSegmentMatches nd d1 = true) :
+    x3dCurveSegmentMatches nd d2 = true := by
+  unfold x3dCurveSegmentMatches at hm ⊢
+  split at hm
+  · split
+    · rfl
+    · omega
+  · contradiction
+
+/-- Sanitizes an X3DAudio handle's `speedOfSound` (in mm/s) before calculation:
+    non-positive values recover to `X3DAUDIO_SPEED_OF_SOUND` (`343.5 m/s = 343500 mm/s`). -/
+def x3dSanitizeSpeedOfSoundMm (speedMmPerSec : Int) : Int :=
+  if speedMmPerSec ≤ 0 then 343500 else speedMmPerSec
+
+theorem x3dSanitizeSpeedOfSoundMm_positive (s : Int) :
+    0 < x3dSanitizeSpeedOfSoundMm s := by
+  unfold x3dSanitizeSpeedOfSoundMm
+  split <;> omega
+
+/-- Validates pointer non-nullability and parameters for `X3DAudioInitialize`. -/
+def x3dValidateInitArgs (hasInstance : Bool) (speakerChannelMask : Nat) (speedMmPerSec : Int) : Nat :=
+  if !hasInstance then 0 else x3dResolveInitMask speakerChannelMask speedMmPerSec
+
+theorem x3dValidateInitArgs_null_rejects (mask : Nat) (spd : Int) :
+    x3dValidateInitArgs false mask spd = 0 := rfl
+
+/-- Validates pointer non-nullability for `X3DAudioCalculate`
+    (`instance`, `listener`, `emitter`, and `dspSettings` MUST all be non-null). -/
+def x3dValidateCalcArgs (hasInstance hasListener hasEmitter hasDspSettings : Bool) : Bool :=
+  hasInstance && hasListener && hasEmitter && hasDspSettings
+
+theorem x3dValidateCalcArgs_requires_all (i l e d : Bool) :
+    x3dValidateCalcArgs i l e d = true ↔ (i = true ∧ l = true ∧ e = true ∧ d = true) := by
+  unfold x3dValidateCalcArgs
+  cases i <;> cases l <;> cases e <;> cases d <;> decide
+
 end DxcaCore.SpatialAndCoreAudio

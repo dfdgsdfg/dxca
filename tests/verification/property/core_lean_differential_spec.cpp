@@ -2941,6 +2941,36 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       }
     }
   }
+
+  // 10. Remaining X3DAudio glue helpers (surround mask, ITD L/R roles, dedicated LFE slot,
+  //     flagged scalar outputs, curve segment matching, speed sanitization, init/calc pointer guards).
+  for (int i = 0; i < 64; ++i) {
+    const uint32_t mask = (i < 8) ? std::array<uint32_t, 8>{0u, 0x3u, 0xBu, 0x33u, 0x3Fu, 0x13Fu, 0x60Fu, 0x63Fu}[i]
+                                  : rng.range(0u, 0x7FFu);
+    const uint32_t role = static_cast<uint32_t>(i % 12);
+    const uint64_t lfeM = (i == 0) ? 0ull : rng.range(0u, 2500u);
+    const uint32_t fl = rng.range(0u, 0x7Fu);
+    const uint32_t kind = static_cast<uint32_t>(i % 5);
+    const uint64_t nd = rng.range(0u, 2500u);
+    const int64_t spd = (i % 4 == 0) ? 0ll : ((i % 4 == 1) ? -343500ll : static_cast<int64_t>(rng.range(1u, 500000u)));
+    const uint32_t ptrBits = static_cast<uint32_t>(i % 16);
+    std::ostringstream cpp, q;
+    cpp << (sp::x3dHasSurroundSpeakers(mask) ? "1" : "0") << ' '
+        << (sp::x3dRoleIsLeft(role) ? "1" : "0") << ' '
+        << (sp::x3dRoleIsRight(role) ? "1" : "0") << ' '
+        << sp::x3dComputeDedicatedLfeSlotGainMilli(role, lfeM) << ' '
+        << (sp::x3dShouldWriteFlaggedOutput(fl, kind) ? "1" : "0") << ' '
+        << (sp::x3dCurveSegmentMatches(nd, lfeM) ? "1" : "0") << ' '
+        << sp::x3dSanitizeSpeedOfSoundMm(spd) << ' '
+        << sp::x3dValidateInitArgs((ptrBits & 1u) != 0u, mask, spd) << ' '
+        << (sp::x3dValidateCalcArgs((ptrBits & 1u) != 0u, (ptrBits & 2u) != 0u,
+                                    (ptrBits & 4u) != 0u, (ptrBits & 8u) != 0u)
+                ? "1"
+                : "0");
+    q << "x3d_glue " << mask << ' ' << role << ' ' << lfeM << ' ' << fl << ' ' << kind << ' '
+      << nd << ' ' << spd << ' ' << ptrBits;
+    if (!expectEq("x3d_glue", cpp.str(), oracle.query(q.str()))) return false;
+  }
   return true;
 }
 

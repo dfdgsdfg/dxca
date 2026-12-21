@@ -46,7 +46,11 @@ struct X3dAudioEmitterLegacy12 {
 static_assert(sizeof(X3dAudioListenerLegacy12) == 48u);
 
 inline HRESULT x3dAudioInitializeImpl(UINT32 speakerChannelMask, float speedOfSound, X3DAUDIO_HANDLE instance) {
-  if (!instance) {
+  const int64_t speedMmPerSec = (std::isfinite(speedOfSound) && speedOfSound > 0.0f)
+      ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(speedOfSound, 1000.0, 1))
+      : 0;
+  if (dxca::generated::spatial_ca::x3dValidateInitArgs(
+          instance != nullptr, speakerChannelMask, speedMmPerSec) == 0u) {
     return E_INVALIDARG;
   }
   X3dHandleState state{};
@@ -66,8 +70,13 @@ inline void x3dAudioDispatchCalc(
     X3DAUDIO_DSP_SETTINGS* pDspSettings) {
   X3dHandleState state{};
   std::memcpy(&state, instance, sizeof(state));
-  if (!std::isfinite(state.speedOfSound) || state.speedOfSound <= 0.0f) {
-    state.speedOfSound = X3DAUDIO_SPEED_OF_SOUND;
+  const int64_t rawSpeedMm = (std::isfinite(state.speedOfSound) && state.speedOfSound > 0.0f)
+      ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(state.speedOfSound, 1000.0, 1))
+      : 0;
+  const int64_t sanitizedSpeedMm =
+      dxca::generated::spatial_ca::x3dSanitizeSpeedOfSoundMm(rawSpeedMm);
+  if (sanitizedSpeedMm != rawSpeedMm) {
+    state.speedOfSound = static_cast<float>(sanitizedSpeedMm) * 0.001f;
   }
 
   X3dSettingsOut out{};
@@ -113,7 +122,8 @@ inline void x3dAudioCalculateImpl(
     const X3DAUDIO_EMITTER* pEmitter,
     UINT32 flags,
     X3DAUDIO_DSP_SETTINGS* pDspSettings) {
-  if (!instance || !pListener || !pEmitter || !pDspSettings) {
+  if (!dxca::generated::spatial_ca::x3dValidateCalcArgs(
+          instance != nullptr, pListener != nullptr, pEmitter != nullptr, pDspSettings != nullptr)) {
     return;
   }
 
@@ -175,7 +185,8 @@ inline void x3dAudioCalculateLegacy12Impl(
     const X3dAudioEmitterLegacy12* pEmitter,
     UINT32 flags,
     X3DAUDIO_DSP_SETTINGS* pDspSettings) {
-  if (!instance || !pListener || !pEmitter || !pDspSettings) {
+  if (!dxca::generated::spatial_ca::x3dValidateCalcArgs(
+          instance != nullptr, pListener != nullptr, pEmitter != nullptr, pDspSettings != nullptr)) {
     return;
   }
   X3dListenerDesc lDesc{};

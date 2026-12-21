@@ -1608,6 +1608,50 @@ private def renderSpatialCaHeader : String :=
       (flags : "std::uint32_t", hasEmitterCone : "bool") -> "bool"
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dHasSurroundSpeakers
+      as "x3dHasSurroundSpeakers" (speakerMask : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dRoleIsLeft
+      as "x3dRoleIsLeft" (role : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dRoleIsRight
+      as "x3dRoleIsRight" (role : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dComputeDedicatedLfeSlotGainMilli
+      as "x3dComputeDedicatedLfeSlotGainMilli"
+      (role : "std::uint32_t", lfeGainMilli : "std::uint64_t") -> "std::uint32_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dShouldWriteFlaggedOutput
+      as "x3dShouldWriteFlaggedOutput"
+      (flags : "std::uint32_t", kind : "std::uint32_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dCurveSegmentMatches
+      as "x3dCurveSegmentMatches"
+      (normDistMilli : "std::uint64_t", segD1Milli : "std::uint64_t") -> "bool"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dSanitizeSpeedOfSoundMm
+      as "x3dSanitizeSpeedOfSoundMm" (speedMmPerSec : "std::int64_t") -> "std::int64_t"
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dValidateInitArgs
+      as "x3dValidateInitArgs"
+      (hasInstance : "bool", speakerChannelMask : "std::uint32_t",
+       speedMmPerSec : "std::int64_t") -> "std::uint32_t"
+      using (DxcaCore.SpatialAndCoreAudio.x3dResolveInitMask => "x3dResolveInitMask")
+      wide64,
+    "",
+    dxca_cpp_fn% DxcaCore.SpatialAndCoreAudio.x3dValidateCalcArgs
+      as "x3dValidateCalcArgs"
+      (hasInstance : "bool", hasListener : "bool",
+       hasEmitter : "bool", hasDspSettings : "bool") -> "bool"
+      wide64,
+    "",
     "}  // namespace dxca::generated::spatial_ca",
     ""
   ]

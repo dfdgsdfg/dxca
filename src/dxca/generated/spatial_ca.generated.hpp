@@ -579,4 +579,81 @@ struct WasapiGainPanFlat {
   return ((((((static_cast<std::uint64_t>(flags)) & (64ull))) != (0ull))) || (hasEmitterCone));
 }
 
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dHasSurroundSpeakers
+[[nodiscard]] inline constexpr bool x3dHasSurroundSpeakers(std::uint32_t speakerMask) noexcept {
+  return ((((static_cast<std::uint64_t>(speakerMask)) & (1840ull))) != (0ull));
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dRoleIsLeft
+[[nodiscard]] inline constexpr bool x3dRoleIsLeft(std::uint32_t role) noexcept {
+  return ((((((static_cast<std::uint64_t>(role)) == (0ull))) || (((static_cast<std::uint64_t>(role)) == (4ull))))) || (((static_cast<std::uint64_t>(role)) == (7ull))));
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dRoleIsRight
+[[nodiscard]] inline constexpr bool x3dRoleIsRight(std::uint32_t role) noexcept {
+  return ((((((static_cast<std::uint64_t>(role)) == (1ull))) || (((static_cast<std::uint64_t>(role)) == (5ull))))) || (((static_cast<std::uint64_t>(role)) == (8ull))));
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dComputeDedicatedLfeSlotGainMilli
+[[nodiscard]] inline constexpr std::uint32_t x3dComputeDedicatedLfeSlotGainMilli(std::uint32_t role, std::uint64_t lfeGainMilli) noexcept {
+  if ((static_cast<std::uint64_t>(role)) == (3ull)) {
+    return static_cast<std::uint32_t>(((lfeGainMilli) < (2000ull) ? (lfeGainMilli) : (2000ull)));
+  } else {
+    return static_cast<std::uint32_t>(0ull);
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dShouldWriteFlaggedOutput
+[[nodiscard]] inline constexpr bool x3dShouldWriteFlaggedOutput(std::uint32_t flags, std::uint32_t kind) noexcept {
+  if ((static_cast<std::uint64_t>(kind)) == (0ull)) {
+    return ((((static_cast<std::uint64_t>(flags)) & (4ull))) != (0ull));
+  } else {
+    if ((static_cast<std::uint64_t>(kind)) == (1ull)) {
+      return ((((static_cast<std::uint64_t>(flags)) & (8ull))) != (0ull));
+    } else {
+      if ((static_cast<std::uint64_t>(kind)) == (2ull)) {
+        return ((((static_cast<std::uint64_t>(flags)) & (16ull))) != (0ull));
+      } else {
+        if ((static_cast<std::uint64_t>(kind)) == (3ull)) {
+          return ((((static_cast<std::uint64_t>(flags)) & (32ull))) != (0ull));
+        } else {
+          return false;
+        }
+      }
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dCurveSegmentMatches
+[[nodiscard]] inline constexpr bool x3dCurveSegmentMatches(std::uint64_t normDistMilli, std::uint64_t segD1Milli) noexcept {
+  if ((normDistMilli) <= (segD1Milli)) {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dSanitizeSpeedOfSoundMm
+[[nodiscard]] inline constexpr std::int64_t x3dSanitizeSpeedOfSoundMm(std::int64_t speedMmPerSec) noexcept {
+  if ((speedMmPerSec) <= (0ll)) {
+    return static_cast<std::int64_t>(343500ll);
+  } else {
+    return static_cast<std::int64_t>(speedMmPerSec);
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dValidateInitArgs
+[[nodiscard]] inline constexpr std::uint32_t x3dValidateInitArgs(bool hasInstance, std::uint32_t speakerChannelMask, std::int64_t speedMmPerSec) noexcept {
+  if (!(hasInstance)) {
+    return static_cast<std::uint32_t>(0ull);
+  } else {
+    return static_cast<std::uint32_t>(x3dResolveInitMask(static_cast<std::uint64_t>(speakerChannelMask), speedMmPerSec));
+  }
+}
+
+// @lean-extracted: DxcaCore.SpatialAndCoreAudio.x3dValidateCalcArgs
+[[nodiscard]] inline constexpr bool x3dValidateCalcArgs(bool hasInstance, bool hasListener, bool hasEmitter, bool hasDspSettings) noexcept {
+  return ((((((hasInstance) && (hasListener))) && (hasEmitter))) && (hasDspSettings));
+}
+
 }  // namespace dxca::generated::spatial_ca

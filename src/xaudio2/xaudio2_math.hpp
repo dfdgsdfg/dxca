@@ -420,17 +420,17 @@ inline float evalCurve(const X3dDistancePoint* pts,
   const uint64_t ndMilli = x3dToNonnegMilli(normDist, 0u);
   const uint64_t d0 = x3dToNonnegMilli(pts[0].distance, 0u);
   const uint64_t v0 = x3dToNonnegMilli(pts[0].dspSetting, fbMilli);
-  if (count == 1u || normDist <= pts[0].distance) {
+  if (count == 1u || dxca::generated::spatial_ca::x3dCurveSegmentMatches(ndMilli, d0)) {
     return static_cast<float>(
                dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
                    d0, v0, d0, v0, ndMilli, maxValMilli)) *
            0.001f;
   }
   for (uint32_t i = 1; i < count; ++i) {
-    if (normDist <= pts[i].distance) {
-      const uint64_t segD0 = x3dToNonnegMilli(pts[i - 1].distance, 0u);
+    const uint64_t segD0 = x3dToNonnegMilli(pts[i - 1].distance, 0u);
+    const uint64_t segD1 = x3dToNonnegMilli(pts[i].distance, segD0);
+    if (dxca::generated::spatial_ca::x3dCurveSegmentMatches(ndMilli, segD1)) {
       const uint64_t segV0 = x3dToNonnegMilli(pts[i - 1].dspSetting, fbMilli);
-      const uint64_t segD1 = x3dToNonnegMilli(pts[i].distance, segD0);
       const uint64_t segV1 = x3dToNonnegMilli(pts[i].dspSetting, fbMilli);
       return static_cast<float>(
                  dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
@@ -568,17 +568,17 @@ inline void x3dAudioCalculate(
   }
   const float distGain = static_cast<float>(std::min(distGainMilli, 2000u)) * 0.001f;
 
-  if ((flags & kX3dCalculateLpfDirect) != 0u) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteFlaggedOutput(flags, 0u)) {
     out.lpfDirectCoefficient = static_cast<float>(std::min(lpfDirectMilli, 1000u)) * 0.001f;
   }
-  if ((flags & kX3dCalculateLpfReverb) != 0u) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteFlaggedOutput(flags, 1u)) {
     out.lpfReverbCoefficient = static_cast<float>(std::min(lpfReverbMilli, 1000u)) * 0.001f;
   }
-  if ((flags & kX3dCalculateReverb) != 0u) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteFlaggedOutput(flags, 2u)) {
     out.reverbLevel = static_cast<float>(std::min(reverbLevelMilli, 2000u)) * 0.001f;
   }
 
-  if ((flags & kX3dCalculateDoppler) != 0u) {
+  if (dxca::generated::spatial_ca::x3dShouldWriteFlaggedOutput(flags, 3u)) {
     const uint32_t dopplerM = dxca::generated::spatial_ca::x3dComputeDopplerMilli(
         dxca::efx_ir::quantizeFiniteI64(state.speedOfSound, 1000.0, 343500),
         dxca::efx_ir::quantizeFiniteI64(emitter.dopplerScaler, 1000.0, 0),
@@ -597,14 +597,13 @@ inline void x3dAudioCalculate(
       out.matrixCoefficients != nullptr) {
     const uint64_t lfeGainMilli = x3dToNonnegMilli(
         evalCurve(emitter.lfeCurve, emitter.lfeCurveCount, normDist, defaultLfe, 2000u), 0u);
-    const float lfeGain = static_cast<float>(std::min<uint64_t>(lfeGainMilli, 2000u)) * 0.001f;
     const uint32_t innerSpreadMilli = dxca::generated::spatial_ca::x3dComputeInnerSpreadMilli(
         distMm,
         x3dToNonnegMilli(emitter.innerRadius, 0u),
         x3dToNonnegMilli(emitter.innerRadiusAngle, 0u));
     const float innerSpread = static_cast<float>(innerSpreadMilli) * 0.001f;
     const bool hasSurround =
-        (state.speakerChannelMask & (0x10u | 0x20u | 0x100u | 0x200u | 0x400u)) != 0u;
+        dxca::generated::spatial_ca::x3dHasSurroundSpeakers(state.speakerChannelMask);
 
     for (uint32_t s = 0; s < srcCh; ++s) {
       float* row = out.matrixCoefficients + static_cast<size_t>(s) * dstCh;
@@ -620,9 +619,10 @@ inline void x3dAudioCalculate(
         for (uint32_t d = 0u; d < dstCh; ++d) {
           const uint32_t role =
               dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(state.speakerChannelMask, d, dstCh);
-          if (role == 3u) {
-            row[d] = lfeGain;
-          }
+          row[d] = static_cast<float>(
+                       dxca::generated::spatial_ca::x3dComputeDedicatedLfeSlotGainMilli(
+                           role, lfeGainMilli)) *
+                   0.001f;
         }
         continue;
       }
@@ -673,8 +673,8 @@ inline void x3dAudioCalculate(
     for (uint32_t d = 0u; d < dstCh; ++d) {
       const uint32_t role =
           dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(state.speakerChannelMask, d, dstCh);
-      const bool isLeft = (role == 0u || role == 4u || role == 7u);
-      const bool isRight = (role == 1u || role == 5u || role == 8u);
+      const bool isLeft = dxca::generated::spatial_ca::x3dRoleIsLeft(role);
+      const bool isRight = dxca::generated::spatial_ca::x3dRoleIsRight(role);
       const uint32_t delayUs =
           dxca::generated::spatial_ca::x3dComputeRelativeDelayMicro(panMilli, isLeft, isRight);
       out.delayTimes[d] = static_cast<float>(delayUs) * 0.001f;
