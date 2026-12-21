@@ -85,6 +85,7 @@ class AudioSession {
  private:
   struct BufferSlab {
     std::vector<float> samples;
+    uint32_t format = 0u;
     uint32_t channels = 0u;
     uint32_t frameCount = 0u;
     uint32_t sampleRate = 0u;

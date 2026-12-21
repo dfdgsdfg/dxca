@@ -1296,34 +1296,42 @@ inline HRESULT SourceVoiceCore::submitBuffer(
       return v;
     };
     auto downmixToStereo = [](const float* src, uint32_t ch, float& outL, float& outR) noexcept {
-      // ITU-R BS.775 stereo fold-down preserving center (-3dB), LFE (-6dB), and surrounds (-3dB).
-      constexpr float kCenter = 0.70710678f;
-      constexpr float kSurround = 0.70710678f;
-      constexpr float kLfe = 0.5f;
-      float l = src[0];
-      float r = (ch >= 2u) ? src[1] : src[0];
-      if (ch == 3u) {
-        l += src[2] * kCenter;
-        r += src[2] * kCenter;
-      } else if (ch == 4u) {
-        l += src[2] * kSurround;
-        r += src[3] * kSurround;
-      } else if (ch >= 5u) {
-        l += src[2] * kCenter;
-        r += src[2] * kCenter;
-        if (ch >= 6u) {
-          l += src[3] * kLfe;
-          r += src[3] * kLfe;
-          l += src[4] * kSurround;
-          r += src[5] * kSurround;
-          if (ch >= 8u) {
-            l += src[6] * kSurround;
-            r += src[7] * kSurround;
-          }
-        } else {
-          l += src[3] * kSurround;
-          r += src[4] * kSurround;
-        }
+      // Peak-safe ITU-R BS.775 stereo fold-down via Lean SpatialAndCoreAudio::lookupDownmixWeights.
+      const auto w = dxca::generated::spatial_ca::lookupDownmixWeights(ch);
+      const float wFront = static_cast<float>(static_cast<double>(w.frontNano) * 1.0e-9);
+      const float wCenter = static_cast<float>(static_cast<double>(w.centerNano) * 1.0e-9);
+      const float wLfe = static_cast<float>(static_cast<double>(w.lfeNano) * 1.0e-9);
+      const float wRear = static_cast<float>(static_cast<double>(w.rearNano) * 1.0e-9);
+      const float wSide = static_cast<float>(static_cast<double>(w.sideNano) * 1.0e-9);
+      const float wBackC = static_cast<float>(static_cast<double>(w.backCenterNano) * 1.0e-9);
+      float l = 0.0f;
+      float r = 0.0f;
+      if (ch == 4u) {
+        l = src[0] * wFront + src[2] * wRear;
+        r = src[1] * wFront + src[3] * wRear;
+      } else if (ch == 6u) {
+        const float c = src[2] * wCenter + src[3] * wLfe;
+        l = src[0] * wFront + c + src[4] * wRear;
+        r = src[1] * wFront + c + src[5] * wRear;
+      } else if (ch == 7u) {
+        const float c = src[2] * wCenter + src[3] * wLfe + src[6] * wBackC;
+        l = src[0] * wFront + c + src[4] * wSide;
+        r = src[1] * wFront + c + src[5] * wSide;
+      } else if (ch >= 8u) {
+        const float c = src[2] * wCenter + src[3] * wLfe;
+        l = src[0] * wFront + c + src[4] * wRear + src[6] * wSide;
+        r = src[1] * wFront + c + src[5] * wRear + src[7] * wSide;
+      } else if (ch == 5u) {
+        const float c = src[2] * 0.29289322f;
+        l = src[0] * 0.41421356f + c + src[3] * 0.29289322f;
+        r = src[1] * 0.41421356f + c + src[4] * 0.29289322f;
+      } else if (ch == 3u) {
+        const float c = src[2] * 0.41421356f;
+        l = src[0] * 0.58578644f + c;
+        r = src[1] * 0.58578644f + c;
+      } else {
+        l = src[0];
+        r = (ch >= 2u) ? src[1] : src[0];
       }
       outL = std::clamp(l, -1.0f, 1.0f);
       outR = std::clamp(r, -1.0f, 1.0f);

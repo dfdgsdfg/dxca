@@ -73,6 +73,7 @@ class CoreMidiInput {
   std::deque<DxcaMidiInEvent> queue_{};
   std::vector<uint8_t> sysExAccum_{};
   bool inSysEx_ = false;
+  uint8_t runningStatus_ = 0u;
   uint64_t droppedEvents_ = 0u;
 };
 

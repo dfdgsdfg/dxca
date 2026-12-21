@@ -665,6 +665,15 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
 
   const uint32_t wpm = dxca::generated::peripheral_sem::sapiRateToSayWpm(req.rate);
   const std::string rateArg = std::to_string(wpm);
+  const auto sanitized = dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(
+      req.rate, req.pitch, req.volume);
+  std::string spokenText = req.textUtf8;
+  if (sanitized.pitch != 0) {
+    // macOS `say` embedded pitch baseline (`[[pbas +N]]` / `[[pbas -N]]` in half-steps/units).
+    const int64_t pbasDelta = sanitized.pitch * 2;
+    spokenText = std::string("[[pbas ") + (pbasDelta > 0 ? "+" : "") +
+                 std::to_string(pbasDelta) + "]] " + req.textUtf8;
+  }
 
   std::vector<std::string> argsStorage;
   argsStorage.emplace_back("/usr/bin/say");
@@ -679,7 +688,7 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
   argsStorage.emplace_back("-o");
   argsStorage.emplace_back(wavPath);
   argsStorage.emplace_back("--");
-  argsStorage.emplace_back(req.textUtf8);
+  argsStorage.emplace_back(spokenText);
 
   std::vector<char*> argv;
   argv.reserve(argsStorage.size() + 1u);
@@ -738,13 +747,16 @@ TtsSynthResult MacosTtsEngine::synthesizeTone(const TtsSynthRequest& req) {
     return res;
   }
 
-  const double speedScale = std::pow(1.08, static_cast<double>(std::clamp(req.rate, -10, 10)));
+  const auto sanitized = dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(
+      req.rate, req.pitch, req.volume);
+  const double speedScale = std::pow(1.08, static_cast<double>(sanitized.rate));
   const double durSec = std::clamp((0.18 + 0.045 * static_cast<double>(req.textUtf8.size())) / speedScale,
                                    0.12, 6.0);
   const size_t frames = static_cast<size_t>(std::llround(durSec * static_cast<double>(kOutputRate)));
   const double baseFreq =
-      220.0 * std::pow(2.0, static_cast<double>(std::clamp(req.pitch, -10, 10)) / 20.0);
-  const double volGain = static_cast<double>(std::min<uint32_t>(req.volume, 100u)) / 100.0;
+      220.0 * std::pow(2.0, static_cast<double>(sanitized.pitch) / 20.0);
+  const double volGain = static_cast<double>(
+      dxca::generated::peripheral_sem::sapiVolumeToGainMilli(static_cast<uint32_t>(sanitized.volume))) * 0.001;
 
   res.pcmMono.resize(frames);
   constexpr double kTwoPi = 6.283185307179586;

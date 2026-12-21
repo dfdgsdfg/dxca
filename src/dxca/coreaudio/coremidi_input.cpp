@@ -344,25 +344,44 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
 
       if (b == 0xF0u) {
         inSysEx_ = true;
+        runningStatus_ = 0u;
         sysExAccum_.clear();
         sysExAccum_.push_back(b);
         ++i;
         continue;
       }
 
-      const uint32_t msgLen = dxca::protocol::encodeMidiShortMsgLen(b);
+      // MIDI 1.0 Running Status: channel status (0x80..0xEF) persists across data-only messages,
+      // System Common (0xF0..0xF7) clears it, and System Realtime (0xF8..0xFF) preserves it.
+      uint8_t statusByte = b;
+      bool usedRunningStatus = false;
+      if ((b & 0x80u) == 0u) {
+        if (runningStatus_ >= 0x80u && runningStatus_ <= 0xEFu) {
+          statusByte = runningStatus_;
+          usedRunningStatus = true;
+        } else {
+          ++i;
+          continue;
+        }
+      } else if (b <= 0xEFu) {
+        runningStatus_ = b;
+      } else if (b < 0xF8u) {
+        runningStatus_ = 0u;
+      }
+
+      const uint32_t msgLen = dxca::protocol::encodeMidiShortMsgLen(statusByte);
       if (msgLen == 1u) {
         DxcaMidiInEvent ev{};
         ev.isSysEx = 0u;
         ev.timestampMs = elapsedMsLocked();
-        ev.shortMsg = static_cast<uint32_t>(b);
+        ev.shortMsg = static_cast<uint32_t>(statusByte);
         pushEventLocked(ev);
         ++i;
       } else if (msgLen == 2u || msgLen == 3u) {
         const uint32_t needData = msgLen - 1u;
         uint8_t dataBytes[2] = {0u, 0u};
         uint32_t gotData = 0u;
-        uint16_t j = static_cast<uint16_t>(i + 1u);
+        uint16_t j = usedRunningStatus ? i : static_cast<uint16_t>(i + 1u);
         bool aborted = false;
         while (j < len && gotData < needData) {
           const uint8_t d = pkt->data[j];
@@ -388,7 +407,7 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
           DxcaMidiInEvent ev{};
           ev.isSysEx = 0u;
           ev.timestampMs = elapsedMsLocked();
-          ev.shortMsg = static_cast<uint32_t>(b) |
+          ev.shortMsg = static_cast<uint32_t>(statusByte) |
                         (static_cast<uint32_t>(dataBytes[0]) << 8u) |
                         (static_cast<uint32_t>(dataBytes[1]) << 16u);
           pushEventLocked(ev);
@@ -426,6 +445,7 @@ CoreMidiInput::DetachedMidiHandles CoreMidiInput::detachTeardownLocked(bool forc
   queue_.clear();
   sysExAccum_.clear();
   inSysEx_ = false;
+  runningStatus_ = 0u;
   return h;
 }
 

@@ -282,7 +282,8 @@ inline DxcaCmdEfxEffectPayload lowerDsfxParamEq(uint32_t effectId,
   eff.gainLf = 1.0f;
   eff.reflectionsDelay = 100.0f;
   eff.decayTime = std::clamp(safeCenter, 80.0f, 16000.0f);
-  eff.density = std::clamp(safeBw / 36.0f, 0.1f, 1.0f);
+  // DSFXParamEq fBandwidth is in semitones (1..36); EFX Equalizer width is in octaves (semitones / 12).
+  eff.density = std::clamp(safeBw / 12.0f, 0.01f, 3.0f);
   eff.gain = std::clamp(dsfxDbToGain(safeGain), 0.125f, 8.0f);
   eff.lateReverbDelay = 3000.0f;
   eff.diffusion = 1.0f;

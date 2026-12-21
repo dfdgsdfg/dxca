@@ -59,8 +59,15 @@ void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge,
     return;
   }
 
-  auto sampleAt = [inFloat, srcCh](uint32_t f, uint32_t c) noexcept -> float {
-    const float raw = (srcCh == 1u) ? inFloat[f] : inFloat[f * srcCh + (c < srcCh ? c : 0u)];
+  auto sampleAt = [inFloat, srcCh, dstCh](uint32_t f, uint32_t c) noexcept -> float {
+    float raw = 0.0f;
+    if (dstCh == 1u && srcCh >= 2u) {
+      const float l = inFloat[f * srcCh];
+      const float r = inFloat[f * srcCh + 1u];
+      raw = 0.5f * ((std::isfinite(l) ? l : 0.0f) + (std::isfinite(r) ? r : 0.0f));
+    } else {
+      raw = (srcCh == 1u) ? inFloat[f] : inFloat[f * srcCh + (c < srcCh ? c : 0u)];
+    }
     if (!std::isfinite(raw)) {
       return 0.0f;
     }
@@ -79,22 +86,20 @@ void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge,
         if (isFloat && sampleBits == 32u) {
           std::memcpy(dst + bytePos, &s, sizeof(float));
         } else if (!isFloat && sampleBits == 8u) {
-          const long v = static_cast<long>(s * 127.0f) + 128L;
+          const long v = std::lround(s * 127.0f) + 128L;
           dst[bytePos] = static_cast<uint8_t>(std::clamp(v, 0L, 255L));
         } else if (!isFloat && sampleBits == 24u) {
-          const double scaled = static_cast<double>(s) * 8388607.0;
-          const int32_t i24 = static_cast<int32_t>(
-              std::clamp(scaled, -8388608.0, 8388607.0));
+          const double scaled = std::clamp(static_cast<double>(s) * 8388607.0, -8388608.0, 8388607.0);
+          const int32_t i24 = static_cast<int32_t>(std::llround(scaled));
           dst[bytePos + 0u] = static_cast<uint8_t>(i24 & 0xFF);
           dst[bytePos + 1u] = static_cast<uint8_t>((i24 >> 8) & 0xFF);
           dst[bytePos + 2u] = static_cast<uint8_t>((i24 >> 16) & 0xFF);
         } else if (!isFloat && sampleBits == 32u) {
-          const double scaled = static_cast<double>(s) * 2147483647.0;
-          const int32_t i32 = static_cast<int32_t>(
-              std::clamp(scaled, -2147483648.0, 2147483647.0));
+          const double scaled = std::clamp(static_cast<double>(s) * 2147483647.0, -2147483648.0, 2147483647.0);
+          const int32_t i32 = static_cast<int32_t>(std::llround(scaled));
           std::memcpy(dst + bytePos, &i32, sizeof(int32_t));
         } else {
-          const long v = static_cast<long>(s * 32767.0f);
+          const long v = std::lround(s * 32767.0f);
           const int16_t i16 = static_cast<int16_t>(std::clamp(v, -32768L, 32767L));
           std::memcpy(dst + bytePos, &i16, sizeof(int16_t));
         }

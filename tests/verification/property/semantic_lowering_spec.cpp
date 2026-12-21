@@ -4,6 +4,7 @@
 #include "asio/asio_core.hpp"
 #include "dmusic/dmusic_core.hpp"
 #include "dsound/dsound_math.hpp"
+#include "dxca/config/config_parser.hpp"
 #include "dxca/dsp/mixer_rt.hpp"
 #include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
@@ -434,6 +435,46 @@ bool testSpatialDistanceDopplerAndAuhal() {
     stC.processBlock(burst.data(), outC.data(), kF, 48000u, chorusZero, 1.0f);
     if (!require(computeRms(outE) == 0.0f && computeRms(outC) == 0.0f,
                  "Echo and Chorus wet=0% must render strict silence")) {
+      return false;
+    }
+  }
+  // Wave C regressions: DSFXParamEq semitones->octaves, X3DAudio cone lpfReverb, and INI inline comments.
+  {
+    const auto eq = dxca::dsound::lowerDsfxParamEq(5u, 1000.0f, 12.0f, 6.0f);
+    if (!require(std::fabs(eq.density - 1.0f) < 1e-4f,
+                 "DSFXParamEq 12 semitones must lower to 1.0 octave width")) {
+      return false;
+    }
+    dxca::xaudio2::X3dHandleState hs{};
+    dxca::xaudio2::x3dAudioInit(0x3u, 343.5f, hs);
+    dxca::xaudio2::X3dListenerDesc l{};
+    dxca::xaudio2::X3dEmitterDesc e{};
+    dxca::xaudio2::X3dCone cone{};
+    cone.innerAngle = 0.5f;
+    cone.outerAngle = 1.0f;
+    cone.innerVolume = 1.0f;
+    cone.outerVolume = 0.5f;
+    cone.innerLpf = 0.0f;
+    cone.outerLpf = 1.0f;
+    cone.innerReverb = 1.0f;
+    cone.outerReverb = 0.5f;
+    e.cone = &cone;
+    e.orientFront = {0.0f, 0.0f, 1.0f};
+    e.position = {0.0f, 0.0f, 2.0f};  // Emitter faces +Z away from listener at origin -> outer cone
+    dxca::xaudio2::X3dSettingsOut out{};
+    dxca::xaudio2::x3dAudioCalculate(
+        hs, l, e, dxca::xaudio2::kX3dCalculateLpfDirect | dxca::xaudio2::kX3dCalculateLpfReverb, out);
+    if (!require(out.lpfReverbCoefficient < 0.9f,
+                 "X3DAudioCalculate must apply cone LPF attenuation to lpfReverbCoefficient")) {
+      return false;
+    }
+    dxca::config::ResolvedConfig cfg{};
+    dxca::config::parseIniString(
+        "[default]\nperiod_frames = 512 # inline comment\nlog_path = \"/tmp/a#b.log\" # tail\n",
+        "game.exe", cfg);
+    if (!require(cfg.pod.periodFrames == 512u &&
+                     std::string_view(cfg.logPath) == "/tmp/a#b.log",
+                 "config_parser must strip inline comments only outside quotes")) {
       return false;
     }
   }

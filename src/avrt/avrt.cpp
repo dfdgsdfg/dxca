@@ -243,7 +243,8 @@ WINBOOL WINAPI AvRevertMmThreadCharacteristics(HANDLE AvrtHandle) {
 }
 
 WINBOOL WINAPI AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY Priority) {
-  AvrtTaskProfile target{};
+  AvrtTaskProfile effective{};
+  bool hasEffective = false;
   DWORD ownerTid = 0u;
   {
     std::lock_guard<std::mutex> lock(avrtMutex());
@@ -252,16 +253,31 @@ WINBOOL WINAPI AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY Priority) 
       SetLastError(ERROR_INVALID_HANDLE);
       return FALSE;
     }
-    if (!resolveAvrtPriority(reg->baseProfile, static_cast<int32_t>(Priority), target)) {
+    AvrtTaskProfile probe{};
+    if (!resolveAvrtPriority(reg->baseProfile, static_cast<int32_t>(Priority), probe)) {
       SetLastError(ERROR_INVALID_PARAMETER);
       return FALSE;
     }
     reg->curPriority = Priority;
     ownerTid = reg->threadId;
+    // Recombine all active registrations for this thread so lowering one handle
+    // never downgrades a concurrent higher-priority registration on the same thread.
+    for (AvrtRegistration* other : avrtRegs()) {
+      if (other && other->threadId == ownerTid) {
+        AvrtTaskProfile eff{};
+        (void)resolveAvrtPriority(other->baseProfile, static_cast<int32_t>(other->curPriority), eff);
+        if (!hasEffective) {
+          effective = eff;
+          hasEffective = true;
+        } else {
+          effective = combineMaxAvrtTask(effective, eff);
+        }
+      }
+    }
   }
-  if (ownerTid == GetCurrentThreadId()) {
-    SetThreadPriority(GetCurrentThread(), target.winThreadPriority);
-    (void)winedxca_set_thread_qos(target.qosClass, target.relativePriority, target.periodUs);
+  if (hasEffective && ownerTid == GetCurrentThreadId()) {
+    SetThreadPriority(GetCurrentThread(), effective.winThreadPriority);
+    (void)winedxca_set_thread_qos(effective.qosClass, effective.relativePriority, effective.periodUs);
   }
   return TRUE;
 }
@@ -394,15 +410,24 @@ WINBOOL WINAPI AvRtJoinThreadOrderingGroup(PHANDLE Context, GUID* ThreadOrdering
 }
 
 WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
-  std::lock_guard<std::mutex> lock(avrtMutex());
-  auto g = findGroupLocked(Context);
-  if (!g) {
-    SetLastError(ERROR_INVALID_HANDLE);
-    return FALSE;
+  std::shared_ptr<AvrtOrderGroup> g;
+  {
+    std::lock_guard<std::mutex> lock(avrtMutex());
+    g = findGroupLocked(Context);
+    if (!g) {
+      SetLastError(ERROR_INVALID_HANDLE);
+      return FALSE;
+    }
+    if (g->memberCount > 0u) {
+      --g->memberCount;
+    }
   }
-  if (g->memberCount > 0u) {
-    --g->memberCount;
-  }
+  const DWORD tid = GetCurrentThreadId();
+  std::lock_guard<std::mutex> tLock(g->targetMu);
+  g->threadTargets.erase(
+      std::remove_if(g->threadTargets.begin(), g->threadTargets.end(),
+                     [tid](const auto& kv) { return kv.first == tid; }),
+      g->threadTargets.end());
   return TRUE;
 }
 

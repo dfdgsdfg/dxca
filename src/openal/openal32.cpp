@@ -644,17 +644,18 @@ void pushListenerState() {
 
 void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
   DxcaCmdVoiceParamsPayload p{};
-  const float eaxScale =
-      gEaxActive
-          ? (std::pow(10.0f, static_cast<float>(s.eaxCommitted.lDirect +
-                                                s.eaxCommitted.lOcclusion +
-                                                s.eaxCommitted.lObstruction) /
-                                 2000.0f))
-          : 1.0f;
+  float eaxScale = 1.0f;
+  if (gEaxActive) {
+    const int64_t sumMb = static_cast<int64_t>(s.eaxCommitted.lDirect) +
+                          static_cast<int64_t>(s.eaxCommitted.lOcclusion) +
+                          static_cast<int64_t>(s.eaxCommitted.lObstruction);
+    const int32_t clampedMb = static_cast<int32_t>(std::clamp<int64_t>(sumMb, -10000, 1000));
+    eaxScale = dxca::efx_ir::mbToGainFloat(clampedMb, 3162278u);
+  }
   p.gain = s.gain * eaxScale;
   p.pitch = s.pitch;
   p.minGain = s.minGain;
-  p.maxGain = std::max(s.maxGain, p.gain);
+  p.maxGain = s.maxGain;
   p.refDist = s.refDist;
   p.maxDist = s.maxDist;
   p.rolloff = s.rolloff;
@@ -739,34 +740,38 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
       p = dxca::efx_ir::packEchoPayload(eid, ir);
       break;
     }
-    case AL_EFFECT_CHORUS:
-      p.effectType = DXCA_EFX_EFFECT_CHORUS;
-      p.decayHfLimit = e.chorusWaveform ? 1u : 0u;
-      p.density = static_cast<float>(e.chorusPhase);
-      p.decayTime = e.chorusRate;
-      p.diffusion = e.chorusDepth;
-      p.reflectionsGain = e.chorusFeedback;
-      p.reflectionsDelay = e.chorusDelay;
-      p.gain = 1.0f;
+    case AL_EFFECT_CHORUS: {
+      const auto ir = dxca::efx_ir::sanitizeModIr(
+          false, e.chorusWaveform ? 1u : 0u, e.chorusPhase,
+          dxca::efx_ir::quantizeFiniteI64(e.chorusRate, 1000.0, 1100),
+          dxca::efx_ir::quantizeFiniteI64(e.chorusDepth, 1000.0, 100),
+          dxca::efx_ir::quantizeFiniteI64(e.chorusFeedback, 1000.0, 250),
+          dxca::efx_ir::quantizeFiniteI64(e.chorusDelay, 1.0e6, 16000),
+          1000);
+      p = dxca::efx_ir::packModPayload(eid, false, ir);
       break;
-    case AL_EFFECT_FLANGER:
-      p.effectType = DXCA_EFX_EFFECT_FLANGER;
-      p.decayHfLimit = e.flangerWaveform ? 1u : 0u;
-      p.density = static_cast<float>(e.flangerPhase);
-      p.decayTime = e.flangerRate;
-      p.diffusion = e.flangerDepth;
-      p.reflectionsGain = e.flangerFeedback;
-      p.reflectionsDelay = e.flangerDelay;
-      p.gain = 1.0f;
+    }
+    case AL_EFFECT_FLANGER: {
+      const auto ir = dxca::efx_ir::sanitizeModIr(
+          true, e.flangerWaveform ? 1u : 0u, e.flangerPhase,
+          dxca::efx_ir::quantizeFiniteI64(e.flangerRate, 1000.0, 270),
+          dxca::efx_ir::quantizeFiniteI64(e.flangerDepth, 1000.0, 1000),
+          dxca::efx_ir::quantizeFiniteI64(e.flangerFeedback, 1000.0, -500),
+          dxca::efx_ir::quantizeFiniteI64(e.flangerDelay, 1.0e6, 2000),
+          1000);
+      p = dxca::efx_ir::packModPayload(eid, true, ir);
       break;
-    case AL_EFFECT_DISTORTION:
-      p.effectType = DXCA_EFX_EFFECT_DISTORTION;
-      p.density = e.distEdge;
-      p.gain = e.distGain;
-      p.gainHf = e.distLowpassCutoff;
-      p.reflectionsDelay = e.distEqCenter;
-      p.diffusion = e.distEqBandwidth;
+    }
+    case AL_EFFECT_DISTORTION: {
+      const auto ir = dxca::efx_ir::sanitizeDistortionIr(
+          dxca::efx_ir::quantizeFiniteI64(e.distEdge, 1000.0, 200),
+          dxca::efx_ir::quantizeFiniteI64(e.distGain, 1000.0, 50),
+          dxca::efx_ir::quantizeFiniteI64(e.distLowpassCutoff, 1.0, 8000),
+          dxca::efx_ir::quantizeFiniteI64(e.distEqCenter, 1.0, 3600),
+          dxca::efx_ir::quantizeFiniteI64(e.distEqBandwidth, 1.0, 3600));
+      p = dxca::efx_ir::packDistortionPayload(eid, ir);
       break;
+    }
     case AL_EFFECT_EQUALIZER:
       p.effectType = DXCA_EFX_EFFECT_EQUALIZER;
       p.gainLf = e.eqLowGain;
@@ -994,13 +999,10 @@ ALenum handleEaxListenerPropSet(ALuint baseProp, bool deferred, const ALvoid* va
     case 11u:
       ok = readVal(value, size, &dst.dwEnvironment);
       if (ok) {
-        static constexpr float kEaxDecays[26] = {
-            1.49f, 1.49f, 2.31f, 0.43f, 0.38f, 1.22f, 1.49f, 2.39f, 4.31f,
-            3.92f, 2.71f, 4.18f, 2.86f, 2.39f, 1.49f, 2.91f, 7.24f, 1.54f,
-            1.69f, 1.99f, 1.38f, 1.72f, 1.49f, 1.80f, 1.65f, 1.50f};
         dst.lRoom = -1000;
         dst.lRoomHF = (dst.dwEnvironment == 0u) ? -100 : -300;
-        dst.flDecayTime = (dst.dwEnvironment < 26u) ? kEaxDecays[dst.dwEnvironment] : 1.49f;
+        dst.flDecayTime =
+            static_cast<float>(dxca::efx_ir::eax10PresetDecayMs(dst.dwEnvironment)) * 0.001f;
       }
       break;
     case 12u:

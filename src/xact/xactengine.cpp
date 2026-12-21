@@ -1090,10 +1090,17 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return 0xFFFFu;
   }
   HRESULT STDMETHODCALLTYPE SetGlobalVariable(uint16_t nIndex, float nValue) override {
-    if (nIndex >= kMaxVariables) return E_INVALIDARG;
+    if (nIndex >= kMaxVariables || !std::isfinite(nValue)) return E_INVALIDARG;
     std::vector<DxcaXactCue*> toRefresh;
     EnterCriticalSection(&cs_);
-    globalVars_[nIndex] = nValue;
+    float clampedVal = nValue;
+    if (nIndex < xgs_.variables.size()) {
+      const auto& vMeta = xgs_.variables[nIndex];
+      if (vMeta.maxValue >= vMeta.minValue) {
+        clampedVal = std::clamp(nValue, vMeta.minValue, vMeta.maxValue);
+      }
+    }
+    globalVars_[nIndex] = clampedVal;
     if (!xgs_.rpcCurves.empty()) {
       toRefresh = cues_;
     }
@@ -1527,11 +1534,19 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Stop(DWORD) {
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::Pause(BOOL fPause) {
-  if (voiceId_ != 0u) {
-    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY, voiceId_, nullptr,
-                           0u, 1, nullptr);
+  if (fPause) {
+    if (state_ != kXactStatePlaying) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePaused;
+  } else {
+    if (state_ != kXactStatePaused) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePlaying;
   }
-  state_ = fPause ? kXactStatePaused : kXactStatePlaying;
   return S_OK;
 }
 
@@ -1810,11 +1825,19 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::GetVariable(uint16_t nIndex, float* nValu
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::Pause(BOOL fPause) {
-  if (voiceId_ != 0u) {
-    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY, voiceId_, nullptr,
-                           0u, 1, nullptr);
+  if (fPause) {
+    if (state_ != kXactStatePlaying) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePaused;
+  } else {
+    if (state_ != kXactStatePaused) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePlaying;
   }
-  state_ = fPause ? kXactStatePaused : kXactStatePlaying;
   return S_OK;
 }
 

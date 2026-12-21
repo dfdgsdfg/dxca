@@ -299,9 +299,10 @@ bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength)
 
   static std::atomic<uint32_t> sBankSeq{0u};
   const uint32_t seq = sBankSeq.fetch_add(1u, std::memory_order_relaxed);
+  const char* ext = (std::memcmp(data + 8, "sfbk", 4u) == 0) ? "sf2" : "dls";
   char pathBuf[256]{};
-  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-%u.dls",
-                static_cast<long>(::getpid()), seq);
+  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-%u.%s",
+                static_cast<long>(::getpid()), seq, ext);
 
   const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) {

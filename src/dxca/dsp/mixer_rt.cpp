@@ -482,12 +482,17 @@ void FdnReverbState::processBlock(const float* inStereo,
   const float decayHfRatio = static_cast<float>(ir.decayHfRatioMilli) * 0.001f;
   const float diffusion = static_cast<float>(ir.diffusionMilli) * 0.001f;
   const float gainHf = static_cast<float>(ir.gainHfMilli) * 0.001f;
-  const float hfAlpha = clampFloat(1.0f - gainHf, 0.0f, 0.92f);
+  const float gainLf = static_cast<float>(ir.gainLfMilli) * 0.001f;
+  const float airAbs = static_cast<float>(ir.airAbsMilli) * 0.001f;
+  const float srScale = 48000.0f / std::max(sr, 8000.0f);
+  const float baseHfAlpha = clampFloat(1.0f - gainHf * airAbs, 0.0f, 0.92f);
+  const float hfAlpha = (baseHfAlpha > 1.0e-4f) ? std::pow(baseHfAlpha, srScale) : 0.0f;
   const float apCoeff = 0.35f + 0.35f * diffusion;
+  const float lfScale = 0.5f + 0.5f * clampFloat(gainLf, 0.0f, 1.0f);
   const float lateGain =
-      clampFloat(static_cast<float>(ir.lateGainMilli) * 0.001f, 0.0f, 4.0f) * effGain * 0.45f;
+      clampFloat(static_cast<float>(ir.lateGainMilli) * 0.001f, 0.0f, 4.0f) * effGain * lfScale * 0.45f;
   const float earlyGain =
-      clampFloat(static_cast<float>(ir.reflGainMilli) * 0.001f, 0.0f, 3.0f) * effGain * 0.30f;
+      clampFloat(static_cast<float>(ir.reflGainMilli) * 0.001f, 0.0f, 3.0f) * effGain * lfScale * 0.30f;
 
   const uint32_t delaySamples = dxca::efx_ir::computeFdnPreDelaySamples(
       static_cast<uint32_t>(ir.reflDelayUs), static_cast<uint32_t>(ir.lateDelayUs), sampleRate,
@@ -705,11 +710,16 @@ void AuxEffectState::processBlock(const float* inStereo,
     }
 
     case DXCA_EFX_EFFECT_EQUALIZER: {
+      // Exact octave-bandwidth to Q conversion: Q = 1 / (2 * sinh(ln(2)/2 * octaves)).
+      auto octaveToQ = [](float octaves) noexcept -> float {
+        const float w = clampFloat(octaves, 0.01f, 4.0f);
+        const float s = std::sinh(0.34657359f * w);
+        return s > 1.0e-4f ? clampFloat(0.5f / s, 0.25f, 18.0f) : 18.0f;
+      };
       configureShelfEq(eqLow, false, effect.reflectionsDelay, effect.gainLf, sr);
-      configurePeakEq(eqMid1, effect.decayTime, 1.0f / clampFloat(effect.density, 0.1f, 1.0f),
-                      effect.gain, sr);
-      configurePeakEq(eqMid2, effect.lateReverbDelay,
-                      1.0f / clampFloat(effect.diffusion, 0.1f, 1.0f), effect.lateReverbGain, sr);
+      configurePeakEq(eqMid1, effect.decayTime, octaveToQ(effect.density), effect.gain, sr);
+      configurePeakEq(eqMid2, effect.lateReverbDelay, octaveToQ(effect.diffusion),
+                      effect.lateReverbGain, sr);
       configureShelfEq(eqHigh, true, effect.airAbsorptionGainHf, effect.gainHf, sr);
       for (uint32_t i = 0u; i < frameCount; ++i) {
         float xL = inStereo[i * 2u];
@@ -1691,6 +1701,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
   const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
 
   float coneGain = 1.0f;
+  float coneHfGain = 1.0f;
   const float dirSq = voice.direction[0] * voice.direction[0] +
                       voice.direction[1] * voice.direction[1] +
                       voice.direction[2] * voice.direction[2];
@@ -1705,8 +1716,10 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
         -1.0f, 1.0f);
     if (dotVal >= voice.coneInnerCos) {
       coneGain = 1.0f;
+      coneHfGain = 1.0f;
     } else if (dotVal <= voice.coneOuterCos) {
       coneGain = voice.coneOuterGain;
+      coneHfGain = clampFloat(voice.coneOuterGainHf, 0.0f, 1.0f);
     } else {
       const float angle = std::acos(dotVal);
       const float innerAng = std::acos(clampFloat(voice.coneInnerCos, -1.0f, 1.0f));
@@ -1714,6 +1727,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
       const float span = outerAng - innerAng;
       const float t = span > 1.0e-5f ? clampFloat((angle - innerAng) / span, 0.0f, 1.0f) : 1.0f;
       coneGain = 1.0f + (voice.coneOuterGain - 1.0f) * t;
+      coneHfGain = 1.0f + (clampFloat(voice.coneOuterGainHf, 0.0f, 1.0f) - 1.0f) * t;
     }
   }
 
@@ -1739,12 +1753,22 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
 
   const bool directActive = voice.directBiquad.active;
   const bool airAbsorbActive =
-      (voice.airAbsorptionFactor > 1.0e-4f) && (voice.sourceRelative == 0u) && (dist > voice.refDist);
-  const float airLpCoeff =
-      airAbsorbActive
-          ? clampFloat(1.0f - std::exp(-0.0025f * voice.airAbsorptionFactor * (dist - voice.refDist)),
+      ((voice.airAbsorptionFactor > 1.0e-4f) && (voice.sourceRelative == 0u) && (dist > voice.refDist)) ||
+      (coneHfGain < 0.999f);
+  const float srAirScale = 48000.0f / static_cast<float>(std::max<uint32_t>(outputSampleRate, 8000u));
+  const float distAirAlpha =
+      ((voice.airAbsorptionFactor > 1.0e-4f) && (voice.sourceRelative == 0u) && (dist > voice.refDist))
+          ? clampFloat(1.0f - std::exp(-0.0025f * voice.airAbsorptionFactor * (dist - voice.refDist) * srAirScale),
                        0.0f, 0.92f)
           : 0.0f;
+  const float coneAirAlpha =
+      (coneHfGain < 0.999f) ? clampFloat(std::pow(1.0f - coneHfGain, srAirScale), 0.0f, 0.92f) : 0.0f;
+  const float airLpCoeff = airAbsorbActive ? std::max(distAirAlpha, coneAirAlpha) : 0.0f;
+  const float auxRoomAtten =
+      (voice.roomRolloffFactor > 1.0e-4f && voice.sourceRelative == 0u && dist > voice.refDist)
+          ? clampFloat(voice.refDist / (voice.refDist + voice.roomRolloffFactor * (dist - voice.refDist)),
+                       0.0f, 1.0f)
+          : 1.0f;
   bool anyAuxActive = false;
   uint32_t sendSlotIdx[kMaxVoiceAuxSends] = {};
   bool sendEnabled[kMaxVoiceAuxSends] = {};
@@ -1993,8 +2017,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
         if (!sendEnabled[s]) {
           continue;
         }
-        float sendL = rawL * (buf->channels == 1u ? gainL : stGainL);
-        float sendR = rawR * (buf->channels == 1u ? gainR : stGainR);
+        float sendL = rawL * (buf->channels == 1u ? gainL : stGainL) * auxRoomAtten;
+        float sendR = rawR * (buf->channels == 1u ? gainR : stGainR) * auxRoomAtten;
         BiquadFilter& sf = voice.auxBiquads[s];
         if (sf.active) {
           const float xL = sendL;

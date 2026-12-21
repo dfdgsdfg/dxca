@@ -447,19 +447,17 @@ bool AuhalOutput::pollReconfigure() noexcept {
   stopFallbackClock();
 
   const uint32_t simRate = simulatedSampleRate_.exchange(0u, std::memory_order_acq_rel);
-  uint32_t newRate = sampleRate_.load(std::memory_order_acquire);
-  if (simRate >= 44100u && simRate <= 192000u) {
-    newRate = simRate;
-  } else if (requestedSampleRate_ >= 44100u && requestedSampleRate_ <= 192000u) {
-    newRate = requestedSampleRate_;
-  } else {
-    newRate = queryDeviceNominalRate(queryDefaultOutputDeviceId(), 48000u);
-  }
+  const uint32_t nomRate = queryDeviceNominalRate(queryDefaultOutputDeviceId(), 48000u);
+  const uint32_t reqRate = (simRate >= 44100u && simRate <= 192000u) ? simRate : requestedSampleRate_;
+  const uint32_t newRate = dxca::generated::spatial_ca::negotiateAuhalRate(reqRate, nomRate);
   sampleRate_.store(newRate, std::memory_order_release);
 
   if (!forceFallbackClock_ && openHardwareUnit(newRate)) {
     fallbackActive_.store(false, std::memory_order_release);
   } else {
+    effectivePeriodFrames_.store(periodFrames_, std::memory_order_release);
+    isHeadphoneOutput_.store(false, std::memory_order_release);
+    isBluetoothOutput_.store(false, std::memory_order_release);
     startFallbackClock();
   }
   reconfigureCount_.fetch_add(1u, std::memory_order_release);

@@ -720,6 +720,7 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       }
       const auto& existing = activeSlabs_[patch.bufferId];
       if (!existing ||
+          (existing->format != 0u && existing->format != patch.format) ||
           !protocol::validatePcmBufferPatch(pcmPoolBytes_, patch.poolOffset, patch.byteLength,
                                              existing->byteSize, patch.dstByteOffset)) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
@@ -737,6 +738,7 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
       }
 
       auto slab = std::make_unique<BufferSlab>();
+      slab->format = existing->format;
       slab->channels = existing->channels;
       slab->frameCount = existing->frameCount;
       slab->sampleRate = existing->sampleRate;
@@ -1053,6 +1055,7 @@ std::unique_ptr<AudioSession::BufferSlab> AudioSession::decodePcmToFloat(const v
   }
 
   auto slab = std::make_unique<BufferSlab>();
+  slab->format = format;
   slab->channels = outCh;
   slab->frameCount = outFrames;
   slab->sampleRate = sampleRate;

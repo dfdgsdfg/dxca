@@ -341,10 +341,21 @@ inline void parseIniString(
       continue;
     }
     std::string key = trimCopy(std::string_view(trimmed).substr(0u, eq));
-    std::string val = trimCopy(std::string_view(trimmed).substr(eq + 1u));
-    // Strip inline comments only outside quotes.
-    if (!val.empty() && val.front() == '"' && val.back() == '"' && val.size() >= 2u) {
-      val = val.substr(1u, val.size() - 2u);
+    std::string rawVal = trimCopy(std::string_view(trimmed).substr(eq + 1u));
+    // Strip inline comments (# or ;) only outside double-quoted strings.
+    std::string val;
+    if (!rawVal.empty() && rawVal.front() == '"') {
+      const size_t closeQ = rawVal.find('"', 1u);
+      val = (closeQ != std::string::npos) ? rawVal.substr(1u, closeQ - 1u) : rawVal;
+    } else {
+      size_t commentPos = rawVal.size();
+      for (size_t idx = 0u; idx < rawVal.size(); ++idx) {
+        if (rawVal[idx] == '#' || rawVal[idx] == ';') {
+          commentPos = idx;
+          break;
+        }
+      }
+      val = trimCopy(std::string_view(rawVal).substr(0u, commentPos));
     }
     if (section == "default" || section.empty()) {
       defaultPairs.emplace_back(std::move(key), std::move(val));

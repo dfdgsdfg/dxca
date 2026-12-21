@@ -509,13 +509,17 @@ inline void x3dAudioCalculate(
     const X3dVec3 emToListener{-toEmitter.x, -toEmitter.y, -toEmitter.z};
     const float c = dot3(emFront, emToListener);
     distGain *= std::clamp(evalConeGain(*emitter.cone, c, false, false), 0.0f, 2.0f);
-    lpfDirect *= std::clamp(1.0f - 0.5f * evalConeGain(*emitter.cone, c, true, false), 0.05f, 1.0f);
+    const float coneLpf = std::clamp(1.0f - 0.5f * evalConeGain(*emitter.cone, c, true, false), 0.05f, 1.0f);
+    lpfDirect *= coneLpf;
+    lpfReverb *= coneLpf;
     reverbLevel *= std::clamp(evalConeGain(*emitter.cone, c, false, true), 0.0f, 1.0f);
   }
   if (listener.cone != nullptr) {
     const float c = dot3(forward, toEmitter);
     distGain *= std::clamp(evalConeGain(*listener.cone, c, false, false), 0.0f, 2.0f);
-    lpfDirect *= std::clamp(1.0f - 0.5f * evalConeGain(*listener.cone, c, true, false), 0.05f, 1.0f);
+    const float coneLpf = std::clamp(1.0f - 0.5f * evalConeGain(*listener.cone, c, true, false), 0.05f, 1.0f);
+    lpfDirect *= coneLpf;
+    lpfReverb *= coneLpf;
     reverbLevel *= std::clamp(evalConeGain(*listener.cone, c, false, true), 0.0f, 1.0f);
   }
   distGain = std::clamp(distGain, 0.0f, 1.0f);
@@ -551,10 +555,10 @@ inline void x3dAudioCalculate(
     const float basePan = dist > 1e-6f ? std::clamp(dot3(toEmitter, right), -1.0f, 1.0f) : 0.0f;
     const float baseFront = dist > 1e-6f ? std::clamp(dot3(toEmitter, forward), -1.0f, 1.0f) : 1.0f;
     float innerSpread = 1.0f;
-    if (emitter.innerRadius > 0.0f && dist < emitter.innerRadius) {
+    if (std::isfinite(emitter.innerRadius) && emitter.innerRadius > 0.0f && dist < emitter.innerRadius) {
       const float rFrac = std::clamp(dist / emitter.innerRadius, 0.0f, 1.0f);
       const float angScale =
-          (emitter.innerRadiusAngle > 0.0f)
+          (std::isfinite(emitter.innerRadiusAngle) && emitter.innerRadiusAngle > 0.0f)
               ? std::clamp(1.0f - (emitter.innerRadiusAngle / 3.14159265358979323846f) * 0.5f,
                            0.0f, 1.0f)
               : 1.0f;
