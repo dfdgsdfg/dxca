@@ -19,6 +19,6 @@ Repository automation scripts executed via `scripts/run_python.sh` (uv-owned Pyt
 | `scripts/check/verify_tla_prop_binding.py` | Replays TLC counterexample traces against `libdxca_ephyra_protocol.dylib` in safe vs mutant mode. |
 | `scripts/check/run_clang_tidy_diff.py` | Runs `clang-tidy` on changed Darwin or PE C/C++/ObjC++ files. |
 | `tests/verification/hunt/hunt_temporal.py` | Paired cost-guided temporal schedule search and deterministic report replay (`dxca.temporal.v1`). |
-| `scripts/wine/stage_dxca.py` | Stages or unstages `winedxca.so`, `winedxca.dll`, and `openal32.dll` inside a Wine root and optional prefix `syswow64/`. |
+| `scripts/wine/stage_dxca.py` | Stages or restores dxca in a Wine root and optional prefix. `--include-xaudio2` includes X3DAudio and XAPOFX. `--include-xact` selects all available engines, while `--include-xact xactengine2_9.dll` selects just that version. |
 | `scripts/perf/summarize_cop_audio_baseline.py` | Summarizes Call of Pripyat `.result` FPS, `1%`/`0.1%` lows, percentiles, hitch counts, and 10 s windows. |
 | `agents/skills/audioprobe/scripts/probe_pe_audio.py` | Tier-1 PE32/PE32+ audio import, string, GUID, and COM vtable probe (`dxca-audioprobe-pe-spec`). |

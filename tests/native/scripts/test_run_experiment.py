@@ -318,7 +318,7 @@ class RunExperimentTest(unittest.TestCase):
     def test_stage_dxca_preserves_and_restores_dmusic_and_xact(self) -> None:
         stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
         dm_dlls = ("dmusic.dll", "dmime.dll", "dmloader.dll", "dmsynth.dll")
-        xact_dlls = ("xactengine2_0.dll", "xactengine3_7.dll")
+        xact_dlls = ("xactengine2_0.dll", "xactengine2_9.dll", "xactengine3_7.dll")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             wine_root = root / "wine"
@@ -344,19 +344,23 @@ class RunExperimentTest(unittest.TestCase):
             for dll in xact_dlls:
                 (pe_build / "src" / "xact" / dll).write_bytes(f"DXCA-{dll}".encode("ascii"))
 
+            command = [
+                sys.executable, str(stage_script), "--wine-root", str(wine_root),
+                "--unix-build-dir", str(unix_build), "--wow64-pe-build-dir", str(pe_build),
+            ]
+            for invalid in ("xactengine3_6.dll", "../other.dll"):
+                result = subprocess.run([*command, "--include-xact", invalid], capture_output=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertFalse((pe_dst / "winedxca.dll").exists())
+            selected = "xactengine2_9.dll"
+            subprocess.run([*command, "--include-xact", selected], capture_output=True, check=True)
+            for dll in xact_dlls:
+                expected = "DXCA" if dll == selected else "ORIG"
+                self.assertEqual((pe_dst / dll).read_bytes(), f"{expected}-{dll}".encode("ascii"))
+                self.assertEqual((pe_dst / f"{dll}.dxca_orig").exists(), dll == selected)
+
             p1 = subprocess.run(
-                [
-                    sys.executable,
-                    str(stage_script),
-                    "--wine-root",
-                    str(wine_root),
-                    "--unix-build-dir",
-                    str(unix_build),
-                    "--wow64-pe-build-dir",
-                    str(pe_build),
-                    "--include-dmusic",
-                    "--include-xact",
-                ],
+                [*command, "--include-dmusic", "--include-xact"],
                 text=True,
                 capture_output=True,
                 check=False,

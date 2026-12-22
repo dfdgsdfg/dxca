@@ -19,6 +19,11 @@ def sha256_file(path: Path) -> str:
 
 
 def main() -> int:
+    xact_dlls = tuple(
+        f"xactengine{major}_{minor}.dll"
+        for major, count in ((2, 11), (3, 8))
+        for minor in range(count)
+    )
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--wine-root", required=True, type=Path)
     parser.add_argument("--prefix", type=Path, help="Optional Wine prefix for syswow64 builtin DLL staging")
@@ -32,7 +37,7 @@ def main() -> int:
     parser.add_argument(
         "--include-xaudio2",
         action="store_true",
-        help="Also stage opt-in xaudio2_7.dll, xaudio2_9.dll, and x3daudio1_7.dll overrides",
+        help="Also stage available XAudio2, X3DAudio, and XAPOFX DLLs",
     )
     parser.add_argument(
         "--include-dmusic",
@@ -41,8 +46,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--include-xact",
-        action="store_true",
-        help="Also stage opt-in XACT Engine DLL overrides (xactengine2_0..3_7)",
+        nargs="?",
+        const="all",
+        choices=("all", *xact_dlls),
+        metavar="DLL",
+        help="Stage all available XACT engines or one named DLL (e.g. xactengine2_9.dll)",
     )
     parser.add_argument(
         "--include-sapi",
@@ -67,13 +75,6 @@ def main() -> int:
     dmusic_dlls = (
         "dmusic.dll", "dmime.dll", "dmloader.dll", "dmsynth.dll",
         "dmband.dll", "dmstyle.dll", "dmcompos.dll", "dmscript.dll",
-    )
-    xact_dlls = (
-        "xactengine2_0.dll", "xactengine2_1.dll", "xactengine2_2.dll", "xactengine2_3.dll",
-        "xactengine2_4.dll", "xactengine2_5.dll", "xactengine2_6.dll", "xactengine2_7.dll",
-        "xactengine2_8.dll", "xactengine2_9.dll", "xactengine2_10.dll",
-        "xactengine3_0.dll", "xactengine3_1.dll", "xactengine3_2.dll", "xactengine3_3.dll",
-        "xactengine3_4.dll", "xactengine3_5.dll", "xactengine3_6.dll", "xactengine3_7.dll",
     )
     targets = [
         unix_dir / "winedxca.so",
@@ -140,6 +141,13 @@ def main() -> int:
     if not unix_dir.is_dir() or not pe_dir.is_dir():
         print(f"stage_dxca.py: missing Wine dirs under {wine_lib}", file=sys.stderr)
         return 2
+
+    if args.include_xact and args.include_xact != "all":
+        xact_dlls = (args.include_xact,)
+        for build in (args.wow64_pe_build_dir, args.pe_x64_build_dir,
+                      args.pe_arm64x_build_dir or args.pe_arm64ec_build_dir):
+            if build is not None and not (build / "src" / "xact" / args.include_xact).is_file():
+                parser.error(f"missing {args.include_xact} in {build / 'src' / 'xact'}")
 
     pairs = [
         (args.unix_build_dir / "src" / "winedxca" / "unix" / "winedxca.so", unix_dir / "winedxca.so"),
