@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace dxca::runtime {
 
@@ -264,8 +265,8 @@ void AudioSession::closeTraceFile() noexcept {
     return;
   }
   drainTraceRing();
-  writeTraceEventJson(99u, static_cast<uint16_t>(dxca::tracing::TraceCategory::ControlRing),
-                      static_cast<uint8_t>(dxca::tracing::TracePhase::Instant),
+  writeTraceEventJson(99u, std::to_underlying(dxca::tracing::TraceCategory::ControlRing),
+                      std::to_underlying(dxca::tracing::TracePhase::Instant),
                       clock_gettime_nsec_np(CLOCK_UPTIME_RAW), 2u, rtTraceRing_.droppedCount(),
                       static_cast<uint32_t>(reclaimedSlabs_.load(std::memory_order_relaxed)));
   std::fputs("]}\n", traceFile_);

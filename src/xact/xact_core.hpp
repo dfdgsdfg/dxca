@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -158,9 +159,7 @@ inline uint32_t readU32Le(std::span<const uint8_t> s, size_t off) noexcept {
 
 inline float readF32Le(std::span<const uint8_t> s, size_t off) noexcept {
   if (off + 4u > s.size()) return 0.0f;
-  const uint32_t raw = readU32Le(s, off);
-  float out = 0.0f;
-  std::memcpy(&out, &raw, sizeof(out));
+  const float out = std::bit_cast<float>(readU32Le(s, off));
   return std::isfinite(out) ? out : 0.0f;
 }
 

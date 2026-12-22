@@ -40,9 +40,12 @@ inline constexpr uint32_t kEaxAuxSlotId = DXCA_DSOUND_EAX_AUX_SLOT_BASE;
 inline constexpr uint32_t kFxEffectBaseId = DXCA_DSOUND_FX_EFFECT_BASE;
 inline constexpr uint32_t kFxAuxSlotBase = DXCA_DSOUND_FX_AUX_SLOT_BASE;
 
-struct DxcaBatchGuard {
+class DxcaBatchGuard {
+public:
   DxcaBatchGuard() { winedxca_submit_packet(DXCA_CMD_BATCH_BEGIN, 0u, nullptr, 0u, 1, nullptr); }
   ~DxcaBatchGuard() { winedxca_submit_packet(DXCA_CMD_BATCH_END, 0u, nullptr, 0u, 1, nullptr); }
+  DxcaBatchGuard(const DxcaBatchGuard&) = delete;
+  DxcaBatchGuard& operator=(const DxcaBatchGuard&) = delete;
 };
 inline constexpr uint32_t kMaxInlinePoolUpload = 4u * 1024u * 1024u;
 

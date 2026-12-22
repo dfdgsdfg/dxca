@@ -32,6 +32,8 @@ conventions, not feature requirements; durable behavior belongs in `specs/`.
     non-cross `debugoptimized` test builds (`build/`).
   - Release/cross builds default to `none` unless `fast` or `debug` is
     explicitly requested.
+  - Applied uniformly to both `cpp` and `objcpp` (`src/dxca/meson.build`) so
+    `.mm` units share the same hardening level as `.cpp` units.
 - Configured hygiene and static-audit tools:
   - `.editorconfig`, `.clang-format` (diff-only via `git clang-format --diff`
     or `mise run lint:format-diff`; repo-wide via
@@ -127,7 +129,7 @@ checked automatically by `scripts/check/audit_code_style.py`:
 
 | Layer | Directory | Role | May Depend On | Forbidden From |
 |---|---|---|---|---|
-| **L0 — Public ABI & Generated** | `include/dxca/`, `src/dxca/generated/` | Dual C17/C++23 ABI headers, shared-plane PODs, Lean/TLA+ generated headers & tables | `include/dxca/` (and `id_space.h` -> `generated/id_space.generated.hpp`; `generated/` -> sibling `generated/*` only) | All other `src/` domains, `tests/`, Apple/Darwin/ObjC |
+| **L0 — Public ABI & Generated** | `include/dxca/`, `src/dxca/generated/` | Dual C17/C++23 ABI headers, `overloaded.hpp`, shared-plane PODs, Lean/TLA+ generated headers & tables | `include/dxca/` (and `id_space.h` -> `generated/id_space.generated.hpp`; `generated/` -> sibling `generated/*` only) | All other `src/` domains, `tests/`, Apple/Darwin/ObjC |
 | **L1 — PE-Safe Shared Core** | `src/dxca/config/`, `src/dxca/protocol/` | Cold config parser & centralized `env.hpp`, pure wire/ADPCM/EFX/lifecycle validators | L0 only | `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/`, PE frontends, cross-links between `config/` and `protocol/`, Apple/Darwin/ObjC |
 | **L2 — Observability Leaves & RT DSP** | `src/dxca/tracing/`, `src/dxca/perf/`, `src/dxca/dsp/` | Lock-free `RtTraceRing` & private Perfetto drain, metrics table, hard-RT pure-C++ mixer/EFX/HRTF/PCM DSP | L0 (`tracing/`, `perf/`); L0 + `protocol/` (`dsp/`) | `coreaudio/`, `runtime/`, `winedxca/`, PE frontends, cross-links between `tracing/`/`perf/`/`dsp/`, `config/` (for `dsp/`), Apple/Darwin/ObjC, `.mm`/`.m` |
 | **L3 — macOS Backend (Sole Apple/Darwin Domain)** | `src/dxca/coreaudio/` | `AUHAL`, CoreMIDI, `DLSSynth`, `CoreMotion`, `AVSpeechSynthesizer`, `mach_thread_qos.{hpp,cpp}` | L0, L1 (`config/`, `protocol/`), `dsp/`, `tracing/`, Apple/Darwin frameworks | `runtime/`, `perf/`, `winedxca/`, PE frontends. `*_rt.{hpp,cpp}` hard-RT units additionally forbid `config/`, `#import`, and `@interface`/`@implementation` |
@@ -171,8 +173,8 @@ checked automatically by `scripts/check/audit_code_style.py`:
 
 | Tier | Scope | Allowed & Preferred Idioms |
 |---|---|---|
-| **Tier 1 — ABI / Wire / Hard-RT Audio** | `include/dxca/*.h`, `src/dxca/dsp/`, `src/dxca/coreaudio/*_rt.{hpp,cpp}`, shared rings/tables | POD / flat arrays, `std::array`, `std::span`, explicit tag enums, `-fno-exceptions -fno-rtti`, zero heap alloc/free, zero blocking locks, zero syscalls/`getenv`, zero `std::ranges` view pipelines or wide `std::variant` dispatch in render loops. |
-| **Tier 2 — Domain / Protocol / Frontends / Validation** | `src/dxca/protocol/`, `src/dxca/config/`, `src/dxca/runtime/`, frontend pure cores | `const` by default, non-owning `std::span` / `std::string_view`, owned `std::unique_ptr` + `std::move`, `std::optional`, `std::expected<T, E>`, `std::variant` + exhaustive `std::visit` for closed sum types outside hot loops, `concept` / `requires`. |
+| **Tier 1 — ABI / Wire / Hard-RT Audio** | `include/dxca/*.h`, `src/dxca/dsp/`, `src/dxca/coreaudio/*_rt.{hpp,cpp}`, shared rings/tables | POD / flat arrays, `std::array`, `std::span`, `std::bit_cast`, `std::to_underlying`, explicit tag enums, `-fno-exceptions -fno-rtti`, zero heap alloc/free, zero blocking locks, zero syscalls/`getenv`, zero `std::ranges` view pipelines or wide `std::variant` dispatch in render loops. |
+| **Tier 2 — Domain / Protocol / Frontends / Validation** | `src/dxca/protocol/`, `src/dxca/config/`, `src/dxca/runtime/`, frontend pure cores | Curated Safe C++23 subset in isolated boundaries: `const` by default, non-owning `std::span` / `std::string_view`, owned `std::unique_ptr` + `std::move`, `std::optional`, `std::expected<T, E>`, `std::variant` + exhaustive `std::visit(dxca::Overloaded{...}, v)` (via `include/dxca/overloaded.hpp`) for closed sum types outside hot loops, `std::bit_cast`, `std::to_underlying`, `concept` / `requires`. |
 | **Tier 3 — Concurrency & TLA+/GenMC-Verified Pipelines** | `formal/tla/`, `tests/verification/genmc/`, `SharedControlRing`, `SharedCaptureRing`, `EpochLifetime`, `SeqLock`, `WasapiEventRing`, `AsioDoubleBufferPump`, `MidiInFifo` | Preserve 1:1 correspondence between TLA+/GenMC models and lock-free rings, atomic memory orders, and epoch waterlines; do not replace verified primitives with generic async frameworks. |
 
 ### Algebraic Data Types (ADTs)
@@ -182,16 +184,26 @@ checked automatically by `scripts/check/audit_code_style.py`:
   and closed sum types (`std::variant`, `std::optional`, `std::expected`,
   `enum class`) instead of loosely coupled booleans or sentinel values.
 - **Prefer sum types over inheritance for closed sets** in Tier 2 code.
-- **Enforce exhaustiveness at compile time:** dispatch `std::variant` with
-  exhaustive `std::visit` (avoid catch-all `[](const auto&)` arms), and omit
-  `default:` on closed `enum class` `switch` statements so `-Wswitch` catches
-  unhandled enumerators.
+- **Enforce exhaustiveness and `-fno-exceptions`-safe access at compile time:**
+  dispatch `std::variant` with exhaustive `std::visit(dxca::Overloaded{...}, v)`
+  (avoid catch-all `[](const auto&)` arms and never use throwing `std::get`),
+  check `std::optional` / `std::expected` with `.has_value()` followed by `*x`
+  or `.error()` (never throwing `.value()`), and omit `default:` on closed
+  `enum class` `switch` statements so `-Wswitch` catches unhandled enumerators.
 - **Keep ADTs zero-cost:** keep `std::variant` alternatives small and
   `nothrow`-movable; use POD tagged layouts (`enum class` tag + compact payload)
   across Tier 1 wire records and hard-RT loops.
 
 ### General C++ Rules
 
+- **`struct`-first over `class`:**
+  - Default to `struct` for passive data/value types: POD/wire records, state
+    bags, configuration snapshots, and ADT payload alternatives, using public
+    bare `camelCase` fields and no `private:`/`protected:` sections.
+  - Reserve `class` for types that enforce invariants via `private:`/`protected:`
+    `trailing_` members, own RAII resources/scopes/threads/handles, or implement
+    COM/virtual interfaces.
+  - Do not mix `private:` sections or `trailing_` data members into a `struct`.
 - Preserve flat, data-oriented hot paths; avoid object-heavy wrapper layers.
 - Never retain borrowed spans, stack pointers, PE pointers, or ObjC objects past
   the call that received them unless copied into owned storage.
@@ -351,6 +363,8 @@ Before finishing a code change, check:
   kept off hard-RT paths?
 - Does the code respect its C17 / Safe C++23 tier (no exceptions crossing
   `extern "C"`/COM, no heap alloc/locks/syscalls in hard-RT code)?
+- Does the code use `struct` for passive data/values (no `private:` or
+  `trailing_` members) and reserve `class` for invariants, RAII, and COM?
 - Are mutually exclusive states modeled as closed ADTs with exhaustive
   `std::visit` / `-Wswitch`?
 - Are conversions explicit, tabs/CRLF/trailing whitespace absent, and shared

@@ -229,10 +229,45 @@ bool testPrecedenceDiscoveryAndClamping() {
   return true;
 }
 
+bool testOptionalTokenParsers() {
+  const auto bTrue = parseBoolToken("true");
+  const auto bOff = parseBoolToken("off");
+  const auto bBad = parseBoolToken("maybe");
+  if (!require(bTrue.has_value() && *bTrue && bOff.has_value() && !*bOff && !bBad.has_value(),
+               "parseBoolToken returns std::optional<bool> accurately")) {
+    return false;
+  }
+
+  const auto rSinc = parseResamplerMode("sinc");
+  const auto rBad = parseResamplerMode("nearest");
+  if (!require(rSinc.has_value() && *rSinc == DXCA_RESAMPLER_SINC && !rBad.has_value(),
+               "parseResamplerMode returns std::optional<uint32_t> accurately")) {
+    return false;
+  }
+
+  const auto cAuto = parseCaptureMode("auto");
+  const auto cBad = parseCaptureMode("loop");
+  if (!require(cAuto.has_value() && *cAuto == DXCA_CAPTURE_AUTO && !cBad.has_value(),
+               "parseCaptureMode returns std::optional<uint32_t> accurately")) {
+    return false;
+  }
+
+  const auto hOff = parseHrtfMode("false");
+  const auto hOn = parseHrtfMode("1");
+  const auto hAuto = parseHrtfMode("auto");
+  const auto hBad = parseHrtfMode("ultra");
+  if (!require(hOff.has_value() && *hOff == 0u && hOn.has_value() && *hOn == 1u &&
+                   hAuto.has_value() && *hAuto == 2u && !hBad.has_value(),
+               "parseHrtfMode returns std::optional<uint32_t> accurately")) {
+    return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 int main() {
-  if (!testPrecedenceDiscoveryAndClamping()) {
+  if (!testPrecedenceDiscoveryAndClamping() || !testOptionalTokenParsers()) {
     return 1;
   }
   std::printf("[config-parser-spec] PASS (discovery + precedence + clamping + POD layout)\n");

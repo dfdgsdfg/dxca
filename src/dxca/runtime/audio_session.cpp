@@ -203,8 +203,7 @@ void AudioSession::shutdown() noexcept {
       auto req = std::move(syncUploads_.front());
       syncUploads_.pop();
       if (req) {
-        req->ok = false;
-        req->done = true;
+        req->result = false;
       }
     }
   }
@@ -289,9 +288,10 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t
   wakeCv_.notify_all();
 
   std::unique_lock<std::mutex> lock(syncUploadMu_);
-  syncUploadCv_.wait(
-      lock, [&req, this]() { return req->done || stopRequested_.load(std::memory_order_acquire); });
-  return req->done && req->ok;
+  syncUploadCv_.wait(lock, [&req, this]() {
+    return req->result.has_value() || stopRequested_.load(std::memory_order_acquire);
+  });
+  return req->result.has_value() && *req->result;
 }
 
 void AudioSession::getMetrics(DxcaMetricsCounters* outCounters) const noexcept {

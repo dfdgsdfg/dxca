@@ -1,4 +1,5 @@
 #include "dxca/live_status.h"
+#include "dxca/overloaded.hpp"
 #include "dxca/rt_guard.hpp"
 #include "runtime/audio_session.hpp"
 
@@ -8,6 +9,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -15,8 +17,10 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -725,6 +729,87 @@ int main() {
                "Failed to write test DXHR fixtures")) {
       std::filesystem::remove_all(hrirDir);
       return 1;
+    }
+
+    // Verify std::expected HRIR loader errors and success paths without throwing .value().
+    {
+      using dxca::runtime::HrirLoadError;
+      const auto invalidPath = dxca::runtime::tryLoadHrirTableFromFile(nullptr, 48000u);
+      const std::array<uint8_t, 8u> tooShort{};
+      const auto sizeErr = dxca::runtime::tryLoadHrirTableFromSpan(tooShort, 48000u);
+      const std::array<uint8_t, 24u> badMagic{'N', 'O', 'P', 'E'};
+      const auto magicErr = dxca::runtime::tryLoadHrirTableFromSpan(badMagic, 48000u);
+      const std::filesystem::path nanDxhr = hrirDir / "nan.dxhr";
+      const bool wroteNan = writeDxhr(nanDxhr, std::numeric_limits<float>::quiet_NaN());
+      const auto nonFiniteErr = dxca::runtime::tryLoadHrirTableFromFile(nanDxhr.c_str(), 48000u);
+      const auto validV1 = dxca::runtime::tryLoadHrirTableFromFile(dxhr1.c_str(), 48000u);
+
+      std::vector<uint8_t> validV2Bytes;
+      auto appendU16 = [&](uint16_t v) {
+        validV2Bytes.push_back(static_cast<uint8_t>(v & 0xffu));
+        validV2Bytes.push_back(static_cast<uint8_t>((v >> 8u) & 0xffu));
+      };
+      auto appendU32 = [&](uint32_t v) {
+        for (int s = 0; s < 32; s += 8) {
+          validV2Bytes.push_back(static_cast<uint8_t>((v >> s) & 0xffu));
+        }
+      };
+      auto appendF32 = [&](float v) {
+        const uint32_t bits = std::bit_cast<uint32_t>(v);
+        appendU32(bits);
+      };
+      validV2Bytes.insert(validV2Bytes.end(), {'D', 'X', 'H', '2'});
+      appendU16(2u);
+      appendU16(0u);
+      appendU32(48000u);
+      appendU32(dxca::dsp::kHrirAzBins);
+      appendU32(dxca::dsp::kHrirElBins);
+      appendU32(dxca::dsp::kHrirTaps);
+      for (uint32_t ei = 0u; ei < dxca::dsp::kHrirElBins; ++ei) {
+        appendF32(-40.0f + 20.0f * static_cast<float>(ei));
+      }
+      const size_t v2Entries = static_cast<size_t>(dxca::dsp::kHrirAzBins) * dxca::dsp::kHrirElBins;
+      for (size_t i = 0u; i < v2Entries; ++i) {
+        appendF32(0.0f);
+        appendF32(1.0f);
+        for (uint32_t k = 0u; k < dxca::dsp::kHrirTaps * 2u; ++k) {
+          appendF32(0.0f);
+        }
+      }
+      const auto validV2 = dxca::runtime::tryLoadHrirTableFromSpan(validV2Bytes, 48000u);
+
+      if (!check(!invalidPath.has_value() && invalidPath.error() == HrirLoadError::InvalidPath,
+                 "tryLoadHrirTableFromFile(nullptr) must return InvalidPath") ||
+          !check(!sizeErr.has_value() && sizeErr.error() == HrirLoadError::SizeOutOfRange,
+                 "tryLoadHrirTableFromSpan(short) must return SizeOutOfRange") ||
+          !check(!magicErr.has_value() && magicErr.error() == HrirLoadError::UnknownMagic,
+                 "tryLoadHrirTableFromSpan(bad magic) must return UnknownMagic") ||
+          !check(wroteNan && !nonFiniteErr.has_value() &&
+                     nonFiniteErr.error() == HrirLoadError::NonFiniteData,
+                 "tryLoadHrirTableFromFile(NaN) must return NonFiniteData") ||
+          !check(validV1.has_value() && *validV1 != nullptr,
+                 "tryLoadHrirTableFromFile(valid DXHR v1) must succeed") ||
+          !check(validV2.has_value() && *validV2 != nullptr,
+                 "tryLoadHrirTableFromSpan(valid DXHR v2) must succeed")) {
+        std::filesystem::remove_all(hrirDir);
+        return 1;
+      }
+
+      // Verify dxca::Overloaded exhaustive std::visit dispatch.
+      struct TagA {};
+      struct TagB {
+        uint32_t value = 0u;
+      };
+      const std::variant<TagA, TagB> v = TagB{42u};
+      const uint32_t visited = std::visit(dxca::Overloaded{
+                                              [](const TagA&) -> uint32_t { return 0u; },
+                                              [](const TagB& b) -> uint32_t { return b.value; },
+                                          },
+                                          v);
+      if (!check(visited == 42u, "dxca::Overloaded std::visit must dispatch active arm")) {
+        std::filesystem::remove_all(hrirDir);
+        return 1;
+      }
     }
 
     std::memset(hdr, 0, sizeof(*hdr));

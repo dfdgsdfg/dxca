@@ -8,7 +8,7 @@
 struct DxcaSharedCursorSlot;
 
 namespace dxca::dsp {
-struct MixerRt;
+class MixerRt;
 }
 
 namespace dxca::tracing {

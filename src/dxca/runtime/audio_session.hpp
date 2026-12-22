@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <queue>
 #include <string>
 #include <thread>
@@ -92,8 +93,7 @@ private:
   struct PendingSyncUpload {
     uint32_t bufferId = 0u;
     std::unique_ptr<BufferSlab> slab;
-    bool done = false;
-    bool ok = false;
+    std::optional<bool> result{};
   };
 
   AudioSession() = default;

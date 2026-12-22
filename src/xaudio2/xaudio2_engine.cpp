@@ -78,10 +78,11 @@ void EngineCore::pruneDeferredOpsForVoice(const VoiceCore* v) {
   std::lock_guard<std::mutex> lock(mu_);
   const auto st = stepXa2OpSet(!deferredOps_.empty(), "VoiceDestroy");
   if (st.clearsStaged) {
-    deferredOps_.erase(
-        std::remove_if(deferredOps_.begin(), deferredOps_.end(),
-                       [v](const Xa2DeferredOp& op) { return op.voice == v || op.dstVoice == v; }),
-        deferredOps_.end());
+    deferredOps_.erase(std::remove_if(deferredOps_.begin(), deferredOps_.end(),
+                                      [v](const Xa2DeferredOp& op) {
+                                        return op.voice == v || op.destinationVoice() == v;
+                                      }),
+                       deferredOps_.end());
   }
 }
 
@@ -126,58 +127,57 @@ HRESULT EngineCore::commitChanges(uint32_t opSet) {
     if (!op.voice || !isRegisteredVoice(op.voice)) {
       continue;
     }
-    if (op.dstVoice && !isRegisteredVoice(op.dstVoice)) {
+    const VoiceCore* dstVoice = op.destinationVoice();
+    if (dstVoice && !isRegisteredVoice(dstVoice)) {
       continue;
     }
-    switch (op.kind) {
-      case Xa2DeferredOp::Kind::Start:
-        if (op.voice->kind() == VoiceCore::Kind::Source) {
-          static_cast<SourceVoiceCore*>(op.voice)->start(kXaCommitNow);
-        }
-        break;
-      case Xa2DeferredOp::Kind::Stop:
-        if (op.voice->kind() == VoiceCore::Kind::Source) {
-          static_cast<SourceVoiceCore*>(op.voice)->stop(op.u32Arg0, kXaCommitNow);
-        }
-        break;
-      case Xa2DeferredOp::Kind::ExitLoop:
-        if (op.voice->kind() == VoiceCore::Kind::Source) {
-          static_cast<SourceVoiceCore*>(op.voice)->exitLoop(kXaCommitNow);
-        }
-        break;
-      case Xa2DeferredOp::Kind::SetVolume:
-        op.voice->setVolume(op.fArg0, kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::SetChannelVolumes:
-        op.voice->setChannelVolumes(op.u32Arg0, op.floats.empty() ? nullptr : op.floats.data(),
-                                    kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::SetOutputMatrix:
-        op.voice->setOutputMatrix(op.dstVoice, op.u32Arg0, op.u32Arg1,
-                                  op.floats.empty() ? nullptr : op.floats.data(), kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::SetFilter:
-        op.voice->setFilter(op.u32Arg0, op.fArg0, op.fArg1, kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::SetOutputFilter:
-        op.voice->setOutputFilter(op.dstVoice, op.u32Arg0, op.fArg0, op.fArg1, kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::SetFrequencyRatio:
-        if (op.voice->kind() == VoiceCore::Kind::Source) {
-          static_cast<SourceVoiceCore*>(op.voice)->setFrequencyRatio(op.fArg0, kXaCommitNow);
-        }
-        break;
-      case Xa2DeferredOp::Kind::EnableEffect:
-        op.voice->enableEffect(op.u32Arg0, true, kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::DisableEffect:
-        op.voice->enableEffect(op.u32Arg0, false, kXaCommitNow);
-        break;
-      case Xa2DeferredOp::Kind::SetEffectParameters:
-        op.voice->setEffectParameters(op.u32Arg0, op.bytes.empty() ? nullptr : op.bytes.data(),
-                                      static_cast<uint32_t>(op.bytes.size()), kXaCommitNow);
-        break;
-    }
+    std::visit(
+        dxca::Overloaded{
+            [&](const Xa2DeferredOp::Start&) {
+              if (op.voice->kind() == VoiceCore::Kind::Source) {
+                static_cast<SourceVoiceCore*>(op.voice)->start(kXaCommitNow);
+              }
+            },
+            [&](const Xa2DeferredOp::Stop& p) {
+              if (op.voice->kind() == VoiceCore::Kind::Source) {
+                static_cast<SourceVoiceCore*>(op.voice)->stop(p.flags, kXaCommitNow);
+              }
+            },
+            [&](const Xa2DeferredOp::ExitLoop&) {
+              if (op.voice->kind() == VoiceCore::Kind::Source) {
+                static_cast<SourceVoiceCore*>(op.voice)->exitLoop(kXaCommitNow);
+              }
+            },
+            [&](const Xa2DeferredOp::SetVolume& p) { op.voice->setVolume(p.volume, kXaCommitNow); },
+            [&](const Xa2DeferredOp::SetChannelVolumes& p) {
+              op.voice->setChannelVolumes(
+                  p.channels, p.volumes.empty() ? nullptr : p.volumes.data(), kXaCommitNow);
+            },
+            [&](const Xa2DeferredOp::SetOutputMatrix& p) {
+              op.voice->setOutputMatrix(p.dstVoice, p.srcCh, p.dstCh,
+                                        p.matrix.empty() ? nullptr : p.matrix.data(), kXaCommitNow);
+            },
+            [&](const Xa2DeferredOp::SetFilter& p) {
+              op.voice->setFilter(p.type, p.frequency, p.oneOverQ, kXaCommitNow);
+            },
+            [&](const Xa2DeferredOp::SetOutputFilter& p) {
+              op.voice->setOutputFilter(p.dstVoice, p.type, p.frequency, p.oneOverQ, kXaCommitNow);
+            },
+            [&](const Xa2DeferredOp::SetFrequencyRatio& p) {
+              if (op.voice->kind() == VoiceCore::Kind::Source) {
+                static_cast<SourceVoiceCore*>(op.voice)->setFrequencyRatio(p.ratio, kXaCommitNow);
+              }
+            },
+            [&](const Xa2DeferredOp::SetEffectEnabled& p) {
+              op.voice->enableEffect(p.effectIndex, p.enabled, kXaCommitNow);
+            },
+            [&](const Xa2DeferredOp::SetEffectParameters& p) {
+              op.voice->setEffectParameters(p.effectIndex,
+                                            p.bytes.empty() ? nullptr : p.bytes.data(),
+                                            static_cast<uint32_t>(p.bytes.size()), kXaCommitNow);
+            },
+        },
+        op.payload);
   }
   return S_OK;
 }

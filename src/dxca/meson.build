@@ -3,6 +3,9 @@ if host_machine.system() != 'darwin'
 endif
 
 add_languages('objcpp', native: false, required: true)
+if dxca_libcpp_hardening_args.length() > 0
+  add_project_arguments(dxca_libcpp_hardening_args, language: 'objcpp')
+endif
 dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation', 'CoreMIDI'])
 dxca_apple_tts_dep = dependency('appleframeworks', modules: ['AVFAudio', 'Foundation', 'CoreMotion'])
 

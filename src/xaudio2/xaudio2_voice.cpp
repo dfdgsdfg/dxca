@@ -137,10 +137,9 @@ void VoiceCore::collectCustomXapos(std::vector<IXAPO*>& out, std::vector<const V
 void VoiceCore::setVolume(float vol, uint32_t opSet) {
   if (opSet != kXaCommitNow) {
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetVolume;
     op.opSet = opSet;
     op.voice = this;
-    op.fArg0 = vol;
+    op.payload = Xa2DeferredOp::SetVolume{vol};
     engine_.stageDeferredOp(std::move(op));
     return;
   }
@@ -160,14 +159,15 @@ void VoiceCore::setVolume(float vol, uint32_t opSet) {
 
 void VoiceCore::setChannelVolumes(uint32_t channels, const float* vols, uint32_t opSet) {
   if (opSet != kXaCommitNow) {
+    Xa2DeferredOp::SetChannelVolumes payload{};
+    payload.channels = channels;
+    if (vols && channels > 0u) {
+      payload.volumes.assign(vols, vols + channels);
+    }
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetChannelVolumes;
     op.opSet = opSet;
     op.voice = this;
-    op.u32Arg0 = channels;
-    if (vols && channels > 0u) {
-      op.floats.assign(vols, vols + channels);
-    }
+    op.payload = std::move(payload);
     engine_.stageDeferredOp(std::move(op));
     return;
   }
@@ -191,16 +191,17 @@ void VoiceCore::setChannelVolumes(uint32_t channels, const float* vols, uint32_t
 void VoiceCore::setOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t dstCh,
                                 const float* mat, uint32_t opSet) {
   if (opSet != kXaCommitNow) {
+    Xa2DeferredOp::SetOutputMatrix payload{};
+    payload.dstVoice = dst;
+    payload.srcCh = srcCh;
+    payload.dstCh = dstCh;
+    if (mat && srcCh > 0u && dstCh > 0u) {
+      payload.matrix.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
+    }
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetOutputMatrix;
     op.opSet = opSet;
     op.voice = this;
-    op.dstVoice = dst;
-    op.u32Arg0 = srcCh;
-    op.u32Arg1 = dstCh;
-    if (mat && srcCh > 0u && dstCh > 0u) {
-      op.floats.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
-    }
+    op.payload = std::move(payload);
     engine_.stageDeferredOp(std::move(op));
     return;
   }
@@ -228,12 +229,9 @@ void VoiceCore::setOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t d
 void VoiceCore::setFilter(uint32_t type, float freq, float oneOverQ, uint32_t opSet) {
   if (opSet != kXaCommitNow) {
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetFilter;
     op.opSet = opSet;
     op.voice = this;
-    op.u32Arg0 = type;
-    op.fArg0 = freq;
-    op.fArg1 = oneOverQ;
+    op.payload = Xa2DeferredOp::SetFilter{type, freq, oneOverQ};
     engine_.stageDeferredOp(std::move(op));
     return;
   }
@@ -248,13 +246,9 @@ void VoiceCore::setOutputFilter(const VoiceCore* dst, uint32_t type, float freq,
                                 uint32_t opSet) {
   if (opSet != kXaCommitNow) {
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetOutputFilter;
     op.opSet = opSet;
     op.voice = this;
-    op.dstVoice = dst;
-    op.u32Arg0 = type;
-    op.fArg0 = freq;
-    op.fArg1 = oneOverQ;
+    op.payload = Xa2DeferredOp::SetOutputFilter{dst, type, freq, oneOverQ};
     engine_.stageDeferredOp(std::move(op));
     return;
   }
@@ -400,10 +394,9 @@ HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable, uint32_t opSet) {
       }
     }
     Xa2DeferredOp op{};
-    op.kind = enable ? Xa2DeferredOp::Kind::EnableEffect : Xa2DeferredOp::Kind::DisableEffect;
     op.opSet = opSet;
     op.voice = this;
-    op.u32Arg0 = idx;
+    op.payload = Xa2DeferredOp::SetEffectEnabled{idx, enable};
     engine_.stageDeferredOp(std::move(op));
     return S_OK;
   }
@@ -432,15 +425,16 @@ HRESULT VoiceCore::setEffectParameters(uint32_t idx, const void* params, uint32_
         return kXaErrInvalidCall;
       }
     }
-    Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetEffectParameters;
-    op.opSet = opSet;
-    op.voice = this;
-    op.u32Arg0 = idx;
+    Xa2DeferredOp::SetEffectParameters payload{};
+    payload.effectIndex = idx;
     if (bytes > 0u && params) {
       const auto* raw = static_cast<const uint8_t*>(params);
-      op.bytes.assign(raw, raw + bytes);
+      payload.bytes.assign(raw, raw + bytes);
     }
+    Xa2DeferredOp op{};
+    op.opSet = opSet;
+    op.voice = this;
+    op.payload = std::move(payload);
     engine_.stageDeferredOp(std::move(op));
     return S_OK;
   }
@@ -759,9 +753,9 @@ HRESULT SourceVoiceCore::start(uint32_t opSet) {
       return kXaErrInvalidCall;
     }
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::Start;
     op.opSet = opSet;
     op.voice = this;
+    op.payload = Xa2DeferredOp::Start{};
     engine_.stageDeferredOp(std::move(op));
     return S_OK;
   }
@@ -802,10 +796,9 @@ HRESULT SourceVoiceCore::stop(uint32_t flags, uint32_t opSet) {
       return kXaErrInvalidCall;
     }
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::Stop;
     op.opSet = opSet;
     op.voice = this;
-    op.u32Arg0 = flags;
+    op.payload = Xa2DeferredOp::Stop{flags};
     engine_.stageDeferredOp(std::move(op));
     return S_OK;
   }
@@ -836,9 +829,9 @@ HRESULT SourceVoiceCore::discontinuity() {
 HRESULT SourceVoiceCore::exitLoop(uint32_t opSet) {
   if (opSet != kXaCommitNow) {
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::ExitLoop;
     op.opSet = opSet;
     op.voice = this;
+    op.payload = Xa2DeferredOp::ExitLoop{};
     engine_.stageDeferredOp(std::move(op));
     return S_OK;
   }
@@ -867,10 +860,9 @@ HRESULT SourceVoiceCore::setFrequencyRatio(float ratio, uint32_t opSet) {
   }
   if (opSet != kXaCommitNow) {
     Xa2DeferredOp op{};
-    op.kind = Xa2DeferredOp::Kind::SetFrequencyRatio;
     op.opSet = opSet;
     op.voice = this;
-    op.fArg0 = ratio;
+    op.payload = Xa2DeferredOp::SetFrequencyRatio{ratio};
     engine_.stageDeferredOp(std::move(op));
     return S_OK;
   }

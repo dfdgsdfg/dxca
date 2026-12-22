@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -124,6 +125,55 @@ struct ConfigIniTierSnapshot {
   uint32_t appMask = 0u;
 };
 
+inline std::optional<bool> parseBoolToken(std::string_view low) noexcept {
+  if (low == "1" || low == "true" || low == "yes" || low == "on") {
+    return true;
+  }
+  if (low == "0" || low == "false" || low == "no" || low == "off") {
+    return false;
+  }
+  return std::nullopt;
+}
+
+inline std::optional<uint32_t> parseResamplerMode(std::string_view low) noexcept {
+  if (low == "linear") {
+    return DXCA_RESAMPLER_LINEAR;
+  }
+  if (low == "cubic") {
+    return DXCA_RESAMPLER_CUBIC;
+  }
+  if (low == "sinc") {
+    return DXCA_RESAMPLER_SINC;
+  }
+  return std::nullopt;
+}
+
+inline std::optional<uint32_t> parseCaptureMode(std::string_view low) noexcept {
+  if (low == "off") {
+    return DXCA_CAPTURE_OFF;
+  }
+  if (low == "silence") {
+    return DXCA_CAPTURE_SILENCE;
+  }
+  if (low == "auto") {
+    return DXCA_CAPTURE_AUTO;
+  }
+  return std::nullopt;
+}
+
+inline std::optional<uint32_t> parseHrtfMode(std::string_view low) noexcept {
+  if (low == "0" || low == "false" || low == "off") {
+    return 0u;
+  }
+  if (low == "1" || low == "true" || low == "on") {
+    return 1u;
+  }
+  if (low == "auto") {
+    return 2u;
+  }
+  return std::nullopt;
+}
+
 inline void applyKeyValue(std::string_view rawKey, std::string_view rawVal, std::string_view origin,
                           ResolvedConfig& out, uint32_t* touchedMask = nullptr) {
   const std::string key = toLowerCopy(trimCopy(rawKey));
@@ -137,13 +187,10 @@ inline void applyKeyValue(std::string_view rawKey, std::string_view rawVal, std:
   };
 
   auto parseBool = [&](uint32_t fallback, uint32_t bit) -> uint32_t {
-    if (low == "1" || low == "true" || low == "yes" || low == "on") {
+    const std::optional<bool> parsed = parseBoolToken(low);
+    if (parsed.has_value()) {
       markTouched(bit);
-      return 1u;
-    }
-    if (low == "0" || low == "false" || low == "no" || low == "off") {
-      markTouched(bit);
-      return 0u;
+      return *parsed ? 1u : 0u;
     }
     out.warnings.push_back(std::string(origin) + ": invalid boolean '" + val + "' for " + key);
     return fallback;
@@ -210,28 +257,18 @@ inline void applyKeyValue(std::string_view rawKey, std::string_view rawVal, std:
       out.pod.sampleRate = sr;
     }
   } else if (key == "resampler" || key == "dxca_resampler") {
-    if (low == "linear") {
+    const std::optional<uint32_t> mode = parseResamplerMode(low);
+    if (mode.has_value()) {
       markTouched(kCfgBitResamplerMode);
-      out.pod.resamplerMode = DXCA_RESAMPLER_LINEAR;
-    } else if (low == "cubic") {
-      markTouched(kCfgBitResamplerMode);
-      out.pod.resamplerMode = DXCA_RESAMPLER_CUBIC;
-    } else if (low == "sinc") {
-      markTouched(kCfgBitResamplerMode);
-      out.pod.resamplerMode = DXCA_RESAMPLER_SINC;
+      out.pod.resamplerMode = *mode;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid resampler '" + val + "'");
     }
   } else if (key == "hrtf" || key == "dxca_hrtf") {
-    if (low == "0" || low == "false" || low == "off") {
+    const std::optional<uint32_t> mode = parseHrtfMode(low);
+    if (mode.has_value()) {
       markTouched(kCfgBitHrtfMode);
-      out.pod.hrtfMode = 0u;
-    } else if (low == "1" || low == "true" || low == "on") {
-      markTouched(kCfgBitHrtfMode);
-      out.pod.hrtfMode = 1u;
-    } else if (low == "auto") {
-      markTouched(kCfgBitHrtfMode);
-      out.pod.hrtfMode = 2u;
+      out.pod.hrtfMode = *mode;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid hrtf '" + val + "'");
     }
@@ -243,15 +280,10 @@ inline void applyKeyValue(std::string_view rawKey, std::string_view rawVal, std:
   } else if (key == "force_stereo" || key == "dxca_force_stereo") {
     out.pod.forceStereo = parseBool(out.pod.forceStereo, kCfgBitForceStereo);
   } else if (key == "capture" || key == "dxca_capture") {
-    if (low == "off") {
+    const std::optional<uint32_t> mode = parseCaptureMode(low);
+    if (mode.has_value()) {
       markTouched(kCfgBitCaptureMode);
-      out.pod.captureMode = DXCA_CAPTURE_OFF;
-    } else if (low == "silence") {
-      markTouched(kCfgBitCaptureMode);
-      out.pod.captureMode = DXCA_CAPTURE_SILENCE;
-    } else if (low == "auto") {
-      markTouched(kCfgBitCaptureMode);
-      out.pod.captureMode = DXCA_CAPTURE_AUTO;
+      out.pod.captureMode = *mode;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid capture mode '" + val + "'");
     }

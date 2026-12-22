@@ -76,8 +76,8 @@ inline constexpr ALuint kEax20DeferredBit = 0x80000000u;
 
 bool isCurrentContextLoopback();
 
-struct OalBatchGuard {
-  bool emit_ = false;
+class OalBatchGuard {
+public:
   OalBatchGuard() {
     emit_ = dxca::openal::shouldEmitBatch(isCurrentContextLoopback());
     if (emit_) {
@@ -89,6 +89,11 @@ struct OalBatchGuard {
       winedxca_submit_packet(DXCA_CMD_BATCH_END, 0u, nullptr, 0u, 1, nullptr);
     }
   }
+  OalBatchGuard(const OalBatchGuard&) = delete;
+  OalBatchGuard& operator=(const OalBatchGuard&) = delete;
+
+private:
+  bool emit_ = false;
 };
 
 inline constexpr GUID kOalGuidNull = {0u, 0u, 0u, {0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u}};

@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace dxca::runtime {
 
@@ -36,8 +37,7 @@ void AudioSession::processPendingSyncUploads() {
     const bool bound = bindDecodedSlab(req->bufferId, std::move(req->slab));
     {
       std::lock_guard<std::mutex> lock(syncUploadMu_);
-      req->ok = bound;
-      req->done = true;
+      req->result = bound;
     }
     syncUploadCv_.notify_all();
   }
@@ -62,19 +62,25 @@ void AudioSession::drainControlRing() {
     }
 
     const auto step = protocol::stepControlRingDrain(ringDataCap_, r, w, pktPayload);
-    if (step.action == protocol::ControlRingDrainAction::Idle) {
+    bool dispatch = false;
+    switch (step.action) {
+      case protocol::ControlRingDrainAction::Idle:
+        break;
+      case protocol::ControlRingDrainAction::SkipWrapPad:
+        r = step.nextRead;
+        __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
+        continue;
+      case protocol::ControlRingDrainAction::DropAndSkip:
+        __atomic_fetch_add(&ringHdr_->droppedPackets, step.dropped, __ATOMIC_RELAXED);
+        r = step.nextRead;
+        __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
+        continue;
+      case protocol::ControlRingDrainAction::DispatchPacket:
+        dispatch = true;
+        break;
+    }
+    if (!dispatch) {
       break;
-    }
-    if (step.action == protocol::ControlRingDrainAction::SkipWrapPad) {
-      r = step.nextRead;
-      __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
-      continue;
-    }
-    if (step.action == protocol::ControlRingDrainAction::DropAndSkip) {
-      __atomic_fetch_add(&ringHdr_->droppedPackets, step.dropped, __ATOMIC_RELAXED);
-      r = step.nextRead;
-      __atomic_store_n(&ringHdr_->readOffset, r, __ATOMIC_RELEASE);
-      continue;
     }
 
     alignas(8) uint8_t payloadBuf[256] = {};
@@ -581,13 +587,13 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
     return false;
   }
   const uint32_t sr = auhal_.sampleRate() > 0u ? auhal_.sampleRate() : desc_.config.sampleRate;
-  auto loaded = loadHrirTableFromFile(path, sr > 0u ? sr : 48000u);
-  if (!loaded) {
+  auto loaded = tryLoadHrirTableFromFile(path, sr > 0u ? sr : 48000u);
+  if (!loaded.has_value()) {
     return false;
   }
   std::lock_guard<std::mutex> lock(hrirMu_);
   auto previous = std::move(activeHrirTable_);
-  activeHrirTable_ = std::move(loaded);
+  activeHrirTable_ = std::move(*loaded);
   // Publish the new table pointer before sampling completedRenderEpoch so any
   // in-flight IOProc holding `previous` finishes before the +2u waterline.
   mixer_->setCustomHrirTable(activeHrirTable_.get());
@@ -670,8 +676,8 @@ void AudioSession::reapRetiredSlabs() noexcept {
   }
 
   if (reclaimedNow > 0u && traceFile_ != nullptr) {
-    writeTraceEventJson(2u, static_cast<uint16_t>(dxca::tracing::TraceCategory::EpochReclaim),
-                        static_cast<uint8_t>(dxca::tracing::TracePhase::Instant),
+    writeTraceEventJson(2u, std::to_underlying(dxca::tracing::TraceCategory::EpochReclaim),
+                        std::to_underlying(dxca::tracing::TracePhase::Instant),
                         clock_gettime_nsec_np(CLOCK_UPTIME_RAW), 2u, reclaimedNow,
                         static_cast<uint32_t>(retiredSlabs_.size()));
   }

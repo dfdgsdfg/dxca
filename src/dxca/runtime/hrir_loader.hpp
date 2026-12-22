@@ -7,21 +7,33 @@
 #include "protocol/wire_validate.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <expected>
 #include <memory>
 #include <span>
 #include <vector>
 
 namespace dxca::runtime {
 
+enum class HrirLoadError : uint8_t {
+  InvalidPath = 1u,
+  OpenFailed = 2u,
+  SizeOutOfRange = 3u,
+  UnknownMagic = 4u,
+  InvalidHeader = 5u,
+  InvalidDimensions = 6u,
+  NonFiniteData = 7u,
+};
+
 // Cold non-RT HRIR dataset loader supporting prebaked DXHR v1 ("DXHR") and v2 ("DXH2") tables.
-inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uint8_t> raw,
-                                                             uint32_t targetSampleRate) {
+inline std::expected<std::unique_ptr<dsp::HrirTable>, HrirLoadError> tryLoadHrirTableFromSpan(
+    std::span<const uint8_t> raw, uint32_t targetSampleRate) {
   const size_t got = raw.size();
   if (got < protocol::kDxhrV1HeaderBytes || got > protocol::kDxhrV1MaxFileBytes) {
-    return nullptr;
+    return std::unexpected(HrirLoadError::SizeOutOfRange);
   }
 
   auto readU16 = [&](size_t off) -> uint16_t {
@@ -32,17 +44,13 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
            (static_cast<uint32_t>(raw[off + 2u]) << 16u) |
            (static_cast<uint32_t>(raw[off + 3u]) << 24u);
   };
-  auto readF32 = [&](size_t off) -> float {
-    float v = 0.0f;
-    std::memcpy(&v, raw.data() + off, sizeof(float));
-    return v;
-  };
+  auto readF32 = [&](size_t off) -> float { return std::bit_cast<float>(readU32(off)); };
   const uint32_t magic = readU32(0u);
 
   // DXHR v2 ("DXH2") path: validated via Lean-extracted GraphAndHrir.validateDxhrV2Spec.
   if (magic == protocol::kDxhrV2Magic) {
     if (got < 24u) {
-      return nullptr;
+      return std::unexpected(HrirLoadError::InvalidHeader);
     }
     const uint16_t version = readU16(4u);
     const uint16_t flags = readU16(6u);
@@ -51,11 +59,11 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
     const uint32_t elBins = readU32(16u);
     const uint32_t taps = readU32(20u);
     if (!protocol::validateDxhrV2Header(magic, version, flags, got, sr, azBins, elBins, taps)) {
-      return nullptr;
+      return std::unexpected(HrirLoadError::InvalidHeader);
     }
     if (!dxca::generated::system_guards::validateHrirTableDims(
             azBins, elBins, taps, dsp::kHrirAzBins, dsp::kHrirElBins, dsp::kHrirTaps)) {
-      return nullptr;
+      return std::unexpected(HrirLoadError::InvalidDimensions);
     }
     auto table = std::make_unique<dsp::HrirTable>();
     table->sampleRate =
@@ -67,7 +75,7 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
     for (uint32_t ei = 0u; ei < elBins; ++ei) {
       const float elAngle = readF32(24u + static_cast<size_t>(ei) * sizeof(float));
       if (!std::isfinite(elAngle) || elAngle < -90.0f || elAngle > 90.0f) {
-        return nullptr;
+        return std::unexpected(HrirLoadError::NonFiniteData);
       }
     }
     size_t off = 24u + static_cast<size_t>(elBins) * sizeof(float);
@@ -77,7 +85,7 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
       const float dR = readF32(off + 4u);
       off += 8u;
       if (!std::isfinite(dL) || !std::isfinite(dR)) {
-        return nullptr;
+        return std::unexpected(HrirLoadError::NonFiniteData);
       }
       auto& e = table->entries[i];
       e.delayL = static_cast<uint8_t>(
@@ -91,7 +99,7 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
         const float lv = readF32(leftOff + static_cast<size_t>(k) * sizeof(float));
         const float rv = readF32(rightOff + static_cast<size_t>(k) * sizeof(float));
         if (!std::isfinite(lv) || !std::isfinite(rv)) {
-          return nullptr;
+          return std::unexpected(HrirLoadError::NonFiniteData);
         }
         e.left[k] = lv;
         e.right[k] = rv;
@@ -102,7 +110,7 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
 
   // DXHR v1 ("DXHR") legacy path: validated via Lean-extracted WireValidate.validateDxhrV1Header.
   if (magic != protocol::kDxhrMagic) {
-    return nullptr;
+    return std::unexpected(HrirLoadError::UnknownMagic);
   }
   const uint32_t sr = readU32(4u);
   const uint32_t azBins = readU32(8u);
@@ -112,7 +120,7 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
                 protocol::kDxhrV1ElBins == dsp::kHrirElBins &&
                 protocol::kDxhrV1Taps == dsp::kHrirTaps);
   if (!protocol::validateDxhrV1Header(magic, got, azBins, elBins, taps)) {
-    return nullptr;
+    return std::unexpected(HrirLoadError::InvalidHeader);
   }
   const size_t entryCount = static_cast<size_t>(azBins) * elBins;
 
@@ -134,21 +142,27 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
     off += taps * sizeof(float);
     for (uint32_t k = 0u; k < taps; ++k) {
       if (!std::isfinite(e.left[k]) || !std::isfinite(e.right[k])) {
-        return nullptr;
+        return std::unexpected(HrirLoadError::NonFiniteData);
       }
     }
   }
   return table;
 }
 
-inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
+inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uint8_t> raw,
                                                              uint32_t targetSampleRate) {
+  auto res = tryLoadHrirTableFromSpan(raw, targetSampleRate);
+  return res.has_value() ? std::move(*res) : nullptr;
+}
+
+inline std::expected<std::unique_ptr<dsp::HrirTable>, HrirLoadError> tryLoadHrirTableFromFile(
+    const char* path, uint32_t targetSampleRate) {
   if (!path || path[0] == '\0') {
-    return nullptr;
+    return std::unexpected(HrirLoadError::InvalidPath);
   }
   std::FILE* fp = std::fopen(path, "rb");
   if (!fp) {
-    return nullptr;
+    return std::unexpected(HrirLoadError::OpenFailed);
   }
   std::fseek(fp, 0, SEEK_END);
   const long sz = std::ftell(fp);
@@ -156,12 +170,18 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
   if (sz < static_cast<long>(protocol::kDxhrV1HeaderBytes) ||
       sz > static_cast<long>(protocol::kDxhrV1MaxFileBytes)) {
     std::fclose(fp);
-    return nullptr;
+    return std::unexpected(HrirLoadError::SizeOutOfRange);
   }
   std::vector<uint8_t> raw(static_cast<size_t>(sz));
   const size_t got = std::fread(raw.data(), 1u, raw.size(), fp);
   std::fclose(fp);
-  return loadHrirTableFromSpan(std::span<const uint8_t>(raw.data(), got), targetSampleRate);
+  return tryLoadHrirTableFromSpan(std::span<const uint8_t>(raw.data(), got), targetSampleRate);
+}
+
+inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
+                                                             uint32_t targetSampleRate) {
+  auto res = tryLoadHrirTableFromFile(path, targetSampleRate);
+  return res.has_value() ? std::move(*res) : nullptr;
 }
 
 }  // namespace dxca::runtime

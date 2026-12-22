@@ -165,7 +165,8 @@ struct AuxEffectState {
                     float slotGain) noexcept;
 };
 
-struct MixerRt {
+class MixerRt {
+public:
   void reset() noexcept;
 
   bool tryPushCommand(const RtCommand& cmd) noexcept;
@@ -269,8 +270,8 @@ private:
     float lastSampleR = 0.0f;
     float hrtfShadowL = 0.0f;
     float hrtfShadowR = 0.0f;
-    std::array<float, kHrirTaps * 2u> hrirHist_{};
-    uint32_t hrirHistIdx_ = 0u;
+    std::array<float, kHrirTaps * 2u> hrirHist{};
+    uint32_t hrirHistIdx = 0u;
     uint32_t fadeRemaining = 0u;
     std::array<QueueEntry, kMaxVoiceQueue> queue{};
     uint32_t queueHead = 0u;

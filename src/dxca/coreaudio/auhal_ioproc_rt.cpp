@@ -5,6 +5,8 @@
 
 #include <time.h>
 
+#include <utility>
+
 namespace dxca::coreaudio {
 
 void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCount,
@@ -31,20 +33,20 @@ void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCo
       traceEnabled->load(std::memory_order_relaxed)) {
     const uint32_t elapsedClamped =
         static_cast<uint32_t>((elapsed < 0xffffffffull) ? elapsed : 0xffffffffull);
-    const uint16_t cat = static_cast<uint16_t>(dxca::tracing::TraceCategory::AuhalCallback);
+    const uint16_t cat = std::to_underlying(dxca::tracing::TraceCategory::AuhalCallback);
     dxca::tracing::DxcaTraceEvent beginEv{};
     beginEv.timestampNs = t0;
     beginEv.arg0 = frameCount;
     beginEv.eventId = 1u;
     beginEv.threadId = 1u;
     beginEv.category = cat;
-    beginEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::Begin);
+    beginEv.phase = std::to_underlying(dxca::tracing::TracePhase::Begin);
     beginEv.arg1 = elapsedClamped;
     (void)rtTraceRing->tryPush(beginEv);
 
     dxca::tracing::DxcaTraceEvent endEv = beginEv;
     endEv.timestampNs = t0 + elapsed;
-    endEv.phase = static_cast<uint8_t>(dxca::tracing::TracePhase::End);
+    endEv.phase = std::to_underlying(dxca::tracing::TracePhase::End);
     (void)rtTraceRing->tryPush(endEv);
   }
 }

@@ -1074,21 +1074,21 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
           (buf->channels == 1u) ? (rawL * totalGain) : (0.5f * (rawL + rawR) * totalGain);
       constexpr uint32_t kHistSize = kHrirTaps * 2u;
       constexpr uint32_t kHistMask = kHistSize - 1u;
-      const uint32_t wIdx = voice.hrirHistIdx_;
-      voice.hrirHist_[wIdx] = flushDenormal(monoIn);
+      const uint32_t wIdx = voice.hrirHistIdx;
+      voice.hrirHist[wIdx] = flushDenormal(monoIn);
       float outL = 0.0f;
       float outR = 0.0f;
       const uint32_t delL = std::min<uint32_t>(hrirPair.delayL, kHrirTaps - 1u);
       const uint32_t delR = std::min<uint32_t>(hrirPair.delayR, kHrirTaps - 1u);
       for (uint32_t k = 0u; k < kHrirTaps; ++k) {
         const float sL =
-            voice.hrirHist_[dxca::protocol::hrirHistoryReadIdx(wIdx, delL, k, kHrirTaps)];
+            voice.hrirHist[dxca::protocol::hrirHistoryReadIdx(wIdx, delL, k, kHrirTaps)];
         const float sR =
-            voice.hrirHist_[dxca::protocol::hrirHistoryReadIdx(wIdx, delR, k, kHrirTaps)];
+            voice.hrirHist[dxca::protocol::hrirHistoryReadIdx(wIdx, delR, k, kHrirTaps)];
         outL += sL * hrirPair.left[k];
         outR += sR * hrirPair.right[k];
       }
-      voice.hrirHistIdx_ = (wIdx + 1u) & kHistMask;
+      voice.hrirHistIdx = (wIdx + 1u) & kHistMask;
       dryL = flushDenormal(outL) * balL;
       dryR = flushDenormal(outR) * balR;
     } else if (applyHrtf) {

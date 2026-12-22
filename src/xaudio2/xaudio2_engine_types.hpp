@@ -17,11 +17,14 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <type_traits>
+#include <variant>
 #include <vector>
 
 #include "generated/id_space.generated.hpp"
 #include "generated/xa2_guards.generated.hpp"
 #include "dxca/id_space.h"
+#include "dxca/overloaded.hpp"
 #include "protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
@@ -63,24 +66,27 @@ inline constexpr float kXaMinFreqRatio = 1.0f / 1024.0f;
 
 // Re-entrant RAII guard emitting DXCA_CMD_BATCH_BEGIN / DXCA_CMD_BATCH_END so
 // multi-packet XAudio2 commits (OperationSet, filter+aux, buffer queue) apply atomically.
-struct Xa2BatchGuard {
-  static inline thread_local uint32_t depth = 0u;
-  bool active = false;
+class Xa2BatchGuard {
+public:
   Xa2BatchGuard() {
-    if (depth == 0u) {
+    if (depth_ == 0u) {
       winedxca_submit_packet(DXCA_CMD_BATCH_BEGIN, 0u, nullptr, 0u, 0, nullptr);
-      active = true;
+      active_ = true;
     }
-    ++depth;
+    ++depth_;
   }
   ~Xa2BatchGuard() {
-    --depth;
-    if (active) {
+    --depth_;
+    if (active_) {
       winedxca_submit_packet(DXCA_CMD_BATCH_END, 0u, nullptr, 0u, 1, nullptr);
     }
   }
   Xa2BatchGuard(const Xa2BatchGuard&) = delete;
   Xa2BatchGuard& operator=(const Xa2BatchGuard&) = delete;
+
+private:
+  static inline thread_local uint32_t depth_ = 0u;
+  bool active_ = false;
 };
 
 // Process-global XAudio2 voice/filter/buffer ID allocator so multiple IXAudio2 instances
@@ -188,30 +194,72 @@ class EngineCore;
 class VoiceCore;
 
 struct Xa2DeferredOp {
-  enum class Kind : uint8_t {
-    Start,
-    Stop,
-    ExitLoop,
-    SetVolume,
-    SetChannelVolumes,
-    SetOutputMatrix,
-    SetFilter,
-    SetOutputFilter,
-    SetFrequencyRatio,
-    EnableEffect,
-    DisableEffect,
-    SetEffectParameters,
+  struct Start {};
+  struct Stop {
+    uint32_t flags = 0u;
   };
-  Kind kind = Kind::SetVolume;
+  struct ExitLoop {};
+  struct SetVolume {
+    float volume = 1.0f;
+  };
+  struct SetChannelVolumes {
+    uint32_t channels = 0u;
+    std::vector<float> volumes{};
+  };
+  struct SetOutputMatrix {
+    const VoiceCore* dstVoice = nullptr;
+    uint32_t srcCh = 0u;
+    uint32_t dstCh = 0u;
+    std::vector<float> matrix{};
+  };
+  struct SetFilter {
+    uint32_t type = 0u;
+    float frequency = 1.0f;
+    float oneOverQ = 1.0f;
+  };
+  struct SetOutputFilter {
+    const VoiceCore* dstVoice = nullptr;
+    uint32_t type = 0u;
+    float frequency = 1.0f;
+    float oneOverQ = 1.0f;
+  };
+  struct SetFrequencyRatio {
+    float ratio = 1.0f;
+  };
+  struct SetEffectEnabled {
+    uint32_t effectIndex = 0u;
+    bool enabled = true;
+  };
+  struct SetEffectParameters {
+    uint32_t effectIndex = 0u;
+    std::vector<uint8_t> bytes{};
+  };
+
+  using Payload =
+      std::variant<Start, Stop, ExitLoop, SetVolume, SetChannelVolumes, SetOutputMatrix, SetFilter,
+                   SetOutputFilter, SetFrequencyRatio, SetEffectEnabled, SetEffectParameters>;
+  static_assert(std::is_nothrow_move_constructible_v<Payload>);
+
   uint32_t opSet = 0u;
   VoiceCore* voice = nullptr;
-  const VoiceCore* dstVoice = nullptr;
-  uint32_t u32Arg0 = 0u;
-  uint32_t u32Arg1 = 0u;
-  float fArg0 = 0.0f;
-  float fArg1 = 0.0f;
-  std::vector<float> floats;
-  std::vector<uint8_t> bytes;
+  Payload payload{Start{}};
+
+  const VoiceCore* destinationVoice() const noexcept {
+    return std::visit(dxca::Overloaded{
+                          [](const Start&) -> const VoiceCore* { return nullptr; },
+                          [](const Stop&) -> const VoiceCore* { return nullptr; },
+                          [](const ExitLoop&) -> const VoiceCore* { return nullptr; },
+                          [](const SetVolume&) -> const VoiceCore* { return nullptr; },
+                          [](const SetChannelVolumes&) -> const VoiceCore* { return nullptr; },
+                          [](const SetOutputMatrix& p) -> const VoiceCore* { return p.dstVoice; },
+                          [](const SetFilter&) -> const VoiceCore* { return nullptr; },
+                          [](const SetOutputFilter& p) -> const VoiceCore* { return p.dstVoice; },
+                          [](const SetFrequencyRatio&) -> const VoiceCore* { return nullptr; },
+                          [](const SetEffectEnabled&) -> const VoiceCore* { return nullptr; },
+                          [](const SetEffectParameters&) -> const VoiceCore* { return nullptr; },
+                      },
+                      payload);
+  }
 };
 
 class VoiceCore {
