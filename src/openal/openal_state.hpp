@@ -8,12 +8,12 @@
 #include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
 #include "dxca/id_space.h"
+#include "dxca/protocol/adpcm_decode.hpp"
 #include "dxca/protocol/com_lifecycle.hpp"
 #include "dxca/protocol/efx_ir.hpp"
 #include "dxca/shared_planes.h"
 #include "openal/openal_math.hpp"
 #include "winedxca_pe.h"
-#include "xaudio2/xaudio2_math.hpp"
 
 #include <algorithm>
 #include <array>

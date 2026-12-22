@@ -60,6 +60,11 @@ if dxca_libcpp_hardening_args.length() > 0
 endif
 
 dxca_inc = include_directories('include')
+dxca_src_inc = include_directories('src')
+dxca_winedxca_inc = include_directories('src/winedxca')
+dxca_winedxca_pe_inc = include_directories('src/winedxca/pe')
+dxca_openal_inc = include_directories('src/openal')
+dxca_test_support_inc = include_directories('tests/native/support')
 dxca_bridge_gen_inc = include_directories('.')
 
 python3 = find_program(
@@ -108,7 +113,7 @@ if host_machine.system() == 'darwin'
       'src/dxca/dsp/mixer_rt.cpp',
       'src/dxca/dsp/hrtf_hrir.cpp',
     ),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
 
@@ -118,21 +123,21 @@ if host_machine.system() == 'darwin'
       'src/dxca/protocol/control_ring_state.cpp',
       'src/dxca/protocol/frontend_protocol_state.cpp',
     ),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
 
   dxca_trace_rt_lib = static_library(
     'dxca_trace_rt',
     files('src/dxca/tracing/rt_trace_ring.cpp'),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
 
   dxca_auhal_ioproc_rt_lib = static_library(
     'dxca_auhal_ioproc_rt',
     files('src/dxca/coreaudio/auhal_ioproc_rt.cpp'),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
     dependencies: [dxca_apple_audio_dep],
   )
@@ -140,7 +145,7 @@ if host_machine.system() == 'darwin'
   dxca_auhal_capture_ioproc_rt_lib = static_library(
     'dxca_auhal_capture_ioproc_rt',
     files('src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp'),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
     dependencies: [dxca_apple_audio_dep],
   )
@@ -179,7 +184,7 @@ if host_machine.system() == 'darwin'
       'src/dxca/runtime/audio_session_control.cpp',
       'src/dxca/runtime/audio_session.cpp',
     ),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
     link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
     dependencies: [dxca_apple_audio_dep, dxca_apple_tts_dep],
@@ -191,7 +196,7 @@ if host_machine.system() == 'darwin'
       'src/dxca/coreaudio/macos_tts.cpp',
       'src/dxca/coreaudio/macos_tts_avspeech.mm',
     ),
-    include_directories: [dxca_inc, include_directories('src')],
+    include_directories: [dxca_inc, dxca_src_inc],
     objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
     dependencies: [dxca_apple_tts_dep],
   )
@@ -202,7 +207,7 @@ if host_machine.system() == 'darwin'
     dxca_mon_exe = executable(
       'dxca-mon',
       files('src/tools/dxca_mon.cpp'),
-      include_directories: [dxca_inc],
+      include_directories: [dxca_inc, dxca_src_inc],
       install: true,
     )
   endif
@@ -230,6 +235,14 @@ if host_machine.system() == 'darwin'
         join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_code_style.py'),
       ],
       suite: ['style', 'audits'],
+    )
+    test(
+      'dxca-test-audit-code-style',
+      python3,
+      args: [
+        join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_audit_code_style.py'),
+      ],
+      suite: ['style', 'scripts', 'audits'],
     )
     test(
       'dxca-pe-boundary-audit',

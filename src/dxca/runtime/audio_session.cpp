@@ -1,6 +1,7 @@
 // @formal-binding: F-BACK-1.1, F-BACK-1.3, F-BACK-2.2, F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.ControlRing, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.RtPeripherals, DxcaCore.SpatialAndCoreAudio | tla: AudioEpochLifetime.tla, SharedControlRing.tla, SharedCaptureRing.tla
 #include "dxca/runtime/audio_session.hpp"
 
+#include "dxca/config/env.hpp"
 #include "dxca/coreaudio/auhal_ioproc_rt.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
@@ -156,8 +157,7 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc,
   if (desc.tapWavPathUtf8[0] != '\0') {
     openWavTap(desc.tapWavPathUtf8);
   }
-  if (const char* tracePath = std::getenv("DXCA_TRACE_PATH");
-      tracePath != nullptr && tracePath[0] != '\0') {
+  if (const char* tracePath = dxca::config::getenvNonEmpty("DXCA_TRACE_PATH")) {
     openTraceFile(tracePath);
   }
   openLiveStatusFile();

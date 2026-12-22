@@ -302,6 +302,7 @@ meson_targets = [
   "dxca-test-hunt-ephyra",
   "dxca-harness-manifest-check",
   "dxca-code-style-audit",
+  "dxca-test-audit-code-style",
   "dxca-specs-hygiene-audit",
   "dxca-python-env-audit",
   "dxca-smoke",
@@ -315,6 +316,7 @@ evidence = [
   "tests/native/scripts/test_packaging.py",
   "tests/native/scripts/test_hunt_temporal.py",
   "tests/native/scripts/test_hunt_ephyra.py",
+  "tests/native/scripts/test_audit_code_style.py",
 ]
 next = ["Add DirectSound COM audit unit tests when audit-dsound lands in audioprobe."]
 

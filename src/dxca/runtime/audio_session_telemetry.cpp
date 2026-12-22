@@ -1,6 +1,7 @@
 // Layer 0: AudioSession WAV tap, RT trace JSON drain, and Live Status mmap snapshot.
 #include "dxca/runtime/audio_session.hpp"
 
+#include "dxca/config/env.hpp"
 #include "dxca/coreaudio/auhal_ioproc_rt.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
@@ -279,12 +280,12 @@ void AudioSession::closeTraceFile() noexcept {
 }
 
 void AudioSession::openLiveStatusFile() noexcept {
-  const char* enableEnv = std::getenv("DXCA_STATUS_ENABLE");
+  const char* enableEnv = dxca::config::getenvNonEmpty("DXCA_STATUS_ENABLE");
   if (enableEnv && enableEnv[0] == '0' && enableEnv[1] == '\0') {
     return;
   }
-  const char* dirEnv = std::getenv("DXCA_STATUS_DIR");
-  const std::string dir = (dirEnv && dirEnv[0] != '\0') ? std::string(dirEnv) : std::string("/tmp");
+  const char* dirEnv = dxca::config::getenvNonEmpty("DXCA_STATUS_DIR");
+  const std::string dir = dirEnv ? std::string(dirEnv) : std::string("/tmp");
 
   static std::atomic<uint32_t> sInstanceSeq{0u};
   const uint32_t instId = sInstanceSeq.fetch_add(1u, std::memory_order_relaxed);

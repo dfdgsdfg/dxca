@@ -87,8 +87,8 @@ winedxca_dll = shared_library(
   include_directories: [
     dxca_inc,
     dxca_bridge_gen_inc,
-    include_directories('..'),
-    include_directories('../..'),
+    dxca_winedxca_inc,
+    dxca_src_inc,
   ],
   dependencies: dxca_pe_builtin_deps,
   cpp_args: dxca_pe_builtin_cpp_args,

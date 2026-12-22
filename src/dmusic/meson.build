@@ -28,8 +28,8 @@ dxca_dmusic_core_lib = static_library(
   ),
   include_directories: [
     dxca_inc,
-    include_directories('..'),
-    include_directories('../winedxca/pe'),
+    dxca_src_inc,
+    dxca_winedxca_pe_inc,
   ],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
   cpp_args: dxca_pe_builtin_cpp_args,
@@ -52,8 +52,8 @@ foreach entry : dmusic_modules
     vs_module_defs: def_cfg,
     include_directories: [
       dxca_inc,
-      include_directories('..'),
-      include_directories('../winedxca/pe'),
+      dxca_src_inc,
+      dxca_winedxca_pe_inc,
     ],
     link_with: [dxca_dmusic_core_lib],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],

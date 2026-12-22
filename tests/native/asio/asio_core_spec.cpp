@@ -1,39 +1,48 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "asio/asio_core.hpp"
 
-#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 namespace {
 
+void requireCheck(bool cond, const char* expr, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "[asio-core-spec] FAIL line %d: %s\n", line, expr);
+    std::exit(1);
+  }
+}
+
+#define DXCA_REQUIRE(expr) requireCheck(static_cast<bool>(expr), #expr, __LINE__)
+
 using namespace dxca::asio;
 
 void testRatesBuffersAndLatencies() {
-  assert(isSupportedSampleRate(44100.0));
-  assert(isSupportedSampleRate(48000.0));
-  assert(isSupportedSampleRate(88200.0));
-  assert(isSupportedSampleRate(96000.0));
-  assert(!isSupportedSampleRate(22050.0));
-  assert(!isSupportedSampleRate(192000.0));
+  DXCA_REQUIRE(isSupportedSampleRate(44100.0));
+  DXCA_REQUIRE(isSupportedSampleRate(48000.0));
+  DXCA_REQUIRE(isSupportedSampleRate(88200.0));
+  DXCA_REQUIRE(isSupportedSampleRate(96000.0));
+  DXCA_REQUIRE(!isSupportedSampleRate(22050.0));
+  DXCA_REQUIRE(!isSupportedSampleRate(192000.0));
 
-  assert(clampBufferFrames(0) == kPreferredBufferFrames);
-  assert(clampBufferFrames(16) == kMinBufferFrames);
-  assert(clampBufferFrames(128) == 128);
-  assert(clampBufferFrames(130) == 192);
-  assert(clampBufferFrames(4096) == kMaxBufferFrames);
+  DXCA_REQUIRE(clampBufferFrames(0) == kPreferredBufferFrames);
+  DXCA_REQUIRE(clampBufferFrames(16) == kMinBufferFrames);
+  DXCA_REQUIRE(clampBufferFrames(128) == 128);
+  DXCA_REQUIRE(clampBufferFrames(130) == 192);
+  DXCA_REQUIRE(clampBufferFrames(4096) == kMaxBufferFrames);
 
   long inLat = 0;
   long outLat = 0;
   computeLatencies(256, &inLat, &outLat);
-  assert(inLat == 256 && outLat == 512);
+  DXCA_REQUIRE(inLat == 256 && outLat == 512);
 
   const uint64_t val = 0x123456789ABCDEF0ull;
   const AsioSplit64 sp = encodeSplit64(val);
-  assert(sp.hi == 0x12345678u && sp.lo == 0x9ABCDEF0u);
-  assert(decodeSplit64(sp) == val);
+  DXCA_REQUIRE(sp.hi == 0x12345678u && sp.lo == 0x9ABCDEF0u);
+  DXCA_REQUIRE(decodeSplit64(sp) == val);
 }
 
 void testInt32PlanarFloatInterleavedRoundTrip() {
@@ -55,20 +64,20 @@ void testInt32PlanarFloatInterleavedRoundTrip() {
   for (size_t i = 0u; i < src.size(); ++i) {
     maxErr = std::max(maxErr, std::fabs(static_cast<double>(src[i]) - static_cast<double>(dst[i])));
   }
-  assert(maxErr < 1.0e-5);
+  DXCA_REQUIRE(maxErr < 1.0e-5);
 }
 
 void testPanelSettingsHelpers() {
   const AsioPanelSettings def = sanitizePanelSettings(0, 0.0);
-  assert(def.bufferFrames == kPreferredBufferFrames);
-  assert(std::fabs(def.sampleRate - 48000.0) < 0.5);
+  DXCA_REQUIRE(def.bufferFrames == kPreferredBufferFrames);
+  DXCA_REQUIRE(std::fabs(def.sampleRate - 48000.0) < 0.5);
 
   const AsioPanelSettings hi = sanitizePanelSettings(900, 96000.0);
-  assert(hi.bufferFrames == 1024);
-  assert(std::fabs(hi.sampleRate - 96000.0) < 0.5);
+  DXCA_REQUIRE(hi.bufferFrames == 1024);
+  DXCA_REQUIRE(std::fabs(hi.sampleRate - 96000.0) < 0.5);
 
-  assert(kPanelBufferOptions[nearestBufferOptionIndex(500)] == 512);
-  assert(std::fabs(kPanelSampleRateOptions[nearestSampleRateOptionIndex(44100.0)] - 44100.0) < 0.5);
+  DXCA_REQUIRE(kPanelBufferOptions[nearestBufferOptionIndex(500)] == 512);
+  DXCA_REQUIRE(std::fabs(kPanelSampleRateOptions[nearestSampleRateOptionIndex(44100.0)] - 44100.0) < 0.5);
 }
 
 }  // namespace

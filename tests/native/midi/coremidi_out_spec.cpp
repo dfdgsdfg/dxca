@@ -3,13 +3,22 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 
-#include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string_view>
 #include <vector>
 
 namespace {
+
+void requireCheck(bool cond, const char* expr, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "[coremidi-out-spec] FAIL line %d: %s\n", line, expr);
+    std::exit(1);
+  }
+}
+
+#define DXCA_REQUIRE(expr) requireCheck(static_cast<bool>(expr), #expr, __LINE__)
 
 using dxca::coreaudio::CoreMidiOutput;
 
@@ -24,16 +33,16 @@ void recordPacket(void* ctx, const uint8_t* bytes, uint32_t len) {
 
 void testShortMsgEncoding() {
   uint8_t b[3]{};
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x00403C90u, b) == 3u && b[0] == 0x90u &&
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x00403C90u, b) == 3u && b[0] == 0x90u &&
          b[1] == 0x3Cu && b[2] == 0x40u);
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x000018C2u, b) == 2u && b[0] == 0xC2u &&
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000018C2u, b) == 2u && b[0] == 0xC2u &&
          b[1] == 0x18u);
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x000000F8u, b) == 1u && b[0] == 0xF8u);
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x00407FB0u, b) == 3u && b[0] == 0xB0u &&
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000000F8u, b) == 1u && b[0] == 0xF8u);
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x00407FB0u, b) == 3u && b[0] == 0xB0u &&
          b[1] == 0x7Fu && b[2] == 0x40u);
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x0000003Cu, b) == 0u);
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x000000F0u, b) == 0u);
-  assert(CoreMidiOutput::encodeShortMsgBytes(0x000000F7u, b) == 0u);
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x0000003Cu, b) == 0u);
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000000F0u, b) == 0u);
+  DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000000F7u, b) == 0u);
 }
 
 void testShortSysExAndResetObserver() {
@@ -42,41 +51,41 @@ void testShortSysExAndResetObserver() {
   out.setPacketObserverForTest(&recordPacket, &cap);
 
   uint32_t slot = 0u;
-  assert(out.openEndpointForTest(0u, &slot));
-  assert(slot >= 1u);
+  DXCA_REQUIRE(out.openEndpointForTest(0u, &slot));
+  DXCA_REQUIRE(slot >= 1u);
 
   // Note On ch0 note 60 vel 100 + Program Change ch1 prog 24.
-  assert(out.sendShortMsg(slot, 0x00643C90u));
-  assert(out.sendShortMsg(slot, 0x000018C1u));
+  DXCA_REQUIRE(out.sendShortMsg(slot, 0x00643C90u));
+  DXCA_REQUIRE(out.sendShortMsg(slot, 0x000018C1u));
 
   // Roland MT-32 SysEx display text ("F0 41 10 16 12 20 00 00 ... F7").
   const std::vector<uint8_t> mt32SysEx = {
       0xF0u, 0x41u, 0x10u, 0x16u, 0x12u, 0x20u, 0x00u, 0x00u, 0x48u, 0x65u,
       0x6Cu, 0x6Cu, 0x6Fu, 0x20u, 0x4Du, 0x54u, 0x33u, 0x32u, 0x39u, 0xF7u,
   };
-  assert(out.sendSysEx(slot, mt32SysEx.data(), static_cast<uint32_t>(mt32SysEx.size())));
+  DXCA_REQUIRE(out.sendSysEx(slot, mt32SysEx.data(), static_cast<uint32_t>(mt32SysEx.size())));
 
   // Reset emits All Sound Off (120), Reset Controllers (121), All Notes Off (123) x 16 channels.
-  assert(out.reset(slot));
-  assert(cap.packets.size() == 3u + 16u * 3u);
-  assert(cap.packets[0] == (std::vector<uint8_t>{0x90u, 0x3Cu, 0x64u}));
-  assert(cap.packets[1] == (std::vector<uint8_t>{0xC1u, 0x18u}));
-  assert(cap.packets[2] == mt32SysEx);
-  assert(cap.packets[3] == (std::vector<uint8_t>{0xB0u, 120u, 0u}));
-  assert(cap.packets.back() == (std::vector<uint8_t>{0xBFu, 123u, 0u}));
+  DXCA_REQUIRE(out.reset(slot));
+  DXCA_REQUIRE(cap.packets.size() == 3u + 16u * 3u);
+  DXCA_REQUIRE(cap.packets[0] == (std::vector<uint8_t>{0x90u, 0x3Cu, 0x64u}));
+  DXCA_REQUIRE(cap.packets[1] == (std::vector<uint8_t>{0xC1u, 0x18u}));
+  DXCA_REQUIRE(cap.packets[2] == mt32SysEx);
+  DXCA_REQUIRE(cap.packets[3] == (std::vector<uint8_t>{0xB0u, 120u, 0u}));
+  DXCA_REQUIRE(cap.packets.back() == (std::vector<uint8_t>{0xBFu, 123u, 0u}));
 
   out.close(slot);
-  assert(!out.sendShortMsg(slot, 0x00643C90u));
+  DXCA_REQUIRE(!out.sendShortMsg(slot, 0x00643C90u));
 }
 
 void testDeviceEnumerationAndVirtualEndpoint() {
   CoreMidiOutput out;
   const uint32_t count = out.getNumDevices();
   char name[128]{};
-  assert(!out.getDeviceName(count + 10u, name, sizeof(name)));
+  DXCA_REQUIRE(!out.getDeviceName(count + 10u, name, sizeof(name)));
   for (uint32_t i = 0u; i < count; ++i) {
-    assert(out.getDeviceName(i, name, sizeof(name)));
-    assert(name[0] != '\0');
+    DXCA_REQUIRE(out.getDeviceName(i, name, sizeof(name)));
+    DXCA_REQUIRE(name[0] != '\0');
   }
 
   // Exercise real CoreMIDI MIDISend against a temporary virtual destination when available.
@@ -91,9 +100,9 @@ void testDeviceEnumerationAndVirtualEndpoint() {
         vDest != 0u) {
       uint32_t slot = 0u;
       if (out.openEndpointForTest(vDest, &slot)) {
-        assert(out.sendShortMsg(slot, 0x00643C90u));
+        DXCA_REQUIRE(out.sendShortMsg(slot, 0x00643C90u));
         const uint8_t gmReset[] = {0xF0u, 0x7Eu, 0x7Fu, 0x09u, 0x01u, 0xF7u};
-        assert(out.sendSysEx(slot, gmReset, sizeof(gmReset)));
+        DXCA_REQUIRE(out.sendSysEx(slot, gmReset, sizeof(gmReset)));
         out.close(slot);
       }
       MIDIEndpointDispose(vDest);
@@ -105,14 +114,14 @@ void testDeviceEnumerationAndVirtualEndpoint() {
   out.setVirtualPortEnabled(true);
   if (out.virtualSourceEndpointForTest() != 0u) {
     const uint32_t vCount = out.getNumDevices();
-    assert(vCount >= 1u);
+    DXCA_REQUIRE(vCount >= 1u);
     char vName[128]{};
-    assert(out.getDeviceName(vCount - 1u, vName, sizeof(vName)));
-    assert(std::string_view(vName) == "dxca Virtual Out");
+    DXCA_REQUIRE(out.getDeviceName(vCount - 1u, vName, sizeof(vName)));
+    DXCA_REQUIRE(std::string_view(vName) == "dxca Virtual Out");
     uint32_t vSlot = 0u;
-    assert(out.open(vCount - 1u, &vSlot));
-    assert(vSlot >= 1u);
-    assert(out.sendShortMsg(vSlot, 0x00643C90u));
+    DXCA_REQUIRE(out.open(vCount - 1u, &vSlot));
+    DXCA_REQUIRE(vSlot >= 1u);
+    DXCA_REQUIRE(out.sendShortMsg(vSlot, 0x00643C90u));
     out.close(vSlot);
   }
   out.setVirtualPortEnabled(false);

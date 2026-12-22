@@ -1,63 +1,72 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "dxca/coreaudio/coremidi_input.hpp"
 
-#include <cassert>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string_view>
 #include <thread>
 
 namespace {
 
+void requireCheck(bool cond, const char* expr, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "[coremidi-in-spec] FAIL line %d: %s\n", line, expr);
+    std::exit(1);
+  }
+}
+
+#define DXCA_REQUIRE(expr) requireCheck(static_cast<bool>(expr), #expr, __LINE__)
+
 void testCoreMidiVirtualFallbackAndFifo() {
   dxca::coreaudio::CoreMidiInput in;
   const uint32_t count = in.getNumDevices();
-  assert(count >= 1u);
+  DXCA_REQUIRE(count >= 1u);
 
   char name[128]{};
-  assert(in.getDeviceName(0u, name, sizeof(name)));
-  assert(name[0] != '\0');
-  assert(!in.getDeviceName(count + 4u, name, sizeof(name)));
+  DXCA_REQUIRE(in.getDeviceName(0u, name, sizeof(name)));
+  DXCA_REQUIRE(name[0] != '\0');
+  DXCA_REQUIRE(!in.getDeviceName(count + 4u, name, sizeof(name)));
 
   // Use virtual fallback in native unit tests to avoid external CoreMIDI device side effects.
-  assert(in.open(0u, true));
-  assert(in.isOpen());
-  assert(in.start());
+  DXCA_REQUIRE(in.open(0u, true));
+  DXCA_REQUIRE(in.isOpen());
+  DXCA_REQUIRE(in.start());
 
   for (uint32_t i = 0u; i < 8u; ++i) {
     const uint32_t msg = 0x00403C90u + (i << 8u);
-    assert(in.injectTestEvent(msg, nullptr, 0u));
+    DXCA_REQUIRE(in.injectTestEvent(msg, nullptr, 0u));
   }
   const uint8_t sysEx[5] = {0xF0u, 0x7Du, 0x11u, 0x22u, 0xF7u};
-  assert(in.injectTestEvent(0u, sysEx, sizeof(sysEx)));
+  DXCA_REQUIRE(in.injectTestEvent(0u, sysEx, sizeof(sysEx)));
 
   DxcaMidiInEvent ev{};
   for (uint32_t i = 0u; i < 8u; ++i) {
-    assert(in.pollEvent(&ev));
-    assert(ev.isSysEx == 0u);
-    assert(ev.shortMsg == (0x00403C90u + (i << 8u)));
+    DXCA_REQUIRE(in.pollEvent(&ev));
+    DXCA_REQUIRE(ev.isSysEx == 0u);
+    DXCA_REQUIRE(ev.shortMsg == (0x00403C90u + (i << 8u)));
   }
-  assert(in.pollEvent(&ev));
-  assert(ev.isSysEx == 1u);
-  assert(ev.dataBytes == sizeof(sysEx));
-  assert(std::memcmp(ev.data, sysEx, sizeof(sysEx)) == 0);
-  assert(!in.pollEvent(&ev));
+  DXCA_REQUIRE(in.pollEvent(&ev));
+  DXCA_REQUIRE(ev.isSysEx == 1u);
+  DXCA_REQUIRE(ev.dataBytes == sizeof(sysEx));
+  DXCA_REQUIRE(std::memcmp(ev.data, sysEx, sizeof(sysEx)) == 0);
+  DXCA_REQUIRE(!in.pollEvent(&ev));
 
-  assert(in.stop());
-  assert(!in.injectTestEvent(0x00403C90u, nullptr, 0u));
-  assert(in.start());
-  assert(in.injectTestEvent(0x00003C80u, nullptr, 0u));
-  assert(in.reset());
-  assert(!in.pollEvent(&ev));
+  DXCA_REQUIRE(in.stop());
+  DXCA_REQUIRE(!in.injectTestEvent(0x00403C90u, nullptr, 0u));
+  DXCA_REQUIRE(in.start());
+  DXCA_REQUIRE(in.injectTestEvent(0x00003C80u, nullptr, 0u));
+  DXCA_REQUIRE(in.reset());
+  DXCA_REQUIRE(!in.pollEvent(&ev));
   in.close();
-  assert(!in.isOpen());
+  DXCA_REQUIRE(!in.isOpen());
 }
 
 void testCoreMidiPacketListParsing() {
   dxca::coreaudio::CoreMidiInput in;
-  assert(in.open(0u, true));
-  assert(in.start());
+  DXCA_REQUIRE(in.open(0u, true));
+  DXCA_REQUIRE(in.start());
 
   alignas(4) uint8_t raw[sizeof(MIDIPacketList) + 64]{};
   auto* list = reinterpret_cast<MIDIPacketList*>(raw);
@@ -73,14 +82,14 @@ void testCoreMidiPacketListParsing() {
   in.ingestPacketList(list);
 
   DxcaMidiInEvent ev{};
-  assert(in.pollEvent(&ev));
-  assert(ev.isSysEx == 0u && ev.shortMsg == 0x007F3C90u);
-  assert(in.pollEvent(&ev));
-  assert(ev.isSysEx == 0u && ev.shortMsg == 0x000005C0u);
-  assert(in.pollEvent(&ev));
-  assert(ev.isSysEx == 1u && ev.dataBytes == 6u);
-  assert(ev.data[0] == 0xF0u && ev.data[5] == 0xF7u);
-  assert(!in.pollEvent(&ev));
+  DXCA_REQUIRE(in.pollEvent(&ev));
+  DXCA_REQUIRE(ev.isSysEx == 0u && ev.shortMsg == 0x007F3C90u);
+  DXCA_REQUIRE(in.pollEvent(&ev));
+  DXCA_REQUIRE(ev.isSysEx == 0u && ev.shortMsg == 0x000005C0u);
+  DXCA_REQUIRE(in.pollEvent(&ev));
+  DXCA_REQUIRE(ev.isSysEx == 1u && ev.dataBytes == 6u);
+  DXCA_REQUIRE(ev.data[0] == 0xF0u && ev.data[5] == 0xF7u);
+  DXCA_REQUIRE(!in.pollEvent(&ev));
 
   // SysEx interrupted by Realtime (0xF8) + aborted by Note On (0x90) + Tune Request (0xF6) + reserved 0xF4/0xF5.
   const uint8_t edgeBytes[10] = {
@@ -92,12 +101,12 @@ void testCoreMidiPacketListParsing() {
   std::memcpy(list->packet[0].data, edgeBytes, sizeof(edgeBytes));
   in.ingestPacketList(list);
 
-  assert(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F8u);
-  assert(in.pollEvent(&ev) && ev.isSysEx == 1u && ev.dataBytes == 3u &&
+  DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F8u);
+  DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 1u && ev.dataBytes == 3u &&
          ev.data[0] == 0xF0u && ev.data[1] == 0x7Du && ev.data[2] == 0x11u);
-  assert(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x00604090u);
-  assert(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F6u);
-  assert(!in.pollEvent(&ev));
+  DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x00604090u);
+  DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F6u);
+  DXCA_REQUIRE(!in.pollEvent(&ev));
 
   in.close();
 }
@@ -111,12 +120,12 @@ void testVirtualDestLoopback() {
     return;
   }
   const uint32_t count = in.getNumDevices();
-  assert(count >= 1u);
+  DXCA_REQUIRE(count >= 1u);
   char name[128]{};
-  assert(in.getDeviceName(count - 1u, name, sizeof(name)));
-  assert(std::string_view(name) == "dxca Virtual In");
-  assert(in.open(count - 1u, false));
-  assert(in.start());
+  DXCA_REQUIRE(in.getDeviceName(count - 1u, name, sizeof(name)));
+  DXCA_REQUIRE(std::string_view(name) == "dxca Virtual In");
+  DXCA_REQUIRE(in.open(count - 1u, false));
+  DXCA_REQUIRE(in.start());
 
   // Send a real CoreMIDI packet from an independent client to "dxca Virtual In".
   MIDIClientRef txClient = 0u;
@@ -140,7 +149,7 @@ void testVirtualDestLoopback() {
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
       }
-      assert(received && ev.isSysEx == 0u && ev.shortMsg == 0x00703E90u);
+      DXCA_REQUIRE(received && ev.isSysEx == 0u && ev.shortMsg == 0x00703E90u);
     }
     MIDIPortDispose(txPort);
   }

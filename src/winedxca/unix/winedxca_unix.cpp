@@ -3,6 +3,7 @@
 #if defined(WINE_UNIX_LIB)
 
 #include "dxca/audio_c.h"
+#include "dxca/config/env.hpp"
 #include "dxca/coreaudio/auhal_capture.hpp"
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/coreaudio/coremidi_input.hpp"
@@ -259,7 +260,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
   switch (args->cmd.action) {
     case DXCA_MIDI_ACT_OPEN: {
       if (args->cmd.shortMsg == 0u) {
-        const char* envMidi = std::getenv("DXCA_MIDI_SYNTH");
+        const char* envMidi = dxca::config::getenvNonEmpty("DXCA_MIDI_SYNTH");
         if (envMidi && std::strcmp(envMidi, "0") == 0) {
           args->result = -1;
           return DXCA_STATUS_SUCCESS;

@@ -30,8 +30,8 @@ foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
     vs_module_defs: def_cfg,
     include_directories: [
       dxca_inc,
-      include_directories('..'),
-      include_directories('../winedxca/pe'),
+      dxca_src_inc,
+      dxca_winedxca_pe_inc,
     ],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
     cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XACT_MAJOR=2', '-DDXCA_XACT_MINOR=' + minor],
@@ -58,8 +58,8 @@ foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7']
     vs_module_defs: def_cfg,
     include_directories: [
       dxca_inc,
-      include_directories('..'),
-      include_directories('../winedxca/pe'),
+      dxca_src_inc,
+      dxca_winedxca_pe_inc,
     ],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
     cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XACT_MAJOR=3', '-DDXCA_XACT_MINOR=' + minor],

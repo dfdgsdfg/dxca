@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+#include "dxca/config/env.hpp"
 #include "dxca/live_status.h"
 
 #include <fcntl.h>
@@ -166,8 +167,8 @@ void printUsage() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const char* envDir = std::getenv("DXCA_STATUS_DIR");
-  std::filesystem::path dir = (envDir && envDir[0] != '\0') ? envDir : "/tmp";
+  const char* envDir = dxca::config::getenvNonEmpty("DXCA_STATUS_DIR");
+  std::filesystem::path dir = envDir ? envDir : "/tmp";
   bool once = false;
   bool jsonOut = false;
   int intervalMs = 250;

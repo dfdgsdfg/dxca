@@ -10,7 +10,7 @@ core_lean_diff_exe = executable(
   ),
   include_directories: [
     dxca_inc,
-    include_directories('../../src'),
+    dxca_src_inc,
     include_directories('property'),
   ],
   link_with: [dxca_protocol_rt_lib, dxca_trace_rt_lib, dxca_dsp_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
@@ -39,8 +39,8 @@ dsp_diff_exe = executable(
   files('property/dsp_differential_spec.cpp'),
   include_directories: [
     dxca_inc,
-    include_directories('../native/support'),
-    include_directories('../../src'),
+    dxca_test_support_inc,
+    dxca_src_inc,
   ],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -56,8 +56,8 @@ semantic_lowering_exe = executable(
   files('property/semantic_lowering_spec.cpp'),
   include_directories: [
     dxca_inc,
-    include_directories('../native/support'),
-    include_directories('../../src'),
+    dxca_test_support_inc,
+    dxca_src_inc,
   ],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -73,8 +73,8 @@ parser_adv_exe = executable(
   files('fuzz/parser_adversarial_spec.cpp'),
   include_directories: [
     dxca_inc,
-    include_directories('../native/support'),
-    include_directories('../../src'),
+    dxca_test_support_inc,
+    dxca_src_inc,
     include_directories('fuzz'),
   ],
   link_with: [dxca_dsp_rt_lib, dxca_protocol_rt_lib],
@@ -91,7 +91,7 @@ dxca_runtime_hunt_exe = executable(
   files('hunt/runtime_hunt_driver.cpp'),
   include_directories: [
     dxca_inc,
-    include_directories('../../src'),
+    dxca_src_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -101,8 +101,8 @@ domain_stateful_pbt_exe = executable(
   files('property/domain_stateful_pbt_spec.cpp'),
   include_directories: [
     dxca_inc,
-    include_directories('../native/support'),
-    include_directories('../../src'),
+    dxca_test_support_inc,
+    dxca_src_inc,
     include_directories('fuzz'),
   ],
   link_with: [dxca_runtime_lib, dxca_tts_lib, dxca_dsp_rt_lib, dxca_protocol_rt_lib, dxca_rt_guard_lib],

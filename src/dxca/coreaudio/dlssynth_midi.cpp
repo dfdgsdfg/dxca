@@ -1,4 +1,5 @@
 // @formal-binding: F-WINMM-1.1, F-WINMM-2.1 | lean: DxcaCore.RtPeripherals, DxcaCore.PeripheralSemantics
+#include "dxca/config/env.hpp"
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 #include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
@@ -85,7 +86,7 @@ std::string tryLoadSoundBank(AudioUnit synthUnit,
   std::string chosen;
   if (explicitPath && *explicitPath) {
     chosen = explicitPath;
-  } else if (const char* envPath = std::getenv("DXCA_SOUNDFONT_PATH"); envPath && *envPath) {
+  } else if (const char* envPath = dxca::config::getenvNonEmpty("DXCA_SOUNDFONT_PATH")) {
     chosen = envPath;
   } else if (autoDiscoverSoundFont) {
     chosen = DlsSynthMidi::discoverDefaultSoundFont();
@@ -112,7 +113,7 @@ std::string DlsSynthMidi::discoverDefaultSoundFont(const char* userBanksDirOverr
   std::string userDir;
   if (userBanksDirOverride) {
     userDir = userBanksDirOverride;
-  } else if (const char* home = std::getenv("HOME"); home && *home) {
+  } else if (const char* home = dxca::config::getenvNonEmpty("HOME")) {
     userDir = std::string(home) + "/Library/Audio/Sounds/Banks";
   }
   if (std::string found = findFirstSoundBankInDir(userDir); !found.empty()) {

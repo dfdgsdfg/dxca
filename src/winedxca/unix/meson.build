@@ -17,8 +17,8 @@ winedxca_unix_module = shared_library(
   include_directories: [
     dxca_inc,
     dxca_bridge_gen_inc,
-    include_directories('..'),
-    include_directories('../..'),
+    dxca_winedxca_inc,
+    dxca_src_inc,
   ],
   link_whole: [
     dxca_runtime_lib,

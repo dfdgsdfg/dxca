@@ -7,7 +7,7 @@ executable(
   files('dsound_conformance_x86.cpp'),
   include_directories: [
     dxca_inc,
-    include_directories('../../../src/winedxca/pe'),
+    dxca_winedxca_pe_inc,
   ],
   dependencies: [dxca_dsound_pe_dep, dxca_winedxca_pe_dep],
   cpp_args: dxca_pe_builtin_cpp_args,

@@ -2,14 +2,23 @@
 #include "dmusic/dmusic_core.hpp"
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 
-#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
 namespace {
+
+void requireCheck(bool cond, const char* expr, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "[dmusic-core-spec] FAIL line %d: %s\n", line, expr);
+    std::exit(1);
+  }
+}
+
+#define DXCA_REQUIRE(expr) requireCheck(static_cast<bool>(expr), #expr, __LINE__)
 
 using namespace dxca::dmusic;
 
@@ -37,12 +46,12 @@ void testSmfParsingAndTimelinePlayer() {
   };
 
   DmusSegmentData seg{};
-  assert(parseSegmentContent(smf, seg));
-  assert(seg.kind == SegmentKind::Smf);
-  assert(seg.midiEvents.size() == 2u);
-  assert(seg.midiEvents[0].timeUs == 0ull && seg.midiEvents[0].shortMsg == 0x00643C90u);
-  assert(seg.midiEvents[1].timeUs == 500000ull && seg.midiEvents[1].shortMsg == 0x00003C80u);
-  assert(seg.durationUs == 500000ull);
+  DXCA_REQUIRE(parseSegmentContent(smf, seg));
+  DXCA_REQUIRE(seg.kind == SegmentKind::Smf);
+  DXCA_REQUIRE(seg.midiEvents.size() == 2u);
+  DXCA_REQUIRE(seg.midiEvents[0].timeUs == 0ull && seg.midiEvents[0].shortMsg == 0x00643C90u);
+  DXCA_REQUIRE(seg.midiEvents[1].timeUs == 500000ull && seg.midiEvents[1].shortMsg == 0x00003C80u);
+  DXCA_REQUIRE(seg.durationUs == 500000ull);
 
   DmusTimelinePlayer player;
   player.load(&seg, 1u);  // play twice (initial + 1 repeat)
@@ -50,14 +59,14 @@ void testSmfParsingAndTimelinePlayer() {
   auto emit = [&](const DmusMidiEvent& ev) { msgs.push_back(ev.shortMsg); };
 
   player.advanceTo(250000ull, emit);
-  assert(msgs.size() == 1u && !player.isFinished());
+  DXCA_REQUIRE(msgs.size() == 1u && !player.isFinished());
   player.advanceTo(600000ull, emit);  // completes pass 0 (500ms) -> wraps to 100ms in repeat 1
-  assert(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
+  DXCA_REQUIRE(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
   // Monotonic 2ms tick regression: must NOT re-emit events or prematurely exhaust repeats.
   player.advanceTo(602000ull, emit);
-  assert(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
+  DXCA_REQUIRE(msgs.size() == 3u && player.completedRepeats() == 1u && !player.isFinished());
   player.advanceTo(1100000ull, emit);  // finishes repeat 1 (total 1100ms >= 2 * 500ms)
-  assert(msgs.size() == 4u && player.isFinished());
+  DXCA_REQUIRE(msgs.size() == 4u && player.isFinished());
 }
 
 void testRiffDmsgWaveDlsAndConversions() {
@@ -84,10 +93,10 @@ void testRiffDmsgWaveDlsAndConversions() {
   std::memcpy(dmsg.data() + 4u, &riffLen, 4u);
 
   DmusSegmentData dmsgSeg{};
-  assert(parseSegmentContent(dmsg, dmsgSeg));
-  assert(dmsgSeg.kind == SegmentKind::RiffDmsg && dmsgSeg.repeats == 2u);
-  assert(dmsgSeg.midiEvents.size() == 1u && dmsgSeg.midiEvents[0].timeUs == 500000ull);
-  assert(dmsgSeg.durationUs == 1000000ull);
+  DXCA_REQUIRE(parseSegmentContent(dmsg, dmsgSeg));
+  DXCA_REQUIRE(dmsgSeg.kind == SegmentKind::RiffDmsg && dmsgSeg.repeats == 2u);
+  DXCA_REQUIRE(dmsgSeg.midiEvents.size() == 1u && dmsgSeg.midiEvents[0].timeUs == 500000ull);
+  DXCA_REQUIRE(dmsgSeg.durationUs == 1000000ull);
 
   // 2. RIFF WAVE.
   std::vector<uint8_t> wav;
@@ -107,26 +116,26 @@ void testRiffDmsgWaveDlsAndConversions() {
   std::memcpy(wav.data() + 4u, &wavRiff, 4u);
 
   DmusSegmentData wavSeg{};
-  assert(parseSegmentContent(wav, wavSeg));
-  assert(wavSeg.kind == SegmentKind::RiffWave && wavSeg.waveChannels == 2u &&
+  DXCA_REQUIRE(parseSegmentContent(wav, wavSeg));
+  DXCA_REQUIRE(wavSeg.kind == SegmentKind::RiffWave && wavSeg.waveChannels == 2u &&
          wavSeg.waveSampleRate == 48000u && wavSeg.durationUs == 100000ull);
 
   // 3. RIFF DLS bank parsing + DlsSynthMidi validation bounds.
   std::vector<uint8_t> dls = {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'D', 'L', 'S', ' ',
                               'c', 'o', 'l', 'h', 4,  0, 0, 0, 5,   0,   0,   0};
   DmusSegmentData dlsSeg{};
-  assert(parseSegmentContent(dls, dlsSeg));
-  assert(dlsSeg.kind == SegmentKind::RiffDls && dlsSeg.dlsInstruments == 5u);
+  DXCA_REQUIRE(parseSegmentContent(dls, dlsSeg));
+  DXCA_REQUIRE(dlsSeg.kind == SegmentKind::RiffDls && dlsSeg.dlsInstruments == 5u);
 
   dxca::coreaudio::DlsSynthMidi synth;
   const uint8_t badBank[] = {'N', 'O', 'P', 'E', 0, 0, 0, 0, 0, 0, 0, 0};
-  assert(!synth.loadSoundBankMemory(badBank, sizeof(badBank)));
+  DXCA_REQUIRE(!synth.loadSoundBankMemory(badBank, sizeof(badBank)));
 
   // 4. Time & volume math.
-  assert(musicTimeToMicros(768, 120.0) == 500000ull);
-  assert(microsToMusicTime(500000, 120.0) == 768);
-  assert(std::fabs(dmusAttenuationMbToLinear(-600) - 0.5f) < 0.02f);
-  assert(dmusAttenuationMbToWinmmVol(0) == 0xFFFFFFFFu);
+  DXCA_REQUIRE(musicTimeToMicros(768, 120.0) == 500000ull);
+  DXCA_REQUIRE(microsToMusicTime(500000, 120.0) == 768);
+  DXCA_REQUIRE(std::fabs(dmusAttenuationMbToLinear(-600) - 0.5f) < 0.02f);
+  DXCA_REQUIRE(dmusAttenuationMbToWinmmVol(0) == 0xFFFFFFFFu);
 
   // 5. Fuzz / truncation safety.
   for (uint32_t seed = 1u; seed <= 64u; ++seed) {

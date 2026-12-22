@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "xact/xact_core.hpp"
 
-#include <cassert>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
 namespace {
+
+void requireCheck(bool cond, const char* expr, int line) {
+  if (!cond) {
+    std::fprintf(stderr, "[xact-core-spec] FAIL line %d: %s\n", line, expr);
+    std::exit(1);
+  }
+}
+
+#define DXCA_REQUIRE(expr) requireCheck(static_cast<bool>(expr), #expr, __LINE__)
 
 using namespace dxca::xact;
 
@@ -181,40 +190,40 @@ std::vector<uint8_t> buildSyntheticXgs() {
 void testParsersAndDecoders() {
   const auto wbBytes = buildSyntheticWaveBank();
   ParsedWaveBank wb{};
-  assert(parseWaveBank(wbBytes, wb));
-  assert(wb.entries.size() == 2u && wb.name == "TestBank");
-  assert(wb.entries[0].name == "BeepPcm" && wb.entries[0].format.codec == CodecTag::Pcm);
-  assert(wb.entries[1].name == "HitAdpcm" && wb.entries[1].format.codec == CodecTag::Adpcm);
+  DXCA_REQUIRE(parseWaveBank(wbBytes, wb));
+  DXCA_REQUIRE(wb.entries.size() == 2u && wb.name == "TestBank");
+  DXCA_REQUIRE(wb.entries[0].name == "BeepPcm" && wb.entries[0].format.codec == CodecTag::Pcm);
+  DXCA_REQUIRE(wb.entries[1].name == "HitAdpcm" && wb.entries[1].format.codec == CodecTag::Adpcm);
 
   std::vector<int16_t> pcm;
-  assert(decodeWaveEntryPcm16(wbBytes, wb, 0u, pcm));
-  assert(pcm.size() == 32u && pcm[0] == 100 && pcm[31] == 3200);
-  assert(decodeWaveEntryPcm16(wbBytes, wb, 1u, pcm));
-  assert(pcm.size() >= 16u);
+  DXCA_REQUIRE(decodeWaveEntryPcm16(wbBytes, wb, 0u, pcm));
+  DXCA_REQUIRE(pcm.size() == 32u && pcm[0] == 100 && pcm[31] == 3200);
+  DXCA_REQUIRE(decodeWaveEntryPcm16(wbBytes, wb, 1u, pcm));
+  DXCA_REQUIRE(pcm.size() >= 16u);
 
   const auto sbBytes = buildSyntheticSoundBank();
   ParsedSoundBank sb{};
-  assert(parseSoundBank(sbBytes, sb));
-  assert(sb.cues.size() == 2u && sb.waveBankNames.size() == 1u);
-  assert(sb.cues[0].name == "UiClick" && std::fabs(sb.cues[0].volumeDb + 6.0f) < 0.05f);
-  assert(sb.cues[1].name == "Impact" && sb.cues[1].isComplex && sb.cues[1].variations.size() == 2u);
+  DXCA_REQUIRE(parseSoundBank(sbBytes, sb));
+  DXCA_REQUIRE(sb.cues.size() == 2u && sb.waveBankNames.size() == 1u);
+  DXCA_REQUIRE(sb.cues[0].name == "UiClick" && std::fabs(sb.cues[0].volumeDb + 6.0f) < 0.05f);
+  DXCA_REQUIRE(sb.cues[1].name == "Impact" && sb.cues[1].isComplex && sb.cues[1].variations.size() == 2u);
 
   const auto xgsBytes = buildSyntheticXgs();
   ParsedGlobalSettings xgs{};
-  assert(parseGlobalSettings(xgsBytes, xgs));
-  assert(xgs.categories.size() == 2u && xgs.categories[1].name == "SFX");
-  assert(xgs.variables.size() == 1u && xgs.variables[0].name == "Distance");
-  assert(std::fabs(evaluateRpcCurve(xgs.rpcCurves[0], 50.0f) + 12.0f) < 0.01f);
+  DXCA_REQUIRE(parseGlobalSettings(xgsBytes, xgs));
+  DXCA_REQUIRE(xgs.categories.size() == 2u && xgs.categories[1].name == "SFX");
+  DXCA_REQUIRE(xgs.variables.size() == 1u && xgs.variables[0].name == "Distance");
+  DXCA_REQUIRE(std::fabs(evaluateRpcCurve(xgs.rpcCurves[0], 50.0f) + 12.0f) < 0.01f);
 }
 
 void testCategoryStealingAndFuzzSafety() {
   std::vector<CategorySlotState> slots;
-  assert(acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 10u, 0.8f, 1u).allowed);
-  assert(acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 11u, 0.2f, 2u).allowed);
+  DXCA_REQUIRE(acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 10u, 0.8f, 1u).allowed);
+  DXCA_REQUIRE(acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 11u, 0.2f, 2u).allowed);
   const auto stolen = acquireCategorySlot(slots, 2u, StealPolicy::ReplaceQuietest, 12u, 0.6f, 3u);
-  assert(stolen.allowed && stolen.stolenCueId == 11u);
+  DXCA_REQUIRE(stolen.allowed && stolen.stolenCueId == 11u);
   const auto rejected = acquireCategorySlot(slots, 2u, StealPolicy::FailToPlay, 13u, 1.0f, 4u);
-  assert(!rejected.allowed);
+  DXCA_REQUIRE(!rejected.allowed);
 
   // Truncated / malformed fuzz payloads must never crash or OOB.
   for (uint32_t seed = 1u; seed <= 64u; ++seed) {

@@ -4,8 +4,8 @@
 
 #include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
+#include "dxca/protocol/adpcm_decode.hpp"
 #include "dxca/protocol/wire_validate.hpp"
-#include "xaudio2/xaudio2_math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -359,7 +359,7 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
   }
 
   if (e.format.codec == CodecTag::Adpcm) {
-    dxca::xaudio2::MsAdpcmConfig cfg{};
+    dxca::protocol::MsAdpcmConfig cfg{};
     cfg.channels = e.format.channels;
     cfg.blockAlign = e.format.blockAlign;
     if (!dxca::protocol::validateMsAdpcmConfig(cfg.channels, cfg.blockAlign)) {
@@ -368,7 +368,7 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
     cfg.samplesPerBlock =
         static_cast<uint16_t>(dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels,
                                                                            cfg.blockAlign));
-    return dxca::xaudio2::decodeMsAdpcmToS16(payload, cfg, outPcm16);
+    return dxca::protocol::decodeMsAdpcmToS16(payload, cfg, outPcm16);
   }
 
   return false;

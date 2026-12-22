@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-SAPI-1.1, F-SAPI-2.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.PeripheralSemantics
+#include "dxca/config/env.hpp"
 #include "dxca/coreaudio/macos_tts.hpp"
 #include "dxca/generated/peripheral_sem.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
@@ -787,10 +788,8 @@ void MacosTtsEngine::setIpcSocketPath(std::string_view socketPath) {
 }
 
 std::string MacosTtsEngine::ipcSocketPath() const {
-  if (const char* envSock = std::getenv("DXCA_TTS_IPC_SOCKET")) {
-    if (*envSock) {
-      return std::string(envSock);
-    }
+  if (const char* envSock = dxca::config::getenvNonEmpty("DXCA_TTS_IPC_SOCKET")) {
+    return std::string(envSock);
   }
   std::lock_guard<std::mutex> lk(socketMu_);
   return ipcSocketPath_;

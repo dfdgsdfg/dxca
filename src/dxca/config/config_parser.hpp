@@ -2,6 +2,7 @@
 // @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines, DxcaCore.PeripheralGuards
 #pragma once
 
+#include "dxca/config/env.hpp"
 #include "dxca/generated/efx_schema.generated.hpp"
 #include "dxca/generated/peripheral_guards.generated.hpp"
 #include "dxca/shared_planes.h"
@@ -377,8 +378,7 @@ struct EnvLookup {
 
 struct ProcessEnvLookup final : EnvLookup {
   const char* get(const char* name) const override {
-    const char* v = std::getenv(name);
-    return (v && *v) ? v : nullptr;
+    return getenvNonEmpty(name);
   }
 };
 

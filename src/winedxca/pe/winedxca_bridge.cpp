@@ -5,6 +5,7 @@
 
 #include "dxca/audio_c.h"
 #include "dxca/config/config_parser.hpp"
+#include "dxca/config/env.hpp"
 #include "dxca/generated/system_guards.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/wire_validate.hpp"
@@ -204,12 +205,12 @@ void bridgeLog(const char* fmt, ...) {
 void initConfigCold() {
   char exePath[512] = {};
   (void)GetModuleFileNameA(nullptr, exePath, sizeof(exePath));
-  const char* userCfgRoot = std::getenv("APPDATA");
-  if (!userCfgRoot || !*userCfgRoot) {
-    userCfgRoot = std::getenv("USERPROFILE");
+  const char* userCfgRoot = dxca::config::getenvNonEmpty("APPDATA");
+  if (!userCfgRoot) {
+    userCfgRoot = dxca::config::getenvNonEmpty("USERPROFILE");
   }
-  if (!userCfgRoot || !*userCfgRoot) {
-    userCfgRoot = std::getenv("HOME");
+  if (!userCfgRoot) {
+    userCfgRoot = dxca::config::getenvNonEmpty("HOME");
   }
   dxca::config::ProcessEnvLookup env{};
   dxca::config::ResolvedConfig resolved =

@@ -223,10 +223,10 @@ void __cdecl alBufferData(ALuint buffer,
       setAlError(AL_INVALID_VALUE);
       return;
     }
-    dxca::xaudio2::ImaAdpcmConfig cfg{static_cast<uint16_t>(ch),
-                                      static_cast<uint16_t>(af.blockAlign),
-                                      static_cast<uint16_t>(af.samplesPerBlock)};
-    if (size > 0 && !dxca::xaudio2::decodeImaAdpcmToS16(
+    dxca::protocol::ImaAdpcmConfig cfg{static_cast<uint16_t>(ch),
+                                       static_cast<uint16_t>(af.blockAlign),
+                                       static_cast<uint16_t>(af.samplesPerBlock)};
+    if (size > 0 && !dxca::protocol::decodeImaAdpcmToS16(
                          std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
                          cfg, adpcmPcm)) {
       setAlError(AL_INVALID_VALUE);
@@ -249,10 +249,10 @@ void __cdecl alBufferData(ALuint buffer,
       setAlError(AL_INVALID_VALUE);
       return;
     }
-    dxca::xaudio2::MsAdpcmConfig cfg{static_cast<uint16_t>(ch),
-                                     static_cast<uint16_t>(af.blockAlign),
-                                     static_cast<uint16_t>(af.samplesPerBlock), {}};
-    if (size > 0 && !dxca::xaudio2::decodeMsAdpcmToS16(
+    dxca::protocol::MsAdpcmConfig cfg{static_cast<uint16_t>(ch),
+                                      static_cast<uint16_t>(af.blockAlign),
+                                      static_cast<uint16_t>(af.samplesPerBlock), {}};
+    if (size > 0 && !dxca::protocol::decodeMsAdpcmToS16(
                          std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
                          cfg, adpcmPcm)) {
       setAlError(AL_INVALID_VALUE);
