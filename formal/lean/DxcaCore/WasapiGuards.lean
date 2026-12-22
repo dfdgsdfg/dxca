@@ -1,3 +1,5 @@
+import DxcaCore.Generated.AbiConstants
+
 /-!
 # WASAPI (`mmdevapi.dll`) & WinMM MIDI Driver Formal Guards (`DxcaCore.WasapiGuards`)
 
@@ -14,15 +16,17 @@ Single Source of Truth (SSOT) extracted directly to C++23
 
 namespace DxcaCore.WasapiGuards
 
+open DxcaCore.Generated.AbiConstants
+
 /-! ## 1. Format Negotiation & Channel Mask -/
 
 def wasapiDefaultChannelMask (channels : Nat) : Nat :=
-  if channels = 1 then 0x4
-  else if channels = 2 then 0x3
-  else if channels = 4 then 0x33
-  else if channels = 6 then 0x3F
-  else if channels = 7 then 0x13F
-  else if channels = 8 then 0x63F
+  if channels = 1 then SPEAKER_MASK_MONO
+  else if channels = 2 then SPEAKER_MASK_STEREO
+  else if channels = 4 then SPEAKER_MASK_QUAD
+  else if channels = 6 then SPEAKER_MASK_5POINT1
+  else if channels = 7 then SPEAKER_MASK_6POINT1
+  else if channels = 8 then SPEAKER_MASK_7POINT1
   else 0
 
 theorem wasapiDefaultChannelMask_standard :

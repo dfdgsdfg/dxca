@@ -7,6 +7,9 @@ extern "C" {
 
 #include "xaudio2/x3daudio_bridge.hpp"
 
+#define DXCA_ABI_CHECK_X3DAUDIO
+#include "dxca/generated/abi_constants_check.generated.hpp"
+
 extern "C" {
 
 HRESULT CDECL X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedOfSound, X3DAUDIO_HANDLE Instance) {

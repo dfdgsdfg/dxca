@@ -2,6 +2,9 @@
 // Layer 1: XAudio2 global ID pool, VoiceCore, and SourceVoiceCore implementations.
 #include "xaudio2/xaudio2_engine_types.hpp"
 
+#define DXCA_ABI_CHECK_XAUDIO2
+#include "dxca/generated/abi_constants_check.generated.hpp"
+
 namespace dxca::xaudio2 {
 
 Xa2GlobalIdPool& Xa2GlobalIdPool::instance() {

@@ -11,7 +11,10 @@ Verifies:
 
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -21,6 +24,50 @@ SRC_DIR = REPO_ROOT / "src"
 MANIFEST_PATH = Path(__file__).resolve().parent / "pe_exports_manifest.toml"
 
 ORDINAL_RE = re.compile(r"^@(\d+)$")
+FORBIDDEN_NTDLL_IMPORTS = {"swprintf", "vswprintf"}
+
+
+def find_llvm_objdump() -> str | None:
+    cand = shutil.which("llvm-objdump")
+    if cand:
+        return cand
+    home_cand = Path.home() / "opt" / "llvm-mingw" / "bin" / "llvm-objdump"
+    if home_cand.is_file() and os.access(home_cand, os.X_OK):
+        return str(home_cand)
+    return None
+
+
+def audit_built_pe_imports() -> tuple[int, list[str]]:
+    objdump = find_llvm_objdump()
+    if not objdump:
+        return 0, []
+    errors: list[str] = []
+    scanned = 0
+    for bdir in sorted(REPO_ROOT.glob("build-win32-*")):
+        if not bdir.is_dir():
+            continue
+        for dll in sorted(bdir.rglob("*.dll")):
+            scanned += 1
+            proc = subprocess.run(
+                [objdump, "-p", str(dll)], text=True, capture_output=True, check=False
+            )
+            if proc.returncode != 0:
+                continue
+            cur_dll = ""
+            for line in proc.stdout.splitlines():
+                m_dll = re.search(r"DLL Name:\s*(\S+)", line)
+                if m_dll:
+                    cur_dll = m_dll.group(1).lower()
+                    continue
+                if cur_dll == "ntdll.dll":
+                    parts = line.strip().split()
+                    if len(parts) >= 2 and parts[-1] in FORBIDDEN_NTDLL_IMPORTS:
+                        rel = dll.relative_to(REPO_ROOT).as_posix()
+                        errors.append(
+                            f"{rel}: forbidden legacy ntdll.dll import '{parts[-1]}' "
+                            f"(2-arg signature crashes on C99 count argument)"
+                        )
+    return scanned, errors
 
 
 def parse_export_entry(raw: str) -> tuple[str, int | None]:
@@ -155,12 +202,18 @@ def main() -> int:
                         f"(expected @{req_ord}, got @{actual_map[req_name]})"
                     )
 
+    pe_dlls_scanned, import_errs = audit_built_pe_imports()
+    errors.extend(import_errs)
+
     if errors:
         for err in errors:
             print(f"audit_pe_exports: {err}", file=sys.stderr)
         return 1
 
-    print(f"audit_pe_exports: ok ({len(manifest_paths)} .def/.def.in files, {total_exports} exports audited)")
+    print(
+        f"audit_pe_exports: ok ({len(manifest_paths)} .def/.def.in files, {total_exports} exports, "
+        f"{pe_dlls_scanned} built PE DLL import tables audited)"
+    )
     return 0
 
 

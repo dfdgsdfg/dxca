@@ -1,3 +1,5 @@
+import DxcaCore.Generated.AbiConstants
+
 /-!
 # OpenAL 1.1 / EFX / ALC / Capture / Loopback Formal Guards (`DxcaCore.OpenAlGuards`)
 
@@ -7,6 +9,8 @@ alignment, capture format/samples, and auxiliary slot gain bounds.
 -/
 
 namespace DxcaCore.OpenAlGuards
+
+open DxcaCore.Generated.AbiConstants
 
 /-! ## 4. OpenAL Loopback Queue & Offset FSM (`openal32.cpp`) -/
 
@@ -291,17 +295,16 @@ theorem stepOalCaptureSamples_in_bounds (w r cap bpf req : Nat)
 
 /-- Loopback channel count for `ALC_*_SOFT` channel enums (`0` = unsupported). -/
 def oalLoopbackChannelCount (chEnum : Nat) : Nat :=
-  match chEnum with
-  | 0x1500 => 1  -- ALC_MONO_SOFT
-  | 0x1501 => 2  -- ALC_STEREO_SOFT
-  | 0x1503 => 4  -- ALC_QUAD_SOFT
-  | 0x1504 => 6  -- ALC_5POINT1_SOFT
-  | 0x1505 => 7  -- ALC_6POINT1_SOFT
-  | 0x1506 => 8  -- ALC_7POINT1_SOFT
-  | _ => 0
+  if chEnum == ALC_MONO_SOFT then 1
+  else if chEnum == ALC_STEREO_SOFT then 2
+  else if chEnum == ALC_QUAD_SOFT then 4
+  else if chEnum == ALC_5POINT1_SOFT then 6
+  else if chEnum == ALC_6POINT1_SOFT then 7
+  else if chEnum == ALC_7POINT1_SOFT then 8
+  else 0
 
 def isValidOalLoopbackType (typeEnum : Nat) : Bool :=
-  if typeEnum ≥ 0x1400 ∧ typeEnum ≤ 0x1406 then true else false
+  if typeEnum ≥ ALC_BYTE_SOFT ∧ typeEnum ≤ ALC_FLOAT_SOFT then true else false
 
 def validateOalLoopbackFormat (freq : Int) (chEnum typeEnum : Nat) : Bool :=
   if freq > 0 ∧ oalLoopbackChannelCount chEnum > 0 ∧ isValidOalLoopbackType typeEnum then
@@ -312,7 +315,7 @@ def validateOalLoopbackFormat (freq : Int) (chEnum typeEnum : Nat) : Bool :=
 theorem oalLoopbackChannelCount_bounds (ch : Nat) :
     oalLoopbackChannelCount ch ≤ 8 := by
   unfold oalLoopbackChannelCount
-  split <;> omega
+  repeat (split <;> try omega)
 
 /-- Safe IMA4 / MSADPCM block alignment (`blockAlign ≤ 65535` prevents `uint16_t` truncation). -/
 structure OalAdpcmFrameFlat where
@@ -396,61 +399,62 @@ structure OalDistModelFlat where
   deriving DecidableEq, Repr
 
 def oalMapDistanceModel (alModel : Nat) : OalDistModelFlat :=
-  match alModel with
-  | 0      => { valid := true, dxcaModel := 0 }
-  | 0xD001 => { valid := true, dxcaModel := 1 }
-  | 0xD002 => { valid := true, dxcaModel := 2 }
-  | 0xD003 => { valid := true, dxcaModel := 3 }
-  | 0xD004 => { valid := true, dxcaModel := 4 }
-  | 0xD005 => { valid := true, dxcaModel := 5 }
-  | 0xD006 => { valid := true, dxcaModel := 6 }
-  | _      => { valid := false, dxcaModel := 2 }
+  if alModel == 0 then { valid := true, dxcaModel := 0 }
+  else if alModel == AL_INVERSE_DISTANCE then { valid := true, dxcaModel := 1 }
+  else if alModel == AL_INVERSE_DISTANCE_CLAMPED then { valid := true, dxcaModel := 2 }
+  else if alModel == AL_LINEAR_DISTANCE then { valid := true, dxcaModel := 3 }
+  else if alModel == AL_LINEAR_DISTANCE_CLAMPED then { valid := true, dxcaModel := 4 }
+  else if alModel == AL_EXPONENT_DISTANCE then { valid := true, dxcaModel := 5 }
+  else if alModel == AL_EXPONENT_DISTANCE_CLAMPED then { valid := true, dxcaModel := 6 }
+  else { valid := false, dxcaModel := 2 }
 
 theorem oalMapDistanceModel_bounds (m : Nat) :
     (oalMapDistanceModel m).dxcaModel ≤ 6 := by
   unfold oalMapDistanceModel
-  split <;> decide
+  repeat (split <;> try decide)
 
 /-- Maps `DXCA_VOICE_*` (0..3) to OpenAL `AL_INITIAL..AL_STOPPED` (`0x1011..0x1014`). -/
 def oalMapVoiceState (dxcaState : Nat) : Nat :=
   match dxcaState with
-  | 1 => 0x1012  -- AL_PLAYING
-  | 2 => 0x1013  -- AL_PAUSED
-  | 3 => 0x1014  -- AL_STOPPED
-  | _ => 0x1011  -- AL_INITIAL
+  | 1 => AL_PLAYING
+  | 2 => AL_PAUSED
+  | 3 => AL_STOPPED
+  | _ => AL_INITIAL
 
 theorem oalMapVoiceState_valid_enum (s : Nat) :
-    0x1011 ≤ oalMapVoiceState s ∧ oalMapVoiceState s ≤ 0x1014 := by
+    AL_INITIAL ≤ oalMapVoiceState s ∧ oalMapVoiceState s ≤ AL_STOPPED := by
   unfold oalMapVoiceState
-  split <;> omega
+  split <;> decide
 
 /-- Canonical OpenAL 1.1 source transport state transition:
     `op`: `0=Play`, `1=Stop`, `2=Pause`, `3=Rewind`, `4=SetBuffer`. -/
 def stepOalSourceState (curState op : Nat) (hasAudio : Bool) : Nat :=
   match op with
-  | 0 => if hasAudio then 0x1012 else 0x1014  -- Play
-  | 1 => 0x1014                               -- Stop
-  | 2 => if curState == 0x1012 then 0x1013 else curState  -- Pause
-  | 3 => 0x1011                               -- Rewind
-  | 4 => 0x1011                               -- SetBuffer
+  | 0 => if hasAudio then AL_PLAYING else AL_STOPPED
+  | 1 => AL_STOPPED
+  | 2 => if curState == AL_PLAYING then AL_PAUSED else curState
+  | 3 => AL_INITIAL
+  | 4 => AL_INITIAL
   | _ => curState
 
 theorem stepOalSourceState_valid_enum (cur op : Nat) (ha : Bool)
-    (hcur : 0x1011 ≤ cur ∧ cur ≤ 0x1014) :
-    0x1011 ≤ stepOalSourceState cur op ha ∧ stepOalSourceState cur op ha ≤ 0x1014 := by
+    (hcur : AL_INITIAL ≤ cur ∧ cur ≤ AL_STOPPED) :
+    AL_INITIAL ≤ stepOalSourceState cur op ha ∧ stepOalSourceState cur op ha ≤ AL_STOPPED := by
   unfold stepOalSourceState
   split
-  · split <;> omega
-  · omega
-  · split <;> omega
-  · omega
-  · omega
+  · split <;> decide
+  · decide
+  · split
+    · decide
+    · exact hcur
+  · decide
+  · decide
   · exact hcur
 
 /-- Validates `alSourcei(AL_BUFFER)`: `0=OK`, `1=AL_INVALID_NAME`, `2=AL_INVALID_OPERATION`. -/
 def validateOalSourceBufferBind (curState bid base count : Nat) (allocated : Bool) : Nat :=
   if bid != 0 && (!validateOalObjectId bid base count || !allocated) then 1
-  else if curState == 0x1012 || curState == 0x1013 then 2
+  else if curState == AL_PLAYING || curState == AL_PAUSED then 2
   else 0
 
 theorem validateOalSourceBufferBind_rejects_playing :
@@ -598,7 +602,8 @@ theorem validateOalListenerScalarMilli_bounds :
 
 /-- Canonical 16-member `AL_EFFECT_TYPE` allowlist (`AL_EFFECT_NULL..AL_EFFECT_DEDICATED_DIALOGUE`). -/
 def validateOalEffectType (alType : Nat) : Bool :=
-  if alType ≤ 0x000C || alType == 0x8000 || alType == 0x9000 || alType == 0x9001 then true
+  if alType ≤ AL_EFFECT_EQUALIZER || alType == AL_EFFECT_EAXREVERB ||
+     alType == AL_EFFECT_DEDICATED_LFE || alType == AL_EFFECT_DEDICATED_DIALOGUE then true
   else false
 
 theorem validateOalEffectType_allowlist :

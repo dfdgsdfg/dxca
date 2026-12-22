@@ -53,6 +53,10 @@ FORBIDDEN_PATTERNS = (
         re.compile(r"\bWaitForSingleObject\s*\([^,]*Thread[^,]*,\s*\d+u?\s*\)"),
         "finite-timeout worker thread join risking UAF (use dxca::protocol::joinWorkerThread)",
     ),
+    (
+        re.compile(r"\b(?:std::|::)?v?swprintf\s*\("),
+        "swprintf/vswprintf (links against legacy 2-arg ntdll!swprintf on Wine PE; use snprintf + ASCII/UTF-16 widen)",
+    ),
 )
 
 

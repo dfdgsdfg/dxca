@@ -1,0 +1,658 @@
+# Single Source of Truth (SSOT) for External Windows SDK & Khronos/PE ABI Constants.
+#
+# Consumed by: formal/generator/gen_abi_constants.py (invoked via formal/generator/generate.py)
+# Generates:
+#   1. formal/lean/DxcaCore/Generated/AbiConstants.lean   (Lean 4 named `abbrev` constants)
+#   2. src/dxca/generated/abi_constants_check.generated.hpp (PE compile-time `static_assert`s)
+#
+# Every domain with `sdk_headers` is verified directly against real llvm-mingw Windows SDK
+# headers by `gen_abi_constants.py` AND verified again at PE cross-compile time inside every
+# target DLL (`x86`, `x64`, `arm64`, `arm64ec`).
+
+[meta]
+schema = "dxca.abi-constants.v1"
+
+[[domain]]
+name = "dsound"
+guard_macro = "DXCA_ABI_CHECK_DSOUND"
+sdk_headers = ["windows.h", "mmsystem.h", "mmreg.h", "ksmedia.h", "dsound.h"]
+
+  [[domain.constants]]
+  name = "DSBCAPS_PRIMARYBUFFER"
+  value = 0x00000001
+  c_expr = "DSBCAPS_PRIMARYBUFFER"
+
+  [[domain.constants]]
+  name = "DSBCAPS_STATIC"
+  value = 0x00000002
+  c_expr = "DSBCAPS_STATIC"
+
+  [[domain.constants]]
+  name = "DSBCAPS_LOCHARDWARE"
+  value = 0x00000004
+  c_expr = "DSBCAPS_LOCHARDWARE"
+
+  [[domain.constants]]
+  name = "DSBCAPS_LOCSOFTWARE"
+  value = 0x00000008
+  c_expr = "DSBCAPS_LOCSOFTWARE"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRL3D"
+  value = 0x00000010
+  c_expr = "DSBCAPS_CTRL3D"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRLFREQUENCY"
+  value = 0x00000020
+  c_expr = "DSBCAPS_CTRLFREQUENCY"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRLPAN"
+  value = 0x00000040
+  c_expr = "DSBCAPS_CTRLPAN"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRLVOLUME"
+  value = 0x00000080
+  c_expr = "DSBCAPS_CTRLVOLUME"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRLPOSITIONNOTIFY"
+  value = 0x00000100
+  c_expr = "DSBCAPS_CTRLPOSITIONNOTIFY"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRLFX"
+  value = 0x00000200
+  c_expr = "DSBCAPS_CTRLFX"
+
+  [[domain.constants]]
+  name = "DSBCAPS_STICKYFOCUS"
+  value = 0x00004000
+  c_expr = "DSBCAPS_STICKYFOCUS"
+
+  [[domain.constants]]
+  name = "DSBCAPS_GLOBALFOCUS"
+  value = 0x00008000
+  c_expr = "DSBCAPS_GLOBALFOCUS"
+
+  [[domain.constants]]
+  name = "DSBCAPS_GETCURRENTPOSITION2"
+  value = 0x00010000
+  c_expr = "DSBCAPS_GETCURRENTPOSITION2"
+
+  [[domain.constants]]
+  name = "DSBCAPS_MUTE3DATMAXDISTANCE"
+  value = 0x00020000
+  c_expr = "DSBCAPS_MUTE3DATMAXDISTANCE"
+
+  [[domain.constants]]
+  name = "DSBCAPS_LOCDEFER"
+  value = 0x00040000
+  c_expr = "DSBCAPS_LOCDEFER"
+
+  [[domain.constants]]
+  name = "DSBCAPS_PRIMARY_ILLEGAL"
+  value = 0x0007C322
+  c_expr = "(DSBCAPS_STATIC | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLPOSITIONNOTIFY | DSBCAPS_CTRLFX | DSBCAPS_STICKYFOCUS | DSBCAPS_GLOBALFOCUS | DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_MUTE3DATMAXDISTANCE | DSBCAPS_LOCDEFER)"
+
+  [[domain.constants]]
+  name = "DSBCAPS_LOC_BOTH"
+  value = 0x0000000C
+  c_expr = "(DSBCAPS_LOCHARDWARE | DSBCAPS_LOCSOFTWARE)"
+
+  [[domain.constants]]
+  name = "DSBCAPS_CTRL3D_AND_PAN"
+  value = 0x00000050
+  c_expr = "(DSBCAPS_CTRL3D | DSBCAPS_CTRLPAN)"
+
+  [[domain.constants]]
+  name = "DSBCAPS_STATIC_OR_LOCHARDWARE"
+  value = 0x00000006
+  c_expr = "(DSBCAPS_STATIC | DSBCAPS_LOCHARDWARE)"
+
+  [[domain.constants]]
+  name = "DSBPLAY_LOOPING"
+  value = 0x00000001
+  c_expr = "DSBPLAY_LOOPING"
+
+  [[domain.constants]]
+  name = "DSBPLAY_LOCHARDWARE"
+  value = 0x00000002
+  c_expr = "DSBPLAY_LOCHARDWARE"
+
+  [[domain.constants]]
+  name = "DSBPLAY_LOCSOFTWARE"
+  value = 0x00000004
+  c_expr = "DSBPLAY_LOCSOFTWARE"
+
+  [[domain.constants]]
+  name = "DSBPLAY_LOC_BOTH"
+  value = 0x00000006
+  c_expr = "(DSBPLAY_LOCHARDWARE | DSBPLAY_LOCSOFTWARE)"
+
+  [[domain.constants]]
+  name = "DSBPLAY_TERMINATEBY_MASK"
+  value = 0x00000038
+  c_expr = "(DSBPLAY_TERMINATEBY_TIME | DSBPLAY_TERMINATEBY_DISTANCE | DSBPLAY_TERMINATEBY_PRIORITY)"
+
+  [[domain.constants]]
+  name = "DSBPLAY_ALL_VALID"
+  value = 0x0000003F
+  c_expr = "(DSBPLAY_LOOPING | DSBPLAY_LOCHARDWARE | DSBPLAY_LOCSOFTWARE | DSBPLAY_TERMINATEBY_TIME | DSBPLAY_TERMINATEBY_DISTANCE | DSBPLAY_TERMINATEBY_PRIORITY)"
+
+  [[domain.constants]]
+  name = "DSBSTATUS_PLAYING"
+  value = 0x00000001
+  c_expr = "DSBSTATUS_PLAYING"
+
+  [[domain.constants]]
+  name = "DSBSTATUS_LOOPING"
+  value = 0x00000004
+  c_expr = "DSBSTATUS_LOOPING"
+
+  [[domain.constants]]
+  name = "DSBSTATUS_PLAYING_LOOPING"
+  value = 0x00000005
+  c_expr = "(DSBSTATUS_PLAYING | DSBSTATUS_LOOPING)"
+
+  [[domain.constants]]
+  name = "DSBLOCK_FROMWRITECURSOR"
+  value = 0x00000001
+  c_expr = "DSBLOCK_FROMWRITECURSOR"
+
+  [[domain.constants]]
+  name = "DSBLOCK_ENTIREBUFFER"
+  value = 0x00000002
+  c_expr = "DSBLOCK_ENTIREBUFFER"
+
+  [[domain.constants]]
+  name = "DSBLOCK_VALID_MASK"
+  value = 0x00000003
+  c_expr = "(DSBLOCK_FROMWRITECURSOR | DSBLOCK_ENTIREBUFFER)"
+
+  [[domain.constants]]
+  name = "DSBSIZE_MIN"
+  value = 4
+  c_expr = "DSBSIZE_MIN"
+
+  [[domain.constants]]
+  name = "DSBSIZE_MAX"
+  value = 0x0FFFFFFF
+  c_expr = "DSBSIZE_MAX"
+
+  [[domain.constants]]
+  name = "DSBSIZE_FX_MIN_MS"
+  value = 150
+  c_expr = "DSBSIZE_FX_MIN"
+
+  [[domain.constants]]
+  name = "DSBFREQUENCY_MIN"
+  value = 100
+  c_expr = "DSBFREQUENCY_MIN"
+
+  [[domain.constants]]
+  name = "DSBFREQUENCY_MAX_DX8"
+  value = 200000
+  c_expr = "200000u"
+
+  [[domain.constants]]
+  name = "DSBPN_OFFSETSTOP"
+  value = 0xFFFFFFFF
+  c_expr = "static_cast<DWORD>(DSBPN_OFFSETSTOP)"
+
+  [[domain.constants]]
+  name = "DSSCL_NORMAL"
+  value = 1
+  c_expr = "DSSCL_NORMAL"
+
+  [[domain.constants]]
+  name = "DSSCL_PRIORITY"
+  value = 2
+  c_expr = "DSSCL_PRIORITY"
+
+  [[domain.constants]]
+  name = "DSSCL_EXCLUSIVE"
+  value = 3
+  c_expr = "DSSCL_EXCLUSIVE"
+
+  [[domain.constants]]
+  name = "DSSCL_WRITEPRIMARY"
+  value = 4
+  c_expr = "DSSCL_WRITEPRIMARY"
+
+  [[domain.constants]]
+  name = "DS3D_IMMEDIATE"
+  value = 0
+  c_expr = "DS3D_IMMEDIATE"
+
+  [[domain.constants]]
+  name = "DS3D_DEFERRED"
+  value = 1
+  c_expr = "DS3D_DEFERRED"
+
+  [[domain.constants]]
+  name = "DS3DMODE_NORMAL"
+  value = 0
+  c_expr = "DS3DMODE_NORMAL"
+
+  [[domain.constants]]
+  name = "DS3DMODE_HEADRELATIVE"
+  value = 1
+  c_expr = "DS3DMODE_HEADRELATIVE"
+
+  [[domain.constants]]
+  name = "DS3DMODE_DISABLE"
+  value = 2
+  c_expr = "DS3DMODE_DISABLE"
+
+  [[domain.constants]]
+  name = "DSFX_LOCHARDWARE"
+  value = 0x00000001
+  c_expr = "DSFX_LOCHARDWARE"
+
+  [[domain.constants]]
+  name = "DSFX_LOCSOFTWARE"
+  value = 0x00000002
+  c_expr = "DSFX_LOCSOFTWARE"
+
+  [[domain.constants]]
+  name = "DSCBCAPS_WAVEMAPPED"
+  value = 0x80000000
+  c_expr = "DSCBCAPS_WAVEMAPPED"
+
+  [[domain.constants]]
+  name = "DSCBCAPS_CTRLFX"
+  value = 0x00000200
+  c_expr = "DSCBCAPS_CTRLFX"
+
+  [[domain.constants]]
+  name = "DSCBLOCK_ENTIREBUFFER"
+  value = 0x00000001
+  c_expr = "DSCBLOCK_ENTIREBUFFER"
+
+  [[domain.constants]]
+  name = "DSCBSTART_LOOPING"
+  value = 0x00000001
+  c_expr = "DSCBSTART_LOOPING"
+
+  [[domain.constants]]
+  name = "DSCBSTATUS_CAPTURING"
+  value = 0x00000001
+  c_expr = "DSCBSTATUS_CAPTURING"
+
+  [[domain.constants]]
+  name = "DSCBSTATUS_LOOPING"
+  value = 0x00000002
+  c_expr = "DSCBSTATUS_LOOPING"
+
+  [[domain.constants]]
+  name = "DSCBSTATUS_CAPTURING_LOOPING"
+  value = 0x00000003
+  c_expr = "(DSCBSTATUS_CAPTURING | DSCBSTATUS_LOOPING)"
+
+  [[domain.constants]]
+  name = "DSSPEAKER_5POINT1_SURROUND"
+  value = 9
+  c_expr = "DSSPEAKER_5POINT1_SURROUND"
+
+  [[domain.constants]]
+  name = "DSSPEAKER_GEOMETRY_MIN"
+  value = 5
+  c_expr = "DSSPEAKER_GEOMETRY_MIN"
+
+  [[domain.constants]]
+  name = "DSSPEAKER_GEOMETRY_MAX"
+  value = 180
+  c_expr = "DSSPEAKER_GEOMETRY_MAX"
+
+[[domain]]
+name = "ksmedia"
+guard_macro = "DXCA_ABI_CHECK_KSMEDIA"
+sdk_headers = ["windows.h", "mmreg.h", "ksmedia.h"]
+
+  [[domain.constants]]
+  name = "SPEAKER_MASK_MONO"
+  value = 0x00000004
+  c_expr = "SPEAKER_FRONT_CENTER"
+
+  [[domain.constants]]
+  name = "SPEAKER_MASK_STEREO"
+  value = 0x00000003
+  c_expr = "(SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT)"
+
+  [[domain.constants]]
+  name = "SPEAKER_MASK_QUAD"
+  value = 0x00000033
+  c_expr = "(SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT)"
+
+  [[domain.constants]]
+  name = "SPEAKER_MASK_5POINT1"
+  value = 0x0000003F
+  c_expr = "(SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER | SPEAKER_LOW_FREQUENCY | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT)"
+
+  [[domain.constants]]
+  name = "SPEAKER_MASK_6POINT1"
+  value = 0x0000013F
+  c_expr = "(SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER | SPEAKER_LOW_FREQUENCY | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT | SPEAKER_BACK_CENTER)"
+
+  [[domain.constants]]
+  name = "SPEAKER_MASK_7POINT1"
+  value = 0x0000063F
+  c_expr = "(SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER | SPEAKER_LOW_FREQUENCY | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT | SPEAKER_SIDE_LEFT | SPEAKER_SIDE_RIGHT)"
+
+  [[domain.constants]]
+  name = "WAVE_FORMAT_PCM"
+  value = 0x0001
+  c_expr = "WAVE_FORMAT_PCM"
+
+  [[domain.constants]]
+  name = "WAVE_FORMAT_ADPCM"
+  value = 0x0002
+  c_expr = "WAVE_FORMAT_ADPCM"
+
+  [[domain.constants]]
+  name = "WAVE_FORMAT_IEEE_FLOAT"
+  value = 0x0003
+  c_expr = "WAVE_FORMAT_IEEE_FLOAT"
+
+  [[domain.constants]]
+  name = "WAVE_FORMAT_EXTENSIBLE"
+  value = 0xFFFE
+  c_expr = "WAVE_FORMAT_EXTENSIBLE"
+
+[[domain]]
+name = "x3daudio"
+guard_macro = "DXCA_ABI_CHECK_X3DAUDIO"
+sdk_headers = ["windows.h", "x3daudio.h"]
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_MATRIX"
+  value = 0x00000001
+  c_expr = "X3DAUDIO_CALCULATE_MATRIX"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_DELAY"
+  value = 0x00000002
+  c_expr = "X3DAUDIO_CALCULATE_DELAY"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_LPF_DIRECT"
+  value = 0x00000004
+  c_expr = "X3DAUDIO_CALCULATE_LPF_DIRECT"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_LPF_REVERB"
+  value = 0x00000008
+  c_expr = "X3DAUDIO_CALCULATE_LPF_REVERB"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_REVERB"
+  value = 0x00000010
+  c_expr = "X3DAUDIO_CALCULATE_REVERB"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_DOPPLER"
+  value = 0x00000020
+  c_expr = "X3DAUDIO_CALCULATE_DOPPLER"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_EMITTER_ANGLE"
+  value = 0x00000040
+  c_expr = "X3DAUDIO_CALCULATE_EMITTER_ANGLE"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_ZEROCENTER"
+  value = 0x00010000
+  c_expr = "X3DAUDIO_CALCULATE_ZEROCENTER"
+
+  [[domain.constants]]
+  name = "X3DAUDIO_CALCULATE_REDIRECT_TO_LFE"
+  value = 0x00020000
+  c_expr = "X3DAUDIO_CALCULATE_REDIRECT_TO_LFE"
+
+[[domain]]
+name = "xaudio2"
+guard_macro = "DXCA_ABI_CHECK_XAUDIO2"
+pe_headers = []
+
+  [[domain.constants]]
+  name = "XAUDIO2_VOICE_NOPITCH"
+  value = 0x0002
+  c_expr = "0x0002u"
+
+  [[domain.constants]]
+  name = "XAUDIO2_VOICE_NOSRC"
+  value = 0x0004
+  c_expr = "0x0004u"
+
+  [[domain.constants]]
+  name = "XAUDIO2_MAX_LOOP_COUNT"
+  value = 254
+  c_expr = "254u"
+
+  [[domain.constants]]
+  name = "XAUDIO2_LOOP_INFINITE"
+  value = 255
+  c_expr = "255u"
+
+  [[domain.constants]]
+  name = "XAUDIO2_MAX_AUDIO_CHANNELS"
+  value = 64
+  c_expr = "64u"
+
+  [[domain.constants]]
+  name = "XAUDIO2_MIN_SAMPLE_RATE"
+  value = 1000
+  c_expr = "1000u"
+
+  [[domain.constants]]
+  name = "XAUDIO2_MAX_SAMPLE_RATE"
+  value = 200000
+  c_expr = "200000u"
+
+[[domain]]
+name = "openal"
+guard_macro = "DXCA_ABI_CHECK_OPENAL"
+pe_headers = ["src/openal/al_types.h"]
+
+  [[domain.constants]]
+  name = "AL_INITIAL"
+  value = 0x1011
+  c_expr = "AL_INITIAL"
+
+  [[domain.constants]]
+  name = "AL_PLAYING"
+  value = 0x1012
+  c_expr = "AL_PLAYING"
+
+  [[domain.constants]]
+  name = "AL_PAUSED"
+  value = 0x1013
+  c_expr = "AL_PAUSED"
+
+  [[domain.constants]]
+  name = "AL_STOPPED"
+  value = 0x1014
+  c_expr = "AL_STOPPED"
+
+  [[domain.constants]]
+  name = "AL_INVERSE_DISTANCE"
+  value = 0xD001
+  c_expr = "AL_INVERSE_DISTANCE"
+
+  [[domain.constants]]
+  name = "AL_INVERSE_DISTANCE_CLAMPED"
+  value = 0xD002
+  c_expr = "AL_INVERSE_DISTANCE_CLAMPED"
+
+  [[domain.constants]]
+  name = "AL_LINEAR_DISTANCE"
+  value = 0xD003
+  c_expr = "AL_LINEAR_DISTANCE"
+
+  [[domain.constants]]
+  name = "AL_LINEAR_DISTANCE_CLAMPED"
+  value = 0xD004
+  c_expr = "AL_LINEAR_DISTANCE_CLAMPED"
+
+  [[domain.constants]]
+  name = "AL_EXPONENT_DISTANCE"
+  value = 0xD005
+  c_expr = "AL_EXPONENT_DISTANCE"
+
+  [[domain.constants]]
+  name = "AL_EXPONENT_DISTANCE_CLAMPED"
+  value = 0xD006
+  c_expr = "AL_EXPONENT_DISTANCE_CLAMPED"
+
+  [[domain.constants]]
+  name = "ALC_BYTE_SOFT"
+  value = 0x1400
+  c_expr = "ALC_BYTE_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_FLOAT_SOFT"
+  value = 0x1406
+  c_expr = "ALC_FLOAT_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_MONO_SOFT"
+  value = 0x1500
+  c_expr = "ALC_MONO_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_STEREO_SOFT"
+  value = 0x1501
+  c_expr = "ALC_STEREO_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_QUAD_SOFT"
+  value = 0x1503
+  c_expr = "ALC_QUAD_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_5POINT1_SOFT"
+  value = 0x1504
+  c_expr = "ALC_5POINT1_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_6POINT1_SOFT"
+  value = 0x1505
+  c_expr = "ALC_6POINT1_SOFT"
+
+  [[domain.constants]]
+  name = "ALC_7POINT1_SOFT"
+  value = 0x1506
+  c_expr = "ALC_7POINT1_SOFT"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_NULL"
+  value = 0x0000
+  c_expr = "AL_EFFECT_NULL"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_REVERB"
+  value = 0x0001
+  c_expr = "AL_EFFECT_REVERB"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_CHORUS"
+  value = 0x0002
+  c_expr = "AL_EFFECT_CHORUS"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_DISTORTION"
+  value = 0x0003
+  c_expr = "AL_EFFECT_DISTORTION"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_ECHO"
+  value = 0x0004
+  c_expr = "AL_EFFECT_ECHO"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_FLANGER"
+  value = 0x0005
+  c_expr = "AL_EFFECT_FLANGER"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_FREQUENCY_SHIFTER"
+  value = 0x0006
+  c_expr = "AL_EFFECT_FREQUENCY_SHIFTER"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_VOCAL_MORPHER"
+  value = 0x0007
+  c_expr = "AL_EFFECT_VOCAL_MORPHER"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_PITCH_SHIFTER"
+  value = 0x0008
+  c_expr = "AL_EFFECT_PITCH_SHIFTER"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_RING_MODULATOR"
+  value = 0x0009
+  c_expr = "AL_EFFECT_RING_MODULATOR"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_AUTOWAH"
+  value = 0x000A
+  c_expr = "AL_EFFECT_AUTOWAH"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_COMPRESSOR"
+  value = 0x000B
+  c_expr = "AL_EFFECT_COMPRESSOR"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_EQUALIZER"
+  value = 0x000C
+  c_expr = "AL_EFFECT_EQUALIZER"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_EAXREVERB"
+  value = 0x8000
+  c_expr = "AL_EFFECT_EAXREVERB"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_DEDICATED_LFE"
+  value = 0x9000
+  c_expr = "AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFECT"
+
+  [[domain.constants]]
+  name = "AL_EFFECT_DEDICATED_DIALOGUE"
+  value = 0x9001
+  c_expr = "AL_EFFECT_DEDICATED_DIALOGUE"
+
+[[domain]]
+name = "asio"
+guard_macro = "DXCA_ABI_CHECK_ASIO"
+pe_headers = ["src/asio/asio_core.hpp"]
+
+  [[domain.constants]]
+  name = "ASIO_FUTURE_SET_IO_FORMAT"
+  value = 0x23111961
+  c_expr = "dxca::asio::kAsioFutureSetIoFormat"
+
+  [[domain.constants]]
+  name = "ASIO_FUTURE_GET_IO_FORMAT"
+  value = 0x23111983
+  c_expr = "dxca::asio::kAsioFutureGetIoFormat"
+
+  [[domain.constants]]
+  name = "ASIO_FUTURE_CAN_DO_IO_FORMAT"
+  value = 0x23112004
+  c_expr = "dxca::asio::kAsioFutureCanDoIoFormat"
+
+[[domain]]
+name = "xact"
+guard_macro = "DXCA_ABI_CHECK_XACT"
+pe_headers = []
+
+  [[domain.constants]]
+  name = "XACTINDEX_INVALID"
+  value = 0xFFFF
+  c_expr = "0xFFFFu"

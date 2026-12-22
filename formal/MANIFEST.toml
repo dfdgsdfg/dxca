@@ -64,8 +64,10 @@ generated_headers = [
   "src/dxca/generated/xa2_guards.generated.hpp",
   "src/dxca/generated/peripheral_guards.generated.hpp",
   "src/dxca/generated/system_guards.generated.hpp",
+  "src/dxca/generated/abi_constants_check.generated.hpp",
 ]
 support_files = [
+  "Generated/AbiConstants.lean",
   "Codegen/CppExtract.lean",
   "Codegen/IdSpaceGen.lean",
   "Codegen/PcmFormatGen.lean",

@@ -1,3 +1,5 @@
+import DxcaCore.Generated.AbiConstants
+
 /-!
 # DirectSound, X3DAudio, XAudio2 & AVRT Frontend Guards (`DxcaCore.FrontendGuards`)
 
@@ -8,6 +10,8 @@ discontinuity stepping, bus gain resolution, and AVRT pacing.
 -/
 
 namespace DxcaCore.FrontendGuards
+
+open DxcaCore.Generated.AbiConstants
 
 /-! ## 5. DirectSound Per-Interface COM Refcount & Primary Cursor Progression -/
 
@@ -150,12 +154,12 @@ theorem primaryCursor_zero_guard (elapsedMs avgBytesPerSec ringBytes leadBytes :
     *The Witcher 1*) falls back cleanly to `DSSCL_PRIORITY` + secondary streaming buffer
     instead of calling `Primary->Lock()`. -/
 def validateDsCoopLevel (hasHwnd : Bool) (dwLevel : Nat) : Nat :=
-  if dwLevel < 1 ∨ dwLevel > 4 then
+  if dwLevel < DSSCL_NORMAL ∨ dwLevel > DSSCL_WRITEPRIMARY then
     0
   else if hasHwnd then
-    if dwLevel = 4 then 2 else 1
+    if dwLevel = DSSCL_WRITEPRIMARY then 2 else 1
   else
-    if dwLevel = 1 then 1 else 0
+    if dwLevel = DSSCL_NORMAL then 1 else 0
 
 theorem dsCoopLevel_writeprimary_unsupported :
     validateDsCoopLevel true 4 = 2 := by
@@ -176,6 +180,7 @@ theorem dsCoopLevel_out_of_range_invalid (hasHwnd : Bool) (dwLevel : Nat)
     (h : dwLevel = 0 ∨ dwLevel > 4) :
     validateDsCoopLevel hasHwnd dwLevel = 0 := by
   unfold validateDsCoopLevel
+  dsimp only [DSSCL_NORMAL, DSSCL_WRITEPRIMARY]
   split
   · rfl
   · omega
@@ -183,6 +188,7 @@ theorem dsCoopLevel_out_of_range_invalid (hasHwnd : Bool) (dwLevel : Nat)
 theorem dsCoopLevel_valid_levels_ok (dwLevel : Nat) (h1 : dwLevel ≥ 1) (h2 : dwLevel ≤ 3) :
     validateDsCoopLevel true dwLevel = 1 := by
   unfold validateDsCoopLevel
+  dsimp only [DSSCL_NORMAL, DSSCL_WRITEPRIMARY]
   split
   · omega
   · have hne4 : dwLevel ≠ 4 := by omega
@@ -232,15 +238,15 @@ theorem eax4SendArrayCount_exact_fit (n elem maxE : Nat) (he : elem > 0) (hle : 
 
 /-! ## 6. X3DAudio Flags, DSPROPERTY_DIRECTSOUNDDEVICE SSOT, XAudio2 Loop/Bus & AVRT Pacing -/
 
-def kX3dCalcMatrix : Nat := 0x00000001
-def kX3dCalcDelay : Nat := 0x00000002
-def kX3dCalcLpfDirect : Nat := 0x00000004
-def kX3dCalcLpfReverb : Nat := 0x00000008
-def kX3dCalcReverb : Nat := 0x00000010
-def kX3dCalcDoppler : Nat := 0x00000020
-def kX3dCalcEmitterAngle : Nat := 0x00000040
-def kX3dCalcZeroCenter : Nat := 0x00010000
-def kX3dCalcRedirectToLfe : Nat := 0x00020000
+def kX3dCalcMatrix : Nat := X3DAUDIO_CALCULATE_MATRIX
+def kX3dCalcDelay : Nat := X3DAUDIO_CALCULATE_DELAY
+def kX3dCalcLpfDirect : Nat := X3DAUDIO_CALCULATE_LPF_DIRECT
+def kX3dCalcLpfReverb : Nat := X3DAUDIO_CALCULATE_LPF_REVERB
+def kX3dCalcReverb : Nat := X3DAUDIO_CALCULATE_REVERB
+def kX3dCalcDoppler : Nat := X3DAUDIO_CALCULATE_DOPPLER
+def kX3dCalcEmitterAngle : Nat := X3DAUDIO_CALCULATE_EMITTER_ANGLE
+def kX3dCalcZeroCenter : Nat := X3DAUDIO_CALCULATE_ZEROCENTER
+def kX3dCalcRedirectToLfe : Nat := X3DAUDIO_CALCULATE_REDIRECT_TO_LFE
 
 /-- Guarantees `X3DAUDIO_CALCULATE_ZEROCENTER` (0x10000) and `X3DAUDIO_CALCULATE_REDIRECT_TO_LFE`
     (0x20000) are strictly disjoint bits. -/
@@ -282,7 +288,7 @@ def computeXa2LoopPlan (effPlayFrames relLoopStart loopLength loopCount : Nat) :
     { hasLoop := false, infinite := false, introFrames := effPlayFrames,
       loopStart := 0, loopFrames := 0, loopReps := 0,
       outroStart := effPlayFrames, outroFrames := 0 }
-  else if loopCount = 255 ∨ loopCount = 0xFFFFFFFF then
+  else if loopCount = XAUDIO2_LOOP_INFINITE ∨ loopCount = 0xFFFFFFFF then
     let ls := if relLoopStart ≤ effPlayFrames then relLoopStart else effPlayFrames
     let avail := effPlayFrames - ls
     let lf := if loopLength = 0 then avail else if loopLength ≤ avail then loopLength else avail
@@ -293,7 +299,7 @@ def computeXa2LoopPlan (effPlayFrames relLoopStart loopLength loopCount : Nat) :
     let ls := if relLoopStart ≤ effPlayFrames then relLoopStart else effPlayFrames
     let avail := effPlayFrames - ls
     let lf := if loopLength = 0 then avail else if loopLength ≤ avail then loopLength else avail
-    let reps := if loopCount ≤ 254 then loopCount else 254
+    let reps := if loopCount ≤ XAUDIO2_MAX_LOOP_COUNT then loopCount else XAUDIO2_MAX_LOOP_COUNT
     if lf = 0 then
       { hasLoop := false, infinite := false, introFrames := effPlayFrames,
         loopStart := ls, loopFrames := 0, loopReps := 0,

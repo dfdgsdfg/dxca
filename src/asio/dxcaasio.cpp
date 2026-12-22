@@ -8,6 +8,8 @@
 #include "dxca/audio_c.h"
 #include "dxca/generated/id_space.generated.hpp"
 #include "dxca/generated/peripheral_guards.generated.hpp"
+#define DXCA_ABI_CHECK_ASIO
+#include "dxca/generated/abi_constants_check.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"

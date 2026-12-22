@@ -1,3 +1,4 @@
+import DxcaCore.Generated.AbiConstants
 import DxcaCore.ControlRing
 import DxcaCore.CircularCursor
 import DxcaCore.DsoundRuntime

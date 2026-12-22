@@ -13,6 +13,9 @@
 #include "winedxca_pe.h"
 #include "xact/xact_core.hpp"
 
+#define DXCA_ABI_CHECK_XACT
+#include "dxca/generated/abi_constants_check.generated.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>

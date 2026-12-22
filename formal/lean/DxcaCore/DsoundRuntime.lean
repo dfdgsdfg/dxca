@@ -1,3 +1,5 @@
+import DxcaCore.Generated.AbiConstants
+
 /-!
 # DirectSound 7/8 COM, Buffer, Capture, Session & Clock Guards (`DxcaCore.DsoundRuntime`)
 
@@ -8,6 +10,8 @@ transitions, and primary clock progression.
 -/
 
 namespace DxcaCore.DsoundRuntime
+
+open DxcaCore.Generated.AbiConstants
 
 /-- Exact-size validation for fixed-size DirectSound COM structs (`DSCAPS`, `DSBCAPS`,
     `DS3DLISTENER`, `DS3DBUFFER`, `DSEFFECTDESC`, `DSCCAPS`, `DSCBCAPS`). -/
@@ -31,7 +35,7 @@ def validateDsVersionedStructSize (actualSize legacySize currentSize : Nat) : Bo
     `sndmfc.dll`) allows them together. -/
 def validateDsSecondaryFlags (isDs8 : Bool) (dwFlags : Nat) : Bool :=
   if isDs8 then
-    (dwFlags &&& 80) != 80
+    (dwFlags &&& DSBCAPS_CTRL3D_AND_PAN) != DSBCAPS_CTRL3D_AND_PAN
   else
     true
 
@@ -89,34 +93,34 @@ theorem validateDsSecondaryFlags_ds8_rejects_ctrl3d_ctrlpan (dwFlags : Nat)
 def validateDsBufferDescFlags
     (isDs8 isPrimary : Bool) (dwFlags bufBytes blockAlign avgBytesPerSec : Nat) : Nat :=
   if isPrimary then
-    if (dwFlags &&& 0x7C322) != 0 then 1 else 0
-  else if (dwFlags &&& 0xC) == 0xC then
+    if (dwFlags &&& DSBCAPS_PRIMARY_ILLEGAL) != 0 then 1 else 0
+  else if (dwFlags &&& DSBCAPS_LOC_BOTH) == DSBCAPS_LOC_BOTH then
     1
-  else if ((dwFlags &&& 0x40000) != 0) && ((dwFlags &&& 0xC) != 0) then
+  else if ((dwFlags &&& DSBCAPS_LOCDEFER) != 0) && ((dwFlags &&& DSBCAPS_LOC_BOTH) != 0) then
     1
-  else if isDs8 && ((dwFlags &&& 0x50) == 0x50) then
+  else if isDs8 && ((dwFlags &&& DSBCAPS_CTRL3D_AND_PAN) == DSBCAPS_CTRL3D_AND_PAN) then
     1
-  else if ((dwFlags &&& 0x20000) != 0) && ((dwFlags &&& 0x10) == 0) then
+  else if ((dwFlags &&& DSBCAPS_MUTE3DATMAXDISTANCE) != 0) && ((dwFlags &&& DSBCAPS_CTRL3D) == 0) then
     1
-  else if ((dwFlags &&& 0x200) != 0) && (!isDs8 || ((dwFlags &&& 0x6) != 0)) then
+  else if ((dwFlags &&& DSBCAPS_CTRLFX) != 0) && (!isDs8 || ((dwFlags &&& DSBCAPS_STATIC_OR_LOCHARDWARE) != 0)) then
     1
-  else if blockAlign == 0 ∨ bufBytes < 4 ∨ bufBytes > 268435456 ∨ (bufBytes % blockAlign != 0) then
+  else if blockAlign == 0 ∨ bufBytes < DSBSIZE_MIN ∨ bufBytes > DSBSIZE_MAX ∨ (bufBytes % blockAlign != 0) then
     1
-  else if ((dwFlags &&& 0x200) != 0) && (bufBytes * 1000 < avgBytesPerSec * 150) then
+  else if ((dwFlags &&& DSBCAPS_CTRLFX) != 0) && (bufBytes * 1000 < avgBytesPerSec * DSBSIZE_FX_MIN_MS) then
     2
   else
     0
 
 theorem validateDsBufferDescFlags_primary_rejects_ctrlfx (isDs8 : Bool) (b ba bps : Nat) :
-    validateDsBufferDescFlags isDs8 true 0x201 b ba bps = 1 := by
+    validateDsBufferDescFlags isDs8 true (DSBCAPS_PRIMARYBUFFER + DSBCAPS_CTRLFX) b ba bps = 1 := by
   unfold validateDsBufferDescFlags; simp
 
 theorem validateDsBufferDescFlags_ds7_rejects_ctrlfx (b ba bps : Nat) :
-    validateDsBufferDescFlags false false 0x200 b ba bps = 1 := by
+    validateDsBufferDescFlags false false DSBCAPS_CTRLFX b ba bps = 1 := by
   unfold validateDsBufferDescFlags; simp
 
 theorem validateDsBufferDescFlags_ctrlfx_too_small :
-    validateDsBufferDescFlags true false 0x200 4096 4 192000 = 2 := by
+    validateDsBufferDescFlags true false DSBCAPS_CTRLFX 4096 4 192000 = 2 := by
   decide
 
 /-- Capability-gated `IDirectSoundBuffer::QueryInterface` permission check:
@@ -124,9 +128,9 @@ theorem validateDsBufferDescFlags_ctrlfx_too_small :
 def resolveDsBufferQi (isDs8 isPrimary : Bool) (dwFlags riidKind : Nat) : Bool :=
   if riidKind == 0 then true
   else if riidKind == 1 then isDs8 && !isPrimary
-  else if riidKind == 2 then isPrimary && ((dwFlags &&& 0x10) != 0)
-  else if riidKind == 3 then !isPrimary && ((dwFlags &&& 0x10) != 0)
-  else if riidKind == 4 then !isPrimary && ((dwFlags &&& 0x100) != 0)
+  else if riidKind == 2 then isPrimary && ((dwFlags &&& DSBCAPS_CTRL3D) != 0)
+  else if riidKind == 3 then !isPrimary && ((dwFlags &&& DSBCAPS_CTRL3D) != 0)
+  else if riidKind == 4 then !isPrimary && ((dwFlags &&& DSBCAPS_CTRLPOSITIONNOTIFY) != 0)
   else if riidKind == 5 then true
   else false
 
@@ -144,13 +148,13 @@ theorem resolveDsBufferQi_listener_requires_primary_ctrl3d (isDs8 : Bool) :
 def validateDsPlayFlags
     (isPrimary : Bool) (bufFlags dwReserved1 dwReserved2 dwFlags : Nat) : Bool :=
   if dwReserved1 != 0 then false
-  else if (dwReserved2 != 0) && ((bufFlags &&& 0x40000) == 0) then false
-  else if dwFlags > 0x3F then false
+  else if (dwReserved2 != 0) && ((bufFlags &&& DSBCAPS_LOCDEFER) == 0) then false
+  else if dwFlags > DSBPLAY_ALL_VALID then false
   else if isPrimary then
-    (dwFlags &&& 0x1) != 0
-  else if (dwFlags &&& 0x6) == 0x6 then
+    (dwFlags &&& DSBPLAY_LOOPING) != 0
+  else if (dwFlags &&& DSBPLAY_LOC_BOTH) == DSBPLAY_LOC_BOTH then
     false
-  else if ((dwFlags &&& 0x38) != 0) && ((bufFlags &&& 0x40000) == 0) then
+  else if ((dwFlags &&& DSBPLAY_TERMINATEBY_MASK) != 0) && ((bufFlags &&& DSBCAPS_LOCDEFER) == 0) then
     false
   else
     true
@@ -206,7 +210,7 @@ theorem planDsGetFormat_copy_le_alloc (isExt hasOut : Bool) (alloc : Nat) (hw : 
 
 /-- Validates `dwApply` for DirectSound 3D (`DS3D_IMMEDIATE=0`, `DS3D_DEFERRED=1`). -/
 def validateDs3dApply (dwApply : Nat) : Bool :=
-  if dwApply ≤ 1 then true else false
+  if dwApply ≤ DS3D_DEFERRED then true else false
 
 theorem validateDs3dApply_rejects_gt1 (a : Nat) (h : a > 1) :
     validateDs3dApply a = false := by
@@ -218,7 +222,7 @@ theorem validateDs3dApply_rejects_gt1 (a : Nat) (h : a > 1) :
     `0 < minDist ≤ maxDist`, `coneVol ∈ [-10000, 0]`). -/
 def validateDs3dBufferScalars
     (inConeDeg outConeDeg dwMode : Nat) (minDistMicro maxDistMicro coneVolMb : Int) : Bool :=
-  if inConeDeg ≤ outConeDeg ∧ outConeDeg ≤ 360 ∧ dwMode ≤ 2 ∧
+  if inConeDeg ≤ outConeDeg ∧ outConeDeg ≤ 360 ∧ dwMode ≤ DS3DMODE_DISABLE ∧
      minDistMicro > 0 ∧ minDistMicro ≤ maxDistMicro ∧
      -10000 ≤ coneVolMb ∧ coneVolMb ≤ 0 then
     true
@@ -283,7 +287,9 @@ theorem validateSetFxPreconditions_zero_requires_null (pl lk : Bool) :
 def classifyDsEffectDesc
     (dwSize expectedSize dwFlags dwReserved1 dwReserved2 : Nat) (knownDmo : Bool) : Nat :=
   if dwSize != expectedSize || dwReserved1 != 0 || dwReserved2 != 0 then 1
-  else if dwFlags > 3 || dwFlags == 3 || dwFlags == 1 then 1
+  else if dwFlags > (DSFX_LOCHARDWARE + DSFX_LOCSOFTWARE) ||
+          dwFlags == (DSFX_LOCHARDWARE + DSFX_LOCSOFTWARE) ||
+          dwFlags == DSFX_LOCHARDWARE then 1
   else if !knownDmo then 2
   else 0
 
@@ -306,7 +312,7 @@ def validateAcquireResources
     (isPrimary hasCtrlFx hasLocDefer : Bool)
     (dwFlags effectsCount chainLen : Nat) (hasResultPtr : Bool) : Nat :=
   if isPrimary || (!hasLocDefer && !hasCtrlFx) then 2
-  else if dwFlags > 0x3F || ((dwFlags &&& 0x6) == 0x6) then 3
+  else if dwFlags > DSBPLAY_ALL_VALID || ((dwFlags &&& DSBPLAY_LOC_BOTH) == DSBPLAY_LOC_BOTH) then 3
   else if (effectsCount != 0) && !hasCtrlFx then 1
   else if (effectsCount != 0) && (!hasResultPtr || effectsCount != chainLen) then 3
   else 0
@@ -323,9 +329,9 @@ theorem validateAcquireResources_exact_count (ld : Bool) :
     `0=DS_OK`, `1=DSERR_INVALIDPARAM`. -/
 def validateDsCaptureCreate
     (dwFlags bufBytes blockAlign fxCount : Nat) (hasFxPtr : Bool) : Nat :=
-  if blockAlign == 0 ∨ bufBytes < 4 ∨ bufBytes > 268435456 ∨ (bufBytes % blockAlign != 0) then
+  if blockAlign == 0 ∨ bufBytes < DSBSIZE_MIN ∨ bufBytes > DSBSIZE_MAX ∨ (bufBytes % blockAlign != 0) then
     1
-  else if (fxCount != 0) && (((dwFlags &&& 0x200) == 0) || !hasFxPtr) then
+  else if (fxCount != 0) && (((dwFlags &&& DSCBCAPS_CTRLFX) == 0) || !hasFxPtr) then
     1
   else
     0
@@ -423,7 +429,7 @@ theorem resolveDsGetDeviceId_aliases :
     `0=DS_OK`, `1=DSERR_UNINITIALIZED`, `2=DSERR_PRIOLEVELNEEDED`. -/
 def validateDsPriorityOp (initialized coopSet : Bool) (coopLevel : Nat) : Nat :=
   if !initialized then 1
-  else if !coopSet || coopLevel < 2 then 2
+  else if !coopSet || coopLevel < DSSCL_PRIORITY then 2
   else 0
 
 theorem validateDsPriorityOp_requires_priority :
@@ -434,7 +440,8 @@ theorem validateDsPriorityOp_requires_priority :
 def validateDsSpeakerConfig (dwSpeakerConfig : Nat) : Bool :=
   let cfg := dwSpeakerConfig &&& 0xFFFF
   let geom := (dwSpeakerConfig >>> 16) &&& 0xFFFF
-  if cfg ≤ 9 ∧ (geom == 0 ∨ (5 ≤ geom ∧ geom ≤ 180)) then true else false
+  if cfg ≤ DSSPEAKER_5POINT1_SURROUND ∧
+     (geom == 0 ∨ (DSSPEAKER_GEOMETRY_MIN ≤ geom ∧ geom ≤ DSSPEAKER_GEOMETRY_MAX)) then true else false
 
 theorem validateDsSpeakerConfig_standard_layouts :
     validateDsSpeakerConfig 0x00140004 = true ∧
@@ -448,13 +455,13 @@ def validateDsDuplicateBuffer
     (initialized foundInDevice isPrimary hasSlab : Bool) (flags : Nat) : Nat :=
   if !initialized then 1
   else if !foundInDevice || isPrimary || !hasSlab then 2
-  else if (flags &&& 0x200) != 0 then 3
+  else if (flags &&& DSBCAPS_CTRLFX) != 0 then 3
   else 0
 
 theorem validateDsDuplicateBuffer_rejects_ctrlfx_and_primary :
     validateDsDuplicateBuffer true true true true 0 = 2 ∧
-    validateDsDuplicateBuffer true true false true 0x200 = 3 ∧
-    validateDsDuplicateBuffer true true false true 0x80 = 0 := by
+    validateDsDuplicateBuffer true true false true DSBCAPS_CTRLFX = 3 ∧
+    validateDsDuplicateBuffer true true false true DSBCAPS_CTRLVOLUME = 0 := by
   decide
 
 /-- Validates `IDirectSoundBuffer::SetVolume`: `0=DS_OK`, `1=CONTROLUNAVAIL`, `2=INVALIDPARAM`. -/
@@ -496,7 +503,7 @@ def resolveDsFrequency
     { status := 1, nextFreq := 0 }
   else if reqFreq == 0 then
     { status := 0, nextFreq := origFreq }
-  else if reqFreq < 100 || reqFreq > 200000 then
+  else if reqFreq < DSBFREQUENCY_MIN || reqFreq > DSBFREQUENCY_MAX_DX8 then
     { status := 2, nextFreq := 0 }
   else
     { status := 0, nextFreq := reqFreq }
@@ -528,8 +535,8 @@ theorem computeFallbackWriteLead_in_bounds
 /-- Composes `DSBSTATUS_PLAYING (1)` and `DSBSTATUS_LOOPING (4)` bits. -/
 def composeDsStatusFlags (isPrimary curPlaying looping : Bool) : Nat :=
   if !curPlaying then 0
-  else if isPrimary || looping then 5
-  else 1
+  else if isPrimary || looping then DSBSTATUS_PLAYING_LOOPING
+  else DSBSTATUS_PLAYING
 
 theorem composeDsStatusFlags_primary_always_loops :
     composeDsStatusFlags true true false = 5 ∧
@@ -541,7 +548,7 @@ theorem composeDsStatusFlags_primary_always_loops :
 def validateDsLockArgs
     (isPrimary hasSlab : Bool) (dwFlags : Nat) (hasP1 hasB1 hasP2 hasB2 : Bool) : Nat :=
   if isPrimary || !hasSlab then 1
-  else if !hasP1 || !hasB1 || ((dwFlags &&& 3) != dwFlags) || (hasP2 && !hasB2) then 2
+  else if !hasP1 || !hasB1 || ((dwFlags &&& DSBLOCK_VALID_MASK) != dwFlags) || (hasP2 && !hasB2) then 2
   else 0
 
 theorem validateDsLockArgs_rejects_primary_and_bad_flags :
@@ -596,7 +603,7 @@ theorem validateDsSeekPos_rejects_oob :
     (non-null event, in-bounds or `DSBPN_OFFSETSTOP`, strictly increasing offsets). -/
 def validateDsNotifyOffsetStep
     (idx : Nat) (hasEvent : Bool) (off prevOff byteSize : Nat) : Bool :=
-  let stopOff := 0xFFFFFFFF
+  let stopOff := DSBPN_OFFSETSTOP
   if !hasEvent then false
   else if (off != stopOff) && (off ≥ byteSize) then false
   else if (idx > 0) && (off ≤ prevOff) then false
@@ -609,7 +616,7 @@ theorem validateDsNotifyOffsetStep_monotonic :
 
 /-- Validates `IDirectSoundCaptureBuffer::Start` flags (`0` or `DSCBSTART_LOOPING=1`). -/
 def validateDsCaptureStart (dwFlags : Nat) : Bool :=
-  if (dwFlags &&& 1) == dwFlags then true else false
+  if (dwFlags &&& DSCBSTART_LOOPING) == dwFlags then true else false
 
 /-- Validates `IDirectSoundCaptureBuffer8::GetFXStatus` arguments. -/
 def validateDsCaptureFxStatus (effectsCount chainLen : Nat) (hasOutPtr : Bool) : Bool :=
@@ -681,7 +688,7 @@ def validateDsPrivatePropSize (kind cbPropData minBytes : Nat) : Bool :=
 /-- Validates `IDirectSoundCaptureBuffer::Lock` arguments (`DSCBLOCK_ENTIREBUFFER = 1`). -/
 def validateDsCaptureLockArgs
     (dwFlags : Nat) (hasP1 hasB1 hasP2 hasB2 : Bool) : Bool :=
-  if !hasP1 || !hasB1 || ((dwFlags &&& 1) != dwFlags) || (hasP2 && !hasB2) then
+  if !hasP1 || !hasB1 || ((dwFlags &&& DSCBLOCK_ENTIREBUFFER) != dwFlags) || (hasP2 && !hasB2) then
     false
   else
     true
@@ -695,8 +702,8 @@ theorem validateDsCaptureLockArgs_rejects_bad_flags :
 /-- Composes `DSCBSTATUS_CAPTURING (1)` and `DSCBSTATUS_LOOPING (2)` flags. -/
 def composeDsCaptureStatusFlags (capturing looping : Bool) : Nat :=
   if !capturing then 0
-  else if looping then 3
-  else 1
+  else if looping then DSCBSTATUS_CAPTURING_LOOPING
+  else DSCBSTATUS_CAPTURING
 
 theorem composeDsCaptureStatusFlags_bits :
     composeDsCaptureStatusFlags false true = 0 ∧

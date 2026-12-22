@@ -41,6 +41,7 @@ required_files=(
   "lean-toolchain"
   "lakefile.lean"
   "DxcaCore.lean"
+  "DxcaCore/Generated/AbiConstants.lean"
   "DxcaCore/ControlRing.lean"
   "DxcaCore/CircularCursor.lean"
   "DxcaCore/DsoundRuntime.lean"
@@ -255,8 +256,10 @@ if [[ "$smoke_out" != "$expected_smoke" ]]; then
 fi
 
 if (( strict_mode )); then
+  "$repo_root/scripts/run_python.sh" "$repo_root/formal/generator/gen_abi_constants.py" --check --strict
   bash "$repo_root/formal/generator/gen_lean_tables.sh" --check --strict
 else
+  "$repo_root/scripts/run_python.sh" "$repo_root/formal/generator/gen_abi_constants.py" --check
   bash "$repo_root/formal/generator/gen_lean_tables.sh" --check
 fi
 

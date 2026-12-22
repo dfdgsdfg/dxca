@@ -1,3 +1,5 @@
+import DxcaCore.Generated.AbiConstants
+
 /-!
 # XAudio2 Core Engine, Voice, OperationSet & XAPO Formal Guards (`DxcaCore.Xa2Guards`)
 
@@ -13,41 +15,46 @@ Single Source of Truth (SSOT) extracted directly to C++23
 
 namespace DxcaCore.Xa2Guards
 
+open DxcaCore.Generated.AbiConstants
+
 /-! ## 1. SourceVoice Format, Frequency Ratio & Sample Rate -/
 
 def validateXa2SourceFormat (channels sampleRate : Nat) : Bool :=
-  channels ≥ 1 && channels ≤ 64 && sampleRate ≥ 1000 && sampleRate ≤ 200000
+  channels ≥ 1 && channels ≤ XAUDIO2_MAX_AUDIO_CHANNELS &&
+  sampleRate ≥ XAUDIO2_MIN_SAMPLE_RATE && sampleRate ≤ XAUDIO2_MAX_SAMPLE_RATE
 
 theorem validateXa2SourceFormat_bounds (ch sr : Nat)
     (h : validateXa2SourceFormat ch sr = true) :
     1 ≤ ch ∧ ch ≤ 64 ∧ 1000 ≤ sr ∧ sr ≤ 200000 := by
   unfold validateXa2SourceFormat at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq,
+             XAUDIO2_MAX_AUDIO_CHANNELS, XAUDIO2_MIN_SAMPLE_RATE, XAUDIO2_MAX_SAMPLE_RATE] at h
   omega
 
 /-- Frequency ratio guard in micro-units (`1.0 = 1000000`, `1/1024 ≈ 976`).
     `NOPITCH` flag = `0x0002`. -/
 def validateXa2FreqRatioMicro
     (creationFlags : Nat) (ratioMicro maxRatioMicro : Int) : Bool :=
-  let noPitch := (creationFlags &&& 2) != 0
+  let noPitch := (creationFlags &&& XAUDIO2_VOICE_NOPITCH) != 0
   if noPitch && ratioMicro ≠ 1000000 then false
   else ratioMicro ≥ 976 && ratioMicro ≤ maxRatioMicro
 
 theorem validateXa2FreqRatioMicro_nopitch_locks_unity (r maxR : Int) (hne : r ≠ 1000000) :
-    validateXa2FreqRatioMicro 2 r maxR = false := by
+    validateXa2FreqRatioMicro XAUDIO2_VOICE_NOPITCH r maxR = false := by
   unfold validateXa2FreqRatioMicro
   simp [hne]
 
 /-- `SetSourceSampleRate` guard: `[1000, 200000]` Hz, no `NOSRC (0x4)` flag, queue empty. -/
 def validateXa2SourceSampleRate (creationFlags queuedCount newRate : Nat) : Bool :=
-  let noSrc := (creationFlags &&& 4) != 0
-  !noSrc && queuedCount = 0 && newRate ≥ 1000 && newRate ≤ 200000
+  let noSrc := (creationFlags &&& XAUDIO2_VOICE_NOSRC) != 0
+  !noSrc && queuedCount = 0 && newRate ≥ XAUDIO2_MIN_SAMPLE_RATE && newRate ≤ XAUDIO2_MAX_SAMPLE_RATE
 
 theorem validateXa2SourceSampleRate_requires_empty_queue (flags q sr : Nat)
     (h : validateXa2SourceSampleRate flags q sr = true) :
     q = 0 ∧ 1000 ≤ sr ∧ sr ≤ 200000 := by
   unfold validateXa2SourceSampleRate at h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+  simp only [Bool.and_eq_true, decide_eq_true_eq,
+             XAUDIO2_MIN_SAMPLE_RATE, XAUDIO2_MAX_SAMPLE_RATE] at h
   omega
 
 /-! ## 2. Buffer Submission Play/Loop Bounds & Capacity Caps -/
@@ -68,14 +75,14 @@ def validateXa2BufferRange
     { valid := false, effPlayFrames := 0, isInfiniteLoop := false }
   else
     let effPlay := if playLength > 0 then playLength else totalFrames - playBegin
-    if loopCount > 254 && loopCount ≠ 255 && loopCount ≠ 0xFFFFFFFF then
+    if loopCount > XAUDIO2_MAX_LOOP_COUNT && loopCount ≠ XAUDIO2_LOOP_INFINITE && loopCount ≠ 0xFFFFFFFF then
       { valid := false, effPlayFrames := 0, isInfiniteLoop := false }
     else if loopCount > 0 &&
         (loopBegin < playBegin || loopBegin > playBegin + effPlay ||
          (loopLength > 0 && loopBegin + loopLength > totalFrames)) then
       { valid := false, effPlayFrames := 0, isInfiniteLoop := false }
     else
-      let inf := (loopCount == 255 || loopCount == 0xFFFFFFFF)
+      let inf := (loopCount == XAUDIO2_LOOP_INFINITE || loopCount == 0xFFFFFFFF)
       { valid := true, effPlayFrames := effPlay, isInfiniteLoop := inf }
 
 theorem validateXa2BufferRange_in_bounds
@@ -188,12 +195,12 @@ def validateXa2SubmixCreate (channels sampleRate : Nat) : Bool :=
   channels > 0 && sampleRate ≥ 1000
 
 def xa2MasteringChannelMask (channels : Nat) : Nat :=
-  if channels = 1 then 0x4
-  else if channels = 2 then 0x3
-  else if channels = 4 then 0x33
-  else if channels = 6 then 0x3F
-  else if channels = 8 then 0x63F
-  else 0x3
+  if channels = 1 then SPEAKER_MASK_MONO
+  else if channels = 2 then SPEAKER_MASK_STEREO
+  else if channels = 4 then SPEAKER_MASK_QUAD
+  else if channels = 6 then SPEAKER_MASK_5POINT1
+  else if channels = 8 then SPEAKER_MASK_7POINT1
+  else SPEAKER_MASK_STEREO
 
 theorem xa2MasteringChannelMask_nonzero (ch : Nat) :
     xa2MasteringChannelMask ch > 0 := by

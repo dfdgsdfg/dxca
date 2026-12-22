@@ -6,6 +6,9 @@
 #include "wasapi_session_volume.hpp"
 #include "wasapi_spatial.hpp"
 
+#define DXCA_ABI_CHECK_KSMEDIA
+#include "dxca/generated/abi_constants_check.generated.hpp"
+
 namespace dxca::wasapi::detail {
 
 class DxcaPropertyStore final : public IPropertyStore {

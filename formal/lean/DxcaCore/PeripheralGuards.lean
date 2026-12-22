@@ -1,3 +1,5 @@
+import DxcaCore.Generated.AbiConstants
+
 /-!
 # Peripheral Frontends & Config Formal Guards (`DxcaCore.PeripheralGuards`)
 
@@ -14,6 +16,8 @@ Single Source of Truth (SSOT) extracted directly to C++23
 -/
 
 namespace DxcaCore.PeripheralGuards
+
+open DxcaCore.Generated.AbiConstants
 
 /-! ## 1. XACT Guards -/
 
@@ -48,7 +52,7 @@ def matchXactNotification
   (!hasHookCue || sameCue) &&
   (!hasHookSb || sameSb) &&
   (!hasHookWb || sameWb) &&
-  (hookCue = 0xFFFF || hookCue = notifCue)
+  (hookCue = XACTINDEX_INVALID || hookCue = notifCue)
 
 theorem matchXactNotification_requires_type_match (ht nt hc nc : Nat)
     (b1 b2 b3 b4 b5 b6 : Bool) (hne : ht ≠ nt) :
@@ -239,9 +243,9 @@ theorem planAsioCaptureDrop_in_bounds (w r cap bpf req : Nat) (hle : r ≤ w) :
 /-- `DxcaAsioDriver::future` selector verdict (`0=Success, 1=SuccessGetPcm, 2=InvalidParam, 3=NotPresent`). -/
 def classifyAsioFutureSelector (selector : Nat) (hasOpt : Bool) (ioFmt : Int) : Nat :=
   if selector = 10 || selector = 11 || selector = 1 || selector = 2 then 0
-  else if selector = 0x23111983 then
+  else if selector = ASIO_FUTURE_GET_IO_FORMAT then
     if hasOpt then 1 else 2
-  else if selector = 0x23111961 || selector = 0x23112004 then
+  else if selector = ASIO_FUTURE_SET_IO_FORMAT || selector = ASIO_FUTURE_CAN_DO_IO_FORMAT then
     if !hasOpt then 2
     else if ioFmt = 0 then 0
     else 3

@@ -3,6 +3,9 @@
 // Layer 5 (Composition Root): AL core/listener exports, proc-address dispatch, and DllMain.
 #include "openal_state.hpp"
 
+#define DXCA_ABI_CHECK_OPENAL
+#include "dxca/generated/abi_constants_check.generated.hpp"
+
 namespace {
 
 const char kAlExtensionsWithEax[] =
