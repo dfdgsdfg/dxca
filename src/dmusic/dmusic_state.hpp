@@ -100,6 +100,18 @@ inline constexpr GUID kIidIDirectMusicChordMap = {
     0xd2ac28beu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 inline constexpr GUID kIidIDirectMusicScript = {
     0x2252373au, 0x5814u, 0x489bu, {0x82u, 0x09u, 0x31u, 0xfeu, 0xdeu, 0xbau, 0xf1u, 0x37u}};
+inline constexpr GUID kIidIReferenceClock = {
+    0x56a86897u, 0x0ad4u, 0x11ceu, {0xb0u, 0x3au, 0x00u, 0x20u, 0xafu, 0x0bu, 0xa7u, 0x70u}};
+inline constexpr GUID kIidIDirectMusicInstrument = {
+    0xd2ac287du, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+inline constexpr GUID kIidIDirectMusicDownloadedInstrument = {
+    0xd2ac287eu, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+inline constexpr GUID kIidIDirectMusicBuffer = {
+    0xd2ac2878u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
+inline constexpr GUID kIidIDirectMusicPort = {
+    0x08f2d8c9u, 0x37c2u, 0x11d2u, {0xb9u, 0xf9u, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
+inline constexpr GUID kGuidSysClock = {
+    0x58d58419u, 0x71b4u, 0x11d1u, {0xa7u, 0x4cu, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
 inline constexpr GUID kGuidPerfMasterTempo = {
     0xd2ac28b0u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 inline constexpr GUID kGuidPerfMasterVolume = {
@@ -258,8 +270,8 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE AdjustTime(int64_t) = 0;
   virtual HRESULT STDMETHODCALLTYPE CloseDown() = 0;
   virtual HRESULT STDMETHODCALLTYPE GetResolvedTime(int64_t, int64_t*, DWORD) = 0;
-  virtual HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, WORD, int32_t*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE MusicToMIDI(int32_t, void*, BYTE, BYTE, BYTE*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, BYTE, WORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MusicToMIDI(WORD, void*, BYTE, BYTE, BYTE*) = 0;
   virtual HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t, void*, WORD*, BYTE*, BYTE*, short*) = 0;
   virtual HRESULT STDMETHODCALLTYPE RhythmToTime(WORD, BYTE, BYTE, short, void*, int32_t*) = 0;
   // IDirectMusicPerformance8 additions:

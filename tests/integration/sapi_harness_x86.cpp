@@ -431,6 +431,22 @@ int main() {
     return 1;
   }
 
+  // 6. Token storage file & UI methods (zero E_NOTIMPL).
+  wchar_t* storagePath = nullptr;
+  const HRESULT hrStor =
+      firstTok->GetStorageFileName(GUID{}, L"testkey", L"dxca_sapi_test.dat", 0u, &storagePath);
+  const bool storOk = SUCCEEDED(hrStor) && storagePath != nullptr && storagePath[0] != L'\0';
+  if (storagePath) CoTaskMemFree(storagePath);
+  const bool uiAndRemOk =
+      SUCCEEDED(firstTok->RemoveStorageFileName(GUID{}, L"testkey", TRUE)) &&
+      SUCCEEDED(firstTok->DisplayUI(nullptr, L"Title", L"Type", nullptr, 0u, nullptr)) &&
+      (firstTok->DisplayUI(nullptr, L"Title", nullptr, nullptr, 0u, nullptr) == E_POINTER) &&
+      SUCCEEDED(voice->DisplayUI(nullptr, L"Title", L"Type", nullptr, 0u)) &&
+      (voice->DisplayUI(nullptr, L"Title", nullptr, nullptr, 0u) == E_POINTER);
+  if (!check(storOk && uiAndRemOk, "ISpObjectToken storage/UI and ISpVoice::DisplayUI failed")) {
+    return 1;
+  }
+
   std::printf("[sapi-harness] PASS stream_bytes=%zu stream_rms=%.4f last_stream=%lu\n",
               memStream->bytes().size(), streamRms,
               static_cast<unsigned long>(st.ulLastStreamQueued));

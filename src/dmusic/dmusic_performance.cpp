@@ -420,8 +420,19 @@ public:
     return *ppPath ? S_OK : E_FAIL;
   }
 
-  HRESULT STDMETHODCALLTYPE GetSegmentState(IDirectMusicSegmentState8Com**, int32_t) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE GetSegmentState(IDirectMusicSegmentState8Com** ppSegState,
+                                            int32_t) override {
+    if (!ppSegState) return E_POINTER;
+    *ppSegState = nullptr;
+    EnterCriticalSection(&cs_);
+    if (activeState_ && activeState_->isPlaying()) {
+      activeState_->AddRef();
+      *ppSegState = activeState_;
+      LeaveCriticalSection(&cs_);
+      return S_OK;
+    }
+    LeaveCriticalSection(&cs_);
+    return kDmusErrNotFound;
   }
   HRESULT STDMETHODCALLTYPE SetPrepareTime(DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetPrepareTime(DWORD* p) override {
@@ -434,8 +445,23 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SendPMsg(void*) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE AllocPMsg(ULONG, void**) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE FreePMsg(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE AllocPMsg(ULONG cb, void** ppPMsg) override {
+    if (!ppPMsg) return E_POINTER;
+    *ppPMsg = nullptr;
+    if (cb < sizeof(DWORD) || cb > 65536u) return E_INVALIDARG;
+    void* mem = CoTaskMemAlloc(cb);
+    if (!mem) return E_OUTOFMEMORY;
+    std::memset(mem, 0, cb);
+    const DWORD sz = static_cast<DWORD>(cb);
+    std::memcpy(mem, &sz, sizeof(DWORD));
+    *ppPMsg = mem;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE FreePMsg(void* pPMsg) override {
+    if (!pPMsg) return E_POINTER;
+    CoTaskMemFree(pPMsg);
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE GetGraph(IUnknown** pp) override {
     if (pp) *pp = nullptr;
     return E_NOINTERFACE;
@@ -456,11 +482,21 @@ public:
     if (pdwMChannel) *pdwMChannel = dwPChannel % 16u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE DownloadInstrument(IUnknown*, DWORD, IUnknown** ppDownInst, void*,
-                                               DWORD, IUnknown** ppPort, DWORD*, DWORD*) override {
+  HRESULT STDMETHODCALLTYPE DownloadInstrument(IUnknown* pInst, DWORD dwPChannel,
+                                               IUnknown** ppDownInst, void*, DWORD,
+                                               IUnknown** ppPort, DWORD* pdwGroup,
+                                               DWORD* pdwMChannel) override {
     if (ppDownInst) *ppDownInst = nullptr;
     if (ppPort) *ppPort = nullptr;
-    return E_NOTIMPL;
+    if (!pInst || !ppDownInst) return E_POINTER;
+    *ppDownInst = newDmusDownloadedInstrument();
+    if (!*ppDownInst) return E_OUTOFMEMORY;
+    if (ppPort) {
+      *ppPort = newDmusPort();
+    }
+    if (pdwGroup) *pdwGroup = dwPChannel / 16u;
+    if (pdwMChannel) *pdwMChannel = dwPChannel % 16u;
+    return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) override {
@@ -476,19 +512,96 @@ public:
     if (prtResolved) *prtResolved = rtTime;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, WORD, int32_t*) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE bMIDIValue, void* pChord, BYTE bPlayMode, BYTE,
+                                        WORD* pwMusicValue) override {
+    if (!pwMusicValue) return E_POINTER;
+    int val = static_cast<int>(bMIDIValue);
+    if (pChord && bPlayMode != 0u) {
+      // DMUS_CHORD_KEY: wszName[16] (32B) + wMeasure(2) + bBeat(1) + bSubChordCount(1) +
+      // SubChordList[0]{dwChordPattern(4), dwScalePattern(4), dwInversionPoints(4), dwLevels(4),
+      // bChordRoot(1) at offset 52}.
+      const uint8_t root = static_cast<const uint8_t*>(pChord)[52u] % 12u;
+      val = std::clamp(val - static_cast<int>(root), 0, 127);
+    }
+    *pwMusicValue = static_cast<WORD>(val);
+    return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE MusicToMIDI(int32_t, void*, BYTE, BYTE, BYTE*) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE MusicToMIDI(WORD wMusicValue, void* pChord, BYTE bPlayMode, BYTE,
+                                        BYTE* pbMIDIValue) override {
+    if (!pbMIDIValue) return E_POINTER;
+    int val = static_cast<int>(wMusicValue);
+    if (pChord && bPlayMode != 0u) {
+      const uint8_t root = static_cast<const uint8_t*>(pChord)[52u] % 12u;
+      val += static_cast<int>(root);
+    }
+    *pbMIDIValue = static_cast<BYTE>(std::clamp(val, 0, 127));
+    return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t, void*, WORD*, BYTE*, BYTE*, short*) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t mtTime, void* pTimeSig, WORD* pwMeasure,
+                                         BYTE* pbBeat, BYTE* pbGrid, short* pnOffset) override {
+    if (!pTimeSig) return E_POINTER;
+    struct DmusTimeSigWire {
+      int32_t mtTime;
+      uint8_t bBeatsPerMeasure;
+      uint8_t bBeat;
+      uint16_t wGridsPerBeat;
+    } ts{};
+    std::memcpy(&ts, pTimeSig, sizeof(ts));
+    const int32_t beatTicks =
+        (ts.bBeat == 0u) ? 768 : std::max<int32_t>(1, (768 * 4) / static_cast<int32_t>(ts.bBeat));
+    const int32_t beatsPerMeas = (ts.bBeatsPerMeasure == 0u) ? 256 : ts.bBeatsPerMeasure;
+    const int32_t gridsPerBeat = (ts.wGridsPerBeat == 0u) ? 1 : ts.wGridsPerBeat;
+    const int32_t gridTicks = std::max<int32_t>(1, beatTicks / gridsPerBeat);
+    const int32_t measTicks = beatTicks * beatsPerMeas;
+    int32_t rel = mtTime - ts.mtTime;
+    int32_t meas = (rel >= 0) ? (rel / measTicks) : 0;
+    if (rel < 0) rel = 0;
+    int32_t rem = rel - meas * measTicks;
+    const int32_t beat = rem / beatTicks;
+    rem -= beat * beatTicks;
+    const int32_t grid = std::min<int32_t>(gridsPerBeat - 1, rem / gridTicks);
+    const int32_t off = rem - grid * gridTicks;
+    if (pwMeasure) *pwMeasure = static_cast<WORD>(std::clamp<int32_t>(meas, 0, 65535));
+    if (pbBeat) *pbBeat = static_cast<BYTE>(std::clamp<int32_t>(beat, 0, 255));
+    if (pbGrid) *pbGrid = static_cast<BYTE>(std::clamp<int32_t>(grid, 0, 255));
+    if (pnOffset) *pnOffset = static_cast<short>(std::clamp<int32_t>(off, -32768, 32767));
+    return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE RhythmToTime(WORD, BYTE, BYTE, short, void*, int32_t*) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE RhythmToTime(WORD wMeasure, BYTE bBeat, BYTE bGrid, short nOffset,
+                                         void* pTimeSig, int32_t* pmtTime) override {
+    if (!pTimeSig || !pmtTime) return E_POINTER;
+    struct DmusTimeSigWire {
+      int32_t mtTime;
+      uint8_t bBeatsPerMeasure;
+      uint8_t bBeat;
+      uint16_t wGridsPerBeat;
+    } ts{};
+    std::memcpy(&ts, pTimeSig, sizeof(ts));
+    const int32_t beatTicks =
+        (ts.bBeat == 0u) ? 768 : std::max<int32_t>(1, (768 * 4) / static_cast<int32_t>(ts.bBeat));
+    const int32_t beatsPerMeas = (ts.bBeatsPerMeasure == 0u) ? 256 : ts.bBeatsPerMeasure;
+    const int32_t gridsPerBeat = (ts.wGridsPerBeat == 0u) ? 1 : ts.wGridsPerBeat;
+    const int32_t gridTicks = std::max<int32_t>(1, beatTicks / gridsPerBeat);
+    const int32_t measTicks = beatTicks * beatsPerMeas;
+    const int64_t total = static_cast<int64_t>(ts.mtTime) +
+                          static_cast<int64_t>(wMeasure) * measTicks +
+                          static_cast<int64_t>(bBeat) * beatTicks +
+                          static_cast<int64_t>(bGrid) * gridTicks + static_cast<int64_t>(nOffset);
+    *pmtTime = static_cast<int32_t>(std::clamp<int64_t>(total, INT32_MIN, INT32_MAX));
+    return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE ClonePMsg(void*, void**) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE ClonePMsg(void* pSourcePMsg, void** ppCopyPMsg) override {
+    if (!pSourcePMsg || !ppCopyPMsg) return E_POINTER;
+    *ppCopyPMsg = nullptr;
+    DWORD cb = 0u;
+    std::memcpy(&cb, pSourcePMsg, sizeof(DWORD));
+    if (cb < sizeof(DWORD) || cb > 65536u) return E_INVALIDARG;
+    void* copy = CoTaskMemAlloc(cb);
+    if (!copy) return E_OUTOFMEMORY;
+    std::memcpy(copy, pSourcePMsg, cb);
+    *ppCopyPMsg = copy;
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE GetParamEx(REFGUID, DWORD, DWORD, DWORD, void*, int32_t*,
                                        void*) override {
     return kDmusErrNotFound;

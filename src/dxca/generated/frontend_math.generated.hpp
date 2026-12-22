@@ -2237,14 +2237,14 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
       return OalEffectIntStepFlat{2ull, 0ll};
     }
   } else {
-    if ((((((static_cast<std::uint64_t>(effType)) == (2ull))) || (((static_cast<std::uint64_t>(effType)) == (5ull))))) && (((static_cast<std::uint64_t>(param)) == (1ull)))) {
+    if ((((((static_cast<std::uint64_t>(effType)) == (2ull))) && (((static_cast<std::uint64_t>(param)) == (1ull))))) || (((((static_cast<std::uint64_t>(effType)) == (5ull))) && (((static_cast<std::uint64_t>(param)) == (1ull)))))) {
       if ((((val) == (0ll))) || (((val) == (1ll)))) {
         return OalEffectIntStepFlat{0ull, val};
       } else {
         return OalEffectIntStepFlat{2ull, 0ll};
       }
     } else {
-      if ((((((static_cast<std::uint64_t>(effType)) == (2ull))) || (((static_cast<std::uint64_t>(effType)) == (5ull))))) && (((static_cast<std::uint64_t>(param)) == (2ull)))) {
+      if ((((((static_cast<std::uint64_t>(effType)) == (2ull))) && (((static_cast<std::uint64_t>(param)) == (2ull))))) || (((((static_cast<std::uint64_t>(effType)) == (5ull))) && (((static_cast<std::uint64_t>(param)) == (2ull)))))) {
         if (((((-180ll)) <= (val))) && (((val) <= (180ll)))) {
           return OalEffectIntStepFlat{0ull, val};
         } else {

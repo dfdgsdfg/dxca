@@ -60,6 +60,36 @@ theorem matchXactNotification_requires_type_match (ht nt hc nc : Nat)
   unfold matchXactNotification
   simp [hne]
 
+/-- Guard for `IXACT3Engine::PrepareInMemoryWave` / `PrepareStreamingWave`
+    (`0=OK, 1=E_POINTER, 2=E_INVALIDARG`). -/
+def validateXactDirectWaveArgs
+    (hasOutPtr hasSource : Bool)
+    (playLength channels sampleRate maxBytes : Nat) : Nat :=
+  if !hasOutPtr then 1
+  else if !hasSource || playLength = 0 || playLength > maxBytes ||
+          channels = 0 || channels > 8 ||
+          sampleRate < 1000 || sampleRate > 200000 then 2
+  else 0
+
+theorem validateXactDirectWaveArgs_bounds
+    (hasOutPtr hasSource : Bool) (playLen ch sr maxB : Nat)
+    (hok : validateXactDirectWaveArgs hasOutPtr hasSource playLen ch sr maxB = 0) :
+    hasOutPtr = true ∧ hasSource = true ∧
+    1 ≤ playLen ∧ playLen ≤ maxB ∧
+    1 ≤ ch ∧ ch ≤ 8 ∧
+    1000 ≤ sr ∧ sr ≤ 200000 := by
+  unfold validateXactDirectWaveArgs at hok
+  cases hasOutPtr
+  · simp at hok
+  · cases hasSource
+    · simp at hok
+    · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.false_or] at hok
+      split at hok
+      · omega
+      · rename_i hneg
+        simp only [Bool.or_eq_true, decide_eq_true_eq] at hneg
+        exact ⟨rfl, rfl, by omega, by omega, by omega, by omega, by omega, by omega⟩
+
 /-! ## 2. DirectMusic Guards -/
 
 structure DmusSlotFlat where

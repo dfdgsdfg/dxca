@@ -51,6 +51,14 @@ def renderPcmFormatHeader : String :=
     "  return 0u;",
     "}",
     "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.validateDspFeedbackMilli
+      as "validateDspFeedbackMilli"
+      (fbMilli : "std::int64_t") -> "std::int64_t",
+    "",
+    dxca_cpp_fn% DxcaCore.OpenAlAndDspBounds.isBiquadJuryStableMicro
+      as "isBiquadJuryStableMicro"
+      (a1Micro : "std::int64_t", a2Micro : "std::int64_t") -> "bool",
+    "",
     "}  // namespace dxca::generated",
     ""
   ]

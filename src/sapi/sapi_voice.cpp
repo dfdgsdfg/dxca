@@ -589,8 +589,10 @@ public:
     *pfSupported = FALSE;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t*, void*, ULONG) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t* pszTypeOfUI, void*,
+                                      ULONG) override {
+    if (!pszTypeOfUI) return E_POINTER;
+    return S_OK;
   }
 
 private:

@@ -313,6 +313,61 @@ guard_macro = "DXCA_ABI_CHECK_KSMEDIA"
 sdk_headers = ["windows.h", "mmreg.h", "ksmedia.h"]
 
   [[domain.constants]]
+  name = "SPEAKER_FRONT_LEFT"
+  value = 0x00000001
+  c_expr = "SPEAKER_FRONT_LEFT"
+
+  [[domain.constants]]
+  name = "SPEAKER_FRONT_RIGHT"
+  value = 0x00000002
+  c_expr = "SPEAKER_FRONT_RIGHT"
+
+  [[domain.constants]]
+  name = "SPEAKER_FRONT_CENTER"
+  value = 0x00000004
+  c_expr = "SPEAKER_FRONT_CENTER"
+
+  [[domain.constants]]
+  name = "SPEAKER_LOW_FREQUENCY"
+  value = 0x00000008
+  c_expr = "SPEAKER_LOW_FREQUENCY"
+
+  [[domain.constants]]
+  name = "SPEAKER_BACK_LEFT"
+  value = 0x00000010
+  c_expr = "SPEAKER_BACK_LEFT"
+
+  [[domain.constants]]
+  name = "SPEAKER_BACK_RIGHT"
+  value = 0x00000020
+  c_expr = "SPEAKER_BACK_RIGHT"
+
+  [[domain.constants]]
+  name = "SPEAKER_FRONT_LEFT_OF_CENTER"
+  value = 0x00000040
+  c_expr = "SPEAKER_FRONT_LEFT_OF_CENTER"
+
+  [[domain.constants]]
+  name = "SPEAKER_FRONT_RIGHT_OF_CENTER"
+  value = 0x00000080
+  c_expr = "SPEAKER_FRONT_RIGHT_OF_CENTER"
+
+  [[domain.constants]]
+  name = "SPEAKER_BACK_CENTER"
+  value = 0x00000100
+  c_expr = "SPEAKER_BACK_CENTER"
+
+  [[domain.constants]]
+  name = "SPEAKER_SIDE_LEFT"
+  value = 0x00000200
+  c_expr = "SPEAKER_SIDE_LEFT"
+
+  [[domain.constants]]
+  name = "SPEAKER_SIDE_RIGHT"
+  value = 0x00000400
+  c_expr = "SPEAKER_SIDE_RIGHT"
+
+  [[domain.constants]]
   name = "SPEAKER_MASK_MONO"
   value = 0x00000004
   c_expr = "SPEAKER_FRONT_CENTER"
@@ -626,6 +681,486 @@ pe_headers = ["src/openal/al_types.h"]
   name = "AL_EFFECT_DEDICATED_DIALOGUE"
   value = 0x9001
   c_expr = "AL_EFFECT_DEDICATED_DIALOGUE"
+
+  [[domain.constants]]
+  name = "AL_FILTER_NULL"
+  value = 0x0000
+  c_expr = "AL_FILTER_NULL"
+
+  [[domain.constants]]
+  name = "AL_FILTER_LOWPASS"
+  value = 0x0001
+  c_expr = "AL_FILTER_LOWPASS"
+
+  [[domain.constants]]
+  name = "AL_FILTER_HIGHPASS"
+  value = 0x0002
+  c_expr = "AL_FILTER_HIGHPASS"
+
+  [[domain.constants]]
+  name = "AL_FILTER_BANDPASS"
+  value = 0x0003
+  c_expr = "AL_FILTER_BANDPASS"
+
+  [[domain.constants]]
+  name = "AL_FORMAT_MONO8"
+  value = 0x1100
+  c_expr = "AL_FORMAT_MONO8"
+
+  [[domain.constants]]
+  name = "AL_FORMAT_MONO16"
+  value = 0x1101
+  c_expr = "AL_FORMAT_MONO16"
+
+  [[domain.constants]]
+  name = "AL_FORMAT_STEREO8"
+  value = 0x1102
+  c_expr = "AL_FORMAT_STEREO8"
+
+  [[domain.constants]]
+  name = "AL_FORMAT_STEREO16"
+  value = 0x1103
+  c_expr = "AL_FORMAT_STEREO16"
+
+  [[domain.constants]]
+  name = "AL_FORMAT_MONO_FLOAT32"
+  value = 0x10010
+  c_expr = "AL_FORMAT_MONO_FLOAT32"
+
+  [[domain.constants]]
+  name = "AL_FORMAT_STEREO_FLOAT32"
+  value = 0x10011
+  c_expr = "AL_FORMAT_STEREO_FLOAT32"
+
+  [[domain.constants]]
+  name = "AL_REVERB_DENSITY"
+  value = 0x0001
+  c_expr = "AL_REVERB_DENSITY"
+
+  [[domain.constants]]
+  name = "AL_REVERB_DIFFUSION"
+  value = 0x0002
+  c_expr = "AL_REVERB_DIFFUSION"
+
+  [[domain.constants]]
+  name = "AL_REVERB_GAIN"
+  value = 0x0003
+  c_expr = "AL_REVERB_GAIN"
+
+  [[domain.constants]]
+  name = "AL_REVERB_GAINHF"
+  value = 0x0004
+  c_expr = "AL_REVERB_GAINHF"
+
+  [[domain.constants]]
+  name = "AL_REVERB_DECAY_TIME"
+  value = 0x0005
+  c_expr = "AL_REVERB_DECAY_TIME"
+
+  [[domain.constants]]
+  name = "AL_REVERB_DECAY_HFRATIO"
+  value = 0x0006
+  c_expr = "AL_REVERB_DECAY_HFRATIO"
+
+  [[domain.constants]]
+  name = "AL_REVERB_REFLECTIONS_GAIN"
+  value = 0x0007
+  c_expr = "AL_REVERB_REFLECTIONS_GAIN"
+
+  [[domain.constants]]
+  name = "AL_REVERB_REFLECTIONS_DELAY"
+  value = 0x0008
+  c_expr = "AL_REVERB_REFLECTIONS_DELAY"
+
+  [[domain.constants]]
+  name = "AL_REVERB_LATE_REVERB_GAIN"
+  value = 0x0009
+  c_expr = "AL_REVERB_LATE_REVERB_GAIN"
+
+  [[domain.constants]]
+  name = "AL_REVERB_LATE_REVERB_DELAY"
+  value = 0x000A
+  c_expr = "AL_REVERB_LATE_REVERB_DELAY"
+
+  [[domain.constants]]
+  name = "AL_REVERB_AIR_ABSORPTION_GAINHF"
+  value = 0x000B
+  c_expr = "AL_REVERB_AIR_ABSORPTION_GAINHF"
+
+  [[domain.constants]]
+  name = "AL_REVERB_ROOM_ROLLOFF_FACTOR"
+  value = 0x000C
+  c_expr = "AL_REVERB_ROOM_ROLLOFF_FACTOR"
+
+  [[domain.constants]]
+  name = "AL_REVERB_DECAY_HFLIMIT"
+  value = 0x000D
+  c_expr = "AL_REVERB_DECAY_HFLIMIT"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_DENSITY"
+  value = 0x0001
+  c_expr = "AL_EAXREVERB_DENSITY"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_DIFFUSION"
+  value = 0x0002
+  c_expr = "AL_EAXREVERB_DIFFUSION"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_GAIN"
+  value = 0x0003
+  c_expr = "AL_EAXREVERB_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_GAINHF"
+  value = 0x0004
+  c_expr = "AL_EAXREVERB_GAINHF"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_GAINLF"
+  value = 0x0005
+  c_expr = "AL_EAXREVERB_GAINLF"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_DECAY_TIME"
+  value = 0x0006
+  c_expr = "AL_EAXREVERB_DECAY_TIME"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_DECAY_HFRATIO"
+  value = 0x0007
+  c_expr = "AL_EAXREVERB_DECAY_HFRATIO"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_DECAY_LFRATIO"
+  value = 0x0008
+  c_expr = "AL_EAXREVERB_DECAY_LFRATIO"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_REFLECTIONS_GAIN"
+  value = 0x0009
+  c_expr = "AL_EAXREVERB_REFLECTIONS_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_REFLECTIONS_DELAY"
+  value = 0x000A
+  c_expr = "AL_EAXREVERB_REFLECTIONS_DELAY"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_LATE_REVERB_GAIN"
+  value = 0x000C
+  c_expr = "AL_EAXREVERB_LATE_REVERB_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_LATE_REVERB_DELAY"
+  value = 0x000D
+  c_expr = "AL_EAXREVERB_LATE_REVERB_DELAY"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_ECHO_TIME"
+  value = 0x000F
+  c_expr = "AL_EAXREVERB_ECHO_TIME"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_ECHO_DEPTH"
+  value = 0x0010
+  c_expr = "AL_EAXREVERB_ECHO_DEPTH"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_MODULATION_TIME"
+  value = 0x0011
+  c_expr = "AL_EAXREVERB_MODULATION_TIME"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_MODULATION_DEPTH"
+  value = 0x0012
+  c_expr = "AL_EAXREVERB_MODULATION_DEPTH"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_AIR_ABSORPTION_GAINHF"
+  value = 0x0013
+  c_expr = "AL_EAXREVERB_AIR_ABSORPTION_GAINHF"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_HFREFERENCE"
+  value = 0x0014
+  c_expr = "AL_EAXREVERB_HFREFERENCE"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_LFREFERENCE"
+  value = 0x0015
+  c_expr = "AL_EAXREVERB_LFREFERENCE"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_ROOM_ROLLOFF_FACTOR"
+  value = 0x0016
+  c_expr = "AL_EAXREVERB_ROOM_ROLLOFF_FACTOR"
+
+  [[domain.constants]]
+  name = "AL_EAXREVERB_DECAY_HFLIMIT"
+  value = 0x0017
+  c_expr = "AL_EAXREVERB_DECAY_HFLIMIT"
+
+  [[domain.constants]]
+  name = "AL_CHORUS_WAVEFORM"
+  value = 0x0001
+  c_expr = "AL_CHORUS_WAVEFORM"
+
+  [[domain.constants]]
+  name = "AL_CHORUS_PHASE"
+  value = 0x0002
+  c_expr = "AL_CHORUS_PHASE"
+
+  [[domain.constants]]
+  name = "AL_CHORUS_RATE"
+  value = 0x0003
+  c_expr = "AL_CHORUS_RATE"
+
+  [[domain.constants]]
+  name = "AL_CHORUS_DEPTH"
+  value = 0x0004
+  c_expr = "AL_CHORUS_DEPTH"
+
+  [[domain.constants]]
+  name = "AL_CHORUS_FEEDBACK"
+  value = 0x0005
+  c_expr = "AL_CHORUS_FEEDBACK"
+
+  [[domain.constants]]
+  name = "AL_CHORUS_DELAY"
+  value = 0x0006
+  c_expr = "AL_CHORUS_DELAY"
+
+  [[domain.constants]]
+  name = "AL_DISTORTION_EDGE"
+  value = 0x0001
+  c_expr = "AL_DISTORTION_EDGE"
+
+  [[domain.constants]]
+  name = "AL_DISTORTION_GAIN"
+  value = 0x0002
+  c_expr = "AL_DISTORTION_GAIN"
+
+  [[domain.constants]]
+  name = "AL_DISTORTION_LOWPASS_CUTOFF"
+  value = 0x0003
+  c_expr = "AL_DISTORTION_LOWPASS_CUTOFF"
+
+  [[domain.constants]]
+  name = "AL_DISTORTION_EQCENTER"
+  value = 0x0004
+  c_expr = "AL_DISTORTION_EQCENTER"
+
+  [[domain.constants]]
+  name = "AL_DISTORTION_EQBANDWIDTH"
+  value = 0x0005
+  c_expr = "AL_DISTORTION_EQBANDWIDTH"
+
+  [[domain.constants]]
+  name = "AL_ECHO_DELAY"
+  value = 0x0001
+  c_expr = "AL_ECHO_DELAY"
+
+  [[domain.constants]]
+  name = "AL_ECHO_LRDELAY"
+  value = 0x0002
+  c_expr = "AL_ECHO_LRDELAY"
+
+  [[domain.constants]]
+  name = "AL_ECHO_DAMPING"
+  value = 0x0003
+  c_expr = "AL_ECHO_DAMPING"
+
+  [[domain.constants]]
+  name = "AL_ECHO_FEEDBACK"
+  value = 0x0004
+  c_expr = "AL_ECHO_FEEDBACK"
+
+  [[domain.constants]]
+  name = "AL_ECHO_SPREAD"
+  value = 0x0005
+  c_expr = "AL_ECHO_SPREAD"
+
+  [[domain.constants]]
+  name = "AL_FLANGER_WAVEFORM"
+  value = 0x0001
+  c_expr = "AL_FLANGER_WAVEFORM"
+
+  [[domain.constants]]
+  name = "AL_FLANGER_PHASE"
+  value = 0x0002
+  c_expr = "AL_FLANGER_PHASE"
+
+  [[domain.constants]]
+  name = "AL_FLANGER_RATE"
+  value = 0x0003
+  c_expr = "AL_FLANGER_RATE"
+
+  [[domain.constants]]
+  name = "AL_FLANGER_DEPTH"
+  value = 0x0004
+  c_expr = "AL_FLANGER_DEPTH"
+
+  [[domain.constants]]
+  name = "AL_FLANGER_FEEDBACK"
+  value = 0x0005
+  c_expr = "AL_FLANGER_FEEDBACK"
+
+  [[domain.constants]]
+  name = "AL_FLANGER_DELAY"
+  value = 0x0006
+  c_expr = "AL_FLANGER_DELAY"
+
+  [[domain.constants]]
+  name = "AL_FREQUENCY_SHIFTER_FREQUENCY"
+  value = 0x0001
+  c_expr = "AL_FREQUENCY_SHIFTER_FREQUENCY"
+
+  [[domain.constants]]
+  name = "AL_FREQUENCY_SHIFTER_LEFT_DIRECTION"
+  value = 0x0002
+  c_expr = "AL_FREQUENCY_SHIFTER_LEFT_DIRECTION"
+
+  [[domain.constants]]
+  name = "AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION"
+  value = 0x0003
+  c_expr = "AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION"
+
+  [[domain.constants]]
+  name = "AL_VOCAL_MORPHER_PHONEMEA"
+  value = 0x0001
+  c_expr = "AL_VOCAL_MORPHER_PHONEMEA"
+
+  [[domain.constants]]
+  name = "AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING"
+  value = 0x0002
+  c_expr = "AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING"
+
+  [[domain.constants]]
+  name = "AL_VOCAL_MORPHER_PHONEMEB"
+  value = 0x0003
+  c_expr = "AL_VOCAL_MORPHER_PHONEMEB"
+
+  [[domain.constants]]
+  name = "AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING"
+  value = 0x0004
+  c_expr = "AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING"
+
+  [[domain.constants]]
+  name = "AL_VOCAL_MORPHER_WAVEFORM"
+  value = 0x0005
+  c_expr = "AL_VOCAL_MORPHER_WAVEFORM"
+
+  [[domain.constants]]
+  name = "AL_VOCAL_MORPHER_RATE"
+  value = 0x0006
+  c_expr = "AL_VOCAL_MORPHER_RATE"
+
+  [[domain.constants]]
+  name = "AL_PITCH_SHIFTER_COARSE_TUNE"
+  value = 0x0001
+  c_expr = "AL_PITCH_SHIFTER_COARSE_TUNE"
+
+  [[domain.constants]]
+  name = "AL_PITCH_SHIFTER_FINE_TUNE"
+  value = 0x0002
+  c_expr = "AL_PITCH_SHIFTER_FINE_TUNE"
+
+  [[domain.constants]]
+  name = "AL_RING_MODULATOR_FREQUENCY"
+  value = 0x0001
+  c_expr = "AL_RING_MODULATOR_FREQUENCY"
+
+  [[domain.constants]]
+  name = "AL_RING_MODULATOR_HIGHPASS_CUTOFF"
+  value = 0x0002
+  c_expr = "AL_RING_MODULATOR_HIGHPASS_CUTOFF"
+
+  [[domain.constants]]
+  name = "AL_RING_MODULATOR_WAVEFORM"
+  value = 0x0003
+  c_expr = "AL_RING_MODULATOR_WAVEFORM"
+
+  [[domain.constants]]
+  name = "AL_AUTOWAH_ATTACK_TIME"
+  value = 0x0001
+  c_expr = "AL_AUTOWAH_ATTACK_TIME"
+
+  [[domain.constants]]
+  name = "AL_AUTOWAH_RELEASE_TIME"
+  value = 0x0002
+  c_expr = "AL_AUTOWAH_RELEASE_TIME"
+
+  [[domain.constants]]
+  name = "AL_AUTOWAH_RESONANCE"
+  value = 0x0003
+  c_expr = "AL_AUTOWAH_RESONANCE"
+
+  [[domain.constants]]
+  name = "AL_AUTOWAH_PEAK_GAIN"
+  value = 0x0004
+  c_expr = "AL_AUTOWAH_PEAK_GAIN"
+
+  [[domain.constants]]
+  name = "AL_COMPRESSOR_ONOFF"
+  value = 0x0001
+  c_expr = "AL_COMPRESSOR_ONOFF"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_LOW_GAIN"
+  value = 0x0001
+  c_expr = "AL_EQUALIZER_LOW_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_LOW_CUTOFF"
+  value = 0x0002
+  c_expr = "AL_EQUALIZER_LOW_CUTOFF"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_MID1_GAIN"
+  value = 0x0003
+  c_expr = "AL_EQUALIZER_MID1_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_MID1_CENTER"
+  value = 0x0004
+  c_expr = "AL_EQUALIZER_MID1_CENTER"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_MID1_WIDTH"
+  value = 0x0005
+  c_expr = "AL_EQUALIZER_MID1_WIDTH"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_MID2_GAIN"
+  value = 0x0006
+  c_expr = "AL_EQUALIZER_MID2_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_MID2_CENTER"
+  value = 0x0007
+  c_expr = "AL_EQUALIZER_MID2_CENTER"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_MID2_WIDTH"
+  value = 0x0008
+  c_expr = "AL_EQUALIZER_MID2_WIDTH"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_HIGH_GAIN"
+  value = 0x0009
+  c_expr = "AL_EQUALIZER_HIGH_GAIN"
+
+  [[domain.constants]]
+  name = "AL_EQUALIZER_HIGH_CUTOFF"
+  value = 0x000A
+  c_expr = "AL_EQUALIZER_HIGH_CUTOFF"
+
+  [[domain.constants]]
+  name = "AL_DEDICATED_GAIN"
+  value = 0x0001
+  c_expr = "AL_DEDICATED_GAIN"
 
 [[domain]]
 name = "asio"

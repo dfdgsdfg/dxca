@@ -162,7 +162,8 @@ bool suiteOpenAlNegative() {
   (void)pAlGetError();
   ALuint unq = 0u;
   pAlUnqueue(src, 2, &unq);
-  ctx.expect(pAlGetError() == AL_INVALID_VALUE, "alSourceUnqueueBuffers(>queued) -> AL_INVALID_VALUE");
+  ctx.expect(pAlGetError() == AL_INVALID_VALUE,
+             "alSourceUnqueueBuffers(>queued) -> AL_INVALID_VALUE");
   pAlSrcStop(src);
   pAlUnqueue(src, 1, &unq);
   (void)pAlGetError();
@@ -174,7 +175,8 @@ bool suiteOpenAlNegative() {
   auto pGenSlot = reinterpret_cast<FnAlGenAuxSlots>(pAlGetProc("alGenAuxiliaryEffectSlots"));
   auto pDelSlot = reinterpret_cast<FnAlDeleteAuxSlots>(pAlGetProc("alDeleteAuxiliaryEffectSlots"));
   auto pSloti = reinterpret_cast<FnAlAuxSloti>(pAlGetProc("alAuxiliaryEffectSloti"));
-  if (ctx.expect(pGenEff && pDelEff && pEffi && pGenSlot && pDelSlot && pSloti, "EFX proc lookup")) {
+  if (ctx.expect(pGenEff && pDelEff && pEffi && pGenSlot && pDelSlot && pSloti,
+                 "EFX proc lookup")) {
     ALuint eff = 0u;
     ALuint slot = 0u;
     pGenEff(1, &eff);
@@ -195,7 +197,8 @@ bool suiteOpenAlNegative() {
   }
 
   // Loopback bad format check.
-  auto pLoopOpen = reinterpret_cast<FnAlcLoopbackOpen>(pAlcGetProc(nullptr, "alcLoopbackOpenDeviceSOFT"));
+  auto pLoopOpen =
+      reinterpret_cast<FnAlcLoopbackOpen>(pAlcGetProc(nullptr, "alcLoopbackOpenDeviceSOFT"));
   auto pLoopFmt =
       reinterpret_cast<FnAlcIsRenderFmt>(pAlcGetProc(nullptr, "alcIsRenderFormatSupportedSOFT"));
   if (pLoopOpen && pLoopFmt) {
@@ -218,8 +221,8 @@ bool suiteOpenAlNegative() {
   pAlcClose(dev);
   FreeLibrary(mod);
 
-  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -236,9 +239,9 @@ bool suiteWasapiAvrtNegative() {
   IMMDevice* badDev = nullptr;
   ctx.expect(en->GetDefaultAudioEndpoint(eRender, eConsole, nullptr) == E_POINTER,
              "GetDefaultAudioEndpoint(null) -> E_POINTER");
-  ctx.expect(en->GetDefaultAudioEndpoint(static_cast<EDataFlow>(99), eConsole, &badDev) ==
-                 E_INVALIDARG,
-             "GetDefaultAudioEndpoint(bad flow) -> E_INVALIDARG");
+  ctx.expect(
+      en->GetDefaultAudioEndpoint(static_cast<EDataFlow>(99), eConsole, &badDev) == E_INVALIDARG,
+      "GetDefaultAudioEndpoint(bad flow) -> E_INVALIDARG");
 
   IMMDevice* renderDev = nullptr;
   IMMDevice* captureDev = nullptr;
@@ -259,7 +262,8 @@ bool suiteWasapiAvrtNegative() {
       ctx.expect(ac->Start() == AUDCLNT_E_NOT_INITIALIZED, "pre-init Start");
       ctx.expect(ac->Stop() == AUDCLNT_E_NOT_INITIALIZED, "pre-init Stop");
       ctx.expect(ac->Reset() == AUDCLNT_E_NOT_INITIALIZED, "pre-init Reset");
-      ctx.expect(ac->GetBufferSize(&bufFrames) == AUDCLNT_E_NOT_INITIALIZED, "pre-init GetBufferSize");
+      ctx.expect(ac->GetBufferSize(&bufFrames) == AUDCLNT_E_NOT_INITIALIZED,
+                 "pre-init GetBufferSize");
 
       WAVEFORMATEX* mixFmt = nullptr;
       ctx.expect(SUCCEEDED(ac->GetMixFormat(&mixFmt)) && mixFmt != nullptr, "GetMixFormat");
@@ -280,10 +284,10 @@ bool suiteWasapiAvrtNegative() {
                    "Initialize(exclusive+loopback) -> E_INVALIDARG");
 
         // Initialize with EVENTCALLBACK and test event handle + render lock + reset errors.
-        ctx.expect(SUCCEEDED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                                            AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 200000, 0, mixFmt,
-                                            nullptr)),
-                   "Initialize(shared, EVENTCALLBACK)");
+        ctx.expect(
+            SUCCEEDED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                     200000, 0, mixFmt, nullptr)),
+            "Initialize(shared, EVENTCALLBACK)");
         ctx.expect(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, 0u, 200000, 0, mixFmt, nullptr) ==
                        AUDCLNT_E_ALREADY_INITIALIZED,
                    "double Initialize -> AUDCLNT_E_ALREADY_INITIALIZED");
@@ -302,23 +306,22 @@ bool suiteWasapiAvrtNegative() {
                    "GetService(CaptureClient) on render -> AUDCLNT_E_WRONG_ENDPOINT_TYPE");
 
         IAudioRenderClient* rc = nullptr;
-        ctx.expect(SUCCEEDED(ac->GetService(IID_IAudioRenderClient,
-                                            reinterpret_cast<void**>(&rc))) &&
-                       rc,
-                   "GetService(RenderClient)");
+        ctx.expect(
+            SUCCEEDED(ac->GetService(IID_IAudioRenderClient, reinterpret_cast<void**>(&rc))) && rc,
+            "GetService(RenderClient)");
         if (rc) {
           ctx.expect(SUCCEEDED(ac->GetBufferSize(&bufFrames)) && bufFrames > 0u, "GetBufferSize");
           BYTE* pData = nullptr;
           ctx.expect(rc->GetBuffer(bufFrames + 1024u, &pData) == AUDCLNT_E_BUFFER_TOO_LARGE,
                      "GetBuffer(>bufFrames) -> AUDCLNT_E_BUFFER_TOO_LARGE");
-          ctx.expect(SUCCEEDED(rc->GetBuffer(64u, &pData)) && pData != nullptr,
-                     "GetBuffer(64)");
+          ctx.expect(SUCCEEDED(rc->GetBuffer(64u, &pData)) && pData != nullptr, "GetBuffer(64)");
           BYTE* pData2 = nullptr;
           ctx.expect(rc->GetBuffer(64u, &pData2) == AUDCLNT_E_OUT_OF_ORDER,
                      "nested GetBuffer -> AUDCLNT_E_OUT_OF_ORDER");
           ctx.expect(ac->Reset() == AUDCLNT_E_BUFFER_OPERATION_PENDING,
                      "Reset while render locked -> AUDCLNT_E_BUFFER_OPERATION_PENDING");
-          ctx.expect(SUCCEEDED(rc->ReleaseBuffer(64u, AUDCLNT_BUFFERFLAGS_SILENT)), "ReleaseBuffer");
+          ctx.expect(SUCCEEDED(rc->ReleaseBuffer(64u, AUDCLNT_BUFFERFLAGS_SILENT)),
+                     "ReleaseBuffer");
           ctx.expect(SUCCEEDED(ac->Start()), "Start");
           ctx.expect(ac->Reset() == AUDCLNT_E_NOT_STOPPED,
                      "Reset while started -> AUDCLNT_E_NOT_STOPPED");
@@ -358,11 +361,14 @@ bool suiteWasapiAvrtNegative() {
     using FnSetCharW = HANDLE(WINAPI*)(LPCWSTR, LPDWORD);
     using FnSetPrio = BOOL(WINAPI*)(HANDLE, LONG);
     using FnRevert = BOOL(WINAPI*)(HANDLE);
-    auto pSetCharW = reinterpret_cast<FnSetCharW>(GetProcAddress(avrt, "AvSetMmThreadCharacteristicsW"));
+    auto pSetCharW =
+        reinterpret_cast<FnSetCharW>(GetProcAddress(avrt, "AvSetMmThreadCharacteristicsW"));
     auto pSetPrio = reinterpret_cast<FnSetPrio>(GetProcAddress(avrt, "AvSetMmThreadPriority"));
-    auto pRevert = reinterpret_cast<FnRevert>(GetProcAddress(avrt, "AvRevertMmThreadCharacteristics"));
+    auto pRevert =
+        reinterpret_cast<FnRevert>(GetProcAddress(avrt, "AvRevertMmThreadCharacteristics"));
     DWORD taskIdx = 0u;
-    ctx.expect(pSetCharW(nullptr, &taskIdx) == nullptr, "AvSetMmThreadCharacteristicsW(null) fails");
+    ctx.expect(pSetCharW(nullptr, &taskIdx) == nullptr,
+               "AvSetMmThreadCharacteristicsW(null) fails");
     ctx.expect(pSetCharW(L"Pro Audio", nullptr) == nullptr,
                "AvSetMmThreadCharacteristicsW(null idx) fails");
     HANDLE hTask = pSetCharW(L"Pro Audio", &taskIdx);
@@ -375,8 +381,8 @@ bool suiteWasapiAvrtNegative() {
     FreeLibrary(avrt);
   }
 
-  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -436,8 +442,7 @@ bool suiteXAudio2Negative() {
                  svNoSrc,
              "CreateSourceVoice(NOSRC)");
   if (svNoSrc) {
-    ctx.expect(FAILED(svNoSrc->SetSourceSampleRate(44100u)),
-               "NOSRC rejects SetSourceSampleRate");
+    ctx.expect(FAILED(svNoSrc->SetSourceSampleRate(44100u)), "NOSRC rejects SetSourceSampleRate");
     svNoSrc->DestroyVoice();
   }
 
@@ -462,9 +467,9 @@ bool suiteXAudio2Negative() {
 
     XAUDIO2_BUFFER goodBuf = badPlay;
     goodBuf.PlayBegin = 0u;
-    ctx.expect(SUCCEEDED(sv->SubmitSourceBuffer(&goodBuf, nullptr)), "SubmitSourceBuffer(valid #1)");
-    ctx.expect(FAILED(sv->SetSourceSampleRate(44100u)),
-               "SetSourceSampleRate while queued fails");
+    ctx.expect(SUCCEEDED(sv->SubmitSourceBuffer(&goodBuf, nullptr)),
+               "SubmitSourceBuffer(valid #1)");
+    ctx.expect(FAILED(sv->SetSourceSampleRate(44100u)), "SetSourceSampleRate while queued fails");
     ctx.expect(FAILED(sv->EnableEffect(99u, 0u)), "EnableEffect(OOB) fails");
 
     // Fill remaining 63 slots -> 65th must fail.
@@ -484,9 +489,9 @@ bool suiteXAudio2Negative() {
 
   // Submix self-send cycle rejection.
   IXAudio2SubmixVoice* sub = nullptr;
-  if (ctx.expect(SUCCEEDED(xa->CreateSubmixVoice(&sub, 2u, 48000u, 0u, 0u, nullptr, nullptr)) &&
-                     sub,
-                 "CreateSubmixVoice")) {
+  if (ctx.expect(
+          SUCCEEDED(xa->CreateSubmixVoice(&sub, 2u, 48000u, 0u, 0u, nullptr, nullptr)) && sub,
+          "CreateSubmixVoice")) {
     XAUDIO2_SEND_DESCRIPTOR sd{0u, sub};
     XAUDIO2_VOICE_SENDS sends{1u, &sd};
     ctx.expect(FAILED(sub->SetOutputVoices(&sends)), "Submix self-send cycle rejected");
@@ -506,8 +511,8 @@ bool suiteXAudio2Negative() {
   xa->Release();
   FreeLibrary(xaMod);
 
-  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -576,12 +581,14 @@ bool suitePeripheralsNegative() {
     auto gco = reinterpret_cast<FnGco>(GetProcAddress(sapiMod, "DllGetClassObject"));
     IClassFactory* cf = nullptr;
     ISpVoiceMin* voice = nullptr;
-    if (ctx.expect(gco && SUCCEEDED(gco(kClsidSpVoice, IID_IClassFactory,
-                                        reinterpret_cast<void**>(&cf))) &&
-                       cf && SUCCEEDED(cf->CreateInstance(nullptr, kIidISpVoice,
-                                                          reinterpret_cast<void**>(&voice))) &&
-                       voice,
-                   "create ISpVoice")) {
+    if (ctx.expect(
+            gco &&
+                SUCCEEDED(gco(kClsidSpVoice, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
+                cf &&
+                SUCCEEDED(
+                    cf->CreateInstance(nullptr, kIidISpVoice, reinterpret_cast<void**>(&voice))) &&
+                voice,
+            "create ISpVoice")) {
       ctx.expect(SUCCEEDED(voice->SetVolume(250u)), "SetVolume(250)");
       USHORT vol = 0u;
       ctx.expect(SUCCEEDED(voice->GetVolume(&vol)) && vol == 100u,
@@ -605,12 +612,14 @@ bool suitePeripheralsNegative() {
     auto gco = reinterpret_cast<FnGco>(GetProcAddress(asioMod, "DllGetClassObject"));
     IClassFactory* cf = nullptr;
     IAsioDriverCom* drv = nullptr;
-    if (ctx.expect(gco && SUCCEEDED(gco(kClsidDxcaAsio, IID_IClassFactory,
-                                        reinterpret_cast<void**>(&cf))) &&
-                       cf && SUCCEEDED(cf->CreateInstance(nullptr, kClsidDxcaAsio,
-                                                          reinterpret_cast<void**>(&drv))) &&
-                       drv,
-                   "create IAsioDriverCom")) {
+    if (ctx.expect(
+            gco &&
+                SUCCEEDED(gco(kClsidDxcaAsio, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
+                cf &&
+                SUCCEEDED(
+                    cf->CreateInstance(nullptr, kClsidDxcaAsio, reinterpret_cast<void**>(&drv))) &&
+                drv,
+            "create IAsioDriverCom")) {
       ctx.expect(drv->init(nullptr) == 1, "ASIO init");
       ctx.expect(drv->getChannels(nullptr, nullptr) == dxca::asio::kAsioOk,
                  "ASIO getChannels(null, null) safe");
@@ -628,8 +637,8 @@ bool suitePeripheralsNegative() {
     FreeLibrary(asioMod);
   }
 
-  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -699,9 +708,9 @@ bool suiteVersionedDllMatrix() {
     auto pCreate = hm ? reinterpret_cast<FnCreate>(GetProcAddress(hm, "XAudio2Create")) : nullptr;
     IXAudio2* xa = nullptr;
     IXAudio2MasteringVoice* mv = nullptr;
-    const bool ok = hm && pCreate && SUCCEEDED(pCreate(&xa, 0u, XAUDIO2_DEFAULT_PROCESSOR)) &&
-                    xa && SUCCEEDED(xa->CreateMasteringVoice(&mv, 2u, 48000u, 0u, nullptr, nullptr,
-                                                             AudioCategory_GameEffects)) &&
+    const bool ok = hm && pCreate && SUCCEEDED(pCreate(&xa, 0u, XAUDIO2_DEFAULT_PROCESSOR)) && xa &&
+                    SUCCEEDED(xa->CreateMasteringVoice(&mv, 2u, 48000u, 0u, nullptr, nullptr,
+                                                       AudioCategory_GameEffects)) &&
                     mv;
     if (mv) mv->DestroyVoice();
     if (xa) xa->Release();
@@ -714,8 +723,8 @@ bool suiteVersionedDllMatrix() {
   for (const char* dll : x3dLegacy) {
     HMODULE hm = LoadLibraryA(dll);
     using FnInitStd = HRESULT(WINAPI*)(UINT32, float, X3DAUDIO_HANDLE);
-    auto pInit = hm ? reinterpret_cast<FnInitStd>(GetProcAddress(hm, "_X3DAudioInitialize@12"))
-                    : nullptr;
+    auto pInit =
+        hm ? reinterpret_cast<FnInitStd>(GetProcAddress(hm, "_X3DAudioInitialize@12")) : nullptr;
     if (!pInit && hm) {
       pInit = reinterpret_cast<FnInitStd>(GetProcAddress(hm, "X3DAudioInitialize"));
     }
@@ -724,12 +733,13 @@ bool suiteVersionedDllMatrix() {
     if (hm) FreeLibrary(hm);
     ctx.expect(ok, dll);
   }
-  const char* x3dModern[5] = {
-      "x3daudio1_3.dll", "x3daudio1_4.dll", "x3daudio1_5.dll", "x3daudio1_6.dll", "x3daudio1_7.dll"};
+  const char* x3dModern[5] = {"x3daudio1_3.dll", "x3daudio1_4.dll", "x3daudio1_5.dll",
+                              "x3daudio1_6.dll", "x3daudio1_7.dll"};
   for (const char* dll : x3dModern) {
     HMODULE hm = LoadLibraryA(dll);
     using FnInitCd = HRESULT(CDECL*)(UINT32, float, X3DAUDIO_HANDLE);
-    auto pInit = hm ? reinterpret_cast<FnInitCd>(GetProcAddress(hm, "X3DAudioInitialize")) : nullptr;
+    auto pInit =
+        hm ? reinterpret_cast<FnInitCd>(GetProcAddress(hm, "X3DAudioInitialize")) : nullptr;
     X3DAUDIO_HANDLE h{};
     const bool ok = hm && pInit && SUCCEEDED(pInit(SPEAKER_STEREO, 343.5f, h));
     if (hm) FreeLibrary(hm);
@@ -737,9 +747,8 @@ bool suiteVersionedDllMatrix() {
   }
 
   // 3. All 6 XAPOFX DLLs (1_0 .. 1_5).
-  const char* xapoDlls[6] = {
-      "xapofx1_0.dll", "xapofx1_1.dll", "xapofx1_2.dll",
-      "xapofx1_3.dll", "xapofx1_4.dll", "xapofx1_5.dll"};
+  const char* xapoDlls[6] = {"xapofx1_0.dll", "xapofx1_1.dll", "xapofx1_2.dll",
+                             "xapofx1_3.dll", "xapofx1_4.dll", "xapofx1_5.dll"};
   const GUID fxClsids[4] = {kClsidFXReverb29, kClsidFXEq29, kClsidFXLimiter29, kClsidFXEcho29};
   for (int i = 0; i < 6; ++i) {
     HMODULE hm = LoadLibraryA(xapoDlls[i]);
@@ -841,11 +850,11 @@ bool suiteVersionedDllMatrix() {
     IClassFactory* cf = nullptr;
     XactEngineMin* eng = nullptr;
     uint16_t rendCnt = 0u;
-    const bool ok =
-        hm && gco && canUnload &&
-        SUCCEEDED(gco(x.clsid, IID_IClassFactory, reinterpret_cast<void**>(&cf))) && cf &&
-        SUCCEEDED(cf->CreateInstance(nullptr, x.iid, reinterpret_cast<void**>(&eng))) && eng &&
-        SUCCEEDED(eng->GetRendererCount(&rendCnt)) && rendCnt >= 1u;
+    const bool ok = hm && gco && canUnload &&
+                    SUCCEEDED(gco(x.clsid, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
+                    cf &&
+                    SUCCEEDED(cf->CreateInstance(nullptr, x.iid, reinterpret_cast<void**>(&eng))) &&
+                    eng && SUCCEEDED(eng->GetRendererCount(&rendCnt)) && rendCnt >= 1u;
     if (eng) eng->Release();
     if (cf) cf->Release();
     const bool unloadOk = ok && (canUnload() == S_OK);
@@ -853,8 +862,8 @@ bool suiteVersionedDllMatrix() {
     ctx.expect(unloadOk, x.dll);
   }
 
-  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[multiapi-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 

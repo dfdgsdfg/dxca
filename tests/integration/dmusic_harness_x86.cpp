@@ -193,8 +193,8 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE AdjustTime(int64_t) = 0;
   virtual HRESULT STDMETHODCALLTYPE CloseDown() = 0;
   virtual HRESULT STDMETHODCALLTYPE GetResolvedTime(int64_t, int64_t*, DWORD) = 0;
-  virtual HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, WORD, int32_t*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE MusicToMIDI(int32_t, void*, BYTE, BYTE, BYTE*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, BYTE, WORD*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MusicToMIDI(WORD, void*, BYTE, BYTE, BYTE*) = 0;
   virtual HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t, void*, WORD*, BYTE*, BYTE*, short*) = 0;
   virtual HRESULT STDMETHODCALLTYPE RhythmToTime(WORD, BYTE, BYTE, short, void*, int32_t*) = 0;
   virtual HRESULT STDMETHODCALLTYPE InitAudio(void** ppDirectMusic, void** ppDirectSound, HWND hWnd,
@@ -221,6 +221,19 @@ struct IDirectMusicPerformance8Com : public IUnknown {
 struct IDirectMusicCollection8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetInstrument(DWORD, IUnknown**) = 0;
   virtual HRESULT STDMETHODCALLTYPE EnumInstrument(DWORD, DWORD*, wchar_t*, DWORD) = 0;
+};
+
+struct IDirectMusic8Com : public IUnknown {
+  virtual HRESULT STDMETHODCALLTYPE EnumPort(DWORD, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateMusicBuffer(void*, IUnknown**, IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreatePort(REFGUID, void*, IUnknown**, IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumMasterClock(DWORD, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetMasterClock(GUID*, IUnknown**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMasterClock(REFGUID) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Activate(BOOL) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDefaultPort(GUID*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDirectSound(IUnknown*, HWND) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetExternalMasterClock(IUnknown*) = 0;
 };
 
 bool check(bool cond, const char* msg) {
@@ -684,6 +697,115 @@ int main() {
   }
   DWORD patchNum = 0u;
   (void)coll->EnumInstrument(0u, &patchNum, nullptr, 0u);
+
+  // Exercise newly implemented DirectMusic APIs (GetInstrument, DownloadInstrument,
+  // AllocPMsg/ClonePMsg/FreePMsg, MIDIToMusic/MusicToMIDI, TimeToRhythm/RhythmToTime,
+  // CreateMusicBuffer, CreatePort, GetMasterClock, GetTrackGroup, Compose, GetSegmentState).
+  {
+    IUnknown* inst = nullptr;
+    IUnknown* downInst = nullptr;
+    IUnknown* portOut = nullptr;
+    DWORD grpOut = 99u;
+    DWORD mchOut = 99u;
+    const bool instOk = SUCCEEDED(coll->GetInstrument(0u, &inst)) && inst != nullptr &&
+                        SUCCEEDED(perf->DownloadInstrument(inst, 19u, &downInst, nullptr, 0u,
+                                                           &portOut, &grpOut, &mchOut)) &&
+                        downInst != nullptr && portOut != nullptr && grpOut == 1u && mchOut == 3u;
+    if (portOut) portOut->Release();
+    if (downInst) downInst->Release();
+    if (inst) inst->Release();
+
+    void* pmsg = nullptr;
+    void* pmsgCopy = nullptr;
+    bool pmsgOk = SUCCEEDED(perf->AllocPMsg(32u, &pmsg)) && pmsg != nullptr;
+    if (pmsgOk) {
+      static_cast<uint8_t*>(pmsg)[12] = 0x5Au;
+      pmsgOk = SUCCEEDED(perf->ClonePMsg(pmsg, &pmsgCopy)) && pmsgCopy != nullptr &&
+               static_cast<uint8_t*>(pmsgCopy)[12] == 0x5Au &&
+               SUCCEEDED(perf->FreePMsg(pmsgCopy)) && SUCCEEDED(perf->FreePMsg(pmsg));
+    }
+
+    WORD musVal = 0u;
+    BYTE midiVal = 0u;
+    const bool musicConvOk =
+        SUCCEEDED(perf->MIDIToMusic(60u, nullptr, 0u, 0u, &musVal)) && musVal == 60u &&
+        SUCCEEDED(perf->MusicToMIDI(musVal, nullptr, 0u, 0u, &midiVal)) && midiVal == 60u;
+
+    struct DmusTimeSigLocal {
+      int32_t mtTime;
+      uint8_t bBeatsPerMeasure;
+      uint8_t bBeat;
+      uint16_t wGridsPerBeat;
+    } ts{0, 4u, 4u, 4u};
+    int32_t mt = 0;
+    WORD mOut = 0u;
+    BYTE bOut = 0u;
+    BYTE gOut = 0u;
+    short offOut = 0;
+    const bool rhythmOk = SUCCEEDED(perf->RhythmToTime(2u, 1u, 2u, 12, &ts, &mt)) && mt > 0 &&
+                          SUCCEEDED(perf->TimeToRhythm(mt, &ts, &mOut, &bOut, &gOut, &offOut)) &&
+                          mOut == 2u && bOut == 1u && gOut == 2u && offOut == 12;
+
+    using GetClassObjFn = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+    auto fnDmusGco =
+        reinterpret_cast<GetClassObjFn>(GetProcAddress(modDmusic, "DllGetClassObject"));
+    IClassFactory* dmCf = nullptr;
+    IDirectMusic8Com* dm8 = nullptr;
+    IUnknown* mbuf = nullptr;
+    IUnknown* mport = nullptr;
+    IUnknown* mclk = nullptr;
+    GUID clkGuid{};
+    const bool dm8Ok =
+        fnDmusGco != nullptr &&
+        SUCCEEDED(
+            fnDmusGco(kClsidDirectMusic, IID_IClassFactory, reinterpret_cast<void**>(&dmCf))) &&
+        dmCf != nullptr &&
+        SUCCEEDED(
+            dmCf->CreateInstance(nullptr, kIidIDirectMusic8, reinterpret_cast<void**>(&dm8))) &&
+        dm8 != nullptr && SUCCEEDED(dm8->CreateMusicBuffer(nullptr, &mbuf, nullptr)) &&
+        mbuf != nullptr && SUCCEEDED(dm8->CreatePort(GUID{}, nullptr, &mport, nullptr)) &&
+        mport != nullptr && SUCCEEDED(dm8->GetMasterClock(&clkGuid, &mclk)) && mclk != nullptr;
+    if (mclk) mclk->Release();
+    if (mport) mport->Release();
+    if (mbuf) mbuf->Release();
+    if (dm8) dm8->Release();
+    if (dmCf) dmCf->Release();
+
+    IDirectMusicSegment8Com* segTest = nullptr;
+    DmusObjectDesc segD{};
+    segD.dwSize = sizeof(segD);
+    segD.dwValidData = kDmusObjMemory;
+    segD.guidClass = kClsidDirectMusicSegment;
+    segD.llMemLength = static_cast<int64_t>(dmsgBytes.size());
+    segD.pbMemData = dmsgBytes.data();
+    DWORD grpBits = 0u;
+    IUnknown* composedSeg = nullptr;
+    IDirectMusicSegmentState8Com* curSt = nullptr;
+    const HRESULT hrCurSt = perf->GetSegmentState(&curSt, 0);
+    if (curSt) curSt->Release();
+    const bool segApiOk = SUCCEEDED(loader->GetObject(&segD, kIidIDirectMusicSegment8,
+                                                      reinterpret_cast<void**>(&segTest))) &&
+                          segTest != nullptr &&
+                          SUCCEEDED(segTest->GetTrackGroup(segTest, &grpBits)) && grpBits == 1u &&
+                          SUCCEEDED(segTest->Compose(0, nullptr, nullptr, &composedSeg)) &&
+                          composedSeg != nullptr && hrCurSt != E_NOTIMPL;
+    if (composedSeg) composedSeg->Release();
+    if (segTest) segTest->Release();
+
+    if (!check(instOk && pmsgOk && musicConvOk && rhythmOk && dm8Ok && segApiOk,
+               "Extended DirectMusic COM APIs (PMsg/Rhythm/MIDI/Port/Clock/Compose) failed")) {
+      coll->Release();
+      perf->CloseDown();
+      perf->Release();
+      loader->Release();
+      FreeLibrary(modSynth);
+      FreeLibrary(modDmusic);
+      FreeLibrary(modIme);
+      FreeLibrary(modLoader);
+      CoUninitialize();
+      return 1;
+    }
+  }
   coll->Release();
 
   // Exercise satellite DirectMusic DLLs (dmband, dmcompos, dmscript, dmstyle) COM registration & instantiation.

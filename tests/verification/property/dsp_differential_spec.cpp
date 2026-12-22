@@ -1323,6 +1323,158 @@ bool runAdpcmDifferential(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits&
   return true;
 }
 
+bool runRtDspStabilityTest(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hits) {
+  // 1. BiquadFilter stability under extreme corner parameters (LP/HP/BP/Notch/1P, min/max SR).
+  const uint32_t kFilterTypes[] = {
+      DXCA_EFX_FILTER_LOWPASS, DXCA_EFX_FILTER_HIGHPASS,   DXCA_EFX_FILTER_BANDPASS,
+      DXCA_EFX_FILTER_NOTCH,   DXCA_EFX_FILTER_LOWPASS_1P, DXCA_EFX_FILTER_HIGHPASS_1P,
+  };
+  const float kSampleRates[] = {8000.0f, 11025.0f, 44100.0f, 48000.0f, 96000.0f, 192000.0f};
+  for (uint32_t ft : kFilterTypes) {
+    for (float sr : kSampleRates) {
+      dxca::dsp::BiquadFilter flt{};
+      const float gHf = (ft == DXCA_EFX_FILTER_BANDPASS) ? 0.001f : 0.005f;
+      const float gLf = 0.005f;
+      flt.configure(ft, 1.0f, gHf, gLf, sr);
+      // Step impulse + 4096 silent frames; verify finite, bounded peak, and decaying tail energy.
+      float peak = 0.0f;
+      double earlyEnergy = 0.0;
+      double lateEnergy = 0.0;
+      for (uint32_t n = 0u; n < 4096u; ++n) {
+        const float in = (n == 0u) ? 1.0f : 0.0f;
+        const float out = flt.b0 * in + flt.z1L;
+        flt.z1L = refFlushDenormal(flt.b1 * in - flt.a1 * out + flt.z2L);
+        flt.z2L = refFlushDenormal(flt.b2 * in - flt.a2 * out);
+        if (!std::isfinite(out) || !std::isfinite(flt.z1L) || !std::isfinite(flt.z2L)) {
+          std::fprintf(stderr, "dsp_differential_spec: biquad non-finite ft=%u sr=%.0f n=%u\n", ft,
+                       static_cast<double>(sr), n);
+          return false;
+        }
+        const float a = std::fabs(out);
+        if (a > peak) peak = a;
+        if (n < 512u) earlyEnergy += static_cast<double>(out) * out;
+        if (n >= 3584u) lateEnergy += static_cast<double>(out) * out;
+      }
+      if (peak > 64.0f || lateEnergy > earlyEnergy + 1.0e-5) {
+        std::fprintf(stderr,
+                     "dsp_differential_spec: biquad unstable ft=%u sr=%.0f peak=%.4f early=%.6g "
+                     "late=%.6g\n",
+                     ft, static_cast<double>(sr), static_cast<double>(peak), earlyEnergy,
+                     lateEnergy);
+        return false;
+      }
+    }
+  }
+  hits.hit("rt_biquad_jury_stability");
+
+  // 2. FDN reverb & AuxEffectState stability under extreme/adversarial payloads (max decay, max fb, NaN).
+  {
+    auto rev = std::make_unique<dxca::dsp::FdnReverbState>();
+    rev->reset();
+    DxcaCmdEfxEffectPayload eff{};
+    eff.effectType = DXCA_EFX_EFFECT_EAXREVERB;
+    eff.gain = 1.0f;
+    eff.gainHf = 1.0f;
+    eff.gainLf = 1.0f;
+    eff.density = 1.0f;
+    eff.diffusion = 1.0f;
+    eff.decayTime = 20.0f;
+    eff.decayHfRatio = 2.0f;
+    eff.reflectionsGain = 3.16f;
+    eff.reflectionsDelay = 0.3f;
+    eff.lateReverbGain = 10.0f;
+    eff.lateReverbDelay = 0.1f;
+    eff.airAbsorptionGainHf = 1.0f;
+
+    std::vector<float> in(512u * 2u, 0.0f);
+    std::vector<float> out(512u * 2u, 0.0f);
+    in[0] = 1.0f;
+    in[1] = -1.0f;
+    double firstBlockEnergy = 0.0;
+    double lastBlockEnergy = 0.0;
+    for (uint32_t blk = 0u; blk < 32u; ++blk) {
+      if (blk == 1u) {
+        in[0] = 0.0f;
+        in[1] = 0.0f;
+      }
+      std::fill(out.begin(), out.end(), 0.0f);
+      rev->processBlock(in.data(), out.data(), 512u, 48000u, eff, 1.0f);
+      if (!checkFinite(out, "fdn_stability")) return false;
+      double e = 0.0;
+      for (float s : out) {
+        if (std::fabs(s) > 128.0f) {
+          std::fprintf(stderr, "dsp_differential_spec: FDN runaway peak=%.4f blk=%u\n",
+                       static_cast<double>(s), blk);
+          return false;
+        }
+        e += static_cast<double>(s) * s;
+      }
+      if (blk == 2u) firstBlockEnergy = e;
+      if (blk == 31u) lastBlockEnergy = e;
+    }
+    if (lastBlockEnergy > firstBlockEnergy * 4.0 + 1.0) {
+      std::fprintf(stderr, "dsp_differential_spec: FDN non-contracting tail %.6g -> %.6g\n",
+                   firstBlockEnergy, lastBlockEnergy);
+      return false;
+    }
+    hits.hit("rt_fdn_feedback_stability");
+  }
+
+  // 3. All AuxEffectState effects under adversarial extreme feedback / NaN / Inf payload fields.
+  const uint32_t kAuxTypes[] = {
+      DXCA_EFX_EFFECT_ECHO,
+      DXCA_EFX_EFFECT_CHORUS,
+      DXCA_EFX_EFFECT_FLANGER,
+      DXCA_EFX_EFFECT_DISTORTION,
+      DXCA_EFX_EFFECT_EQUALIZER,
+      DXCA_EFX_EFFECT_COMPRESSOR,
+      DXCA_EFX_EFFECT_AUTOWAH,
+      DXCA_EFX_EFFECT_RING_MODULATOR,
+      DXCA_EFX_EFFECT_FREQUENCY_SHIFTER,
+      DXCA_EFX_EFFECT_VOCAL_MORPHER,
+      DXCA_EFX_EFFECT_PITCH_SHIFTER,
+      DXCA_EFX_EFFECT_DEDICATED_LFE,
+      DXCA_EFX_EFFECT_DEDICATED_DIALOGUE,
+  };
+  for (uint32_t et : kAuxTypes) {
+    auto aux = std::make_unique<dxca::dsp::AuxEffectState>();
+    aux->reset();
+    DxcaCmdEfxEffectPayload eff{};
+    eff.effectType = et;
+    eff.gain = 1.0f;
+    eff.density = 1.0f;
+    eff.diffusion = 1.0f;
+    eff.decayTime = 1.0f;
+    eff.reflectionsGain = 1.0f;
+    eff.lateReverbGain = 1.0f;
+    eff.lateReverbDelay = 1.0f;
+    // Inject extreme/adversarial parameter values (feedback >= 1.0, NaN in unused lanes).
+    eff.decayHfRatio = 2.5f;
+    eff.reflectionsDelay = 1.0f;
+    eff.airAbsorptionGainHf = std::numeric_limits<float>::quiet_NaN();
+    std::vector<float> in(256u * 2u, 0.0f);
+    std::vector<float> out(256u * 2u, 0.0f);
+    for (uint32_t i = 0u; i < 256u * 2u; ++i) {
+      in[i] = static_cast<float>((rng.range(0u, 2001u) / 1000.0) - 1.0);
+    }
+    for (uint32_t blk = 0u; blk < 16u; ++blk) {
+      if (blk >= 4u) std::fill(in.begin(), in.end(), 0.0f);
+      std::fill(out.begin(), out.end(), 0.0f);
+      aux->processBlock(in.data(), out.data(), 256u, 48000u, eff, 1.0f);
+      if (!checkFinite(out, "aux_stability")) return false;
+      for (float s : out) {
+        if (std::fabs(s) > 256.0f) {
+          std::fprintf(stderr, "dsp_differential_spec: aux runaway et=%u blk=%u s=%.4f\n", et, blk,
+                       static_cast<double>(s));
+          return false;
+        }
+      }
+    }
+  }
+  hits.hit("rt_aux_extreme_stability");
+  return true;
+}
+
 }  // namespace
 
 int main() {
@@ -1333,6 +1485,7 @@ int main() {
   if (!runEvalMixerRefDifferential(rng, hits)) return 1;
   if (!runBlockSizeMetamorphic(rng, hits)) return 1;
   if (!runAdpcmDifferential(rng, hits)) return 1;
+  if (!runRtDspStabilityTest(rng, hits)) return 1;
 
   if (!hits.requireAll({
           "pcm_f32_nan_edge",
@@ -1353,12 +1506,15 @@ int main() {
           "adpcm_ms_stereo",
           "adpcm_ima_mono",
           "adpcm_ima_stereo",
+          "rt_biquad_jury_stability",
+          "rt_fdn_feedback_stability",
+          "rt_aux_extreme_stability",
       })) {
     return 1;
   }
 
   std::printf(
       "dsp_differential_spec ok: 25-fmt PCM + 128 evalMixerRef + 128 block-size metamorphic + "
-      "256 MS/IMA-ADPCM exact\n");
+      "256 MS/IMA-ADPCM + RT DSP stability exact\n");
   return 0;
 }

@@ -748,6 +748,9 @@ import DxcaCore
 #print axioms DxcaCore.Xa2Guards.clampXa2EchoMaxDelayMilli_bounds
 #print axioms DxcaCore.PeripheralGuards.stepXactPlaybackPause_roundtrip
 #print axioms DxcaCore.PeripheralGuards.matchXactNotification_requires_type_match
+#print axioms DxcaCore.PeripheralGuards.validateXactDirectWaveArgs_bounds
+#print axioms DxcaCore.OpenAlAndDspBounds.validateDspFeedbackMilli_strict_lt_unity
+#print axioms DxcaCore.OpenAlAndDspBounds.isBiquadJuryStableMicro_rejects_unit_circle
 #print axioms DxcaCore.PeripheralGuards.selectDmusSegmentSlot_in_bounds
 #print axioms DxcaCore.PeripheralGuards.validateDmusGlobalParam_null_pointer_first
 #print axioms DxcaCore.PeripheralGuards.selectDmusLoaderSource_precedence

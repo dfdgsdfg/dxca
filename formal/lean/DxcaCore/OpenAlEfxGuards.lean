@@ -1,4 +1,5 @@
 import DxcaCore.OpenAlGuards
+import DxcaCore.Generated.AbiConstants
 
 /-!
 # OpenAL EFX Float/Int, Pause, Capture, Queue & EAX Residual Guards (`DxcaCore.OpenAlEfxGuards`)
@@ -12,12 +13,13 @@ effect GUID mapping, and batch emission checks.
 namespace DxcaCore.OpenAlEfxGuards
 
 open DxcaCore.OpenAlGuards
+open DxcaCore.Generated.AbiConstants
 
 /-! ## 6. OpenAL Batch 2 Complete Residual Guards (EFX Float Table, Pause/Capture/Queue FSMs, EAX/Loopback Safety) -/
 
 /-- Canonical `AL_FILTER_TYPE` allowlist (`0=NULL, 1=LOWPASS, 2=HIGHPASS, 3=BANDPASS`). -/
 def validateOalFilterType (alType : Nat) : Bool :=
-  if alType ≤ 3 then true else false
+  if alType ≤ AL_FILTER_BANDPASS then true else false
 
 theorem validateOalFilterType_allowlist :
     validateOalFilterType 0 = true ∧
@@ -43,105 +45,96 @@ def oalInRangeMicro (valMicro lo hi : Int) : Nat :=
 /-- Unified OpenAL EFX 1.0 float parameter range table (micro-scaled `val * 10^6`):
     Checks enum BEFORE value! Returns `0=OK`, `1=AL_INVALID_ENUM`, `2=AL_INVALID_VALUE`. -/
 def validateOalEffectFloatParamMicro (effType param : Nat) (valMicro : Int) : Nat :=
-  if effType == 0x0001 then  -- AL_EFFECT_REVERB
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 0 1000000
-    | 0x0002 => oalInRangeMicro valMicro 0 1000000
-    | 0x0003 => oalInRangeMicro valMicro 0 1000000
-    | 0x0004 => oalInRangeMicro valMicro 0 1000000
-    | 0x0005 => oalInRangeMicro valMicro 100000 20000000
-    | 0x0006 => oalInRangeMicro valMicro 100000 2000000
-    | 0x0007 => oalInRangeMicro valMicro 0 3160000
-    | 0x0008 => oalInRangeMicro valMicro 0 300000
-    | 0x0009 => oalInRangeMicro valMicro 0 10000000
-    | 0x000A => oalInRangeMicro valMicro 0 100000
-    | 0x000B => oalInRangeMicro valMicro 892000 1000000
-    | 0x000C => oalInRangeMicro valMicro 0 10000000
-    | _ => 1
-  else if effType == 0x8000 then  -- AL_EFFECT_EAXREVERB
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 0 1000000
-    | 0x0002 => oalInRangeMicro valMicro 0 1000000
-    | 0x0003 => oalInRangeMicro valMicro 0 1000000
-    | 0x0004 => oalInRangeMicro valMicro 0 1000000
-    | 0x0005 => oalInRangeMicro valMicro 0 1000000
-    | 0x0006 => oalInRangeMicro valMicro 100000 20000000
-    | 0x0007 => oalInRangeMicro valMicro 100000 2000000
-    | 0x0008 => oalInRangeMicro valMicro 100000 2000000
-    | 0x0009 => oalInRangeMicro valMicro 0 3160000
-    | 0x000A => oalInRangeMicro valMicro 0 300000
-    | 0x000C => oalInRangeMicro valMicro 0 10000000
-    | 0x000D => oalInRangeMicro valMicro 0 100000
-    | 0x000F => oalInRangeMicro valMicro 75000 250000
-    | 0x0010 => oalInRangeMicro valMicro 0 1000000
-    | 0x0011 => oalInRangeMicro valMicro 40000 4000000
-    | 0x0012 => oalInRangeMicro valMicro 0 1000000
-    | 0x0013 => oalInRangeMicro valMicro 892000 1000000
-    | 0x0014 => oalInRangeMicro valMicro 1000000000 20000000000
-    | 0x0015 => oalInRangeMicro valMicro 20000000 1000000000
-    | 0x0016 => oalInRangeMicro valMicro 0 10000000
-    | _ => 1
-  else if effType == 0x0002 then  -- AL_EFFECT_CHORUS
-    match param with
-    | 0x0003 => oalInRangeMicro valMicro 0 10000000
-    | 0x0004 => oalInRangeMicro valMicro 0 1000000
-    | 0x0005 => oalInRangeMicro valMicro (-1000000) 1000000
-    | 0x0006 => oalInRangeMicro valMicro 0 16000
-    | _ => 1
-  else if effType == 0x0003 then  -- AL_EFFECT_DISTORTION
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 0 1000000
-    | 0x0002 => oalInRangeMicro valMicro 10000 1000000
-    | 0x0003 => oalInRangeMicro valMicro 80000000 24000000000
-    | 0x0004 => oalInRangeMicro valMicro 80000000 24000000000
-    | 0x0005 => oalInRangeMicro valMicro 80000000 24000000000
-    | _ => 1
-  else if effType == 0x0004 then  -- AL_EFFECT_ECHO
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 0 207000
-    | 0x0002 => oalInRangeMicro valMicro 0 404000
-    | 0x0003 => oalInRangeMicro valMicro 0 990000
-    | 0x0004 => oalInRangeMicro valMicro 0 1000000
-    | 0x0005 => oalInRangeMicro valMicro (-1000000) 1000000
-    | _ => 1
-  else if effType == 0x0005 then  -- AL_EFFECT_FLANGER
-    match param with
-    | 0x0003 => oalInRangeMicro valMicro 0 10000000
-    | 0x0004 => oalInRangeMicro valMicro 0 1000000
-    | 0x0005 => oalInRangeMicro valMicro (-1000000) 1000000
-    | 0x0006 => oalInRangeMicro valMicro 0 4000
-    | _ => 1
-  else if effType == 0x0006 then  -- AL_EFFECT_FREQUENCY_SHIFTER
-    if param == 0x0001 then oalInRangeMicro valMicro 0 24000000000 else 1
-  else if effType == 0x0007 then  -- AL_EFFECT_VOCAL_MORPHER
-    if param == 0x0006 then oalInRangeMicro valMicro 0 10000000 else 1
-  else if effType == 0x0009 then  -- AL_EFFECT_RING_MODULATOR
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 0 8000000000
-    | 0x0002 => oalInRangeMicro valMicro 0 24000000000
-    | _ => 1
-  else if effType == 0x000A then  -- AL_EFFECT_AUTOWAH
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 100 1000000
-    | 0x0002 => oalInRangeMicro valMicro 100 1000000
-    | 0x0003 => oalInRangeMicro valMicro 2000000 1000000000
-    | 0x0004 => oalInRangeMicro valMicro 30 31621000000
-    | _ => 1
-  else if effType == 0x000C then  -- AL_EFFECT_EQUALIZER
-    match param with
-    | 0x0001 => oalInRangeMicro valMicro 126000 7943000
-    | 0x0002 => oalInRangeMicro valMicro 50000000 800000000
-    | 0x0003 => oalInRangeMicro valMicro 126000 7943000
-    | 0x0004 => oalInRangeMicro valMicro 200000000 3000000000
-    | 0x0005 => oalInRangeMicro valMicro 10000 1000000
-    | 0x0006 => oalInRangeMicro valMicro 126000 7943000
-    | 0x0007 => oalInRangeMicro valMicro 1000000000 8000000000
-    | 0x0008 => oalInRangeMicro valMicro 10000 1000000
-    | 0x0009 => oalInRangeMicro valMicro 126000 7943000
-    | 0x000A => oalInRangeMicro valMicro 4000000000 16000000000
-    | _ => 1
-  else if effType == 0x9000 || effType == 0x9001 then  -- AL_EFFECT_DEDICATED_*
-    if param == 0x0001 then oalInRangeMicro valMicro 0 1000000000 else 1
+  if effType == AL_EFFECT_REVERB then
+    if param == AL_REVERB_DENSITY then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_REVERB_DIFFUSION then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_REVERB_GAIN then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_REVERB_GAINHF then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_REVERB_DECAY_TIME then oalInRangeMicro valMicro 100000 20000000
+    else if param == AL_REVERB_DECAY_HFRATIO then oalInRangeMicro valMicro 100000 2000000
+    else if param == AL_REVERB_REFLECTIONS_GAIN then oalInRangeMicro valMicro 0 3160000
+    else if param == AL_REVERB_REFLECTIONS_DELAY then oalInRangeMicro valMicro 0 300000
+    else if param == AL_REVERB_LATE_REVERB_GAIN then oalInRangeMicro valMicro 0 10000000
+    else if param == AL_REVERB_LATE_REVERB_DELAY then oalInRangeMicro valMicro 0 100000
+    else if param == AL_REVERB_AIR_ABSORPTION_GAINHF then oalInRangeMicro valMicro 892000 1000000
+    else if param == AL_REVERB_ROOM_ROLLOFF_FACTOR then oalInRangeMicro valMicro 0 10000000
+    else 1
+  else if effType == AL_EFFECT_EAXREVERB then
+    if param == AL_EAXREVERB_DENSITY then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_DIFFUSION then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_GAIN then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_GAINHF then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_GAINLF then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_DECAY_TIME then oalInRangeMicro valMicro 100000 20000000
+    else if param == AL_EAXREVERB_DECAY_HFRATIO then oalInRangeMicro valMicro 100000 2000000
+    else if param == AL_EAXREVERB_DECAY_LFRATIO then oalInRangeMicro valMicro 100000 2000000
+    else if param == AL_EAXREVERB_REFLECTIONS_GAIN then oalInRangeMicro valMicro 0 3160000
+    else if param == AL_EAXREVERB_REFLECTIONS_DELAY then oalInRangeMicro valMicro 0 300000
+    else if param == AL_EAXREVERB_LATE_REVERB_GAIN then oalInRangeMicro valMicro 0 10000000
+    else if param == AL_EAXREVERB_LATE_REVERB_DELAY then oalInRangeMicro valMicro 0 100000
+    else if param == AL_EAXREVERB_ECHO_TIME then oalInRangeMicro valMicro 75000 250000
+    else if param == AL_EAXREVERB_ECHO_DEPTH then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_MODULATION_TIME then oalInRangeMicro valMicro 40000 4000000
+    else if param == AL_EAXREVERB_MODULATION_DEPTH then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_EAXREVERB_AIR_ABSORPTION_GAINHF then oalInRangeMicro valMicro 892000 1000000
+    else if param == AL_EAXREVERB_HFREFERENCE then oalInRangeMicro valMicro 1000000000 20000000000
+    else if param == AL_EAXREVERB_LFREFERENCE then oalInRangeMicro valMicro 20000000 1000000000
+    else if param == AL_EAXREVERB_ROOM_ROLLOFF_FACTOR then oalInRangeMicro valMicro 0 10000000
+    else 1
+  else if effType == AL_EFFECT_CHORUS then
+    if param == AL_CHORUS_RATE then oalInRangeMicro valMicro 0 10000000
+    else if param == AL_CHORUS_DEPTH then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_CHORUS_FEEDBACK then oalInRangeMicro valMicro (-1000000) 1000000
+    else if param == AL_CHORUS_DELAY then oalInRangeMicro valMicro 0 16000
+    else 1
+  else if effType == AL_EFFECT_DISTORTION then
+    if param == AL_DISTORTION_EDGE then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_DISTORTION_GAIN then oalInRangeMicro valMicro 10000 1000000
+    else if param == AL_DISTORTION_LOWPASS_CUTOFF then oalInRangeMicro valMicro 80000000 24000000000
+    else if param == AL_DISTORTION_EQCENTER then oalInRangeMicro valMicro 80000000 24000000000
+    else if param == AL_DISTORTION_EQBANDWIDTH then oalInRangeMicro valMicro 80000000 24000000000
+    else 1
+  else if effType == AL_EFFECT_ECHO then
+    if param == AL_ECHO_DELAY then oalInRangeMicro valMicro 0 207000
+    else if param == AL_ECHO_LRDELAY then oalInRangeMicro valMicro 0 404000
+    else if param == AL_ECHO_DAMPING then oalInRangeMicro valMicro 0 990000
+    else if param == AL_ECHO_FEEDBACK then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_ECHO_SPREAD then oalInRangeMicro valMicro (-1000000) 1000000
+    else 1
+  else if effType == AL_EFFECT_FLANGER then
+    if param == AL_FLANGER_RATE then oalInRangeMicro valMicro 0 10000000
+    else if param == AL_FLANGER_DEPTH then oalInRangeMicro valMicro 0 1000000
+    else if param == AL_FLANGER_FEEDBACK then oalInRangeMicro valMicro (-1000000) 1000000
+    else if param == AL_FLANGER_DELAY then oalInRangeMicro valMicro 0 4000
+    else 1
+  else if effType == AL_EFFECT_FREQUENCY_SHIFTER then
+    if param == AL_FREQUENCY_SHIFTER_FREQUENCY then oalInRangeMicro valMicro 0 24000000000 else 1
+  else if effType == AL_EFFECT_VOCAL_MORPHER then
+    if param == AL_VOCAL_MORPHER_RATE then oalInRangeMicro valMicro 0 10000000 else 1
+  else if effType == AL_EFFECT_RING_MODULATOR then
+    if param == AL_RING_MODULATOR_FREQUENCY then oalInRangeMicro valMicro 0 8000000000
+    else if param == AL_RING_MODULATOR_HIGHPASS_CUTOFF then oalInRangeMicro valMicro 0 24000000000
+    else 1
+  else if effType == AL_EFFECT_AUTOWAH then
+    if param == AL_AUTOWAH_ATTACK_TIME then oalInRangeMicro valMicro 100 1000000
+    else if param == AL_AUTOWAH_RELEASE_TIME then oalInRangeMicro valMicro 100 1000000
+    else if param == AL_AUTOWAH_RESONANCE then oalInRangeMicro valMicro 2000000 1000000000
+    else if param == AL_AUTOWAH_PEAK_GAIN then oalInRangeMicro valMicro 30 31621000000
+    else 1
+  else if effType == AL_EFFECT_EQUALIZER then
+    if param == AL_EQUALIZER_LOW_GAIN then oalInRangeMicro valMicro 126000 7943000
+    else if param == AL_EQUALIZER_LOW_CUTOFF then oalInRangeMicro valMicro 50000000 800000000
+    else if param == AL_EQUALIZER_MID1_GAIN then oalInRangeMicro valMicro 126000 7943000
+    else if param == AL_EQUALIZER_MID1_CENTER then oalInRangeMicro valMicro 200000000 3000000000
+    else if param == AL_EQUALIZER_MID1_WIDTH then oalInRangeMicro valMicro 10000 1000000
+    else if param == AL_EQUALIZER_MID2_GAIN then oalInRangeMicro valMicro 126000 7943000
+    else if param == AL_EQUALIZER_MID2_CENTER then oalInRangeMicro valMicro 1000000000 8000000000
+    else if param == AL_EQUALIZER_MID2_WIDTH then oalInRangeMicro valMicro 10000 1000000
+    else if param == AL_EQUALIZER_HIGH_GAIN then oalInRangeMicro valMicro 126000 7943000
+    else if param == AL_EQUALIZER_HIGH_CUTOFF then oalInRangeMicro valMicro 4000000000 16000000000
+    else 1
+  else if effType == AL_EFFECT_DEDICATED_LFE || effType == AL_EFFECT_DEDICATED_DIALOGUE then
+    if param == AL_DEDICATED_GAIN then oalInRangeMicro valMicro 0 1000000000 else 1
   else
     1
 
@@ -186,19 +179,18 @@ theorem stepOalCaptureRunState_idempotent (r : Bool) :
 
 /-- Canonical 6-format OpenAL capture allowlist -> `DXCA_FMT_*` (`0` = unsupported). -/
 def mapOalCaptureFormat (alFmt : Nat) : Nat :=
-  match alFmt with
-  | 0x1100 => 1   -- AL_FORMAT_MONO8 -> DXCA_FMT_MONO8
-  | 0x1101 => 2   -- AL_FORMAT_MONO16 -> DXCA_FMT_MONO16
-  | 0x1102 => 3   -- AL_FORMAT_STEREO8 -> DXCA_FMT_STEREO8
-  | 0x1103 => 4   -- AL_FORMAT_STEREO16 -> DXCA_FMT_STEREO16
-  | 0x10010 => 5  -- AL_FORMAT_MONO_FLOAT32 -> DXCA_FMT_MONO_F32
-  | 0x10011 => 6  -- AL_FORMAT_STEREO_FLOAT32 -> DXCA_FMT_STEREO_F32
-  | _ => 0
+  if alFmt == AL_FORMAT_MONO8 then 1
+  else if alFmt == AL_FORMAT_MONO16 then 2
+  else if alFmt == AL_FORMAT_STEREO8 then 3
+  else if alFmt == AL_FORMAT_STEREO16 then 4
+  else if alFmt == AL_FORMAT_MONO_FLOAT32 then 5
+  else if alFmt == AL_FORMAT_STEREO_FLOAT32 then 6
+  else 0
 
 theorem mapOalCaptureFormat_bounds (f : Nat) :
     mapOalCaptureFormat f ≤ 6 := by
   unfold mapOalCaptureFormat
-  split <;> omega
+  repeat (split <;> try omega)
 
 /-- Guards `alcRenderSamplesSOFT` against 32-bit `size_t` overflow (`samples * dstCh ≤ 134217728`). -/
 def validateOalLoopbackRenderArgs (samples dstCh : Nat) : Bool :=

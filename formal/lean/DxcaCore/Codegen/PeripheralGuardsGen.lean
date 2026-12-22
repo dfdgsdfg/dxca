@@ -61,6 +61,13 @@ def renderPeripheralGuardsHeader : String :=
        hasHookSb : "bool", sameSb : "bool",
        hasHookWb : "bool", sameWb : "bool") -> "bool",
     "",
+    dxca_cpp_fn% DxcaCore.PeripheralGuards.validateXactDirectWaveArgs
+      as "validateXactDirectWaveArgs"
+      (hasOutPtr : "bool", hasSource : "bool",
+       playLength : "std::uint32_t", channels : "std::uint32_t",
+       sampleRate : "std::uint32_t", maxBytes : "std::uint32_t") -> "std::uint32_t"
+      wide64,
+    "",
     dxca_cpp_fn% DxcaCore.PeripheralGuards.selectDmusSegmentSlot
       as "selectDmusSegmentSlot"
       (isSecondary : "bool", nextSecSlot : "std::uint32_t",

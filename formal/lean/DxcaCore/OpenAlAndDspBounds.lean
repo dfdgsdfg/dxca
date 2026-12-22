@@ -326,4 +326,42 @@ theorem pcmLayout_rejects_invalid_format (fmt byteLen : Nat) (hbad : fmt = 0 ∨
     split <;> first | rfl | omega
   simp [computeDecodedLayout, hnone]
 
+/-! ## 4. RT DSP Pole & Feedback Stability Guards (Biquad Jury Criterion + FDN/Delay Feedback) -/
+
+/-- Clamps signed feedback coefficient (in milli-units, `1000 = 1.0`) strictly inside `[-992, 992]`,
+    guaranteeing strict contraction (`|g| < 1`) for orthogonal FDN Hadamard and delay feedback loops. -/
+def validateDspFeedbackMilli (fbMilli : Int) : Int :=
+  if fbMilli < -992 then -992
+  else if fbMilli > 992 then 992
+  else fbMilli
+
+theorem validateDspFeedbackMilli_strict_lt_unity (fbMilli : Int) :
+    -992 ≤ validateDspFeedbackMilli fbMilli ∧ validateDspFeedbackMilli fbMilli ≤ 992 := by
+  unfold validateDspFeedbackMilli
+  split
+  · omega
+  · split <;> omega
+
+/-- Exact Jury stability criterion for a normalized 2nd-order IIR denominator `1 + a1*z^-1 + a2*z^-2`
+    scaled in micro-units (`1_000_000 = 1.0`):
+    all poles lie strictly inside the unit circle iff `|a2| < 1` and `|a1| < 1 + a2`. -/
+def isBiquadJuryStableMicro (a1Micro a2Micro : Int) : Bool :=
+  decide (-1000000 < a2Micro) && decide (a2Micro < 1000000) &&
+  decide (-(1000000 + a2Micro) < a1Micro) && decide (a1Micro < 1000000 + a2Micro)
+
+theorem isBiquadJuryStableMicro_rejects_unit_circle (a1Micro a2Micro : Int)
+    (hunstable : a2Micro ≤ -1000000 ∨ a2Micro ≥ 1000000 ∨
+                 a1Micro ≤ -(1000000 + a2Micro) ∨ a1Micro ≥ 1000000 + a2Micro) :
+    isBiquadJuryStableMicro a1Micro a2Micro = false := by
+  unfold isBiquadJuryStableMicro
+  rcases hunstable with h | h | h | h
+  · have : ¬ (-1000000 < a2Micro) := by omega
+    simp [this]
+  · have : ¬ (a2Micro < 1000000) := by omega
+    simp [this]
+  · have : ¬ (-(1000000 + a2Micro) < a1Micro) := by omega
+    simp [this]
+  · have : ¬ (a1Micro < 1000000 + a2Micro) := by omega
+    simp [this]
+
 end DxcaCore.OpenAlAndDspBounds

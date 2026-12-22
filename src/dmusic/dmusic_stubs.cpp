@@ -71,8 +71,8 @@ public:
   HRESULT STDMETHODCALLTYPE SetMasterClock(IUnknown*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE GetLatencyClock(IUnknown** ppClock) override {
     if (!ppClock) return E_POINTER;
-    *ppClock = nullptr;
-    return E_NOTIMPL;
+    *ppClock = newDmusReferenceClock();
+    return *ppClock ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE Activate(BOOL) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE SetSynthSink(IUnknown*) override { return S_OK; }

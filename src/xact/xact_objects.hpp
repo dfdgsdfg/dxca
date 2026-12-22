@@ -572,16 +572,140 @@ public:
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(DWORD, XactWaveBankEntryArg, DWORD*, uint8_t*,
-                                                DWORD, uint8_t, IXact3WaveCom**) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(DWORD dwFlags, XactWaveBankEntryArg entry, DWORD*,
+                                                uint8_t* pbWaveData, DWORD dwPlayOffset,
+                                                uint8_t nLoopCount,
+                                                IXact3WaveCom** ppWave) override {
+    if (ppWave) *ppWave = nullptr;
+    const WaveFormatInfo fmt = decodePackedWaveFormat(entry.words[1], entry.words[0] >> 4u);
+    const uint32_t verdict = dxca::generated::peripheral_guards::validateXactDirectWaveArgs(
+        ppWave != nullptr, pbWaveData != nullptr, entry.words[3], fmt.channels, fmt.sampleRate,
+        64u * 1024u * 1024u);
+    if (verdict == 1u) return E_POINTER;
+    if (verdict != 0u) return E_INVALIDARG;
+    return prepareDirectWaveFromBytes(dwFlags, entry, fmt,
+                                      std::span<const uint8_t>(pbWaveData, entry.words[3]),
+                                      dwPlayOffset, nLoopCount, ppWave);
   }
 
-  HRESULT STDMETHODCALLTYPE PrepareStreamingWave(DWORD, XactWaveBankEntryArg,
-                                                 XactStreamingParamsArg, DWORD, DWORD*, DWORD,
-                                                 uint8_t, IXact3WaveCom**) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE PrepareStreamingWave(DWORD dwFlags, XactWaveBankEntryArg entry,
+                                                 XactStreamingParamsArg streamingParams, DWORD,
+                                                 DWORD*, DWORD dwPlayOffset, uint8_t nLoopCount,
+                                                 IXact3WaveCom** ppWave) override {
+    if (ppWave) *ppWave = nullptr;
+    HANDLE file = nullptr;
+    DWORD baseOffset = 0u;
+    if constexpr (sizeof(void*) == 8u) {
+      const uint64_t hVal = static_cast<uint64_t>(streamingParams.words[0]) |
+                            (static_cast<uint64_t>(streamingParams.words[1]) << 32u);
+      file = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(hVal));
+      baseOffset = streamingParams.words[2];
+    } else {
+      file = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(streamingParams.words[0]));
+      baseOffset = streamingParams.words[1];
+    }
+    const WaveFormatInfo fmt = decodePackedWaveFormat(entry.words[1], entry.words[0] >> 4u);
+    const bool validHandle = (file != nullptr && file != INVALID_HANDLE_VALUE);
+    const uint32_t verdict = dxca::generated::peripheral_guards::validateXactDirectWaveArgs(
+        ppWave != nullptr, validHandle, entry.words[3], fmt.channels, fmt.sampleRate,
+        64u * 1024u * 1024u);
+    if (verdict == 1u) return E_POINTER;
+    if (verdict != 0u) return E_INVALIDARG;
+
+    const uint64_t startAbsOff = static_cast<uint64_t>(baseOffset) + entry.words[2];
+    const size_t readLen = entry.words[3];
+    LARGE_INTEGER fileSz{};
+    if (!GetFileSizeEx(file, &fileSz) || fileSz.QuadPart <= 0 ||
+        startAbsOff >= static_cast<uint64_t>(fileSz.QuadPart)) {
+      return E_FAIL;
+    }
+    const size_t availLen = static_cast<size_t>(
+        std::min<uint64_t>(readLen, static_cast<uint64_t>(fileSz.QuadPart) - startAbsOff));
+    if (availLen == 0u) return E_FAIL;
+
+    std::vector<uint8_t> raw(availLen);
+    LARGE_INTEGER origPos{};
+    LARGE_INTEGER zero{};
+    const bool hasOrig = SetFilePointerEx(file, zero, &origPos, FILE_CURRENT) != FALSE;
+    HANDLE ovEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    size_t gotTotal = 0u;
+    while (gotTotal < availLen) {
+      DWORD got = 0u;
+      const DWORD chunk = static_cast<DWORD>(std::min<size_t>(availLen - gotTotal, 1u << 20));
+      const uint64_t absOff = startAbsOff + gotTotal;
+      OVERLAPPED ov{};
+      ov.Offset = static_cast<DWORD>(absOff & 0xFFFFFFFFull);
+      ov.OffsetHigh = static_cast<DWORD>(absOff >> 32u);
+      ov.hEvent = ovEvent;
+      if (ovEvent) ResetEvent(ovEvent);
+      BOOL ok = ReadFile(file, raw.data() + gotTotal, chunk, &got, &ov);
+      if (!ok) {
+        const DWORD err = GetLastError();
+        if (err == ERROR_IO_PENDING) {
+          ok = GetOverlappedResult(file, &ov, &got, TRUE);
+        } else {
+          LARGE_INTEGER target{};
+          target.QuadPart = static_cast<LONGLONG>(absOff);
+          if (SetFilePointerEx(file, target, nullptr, FILE_BEGIN)) {
+            ok = ReadFile(file, raw.data() + gotTotal, chunk, &got, nullptr);
+          }
+        }
+      }
+      if (!ok || got == 0u) break;
+      gotTotal += got;
+    }
+    if (ovEvent) CloseHandle(ovEvent);
+    if (hasOrig) SetFilePointerEx(file, origPos, nullptr, FILE_BEGIN);
+    raw.resize(gotTotal);
+    if (raw.empty()) return E_FAIL;
+
+    return prepareDirectWaveFromBytes(dwFlags, entry, fmt, raw, dwPlayOffset, nLoopCount, ppWave);
   }
+
+private:
+  HRESULT prepareDirectWaveFromBytes(DWORD dwFlags, XactWaveBankEntryArg entry,
+                                     const WaveFormatInfo& fmt, std::span<const uint8_t> waveBytes,
+                                     DWORD dwPlayOffset, uint8_t nLoopCount,
+                                     IXact3WaveCom** ppWave) {
+    ParsedWaveBank synth{};
+    synth.waveDataBaseOffset = 0u;
+    synth.waveDataLength = static_cast<uint32_t>(waveBytes.size());
+    WaveEntry we{};
+    we.name = "direct";
+    we.format = fmt;
+    we.playOffset = 0u;
+    we.playLength = static_cast<uint32_t>(waveBytes.size());
+    we.loopStart = entry.words[4];
+    we.loopLength = entry.words[5];
+    synth.entries.push_back(std::move(we));
+
+    std::vector<int16_t> pcm16;
+    if (!decodeWaveEntryPcm16(waveBytes, synth, 0u, pcm16)) {
+      return E_FAIL;
+    }
+    if (dwPlayOffset > 0u && !pcm16.empty()) {
+      const uint64_t skipFrames =
+          ((dwFlags & 0x00000001u) != 0u)
+              ? (static_cast<uint64_t>(dwPlayOffset) * fmt.sampleRate) / 1000u
+              : static_cast<uint64_t>(dwPlayOffset);
+      const uint64_t skipSamples = skipFrames * std::max<uint16_t>(1u, fmt.channels);
+      if (skipSamples < pcm16.size()) {
+        pcm16.erase(pcm16.begin(), pcm16.begin() + static_cast<ptrdiff_t>(skipSamples));
+      } else {
+        pcm16.clear();
+      }
+    }
+    auto* w = new (std::nothrow) DxcaXactWave(this, nullptr, 0u, "direct", fmt, entry.words[4],
+                                              entry.words[5], std::move(pcm16), nLoopCount);
+    if (!w) return E_OUTOFMEMORY;
+    EnterCriticalSection(&cs_);
+    waves_.push_back(w);
+    LeaveCriticalSection(&cs_);
+    *ppWave = w;
+    return S_OK;
+  }
+
+public:
 #endif
 
   HRESULT STDMETHODCALLTYPE RegisterNotification(const XactNotificationDesc* desc) override {

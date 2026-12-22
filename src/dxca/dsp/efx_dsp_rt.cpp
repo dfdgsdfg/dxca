@@ -1,6 +1,7 @@
 // Layer 1: RT-safe biquad filter, FDN reverb, and auxiliary effect processors.
 #include "dsp/mixer_rt.hpp"
 #include "dsp_math_internal.hpp"
+#include "generated/pcm_format.generated.hpp"
 #include "protocol/efx_ir.hpp"
 #include "protocol/wire_validate.hpp"
 
@@ -39,6 +40,28 @@ void stepBiquadStereo(BiquadFilter& flt, float& xL, float& xR) noexcept {
   xR = outR;
 }
 
+void enforceBiquadJuryStability(BiquadFilter& flt) noexcept {
+  if (!flt.active) {
+    return;
+  }
+  const bool finiteCoeffs = std::isfinite(flt.b0) && std::isfinite(flt.b1) &&
+                            std::isfinite(flt.b2) && std::isfinite(flt.a1) && std::isfinite(flt.a2);
+  const int64_t a1Micro =
+      finiteCoeffs ? static_cast<int64_t>(std::llround(static_cast<double>(flt.a1) * 1000000.0))
+                   : 2000000;
+  const int64_t a2Micro =
+      finiteCoeffs ? static_cast<int64_t>(std::llround(static_cast<double>(flt.a2) * 1000000.0))
+                   : 2000000;
+  if (!finiteCoeffs || !dxca::generated::isBiquadJuryStableMicro(a1Micro, a2Micro)) {
+    flt.active = false;
+    flt.b0 = 1.0f;
+    flt.b1 = 0.0f;
+    flt.b2 = 0.0f;
+    flt.a1 = 0.0f;
+    flt.a2 = 0.0f;
+  }
+}
+
 void configurePeakEq(BiquadFilter& flt, float fc, float q, float gainLin, float sr) noexcept {
   const float g = clampFloat(gainLin, 0.05f, 8.0f);
   if (std::fabs(g - 1.0f) < 0.005f) {
@@ -57,6 +80,7 @@ void configurePeakEq(BiquadFilter& flt, float fc, float q, float gainLin, float 
   flt.b2 = (1.0f - alpha * A) * a0Inv;
   flt.a1 = flt.b1;
   flt.a2 = (1.0f - alpha / A) * a0Inv;
+  enforceBiquadJuryStability(flt);
 }
 
 void configureShelfEq(BiquadFilter& flt, bool highShelf, float fc, float gainLin,
@@ -89,6 +113,7 @@ void configureShelfEq(BiquadFilter& flt, bool highShelf, float fc, float gainLin
     flt.a2 = (ap1 - am1 * cosW0 - beta * sinW0) * a0Inv;
   }
   flt.active = true;
+  enforceBiquadJuryStability(flt);
 }
 
 float readDelayLinear(const float* buf, uint32_t mask, uint32_t writeIdx,
@@ -221,6 +246,7 @@ void BiquadFilter::configure(uint32_t filterType, float gain, float gainHf, floa
   }
   a1 = (-2.0f * cosW0) * a0Inv;
   a2 = (1.0f - alpha) * a0Inv;
+  enforceBiquadJuryStability(*this);
 }
 
 void FdnReverbState::reset() noexcept {
@@ -290,7 +316,11 @@ void FdnReverbState::processBlock(const float* inStereo, float* outStereo, uint3
     }
     const float delaySec = static_cast<float>(len) / sr;
     const float lin = std::pow(10.0f, (-3.0f * delaySec) / decayTime);
-    g[i] = clampFloat(lin, 0.0f, 0.992f);
+    const int64_t linMilli =
+        std::isfinite(lin)
+            ? static_cast<int64_t>(std::llround(std::clamp(lin, 0.0f, 1.0f) * 1000.0f))
+            : 0;
+    g[i] = static_cast<float>(dxca::generated::validateDspFeedbackMilli(linMilli)) * 0.001f;
   }
   const float damp =
       clampFloat(0.65f * (1.0f - clampFloat(decayHfRatio * 0.5f, 0.05f, 0.95f)), 0.02f, 0.75f);
@@ -392,7 +422,8 @@ void AuxEffectState::processBlock(const float* inStereo, float* outStereo, uint3
       const float dSampL = clampFloat(delayLSec * sr, 1.0f, static_cast<float>(kMask - 1u));
       const float dSampR = clampFloat(delayRSec * sr, 1.0f, static_cast<float>(kMask - 1u));
       const float damp = static_cast<float>(ir.dampingMilli) * 0.001f;
-      const float fb = static_cast<float>(ir.feedbackMilli) * 0.001f;
+      const float fb =
+          static_cast<float>(dxca::generated::validateDspFeedbackMilli(ir.feedbackMilli)) * 0.001f;
       const float spread = static_cast<float>(ir.spreadMilli) * 0.001f;
       const float effGain = static_cast<float>(ir.gainMilli) * 0.001f;
       const float outGain = sGain * effGain;
@@ -429,7 +460,8 @@ void AuxEffectState::processBlock(const float* inStereo, float* outStereo, uint3
       const float baseDelay = static_cast<float>(ir.delayUs) * 1.0e-6f;
       const float rateHz = static_cast<float>(ir.rateMilliHz) * 0.001f;
       const float depth = static_cast<float>(ir.depthMilli) * 0.001f;
-      const float feedback = static_cast<float>(ir.feedbackMilli) * 0.001f;
+      const float feedback =
+          static_cast<float>(dxca::generated::validateDspFeedbackMilli(ir.feedbackMilli)) * 0.001f;
       const float phaseRad = static_cast<float>(ir.phaseDeg) * (kPi / 180.0f);
       const bool triangle = (ir.triangleWave != 0u);
       const float wetMix = static_cast<float>(ir.gainMilli) * 0.001f * sGain;

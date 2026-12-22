@@ -127,6 +127,28 @@ static_assert(static_cast<std::uint64_t>(DSSPEAKER_GEOMETRY_MAX) == 0x00B4ull,
 #endif  // DXCA_ABI_CHECK_DSOUND
 
 #ifdef DXCA_ABI_CHECK_KSMEDIA
+static_assert(static_cast<std::uint64_t>(SPEAKER_FRONT_LEFT) == 1ull,
+              "Lean ABI constant mismatch for SPEAKER_FRONT_LEFT (expected 1)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_FRONT_RIGHT) == 2ull,
+              "Lean ABI constant mismatch for SPEAKER_FRONT_RIGHT (expected 2)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_FRONT_CENTER) == 4ull,
+              "Lean ABI constant mismatch for SPEAKER_FRONT_CENTER (expected 4)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_LOW_FREQUENCY) == 8ull,
+              "Lean ABI constant mismatch for SPEAKER_LOW_FREQUENCY (expected 8)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_BACK_LEFT) == 0x0010ull,
+              "Lean ABI constant mismatch for SPEAKER_BACK_LEFT (expected 0x0010)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_BACK_RIGHT) == 0x0020ull,
+              "Lean ABI constant mismatch for SPEAKER_BACK_RIGHT (expected 0x0020)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_FRONT_LEFT_OF_CENTER) == 0x0040ull,
+              "Lean ABI constant mismatch for SPEAKER_FRONT_LEFT_OF_CENTER (expected 0x0040)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_FRONT_RIGHT_OF_CENTER) == 0x0080ull,
+              "Lean ABI constant mismatch for SPEAKER_FRONT_RIGHT_OF_CENTER (expected 0x0080)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_BACK_CENTER) == 0x0100ull,
+              "Lean ABI constant mismatch for SPEAKER_BACK_CENTER (expected 0x0100)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_SIDE_LEFT) == 0x0200ull,
+              "Lean ABI constant mismatch for SPEAKER_SIDE_LEFT (expected 0x0200)");
+static_assert(static_cast<std::uint64_t>(SPEAKER_SIDE_RIGHT) == 0x0400ull,
+              "Lean ABI constant mismatch for SPEAKER_SIDE_RIGHT (expected 0x0400)");
 static_assert(static_cast<std::uint64_t>(SPEAKER_FRONT_CENTER) == 4ull,
               "Lean ABI constant mismatch for SPEAKER_MASK_MONO (expected 4)");
 static_assert(static_cast<std::uint64_t>((SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT)) == 3ull,
@@ -256,6 +278,198 @@ static_assert(static_cast<std::uint64_t>(AL_EFFECT_DEDICATED_LOW_FREQUENCY_EFFEC
               "Lean ABI constant mismatch for AL_EFFECT_DEDICATED_LFE (expected 0x9000)");
 static_assert(static_cast<std::uint64_t>(AL_EFFECT_DEDICATED_DIALOGUE) == 0x9001ull,
               "Lean ABI constant mismatch for AL_EFFECT_DEDICATED_DIALOGUE (expected 0x9001)");
+static_assert(static_cast<std::uint64_t>(AL_FILTER_NULL) == 0ull,
+              "Lean ABI constant mismatch for AL_FILTER_NULL (expected 0)");
+static_assert(static_cast<std::uint64_t>(AL_FILTER_LOWPASS) == 1ull,
+              "Lean ABI constant mismatch for AL_FILTER_LOWPASS (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_FILTER_HIGHPASS) == 2ull,
+              "Lean ABI constant mismatch for AL_FILTER_HIGHPASS (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_FILTER_BANDPASS) == 3ull,
+              "Lean ABI constant mismatch for AL_FILTER_BANDPASS (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_FORMAT_MONO8) == 0x1100ull,
+              "Lean ABI constant mismatch for AL_FORMAT_MONO8 (expected 0x1100)");
+static_assert(static_cast<std::uint64_t>(AL_FORMAT_MONO16) == 0x1101ull,
+              "Lean ABI constant mismatch for AL_FORMAT_MONO16 (expected 0x1101)");
+static_assert(static_cast<std::uint64_t>(AL_FORMAT_STEREO8) == 0x1102ull,
+              "Lean ABI constant mismatch for AL_FORMAT_STEREO8 (expected 0x1102)");
+static_assert(static_cast<std::uint64_t>(AL_FORMAT_STEREO16) == 0x1103ull,
+              "Lean ABI constant mismatch for AL_FORMAT_STEREO16 (expected 0x1103)");
+static_assert(static_cast<std::uint64_t>(AL_FORMAT_MONO_FLOAT32) == 0x10010ull,
+              "Lean ABI constant mismatch for AL_FORMAT_MONO_FLOAT32 (expected 0x10010)");
+static_assert(static_cast<std::uint64_t>(AL_FORMAT_STEREO_FLOAT32) == 0x10011ull,
+              "Lean ABI constant mismatch for AL_FORMAT_STEREO_FLOAT32 (expected 0x10011)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_DENSITY) == 1ull,
+              "Lean ABI constant mismatch for AL_REVERB_DENSITY (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_DIFFUSION) == 2ull,
+              "Lean ABI constant mismatch for AL_REVERB_DIFFUSION (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_GAIN) == 3ull,
+              "Lean ABI constant mismatch for AL_REVERB_GAIN (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_GAINHF) == 4ull,
+              "Lean ABI constant mismatch for AL_REVERB_GAINHF (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_DECAY_TIME) == 5ull,
+              "Lean ABI constant mismatch for AL_REVERB_DECAY_TIME (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_DECAY_HFRATIO) == 6ull,
+              "Lean ABI constant mismatch for AL_REVERB_DECAY_HFRATIO (expected 6)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_REFLECTIONS_GAIN) == 7ull,
+              "Lean ABI constant mismatch for AL_REVERB_REFLECTIONS_GAIN (expected 7)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_REFLECTIONS_DELAY) == 8ull,
+              "Lean ABI constant mismatch for AL_REVERB_REFLECTIONS_DELAY (expected 8)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_LATE_REVERB_GAIN) == 9ull,
+              "Lean ABI constant mismatch for AL_REVERB_LATE_REVERB_GAIN (expected 9)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_LATE_REVERB_DELAY) == 10ull,
+              "Lean ABI constant mismatch for AL_REVERB_LATE_REVERB_DELAY (expected 10)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_AIR_ABSORPTION_GAINHF) == 11ull,
+              "Lean ABI constant mismatch for AL_REVERB_AIR_ABSORPTION_GAINHF (expected 11)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_ROOM_ROLLOFF_FACTOR) == 12ull,
+              "Lean ABI constant mismatch for AL_REVERB_ROOM_ROLLOFF_FACTOR (expected 12)");
+static_assert(static_cast<std::uint64_t>(AL_REVERB_DECAY_HFLIMIT) == 13ull,
+              "Lean ABI constant mismatch for AL_REVERB_DECAY_HFLIMIT (expected 13)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_DENSITY) == 1ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_DENSITY (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_DIFFUSION) == 2ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_DIFFUSION (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_GAIN) == 3ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_GAIN (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_GAINHF) == 4ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_GAINHF (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_GAINLF) == 5ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_GAINLF (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_DECAY_TIME) == 6ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_DECAY_TIME (expected 6)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_DECAY_HFRATIO) == 7ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_DECAY_HFRATIO (expected 7)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_DECAY_LFRATIO) == 8ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_DECAY_LFRATIO (expected 8)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_REFLECTIONS_GAIN) == 9ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_REFLECTIONS_GAIN (expected 9)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_REFLECTIONS_DELAY) == 10ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_REFLECTIONS_DELAY (expected 10)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_LATE_REVERB_GAIN) == 12ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_LATE_REVERB_GAIN (expected 12)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_LATE_REVERB_DELAY) == 13ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_LATE_REVERB_DELAY (expected 13)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_ECHO_TIME) == 15ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_ECHO_TIME (expected 15)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_ECHO_DEPTH) == 0x0010ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_ECHO_DEPTH (expected 0x0010)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_MODULATION_TIME) == 0x0011ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_MODULATION_TIME (expected 0x0011)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_MODULATION_DEPTH) == 0x0012ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_MODULATION_DEPTH (expected 0x0012)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_AIR_ABSORPTION_GAINHF) == 0x0013ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_AIR_ABSORPTION_GAINHF (expected 0x0013)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_HFREFERENCE) == 0x0014ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_HFREFERENCE (expected 0x0014)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_LFREFERENCE) == 0x0015ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_LFREFERENCE (expected 0x0015)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_ROOM_ROLLOFF_FACTOR) == 0x0016ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_ROOM_ROLLOFF_FACTOR (expected 0x0016)");
+static_assert(static_cast<std::uint64_t>(AL_EAXREVERB_DECAY_HFLIMIT) == 0x0017ull,
+              "Lean ABI constant mismatch for AL_EAXREVERB_DECAY_HFLIMIT (expected 0x0017)");
+static_assert(static_cast<std::uint64_t>(AL_CHORUS_WAVEFORM) == 1ull,
+              "Lean ABI constant mismatch for AL_CHORUS_WAVEFORM (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_CHORUS_PHASE) == 2ull,
+              "Lean ABI constant mismatch for AL_CHORUS_PHASE (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_CHORUS_RATE) == 3ull,
+              "Lean ABI constant mismatch for AL_CHORUS_RATE (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_CHORUS_DEPTH) == 4ull,
+              "Lean ABI constant mismatch for AL_CHORUS_DEPTH (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_CHORUS_FEEDBACK) == 5ull,
+              "Lean ABI constant mismatch for AL_CHORUS_FEEDBACK (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_CHORUS_DELAY) == 6ull,
+              "Lean ABI constant mismatch for AL_CHORUS_DELAY (expected 6)");
+static_assert(static_cast<std::uint64_t>(AL_DISTORTION_EDGE) == 1ull,
+              "Lean ABI constant mismatch for AL_DISTORTION_EDGE (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_DISTORTION_GAIN) == 2ull,
+              "Lean ABI constant mismatch for AL_DISTORTION_GAIN (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_DISTORTION_LOWPASS_CUTOFF) == 3ull,
+              "Lean ABI constant mismatch for AL_DISTORTION_LOWPASS_CUTOFF (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_DISTORTION_EQCENTER) == 4ull,
+              "Lean ABI constant mismatch for AL_DISTORTION_EQCENTER (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_DISTORTION_EQBANDWIDTH) == 5ull,
+              "Lean ABI constant mismatch for AL_DISTORTION_EQBANDWIDTH (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_ECHO_DELAY) == 1ull,
+              "Lean ABI constant mismatch for AL_ECHO_DELAY (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_ECHO_LRDELAY) == 2ull,
+              "Lean ABI constant mismatch for AL_ECHO_LRDELAY (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_ECHO_DAMPING) == 3ull,
+              "Lean ABI constant mismatch for AL_ECHO_DAMPING (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_ECHO_FEEDBACK) == 4ull,
+              "Lean ABI constant mismatch for AL_ECHO_FEEDBACK (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_ECHO_SPREAD) == 5ull,
+              "Lean ABI constant mismatch for AL_ECHO_SPREAD (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_FLANGER_WAVEFORM) == 1ull,
+              "Lean ABI constant mismatch for AL_FLANGER_WAVEFORM (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_FLANGER_PHASE) == 2ull,
+              "Lean ABI constant mismatch for AL_FLANGER_PHASE (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_FLANGER_RATE) == 3ull,
+              "Lean ABI constant mismatch for AL_FLANGER_RATE (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_FLANGER_DEPTH) == 4ull,
+              "Lean ABI constant mismatch for AL_FLANGER_DEPTH (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_FLANGER_FEEDBACK) == 5ull,
+              "Lean ABI constant mismatch for AL_FLANGER_FEEDBACK (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_FLANGER_DELAY) == 6ull,
+              "Lean ABI constant mismatch for AL_FLANGER_DELAY (expected 6)");
+static_assert(static_cast<std::uint64_t>(AL_FREQUENCY_SHIFTER_FREQUENCY) == 1ull,
+              "Lean ABI constant mismatch for AL_FREQUENCY_SHIFTER_FREQUENCY (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_FREQUENCY_SHIFTER_LEFT_DIRECTION) == 2ull,
+              "Lean ABI constant mismatch for AL_FREQUENCY_SHIFTER_LEFT_DIRECTION (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION) == 3ull,
+              "Lean ABI constant mismatch for AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_VOCAL_MORPHER_PHONEMEA) == 1ull,
+              "Lean ABI constant mismatch for AL_VOCAL_MORPHER_PHONEMEA (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING) == 2ull,
+              "Lean ABI constant mismatch for AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_VOCAL_MORPHER_PHONEMEB) == 3ull,
+              "Lean ABI constant mismatch for AL_VOCAL_MORPHER_PHONEMEB (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING) == 4ull,
+              "Lean ABI constant mismatch for AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_VOCAL_MORPHER_WAVEFORM) == 5ull,
+              "Lean ABI constant mismatch for AL_VOCAL_MORPHER_WAVEFORM (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_VOCAL_MORPHER_RATE) == 6ull,
+              "Lean ABI constant mismatch for AL_VOCAL_MORPHER_RATE (expected 6)");
+static_assert(static_cast<std::uint64_t>(AL_PITCH_SHIFTER_COARSE_TUNE) == 1ull,
+              "Lean ABI constant mismatch for AL_PITCH_SHIFTER_COARSE_TUNE (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_PITCH_SHIFTER_FINE_TUNE) == 2ull,
+              "Lean ABI constant mismatch for AL_PITCH_SHIFTER_FINE_TUNE (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_RING_MODULATOR_FREQUENCY) == 1ull,
+              "Lean ABI constant mismatch for AL_RING_MODULATOR_FREQUENCY (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_RING_MODULATOR_HIGHPASS_CUTOFF) == 2ull,
+              "Lean ABI constant mismatch for AL_RING_MODULATOR_HIGHPASS_CUTOFF (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_RING_MODULATOR_WAVEFORM) == 3ull,
+              "Lean ABI constant mismatch for AL_RING_MODULATOR_WAVEFORM (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_AUTOWAH_ATTACK_TIME) == 1ull,
+              "Lean ABI constant mismatch for AL_AUTOWAH_ATTACK_TIME (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_AUTOWAH_RELEASE_TIME) == 2ull,
+              "Lean ABI constant mismatch for AL_AUTOWAH_RELEASE_TIME (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_AUTOWAH_RESONANCE) == 3ull,
+              "Lean ABI constant mismatch for AL_AUTOWAH_RESONANCE (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_AUTOWAH_PEAK_GAIN) == 4ull,
+              "Lean ABI constant mismatch for AL_AUTOWAH_PEAK_GAIN (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_COMPRESSOR_ONOFF) == 1ull,
+              "Lean ABI constant mismatch for AL_COMPRESSOR_ONOFF (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_LOW_GAIN) == 1ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_LOW_GAIN (expected 1)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_LOW_CUTOFF) == 2ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_LOW_CUTOFF (expected 2)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_MID1_GAIN) == 3ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_MID1_GAIN (expected 3)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_MID1_CENTER) == 4ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_MID1_CENTER (expected 4)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_MID1_WIDTH) == 5ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_MID1_WIDTH (expected 5)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_MID2_GAIN) == 6ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_MID2_GAIN (expected 6)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_MID2_CENTER) == 7ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_MID2_CENTER (expected 7)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_MID2_WIDTH) == 8ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_MID2_WIDTH (expected 8)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_HIGH_GAIN) == 9ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_HIGH_GAIN (expected 9)");
+static_assert(static_cast<std::uint64_t>(AL_EQUALIZER_HIGH_CUTOFF) == 10ull,
+              "Lean ABI constant mismatch for AL_EQUALIZER_HIGH_CUTOFF (expected 10)");
+static_assert(static_cast<std::uint64_t>(AL_DEDICATED_GAIN) == 1ull,
+              "Lean ABI constant mismatch for AL_DEDICATED_GAIN (expected 1)");
 #endif  // DXCA_ABI_CHECK_OPENAL
 
 #ifdef DXCA_ABI_CHECK_ASIO

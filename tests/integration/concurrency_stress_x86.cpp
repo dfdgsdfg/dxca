@@ -176,7 +176,8 @@ bool phaseDsoundStress() {
   Sleep(250);
   ctx.stop.store(true, std::memory_order_release);
   WaitForMultipleObjects(4u, th, TRUE, INFINITE);
-  for (HANDLE h : th) CloseHandle(h);
+  for (HANDLE h : th)
+    CloseHandle(h);
 
   sec->Stop();
   sec->Release();
@@ -241,21 +242,36 @@ bool phaseOpenAlStress() {
   HMODULE mod = LoadLibraryA("openal32.dll");
   if (!check(mod != nullptr, "LoadLibraryA(openal32.dll)")) return false;
   OalRaceCtx ctx{};
-  ctx.api.alcOpenDevice = reinterpret_cast<decltype(ctx.api.alcOpenDevice)>(GetProcAddress(mod, "alcOpenDevice"));
-  ctx.api.alcCloseDevice = reinterpret_cast<decltype(ctx.api.alcCloseDevice)>(GetProcAddress(mod, "alcCloseDevice"));
-  ctx.api.alcCreateContext = reinterpret_cast<decltype(ctx.api.alcCreateContext)>(GetProcAddress(mod, "alcCreateContext"));
-  ctx.api.alcMakeContextCurrent = reinterpret_cast<decltype(ctx.api.alcMakeContextCurrent)>(GetProcAddress(mod, "alcMakeContextCurrent"));
-  ctx.api.alcDestroyContext = reinterpret_cast<decltype(ctx.api.alcDestroyContext)>(GetProcAddress(mod, "alcDestroyContext"));
-  ctx.api.alGenSources = reinterpret_cast<decltype(ctx.api.alGenSources)>(GetProcAddress(mod, "alGenSources"));
-  ctx.api.alDeleteSources = reinterpret_cast<decltype(ctx.api.alDeleteSources)>(GetProcAddress(mod, "alDeleteSources"));
-  ctx.api.alGenBuffers = reinterpret_cast<decltype(ctx.api.alGenBuffers)>(GetProcAddress(mod, "alGenBuffers"));
-  ctx.api.alDeleteBuffers = reinterpret_cast<decltype(ctx.api.alDeleteBuffers)>(GetProcAddress(mod, "alDeleteBuffers"));
-  ctx.api.alBufferData = reinterpret_cast<decltype(ctx.api.alBufferData)>(GetProcAddress(mod, "alBufferData"));
-  ctx.api.alSourceQueueBuffers = reinterpret_cast<decltype(ctx.api.alSourceQueueBuffers)>(GetProcAddress(mod, "alSourceQueueBuffers"));
-  ctx.api.alSourceUnqueueBuffers = reinterpret_cast<decltype(ctx.api.alSourceUnqueueBuffers)>(GetProcAddress(mod, "alSourceUnqueueBuffers"));
-  ctx.api.alSourcePlay = reinterpret_cast<decltype(ctx.api.alSourcePlay)>(GetProcAddress(mod, "alSourcePlay"));
-  ctx.api.alSourceStop = reinterpret_cast<decltype(ctx.api.alSourceStop)>(GetProcAddress(mod, "alSourceStop"));
-  ctx.api.alGetSourcei = reinterpret_cast<decltype(ctx.api.alGetSourcei)>(GetProcAddress(mod, "alGetSourcei"));
+  ctx.api.alcOpenDevice =
+      reinterpret_cast<decltype(ctx.api.alcOpenDevice)>(GetProcAddress(mod, "alcOpenDevice"));
+  ctx.api.alcCloseDevice =
+      reinterpret_cast<decltype(ctx.api.alcCloseDevice)>(GetProcAddress(mod, "alcCloseDevice"));
+  ctx.api.alcCreateContext =
+      reinterpret_cast<decltype(ctx.api.alcCreateContext)>(GetProcAddress(mod, "alcCreateContext"));
+  ctx.api.alcMakeContextCurrent = reinterpret_cast<decltype(ctx.api.alcMakeContextCurrent)>(
+      GetProcAddress(mod, "alcMakeContextCurrent"));
+  ctx.api.alcDestroyContext = reinterpret_cast<decltype(ctx.api.alcDestroyContext)>(
+      GetProcAddress(mod, "alcDestroyContext"));
+  ctx.api.alGenSources =
+      reinterpret_cast<decltype(ctx.api.alGenSources)>(GetProcAddress(mod, "alGenSources"));
+  ctx.api.alDeleteSources =
+      reinterpret_cast<decltype(ctx.api.alDeleteSources)>(GetProcAddress(mod, "alDeleteSources"));
+  ctx.api.alGenBuffers =
+      reinterpret_cast<decltype(ctx.api.alGenBuffers)>(GetProcAddress(mod, "alGenBuffers"));
+  ctx.api.alDeleteBuffers =
+      reinterpret_cast<decltype(ctx.api.alDeleteBuffers)>(GetProcAddress(mod, "alDeleteBuffers"));
+  ctx.api.alBufferData =
+      reinterpret_cast<decltype(ctx.api.alBufferData)>(GetProcAddress(mod, "alBufferData"));
+  ctx.api.alSourceQueueBuffers = reinterpret_cast<decltype(ctx.api.alSourceQueueBuffers)>(
+      GetProcAddress(mod, "alSourceQueueBuffers"));
+  ctx.api.alSourceUnqueueBuffers = reinterpret_cast<decltype(ctx.api.alSourceUnqueueBuffers)>(
+      GetProcAddress(mod, "alSourceUnqueueBuffers"));
+  ctx.api.alSourcePlay =
+      reinterpret_cast<decltype(ctx.api.alSourcePlay)>(GetProcAddress(mod, "alSourcePlay"));
+  ctx.api.alSourceStop =
+      reinterpret_cast<decltype(ctx.api.alSourceStop)>(GetProcAddress(mod, "alSourceStop"));
+  ctx.api.alGetSourcei =
+      reinterpret_cast<decltype(ctx.api.alGetSourcei)>(GetProcAddress(mod, "alGetSourcei"));
 
   ALCdevice* dev = ctx.api.alcOpenDevice(nullptr);
   ALCcontext* alCtx = dev ? ctx.api.alcCreateContext(dev, nullptr) : nullptr;
@@ -269,11 +285,13 @@ bool phaseOpenAlStress() {
   ctx.tone = &tone;
 
   HANDLE th[4]{};
-  for (int i = 0; i < 4; ++i) th[i] = CreateThread(nullptr, 0u, oalChurnWorker, &ctx, 0u, nullptr);
+  for (int i = 0; i < 4; ++i)
+    th[i] = CreateThread(nullptr, 0u, oalChurnWorker, &ctx, 0u, nullptr);
   Sleep(250);
   ctx.stop.store(true, std::memory_order_release);
   WaitForMultipleObjects(4u, th, TRUE, INFINITE);
-  for (HANDLE h : th) CloseHandle(h);
+  for (HANDLE h : th)
+    CloseHandle(h);
 
   ctx.api.alcMakeContextCurrent(nullptr);
   ctx.api.alcDestroyContext(alCtx);
@@ -396,7 +414,8 @@ bool phaseXAudio2Stress() {
   Sleep(250);
   ctx.stop.store(true, std::memory_order_release);
   WaitForMultipleObjects(3u, th, TRUE, INFINITE);
-  for (HANDLE h : th) CloseHandle(h);
+  for (HANDLE h : th)
+    CloseHandle(h);
 
   sv->Stop(0u, 0u);
   sv->FlushSourceBuffers();
@@ -411,26 +430,21 @@ bool phaseXAudio2Stress() {
 // --- Phase 4: Multi-API overlapping session churn + clean audible 440 Hz tone ---
 bool phaseMultiApiSessionChurn() {
   HMODULE oalMod = LoadLibraryA("openal32.dll");
-  auto pAlcOpen =
-      oalMod ? reinterpret_cast<ALCdevice*(__cdecl*)(const ALCchar*)>(
-                   GetProcAddress(oalMod, "alcOpenDevice"))
-             : nullptr;
-  auto pAlcClose =
-      oalMod ? reinterpret_cast<ALCboolean(__cdecl*)(ALCdevice*)>(
-                   GetProcAddress(oalMod, "alcCloseDevice"))
-             : nullptr;
-  auto pAlcCreate =
-      oalMod ? reinterpret_cast<ALCcontext*(__cdecl*)(ALCdevice*, const ALCint*)>(
-                   GetProcAddress(oalMod, "alcCreateContext"))
-             : nullptr;
-  auto pAlcMakeCur =
-      oalMod ? reinterpret_cast<ALCboolean(__cdecl*)(ALCcontext*)>(
-                   GetProcAddress(oalMod, "alcMakeContextCurrent"))
-             : nullptr;
-  auto pAlcDestroy =
-      oalMod ? reinterpret_cast<void(__cdecl*)(ALCcontext*)>(
-                   GetProcAddress(oalMod, "alcDestroyContext"))
-             : nullptr;
+  auto pAlcOpen = oalMod ? reinterpret_cast<ALCdevice*(__cdecl*)(const ALCchar*)>(
+                               GetProcAddress(oalMod, "alcOpenDevice"))
+                         : nullptr;
+  auto pAlcClose = oalMod ? reinterpret_cast<ALCboolean(__cdecl*)(ALCdevice*)>(
+                                GetProcAddress(oalMod, "alcCloseDevice"))
+                          : nullptr;
+  auto pAlcCreate = oalMod ? reinterpret_cast<ALCcontext*(__cdecl*)(ALCdevice*, const ALCint*)>(
+                                 GetProcAddress(oalMod, "alcCreateContext"))
+                           : nullptr;
+  auto pAlcMakeCur = oalMod ? reinterpret_cast<ALCboolean(__cdecl*)(ALCcontext*)>(
+                                  GetProcAddress(oalMod, "alcMakeContextCurrent"))
+                            : nullptr;
+  auto pAlcDestroy = oalMod ? reinterpret_cast<void(__cdecl*)(ALCcontext*)>(
+                                  GetProcAddress(oalMod, "alcDestroyContext"))
+                            : nullptr;
 
   for (int cycle = 0; cycle < 3; ++cycle) {
     LPDIRECTSOUND8 ds = nullptr;
@@ -456,8 +470,8 @@ bool phaseMultiApiSessionChurn() {
             ac) {
           WAVEFORMATEX* mixFmt = nullptr;
           if (SUCCEEDED(ac->GetMixFormat(&mixFmt)) && mixFmt) {
-            if (SUCCEEDED(ac->Initialize(AUDCLNT_SHAREMODE_SHARED, 0u, 200000, 0, mixFmt,
-                                         nullptr))) {
+            if (SUCCEEDED(
+                    ac->Initialize(AUDCLNT_SHAREMODE_SHARED, 0u, 200000, 0, mixFmt, nullptr))) {
               ac->Start();
               Sleep(20);
               ac->Stop();

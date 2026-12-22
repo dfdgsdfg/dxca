@@ -686,24 +686,79 @@ int main() {
   (void)cue0->Destroy();
   (void)engine->DoWork();
 
-  // Verify PrepareInMemoryWave@52 and PrepareStreamingWave@68 stdcall frames keep stack clean.
+  // Verify PrepareInMemoryWave@52 and PrepareStreamingWave@68 negative guards, stack balance,
+  // and full positive PCM playback/cleanup paths.
   {
     XactWaveBankEntryArg dummyEntry{};
     XactStreamingParamsArg dummyStream{};
     IXact3WaveCom* prepWave = nullptr;
-    (void)engine->PrepareInMemoryWave(0u, dummyEntry, nullptr, nullptr, 0u, 0u, &prepWave);
-    if (prepWave) {
-      (void)prepWave->Destroy();
-      prepWave = nullptr;
-    }
-    (void)engine->PrepareStreamingWave(0u, dummyEntry, dummyStream, 0u, nullptr, 0u, 0u, &prepWave);
-    if (prepWave) {
-      (void)prepWave->Destroy();
-    }
+    const HRESULT hrNegMem =
+        engine->PrepareInMemoryWave(0u, dummyEntry, nullptr, nullptr, 0u, 0u, &prepWave);
+    const HRESULT hrNegStr =
+        engine->PrepareStreamingWave(0u, dummyEntry, dummyStream, 0u, nullptr, 0u, 0u, &prepWave);
     float checkDist = 0.0f;
-    if (!check(SUCCEEDED(engine->GetGlobalVariable(distVar, &checkDist)) &&
+    if (!check(hrNegMem == E_INVALIDARG && hrNegStr == E_INVALIDARG && prepWave == nullptr &&
+                   SUCCEEDED(engine->GetGlobalVariable(distVar, &checkDist)) &&
                    std::fabs(checkDist - 50.0f) < 0.1f,
-               "PrepareInMemoryWave@52 / PrepareStreamingWave@68 corrupted stack")) {
+               "PrepareInMemoryWave@52 / PrepareStreamingWave@68 negative guard or stack failed")) {
+      sb->Destroy();
+      wb->Destroy();
+      engine->ShutDown();
+      engine->Release();
+      FreeLibrary(modXact);
+      CoUninitialize();
+      return 1;
+    }
+
+    // Positive PrepareInMemoryWave with valid mono 48kHz PCM16 tone.
+    constexpr uint32_t kDirSamples = 2400u;
+    std::vector<int16_t> dirPcm(kDirSamples, 0);
+    for (uint32_t i = 0u; i < kDirSamples; ++i) {
+      dirPcm[i] = static_cast<int16_t>(
+          12000.0 * std::sin(2.0 * 3.14159265358979323846 * 523.25 * i / 48000.0));
+    }
+    XactWaveBankEntryArg validEntry{};
+    validEntry.words[0] = kDirSamples << 4u;
+    validEntry.words[1] =
+        dxca::xact::encodePackedWaveFormat(dxca::xact::CodecTag::Pcm, 1u, 48000u, 2u, true);
+    validEntry.words[2] = 0u;
+    validEntry.words[3] = static_cast<uint32_t>(dirPcm.size() * sizeof(int16_t));
+    IXact3WaveCom* memWave = nullptr;
+    DWORD memSt = 0u;
+    const bool memOk =
+        SUCCEEDED(engine->PrepareInMemoryWave(0u, validEntry, nullptr,
+                                              reinterpret_cast<uint8_t*>(dirPcm.data()), 0u, 0u,
+                                              &memWave)) &&
+        memWave != nullptr && SUCCEEDED(memWave->Play()) && SUCCEEDED(memWave->GetState(&memSt)) &&
+        SUCCEEDED(memWave->Stop(0u)) && SUCCEEDED(memWave->Destroy());
+
+    // Positive PrepareStreamingWave backed by a temporary file handle.
+    wchar_t tmpDir[MAX_PATH] = {};
+    wchar_t tmpFile[MAX_PATH] = {};
+    GetTempPathW(MAX_PATH, tmpDir);
+    GetTempFileNameW(tmpDir, L"xct", 0u, tmpFile);
+    HANDLE hFile = CreateFileW(tmpFile, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr,
+                               CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    DWORD wrote = 0u;
+    const bool fileWrote = hFile != INVALID_HANDLE_VALUE &&
+                           WriteFile(hFile, dirPcm.data(), validEntry.words[3], &wrote, nullptr) &&
+                           wrote == validEntry.words[3];
+    XactStreamingParamsArg validStream{};
+    validStream.words[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hFile));
+    validStream.words[1] = 0u;
+    IXact3WaveCom* strWave = nullptr;
+    DWORD strSt = 0u;
+    const bool strOk = fileWrote &&
+                       SUCCEEDED(engine->PrepareStreamingWave(0u, validEntry, validStream, 0u,
+                                                              nullptr, 0u, 0u, &strWave)) &&
+                       strWave != nullptr && SUCCEEDED(strWave->Play()) &&
+                       SUCCEEDED(strWave->GetState(&strSt)) && SUCCEEDED(strWave->Stop(0u)) &&
+                       SUCCEEDED(strWave->Destroy());
+    if (hFile != INVALID_HANDLE_VALUE) CloseHandle(hFile);
+    DeleteFileW(tmpFile);
+
+    if (!check(memOk && strOk,
+               "PrepareInMemoryWave / PrepareStreamingWave positive playback failed")) {
       sb->Destroy();
       wb->Destroy();
       engine->ShutDown();

@@ -623,27 +623,33 @@ structure OalEffectIntStepFlat where
   deriving DecidableEq, Repr
 
 def validateOalEffectIntParam (effType param : Nat) (val : Int) : OalEffectIntStepFlat :=
-  if (effType == 0x0001 && param == 0x000D) || (effType == 0x8000 && param == 0x0017) then
+  if (effType == AL_EFFECT_REVERB && param == AL_REVERB_DECAY_HFLIMIT) ||
+     (effType == AL_EFFECT_EAXREVERB && param == AL_EAXREVERB_DECAY_HFLIMIT) then
     if val == 0 || val == 1 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if (effType == 0x0002 || effType == 0x0005) && param == 0x0001 then
+  else if (effType == AL_EFFECT_CHORUS && param == AL_CHORUS_WAVEFORM) ||
+          (effType == AL_EFFECT_FLANGER && param == AL_FLANGER_WAVEFORM) then
     if val == 0 || val == 1 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if (effType == 0x0002 || effType == 0x0005) && param == 0x0002 then
+  else if (effType == AL_EFFECT_CHORUS && param == AL_CHORUS_PHASE) ||
+          (effType == AL_EFFECT_FLANGER && param == AL_FLANGER_PHASE) then
     if -180 ≤ val ∧ val ≤ 180 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0009 && param == 0x0003 then
+  else if effType == AL_EFFECT_RING_MODULATOR && param == AL_RING_MODULATOR_WAVEFORM then
     if 0 ≤ val ∧ val ≤ 2 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x000B && param == 0x0001 then
+  else if effType == AL_EFFECT_COMPRESSOR && param == AL_COMPRESSOR_ONOFF then
     if val == 0 || val == 1 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0006 && (param == 0x0002 || param == 0x0003) then
+  else if effType == AL_EFFECT_FREQUENCY_SHIFTER &&
+          (param == AL_FREQUENCY_SHIFTER_LEFT_DIRECTION || param == AL_FREQUENCY_SHIFTER_RIGHT_DIRECTION) then
     if 0 ≤ val ∧ val ≤ 2 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0007 && (param == 0x0001 || param == 0x0003) then
+  else if effType == AL_EFFECT_VOCAL_MORPHER &&
+          (param == AL_VOCAL_MORPHER_PHONEMEA || param == AL_VOCAL_MORPHER_PHONEMEB) then
     if 0 ≤ val ∧ val ≤ 29 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0007 && (param == 0x0002 || param == 0x0004) then
+  else if effType == AL_EFFECT_VOCAL_MORPHER &&
+          (param == AL_VOCAL_MORPHER_PHONEMEA_COARSE_TUNING || param == AL_VOCAL_MORPHER_PHONEMEB_COARSE_TUNING) then
     if -24 ≤ val ∧ val ≤ 24 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0007 && param == 0x0005 then
+  else if effType == AL_EFFECT_VOCAL_MORPHER && param == AL_VOCAL_MORPHER_WAVEFORM then
     if 0 ≤ val ∧ val ≤ 2 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0008 && param == 0x0001 then
+  else if effType == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_COARSE_TUNE then
     if -12 ≤ val ∧ val ≤ 12 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
-  else if effType == 0x0008 && param == 0x0002 then
+  else if effType == AL_EFFECT_PITCH_SHIFTER && param == AL_PITCH_SHIFTER_FINE_TUNE then
     if -50 ≤ val ∧ val ≤ 50 then { code := 0, clampedVal := val } else { code := 2, clampedVal := 0 }
   else
     { code := 1, clampedVal := 0 }

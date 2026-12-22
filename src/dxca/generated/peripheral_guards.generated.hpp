@@ -62,6 +62,19 @@ struct ConfigClampFlat {
   return ((((((((((hookType) == (notifType))) && ((((!(hasHookCue))) || (sameCue))))) && ((((!(hasHookSb))) || (sameSb))))) && ((((!(hasHookWb))) || (sameWb))))) && (((((hookCue) == (65535u))) || (((hookCue) == (notifCue))))));
 }
 
+// @lean-extracted: DxcaCore.PeripheralGuards.validateXactDirectWaveArgs
+[[nodiscard]] inline constexpr std::uint32_t validateXactDirectWaveArgs(bool hasOutPtr, bool hasSource, std::uint32_t playLength, std::uint32_t channels, std::uint32_t sampleRate, std::uint32_t maxBytes) noexcept {
+  if (!(hasOutPtr)) {
+    return static_cast<std::uint32_t>(1ull);
+  } else {
+    if (((((((((((((!(hasSource))) || (((static_cast<std::uint64_t>(playLength)) == (0ull))))) || (((static_cast<std::uint64_t>(playLength)) > (static_cast<std::uint64_t>(maxBytes)))))) || (((static_cast<std::uint64_t>(channels)) == (0ull))))) || (((static_cast<std::uint64_t>(channels)) > (8ull))))) || (((static_cast<std::uint64_t>(sampleRate)) < (1000ull))))) || (((static_cast<std::uint64_t>(sampleRate)) > (200000ull)))) {
+      return static_cast<std::uint32_t>(2ull);
+    } else {
+      return static_cast<std::uint32_t>(0ull);
+    }
+  }
+}
+
 // @lean-extracted: DxcaCore.PeripheralGuards.selectDmusSegmentSlot
 [[nodiscard]] inline constexpr DmusSlotFlat selectDmusSegmentSlot(bool isSecondary, std::uint32_t nextSecSlot, std::uint32_t maxVoices) noexcept {
   if ((isSecondary) && (((static_cast<std::uint64_t>(maxVoices)) > (1ull)))) {

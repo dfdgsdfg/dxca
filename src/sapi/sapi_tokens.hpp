@@ -502,24 +502,80 @@ public:
   HRESULT STDMETHODCALLTYPE GetCategory(void** ppTokenCategory) override;
   HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, DWORD, REFIID riid,
                                            void** ppvObject) override;
-  HRESULT STDMETHODCALLTYPE GetStorageFileName(REFCLSID, const wchar_t*, const wchar_t*, ULONG,
+  HRESULT STDMETHODCALLTYPE GetStorageFileName(REFCLSID, const wchar_t* pszValueName,
+                                               const wchar_t* pszFileNameSpecifier, ULONG,
                                                wchar_t** ppszFilePath) override {
-    if (ppszFilePath) *ppszFilePath = nullptr;
-    return E_NOTIMPL;
+    if (!ppszFilePath || !pszValueName) {
+      if (ppszFilePath) *ppszFilePath = nullptr;
+      return E_POINTER;
+    }
+    *ppszFilePath = nullptr;
+    EnterCriticalSection(&cs_);
+    auto filesKey = dataKey_.findSubkey(L"Files", true);
+    const std::wstring keyLow = toLowerW(pszValueName);
+    auto it = filesKey->strings.find(keyLow);
+    std::wstring path;
+    if (it != filesKey->strings.end() && !it->second.empty()) {
+      path = it->second;
+    } else {
+      wchar_t tempDir[MAX_PATH] = {};
+      const DWORD n = GetTempPathW(MAX_PATH, tempDir);
+      path.assign((n > 0u && n < MAX_PATH) ? tempDir : L"C:\\");
+      if (pszFileNameSpecifier && *pszFileNameSpecifier) {
+        std::wstring spec(pszFileNameSpecifier);
+        for (wchar_t& ch : spec) {
+          if (ch == L'\\' || ch == L'/' || ch == L':' || ch == L'*' || ch == L'?') ch = L'_';
+        }
+        path += spec;
+      } else {
+        path += L"dxca_sapi_";
+        path += keyLow;
+        path += L".dat";
+      }
+      filesKey->strings[keyLow] = path;
+    }
+    LeaveCriticalSection(&cs_);
+    *ppszFilePath = dupCoTaskW(path);
+    return (*ppszFilePath) ? S_OK : E_OUTOFMEMORY;
   }
-  HRESULT STDMETHODCALLTYPE RemoveStorageFileName(REFCLSID, const wchar_t*, BOOL) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE RemoveStorageFileName(REFCLSID, const wchar_t* pszKeyName,
+                                                  BOOL fDeleteFile) override {
+    if (!pszKeyName) return E_POINTER;
+    std::wstring pathToDelete;
+    EnterCriticalSection(&cs_);
+    if (auto filesKey = dataKey_.findSubkey(L"Files", false)) {
+      const std::wstring keyLow = toLowerW(pszKeyName);
+      auto it = filesKey->strings.find(keyLow);
+      if (it != filesKey->strings.end()) {
+        pathToDelete = it->second;
+        filesKey->strings.erase(it);
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    if (fDeleteFile && !pathToDelete.empty()) {
+      DeleteFileW(pathToDelete.c_str());
+    }
+    return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE Remove(const CLSID*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE Remove(const CLSID*) override {
+    EnterCriticalSection(&cs_);
+    dataKey_.strings.clear();
+    dataKey_.dwords.clear();
+    dataKey_.blobs.clear();
+    dataKey_.subkeys.clear();
+    LeaveCriticalSection(&cs_);
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE IsUISupported(const wchar_t*, void*, ULONG, IUnknown*,
                                           BOOL* pfSupported) override {
     if (!pfSupported) return E_POINTER;
     *pfSupported = FALSE;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t*, void*, ULONG,
-                                      IUnknown*) override {
-    return E_NOTIMPL;
+  HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t* pszTypeOfUI, void*,
+                                      ULONG, IUnknown*) override {
+    if (!pszTypeOfUI) return E_POINTER;
+    return S_OK;
   }
   HRESULT STDMETHODCALLTYPE MatchesAttributes(const wchar_t* pszAttributes,
                                               BOOL* pfMatches) override {

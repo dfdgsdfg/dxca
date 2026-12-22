@@ -64,7 +64,11 @@ public:
     if (pp) *pp = nullptr;
     return E_NOINTERFACE;
   }
-  HRESULT STDMETHODCALLTYPE GetTrackGroup(IUnknown*, DWORD*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE GetTrackGroup(IUnknown* pTrack, DWORD* pdwGroupBits) override {
+    if (!pTrack || !pdwGroupBits) return E_POINTER;
+    *pdwGroupBits = 1u;
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE InsertTrack(IUnknown*, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE RemoveTrack(IUnknown*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE InitPlay(IUnknown**, IUnknown*, DWORD) override { return S_OK; }
@@ -106,8 +110,12 @@ public:
     return E_NOINTERFACE;
   }
   HRESULT STDMETHODCALLTYPE Compose(int32_t, IUnknown*, IUnknown*, IUnknown** pp) override {
-    if (pp) *pp = nullptr;
-    return E_NOTIMPL;
+    if (!pp) return E_POINTER;
+    *pp = nullptr;
+    auto* composed = new (std::nothrow) DxcaSegment(data_);
+    if (!composed) return E_OUTOFMEMORY;
+    *pp = static_cast<IDirectMusicSegment8Com*>(composed);
+    return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Download(IUnknown*) override {
     if (!data_.dlsBytes.empty()) {
@@ -253,6 +261,9 @@ private:
 };
 
 IDirectMusicSegment8Com* newDmusEmptySegment();
+IUnknown* newDmusReferenceClock();
+IUnknown* newDmusDownloadedInstrument();
+IUnknown* newDmusPort();
 HRESULT createDmusLoaderObject(IUnknown** out);
 HRESULT createDmusSegmentObject(IUnknown** out);
 HRESULT createDmusCollectionObject(IUnknown** out);

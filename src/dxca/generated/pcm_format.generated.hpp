@@ -60,4 +60,22 @@ inline constexpr uint32_t findPcmFormat(uint32_t channels, uint32_t sampleBits, 
   return 0u;
 }
 
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.validateDspFeedbackMilli
+[[nodiscard]] inline constexpr std::int64_t validateDspFeedbackMilli(std::int64_t fbMilli) noexcept {
+  if ((fbMilli) < ((-992ll))) {
+    return static_cast<std::int64_t>((-992ll));
+  } else {
+    if ((fbMilli) > (992ll)) {
+      return static_cast<std::int64_t>(992ll);
+    } else {
+      return static_cast<std::int64_t>(fbMilli);
+    }
+  }
+}
+
+// @lean-extracted: DxcaCore.OpenAlAndDspBounds.isBiquadJuryStableMicro
+[[nodiscard]] inline constexpr bool isBiquadJuryStableMicro(std::int64_t a1Micro, std::int64_t a2Micro) noexcept {
+  return (((((((((-1000000ll)) < (a2Micro))) && (((a2Micro) < (1000000ll))))) && ((((-(((1000000ll) + (a2Micro))))) < (a1Micro))))) && (((a1Micro) < (((1000000ll) + (a2Micro))))));
+}
+
 }  // namespace dxca::generated

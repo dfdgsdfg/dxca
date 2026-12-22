@@ -1,4 +1,5 @@
 import DxcaCore.EfxSchema
+import DxcaCore.Generated.AbiConstants
 
 /-!
 # X3DAudio 1.0 - 1.7 Spatial DSP Semantics SSOT (`DxcaCore.X3dAudio`)
@@ -12,6 +13,7 @@ slot gains, and init/calculate argument validation.
 namespace DxcaCore.X3dAudio
 
 open DxcaCore.EfxSchema
+open DxcaCore.Generated.AbiConstants
 
 -- =============================================================================
 -- X3DAudio 1.0 - 1.7 Spatial DSP Semantics SSOT
@@ -312,37 +314,37 @@ private theorem x3dBitToSpeakerRole_le_9 (bitIdx : Nat) :
 def x3dSpeakerRoleForSlotFlat (speakerMask slotIdx dstCh : Nat) : Nat :=
   if dstCh ≤ 1 then 9
   else
-    let b0 := if (speakerMask &&& 0x001) != 0 then 1 else 0
+    let b0 := if (speakerMask &&& SPEAKER_FRONT_LEFT) != 0 then 1 else 0
     if (b0 == 1) && (slotIdx == 0) then 0
     else
-      let b1 := b0 + (if (speakerMask &&& 0x002) != 0 then 1 else 0)
-      if ((speakerMask &&& 0x002) != 0) && (b0 == slotIdx) then 1
+      let b1 := b0 + (if (speakerMask &&& SPEAKER_FRONT_RIGHT) != 0 then 1 else 0)
+      if ((speakerMask &&& SPEAKER_FRONT_RIGHT) != 0) && (b0 == slotIdx) then 1
       else
-        let b2 := b1 + (if (speakerMask &&& 0x004) != 0 then 1 else 0)
-        if ((speakerMask &&& 0x004) != 0) && (b1 == slotIdx) then 2
+        let b2 := b1 + (if (speakerMask &&& SPEAKER_FRONT_CENTER) != 0 then 1 else 0)
+        if ((speakerMask &&& SPEAKER_FRONT_CENTER) != 0) && (b1 == slotIdx) then 2
         else
-          let b3 := b2 + (if (speakerMask &&& 0x008) != 0 then 1 else 0)
-          if ((speakerMask &&& 0x008) != 0) && (b2 == slotIdx) then 3
+          let b3 := b2 + (if (speakerMask &&& SPEAKER_LOW_FREQUENCY) != 0 then 1 else 0)
+          if ((speakerMask &&& SPEAKER_LOW_FREQUENCY) != 0) && (b2 == slotIdx) then 3
           else
-            let b4 := b3 + (if (speakerMask &&& 0x010) != 0 then 1 else 0)
-            if ((speakerMask &&& 0x010) != 0) && (b3 == slotIdx) then 4
+            let b4 := b3 + (if (speakerMask &&& SPEAKER_BACK_LEFT) != 0 then 1 else 0)
+            if ((speakerMask &&& SPEAKER_BACK_LEFT) != 0) && (b3 == slotIdx) then 4
             else
-              let b5 := b4 + (if (speakerMask &&& 0x020) != 0 then 1 else 0)
-              if ((speakerMask &&& 0x020) != 0) && (b4 == slotIdx) then 5
+              let b5 := b4 + (if (speakerMask &&& SPEAKER_BACK_RIGHT) != 0 then 1 else 0)
+              if ((speakerMask &&& SPEAKER_BACK_RIGHT) != 0) && (b4 == slotIdx) then 5
               else
-                let b6 := b5 + (if (speakerMask &&& 0x040) != 0 then 1 else 0)
-                if ((speakerMask &&& 0x040) != 0) && (b5 == slotIdx) then 0
+                let b6 := b5 + (if (speakerMask &&& SPEAKER_FRONT_LEFT_OF_CENTER) != 0 then 1 else 0)
+                if ((speakerMask &&& SPEAKER_FRONT_LEFT_OF_CENTER) != 0) && (b5 == slotIdx) then 0
                 else
-                  let b7 := b6 + (if (speakerMask &&& 0x080) != 0 then 1 else 0)
-                  if ((speakerMask &&& 0x080) != 0) && (b6 == slotIdx) then 1
+                  let b7 := b6 + (if (speakerMask &&& SPEAKER_FRONT_RIGHT_OF_CENTER) != 0 then 1 else 0)
+                  if ((speakerMask &&& SPEAKER_FRONT_RIGHT_OF_CENTER) != 0) && (b6 == slotIdx) then 1
                   else
-                    let b8 := b7 + (if (speakerMask &&& 0x100) != 0 then 1 else 0)
-                    if ((speakerMask &&& 0x100) != 0) && (b7 == slotIdx) then 6
+                    let b8 := b7 + (if (speakerMask &&& SPEAKER_BACK_CENTER) != 0 then 1 else 0)
+                    if ((speakerMask &&& SPEAKER_BACK_CENTER) != 0) && (b7 == slotIdx) then 6
                     else
-                      let b9 := b8 + (if (speakerMask &&& 0x200) != 0 then 1 else 0)
-                      if ((speakerMask &&& 0x200) != 0) && (b8 == slotIdx) then 7
+                      let b9 := b8 + (if (speakerMask &&& SPEAKER_SIDE_LEFT) != 0 then 1 else 0)
+                      if ((speakerMask &&& SPEAKER_SIDE_LEFT) != 0) && (b8 == slotIdx) then 7
                       else
-                        if ((speakerMask &&& 0x400) != 0) && (b9 == slotIdx) then 8
+                        if ((speakerMask &&& SPEAKER_SIDE_RIGHT) != 0) && (b9 == slotIdx) then 8
                         else if slotIdx == 0 then 0
                         else if slotIdx == 1 then 1
                         else 9
@@ -478,12 +480,12 @@ def x3dComputeSpeakerSlotGainMilli
   else if role == 1 then
     min ((rb * frontWeight) / 1000) 2000
   else if role == 2 then
-    if (flags &&& 0x10000) == 0 then
+    if (flags &&& X3DAUDIO_CALCULATE_ZEROCENTER) == 0 then
       min (((dg * posF) / 1000 * centerPan) / 2000) 2000
     else
       0
   else if role == 3 then
-    if ((flags &&& 0x20000) != 0) || hasExplicitLfeCurve then lfe else 0
+    if ((flags &&& X3DAUDIO_CALCULATE_REDIRECT_TO_LFE) != 0) || hasExplicitLfeCurve then lfe else 0
   else if role == 4 then
     min ((lb * backWeight) / 1000) 2000
   else if role == 5 then
