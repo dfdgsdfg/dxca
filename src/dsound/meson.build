@@ -10,12 +10,13 @@ endif
 dsound_dll = shared_library(
   'dsound',
   files(
-    'dsound.cpp',
+    'dsound_state.cpp',
+    'dsound_capture.cpp',
     'dsound_buffer.cpp',
-    'dsound_3d.cpp',
     'dsound_fx.cpp',
     'dsound_eax.cpp',
-    'dsound_capture.cpp',
+    'dsound_3d.cpp',
+    'dsound.cpp',
   ),
   name_prefix: '',
   name_suffix: 'dll',

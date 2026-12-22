@@ -1,5 +1,5 @@
-// DirectSoundCapture8, capture FX, full-duplex, and KS private property set.
-#include "dsound_internal.hpp"
+// Layer 1: DirectSoundCapture8, capture FX, and KS private property set.
+#include "dsound_capture.hpp"
 
 namespace dxca::dsound::detail {
 
@@ -692,52 +692,6 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
   bool sessionAcquired_ = false;
 };
 
-class DxcaDirectSoundFullDuplex final : public IDirectSoundFullDuplex {
- public:
-  explicit DxcaDirectSoundFullDuplex(bool initialized) : initialized_(initialized) {
-    gState.addObjCount();
-  }
-  ~DxcaDirectSoundFullDuplex() { gState.decObjCount(); }
-
-  HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
-    if (!ppv) return E_POINTER;
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSoundFullDuplex)) {
-      *ppv = static_cast<IDirectSoundFullDuplex*>(this);
-      AddRef();
-      return S_OK;
-    }
-    *ppv = nullptr;
-    return E_NOINTERFACE;
-  }
-  ULONG WINAPI AddRef() override { return static_cast<ULONG>(refCount_.addRef()); }
-  ULONG WINAPI Release() override {
-    const int32_t next = refCount_.release();
-    if (next == 0) delete this;
-    return static_cast<ULONG>(next);
-  }
-  HRESULT WINAPI Initialize(LPCGUID pcGuidCapture,
-                            LPCGUID pcGuidRender,
-                            LPCDSCBUFFERDESC pcDSCBufferDesc,
-                            LPCDSBUFFERDESC pcDSBufferDesc,
-                            HWND hWnd,
-                            DWORD dwLevel,
-                            LPLPDIRECTSOUNDCAPTUREBUFFER8 ppDSCBuffer8,
-                            LPLPDIRECTSOUNDBUFFER8 ppDSBuffer8) override {
-    if (initialized_) return DSERR_ALREADYINITIALIZED;
-    const HRESULT hr = DirectSoundFullDuplexCreate(
-        pcGuidCapture, pcGuidRender, pcDSCBufferDesc, pcDSBufferDesc, hWnd, dwLevel, nullptr,
-        ppDSCBuffer8, ppDSBuffer8, nullptr);
-    if (SUCCEEDED(hr)) {
-      initialized_ = true;
-    }
-    return hr;
-  }
-
- private:
-  dxca::protocol::TryAddRefCounter refCount_{1};
-  bool initialized_;
-};
-
 
 constexpr GUID kPropSetDirectSoundDevice = {
     0x84624f82u, 0x25ecu, 0x11d1u, {0xa4u, 0xd8u, 0x00u, 0xc0u, 0x4fu, 0xc2u, 0x8au, 0xcau}};
@@ -1030,13 +984,6 @@ HRESULT createDirectSoundCaptureInit(bool isDs8, LPCGUID lpcGuid, void** ppOut) 
   return DS_OK;
 }
 
-HRESULT createDirectSoundFullDuplexInstance(bool initialized, REFIID riid, void** ppv) {
-  auto* obj = new (std::nothrow) DxcaDirectSoundFullDuplex(initialized);
-  if (!obj) return E_OUTOFMEMORY;
-  const HRESULT hr = obj->QueryInterface(riid, ppv);
-  obj->Release();
-  return hr;
-}
 
 HRESULT createDirectSoundPrivateInstance(REFIID riid, void** ppv) {
   auto* obj = new (std::nothrow) DxcaDirectSoundPrivate();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// OpenAL ALC device, context, enumeration, capture, and loopback entry points.
-#include "openal_internal.hpp"
+// Layer 4: OpenAL ALC device, context, enumeration, capture, and loopback entry points.
+#include "openal_state.hpp"
+#include "openal_source.hpp"
 
 namespace dxca::openal::detail {
 
@@ -12,8 +13,6 @@ const char kAlcExtensionsWithEfx[] =
 const char kAlcExtensionsNoEfx[] =
     "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE ALC_EXT_DISCONNECT "
     "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback";
-
-}  // namespace
 
 bool matchEnumeratedDeviceName(const char* listMultiSz, const char* requested) {
   if (!listMultiSz || !requested) {
@@ -92,6 +91,9 @@ uint32_t computeCaptureAvailableSamples(const DxcaSharedCaptureRingHeader* hdr, 
   const uint64_t r = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
   return dxca::openal::computeCaptureAvailableSamples(w, r, hdr->capacityBytes, bpf);
 }
+
+
+}  // namespace
 
 }  // namespace dxca::openal::detail
 
@@ -341,53 +343,6 @@ ALCboolean __cdecl alcIsExtensionPresent(ALCdevice* device, const ALCchar* extna
   return ALC_FALSE;
 }
 
-void* __cdecl alcGetProcAddress(ALCdevice* device, const ALCchar* funcname) {
-  (void)device;
-  if (!funcname) {
-    return nullptr;
-  }
-  struct AlcProc {
-    const char* name;
-    void* fn;
-  };
-  static const AlcProc kTable[] = {
-      {"alcOpenDevice", reinterpret_cast<void*>(&alcOpenDevice)},
-      {"alcCloseDevice", reinterpret_cast<void*>(&alcCloseDevice)},
-      {"alcCreateContext", reinterpret_cast<void*>(&alcCreateContext)},
-      {"alcMakeContextCurrent", reinterpret_cast<void*>(&alcMakeContextCurrent)},
-      {"alcProcessContext", reinterpret_cast<void*>(&alcProcessContext)},
-      {"alcSuspendContext", reinterpret_cast<void*>(&alcSuspendContext)},
-      {"alcDestroyContext", reinterpret_cast<void*>(&alcDestroyContext)},
-      {"alcGetCurrentContext", reinterpret_cast<void*>(&alcGetCurrentContext)},
-      {"alcGetContextsDevice", reinterpret_cast<void*>(&alcGetContextsDevice)},
-      {"alcGetError", reinterpret_cast<void*>(&alcGetError)},
-      {"alcIsExtensionPresent", reinterpret_cast<void*>(&alcIsExtensionPresent)},
-      {"alcGetProcAddress", reinterpret_cast<void*>(&alcGetProcAddress)},
-      {"alcGetEnumValue", reinterpret_cast<void*>(&alcGetEnumValue)},
-      {"alcGetString", reinterpret_cast<void*>(&alcGetString)},
-      {"alcGetIntegerv", reinterpret_cast<void*>(&alcGetIntegerv)},
-      {"alcSetThreadContext", reinterpret_cast<void*>(&alcSetThreadContext)},
-      {"alcGetThreadContext", reinterpret_cast<void*>(&alcGetThreadContext)},
-      {"alcCaptureOpenDevice", reinterpret_cast<void*>(&alcCaptureOpenDevice)},
-      {"alcCaptureCloseDevice", reinterpret_cast<void*>(&alcCaptureCloseDevice)},
-      {"alcCaptureStart", reinterpret_cast<void*>(&alcCaptureStart)},
-      {"alcCaptureStop", reinterpret_cast<void*>(&alcCaptureStop)},
-      {"alcCaptureSamples", reinterpret_cast<void*>(&alcCaptureSamples)},
-      {"alcGetStringiSOFT", reinterpret_cast<void*>(&alcGetStringiSOFT)},
-      {"alcResetDeviceSOFT", reinterpret_cast<void*>(&alcResetDeviceSOFT)},
-      {"alcDevicePauseSOFT", reinterpret_cast<void*>(&alcDevicePauseSOFT)},
-      {"alcDeviceResumeSOFT", reinterpret_cast<void*>(&alcDeviceResumeSOFT)},
-      {"alcLoopbackOpenDeviceSOFT", reinterpret_cast<void*>(&alcLoopbackOpenDeviceSOFT)},
-      {"alcIsRenderFormatSupportedSOFT", reinterpret_cast<void*>(&alcIsRenderFormatSupportedSOFT)},
-      {"alcRenderSamplesSOFT", reinterpret_cast<void*>(&alcRenderSamplesSOFT)},
-  };
-  for (const auto& e : kTable) {
-    if (std::strcmp(funcname, e.name) == 0) {
-      return e.fn;
-    }
-  }
-  return alGetProcAddress(funcname);
-}
 
 ALCenum __cdecl alcGetEnumValue(ALCdevice* device, const ALCchar* enumname) {
   (void)device;

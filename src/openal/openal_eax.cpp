@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// OpenAL EAX 2.0-5.0 property sets and deferred commit lowering.
-#include "openal_internal.hpp"
+// Layer 3: OpenAL EAX 2.0-5.0 property sets and deferred commit lowering.
+#include "openal_state.hpp"
+#include "openal_efx.hpp"
+#include "openal_source.hpp"
+
 
 namespace dxca::openal::detail {
 

@@ -622,50 +622,10 @@ struct OalScopedLock {
       : guard((ensureOalLockReady(), &gOalCs), dxca::protocol::LockLevel::Lifecycle) {}
   void unlock() noexcept { guard.unlock(); }
 };
-
-// Cross-TU helpers from openal_alc.cpp
-bool matchEnumeratedDeviceName(const char* listMultiSz, const char* requested);
-void refreshDeviceListLocked(bool isCapture);
-bool mapCaptureAlFormat(ALenum alFmt, uint32_t* outDxcaFmt, uint32_t* outChannels, uint32_t* outBpf);
-uint32_t computeCaptureAvailableSamples(const DxcaSharedCaptureRingHeader* hdr, uint32_t bpf);
-
-// Cross-TU helpers from openal_buffer.cpp
 bool mapAlFormat(ALenum alFmt,
                  uint32_t* outDxcaFmt,
                  uint32_t* outChannels,
                  uint32_t* outBits,
                  uint32_t* outBytesPerFrame);
-void attachBufferRefLocked(ALuint bid);
-void detachBufferRefLocked(ALuint bid);
-void uploadBufferDataLocked(ALuint buffer,
-                            uint32_t dxcaFmt,
-                            uint32_t ch,
-                            uint32_t bits,
-                            uint32_t bpf,
-                            const ALvoid* data,
-                            ALsizei size,
-                            ALsizei freq);
-
-// Cross-TU helpers from openal_source.cpp
-void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask);
-float angleDegToCos(float deg);
-void pushSourceEfxLocked(ALuint sid, const SourceMeta& s, uint32_t updateMask);
-void detachSourceAllBuffersLocked(SourceMeta& src);
-uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src);
-ALenum querySourceStateLocked(ALuint sid, const SourceMeta& src);
-uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src);
-ALuint currentSourceBufferIdLocked(const SourceMeta& src);
-
-// Cross-TU helpers from openal_efx.cpp
-void pushEffectPacketLocked(ALuint eid, const EffectMeta& e);
-void pushFilterPacketLocked(ALuint fid, const FilterMeta& f);
-void pushSlotPacketLocked(ALuint slotId, const AuxSlotMeta& slot);
-
-// Cross-TU helpers from openal_eax.cpp
-void initOalEax45EffectDefaults(Eax45SlotProps& sl) noexcept;
-void commitEax20ListenerLocked();
-void applyEaxSourceLocked(ALuint sid, SourceMeta& s);
-void commitEax30ListenerLocked();
-void commitEax45SlotLocked(uint32_t slotIdx);
 
 }  // namespace dxca::openal::detail

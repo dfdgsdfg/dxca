@@ -5,12 +5,13 @@ endif
 openal32_dll = shared_library(
   'openal32',
   files(
-    'openal32.cpp',
-    'openal_alc.cpp',
+    'openal_state.cpp',
     'openal_buffer.cpp',
-    'openal_source.cpp',
     'openal_efx.cpp',
+    'openal_source.cpp',
     'openal_eax.cpp',
+    'openal_alc.cpp',
+    'openal32.cpp',
   ),
   name_prefix: '',
   name_suffix: 'dll',

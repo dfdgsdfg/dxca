@@ -1,64 +1,7 @@
-// DirectSound 3D listener and buffer tearoffs and deferred commit lowering.
-#include "dsound_internal.hpp"
+// Layer 3: DirectSound 3D listener and buffer tearoffs and deferred commit lowering.
+#include "dsound_objects.hpp"
 
 namespace dxca::dsound::detail {
-
-float flipZFloat(float z) noexcept {
-  if (!std::isfinite(z) || z == 0.0f) {
-    return 0.0f;
-  }
-  uint32_t bits = 0u;
-  std::memcpy(&bits, &z, sizeof(bits));
-  const uint32_t flipped = dxca::generated::spatial_ca::flipZFloat32Bits(bits);
-  float out = 0.0f;
-  std::memcpy(&out, &flipped, sizeof(out));
-  return out;
-}
-
-void DxcaDirectSound::pushListenerToUnix() {
-  DS3DLISTENER lisSnap{};
-  LONG primaryVolMb = 0;
-  {
-    dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
-    lisSnap = listenerCommitted_;
-    if (primaryBuffer_) {
-      dxca::protocol::ScopedHierarchicalCs priLock(&primaryBuffer_->cs_,
-                                                   dxca::protocol::LockLevel::Voice);
-      primaryVolMb = primaryBuffer_->volumeMb_;
-    }
-  }
-
-  DxcaCmdListenerPayload lp{};
-  lp.pos[0] = lisSnap.vPosition.x;
-  lp.pos[1] = lisSnap.vPosition.y;
-  lp.pos[2] = flipZFloat(lisSnap.vPosition.z);
-  lp.vel[0] = lisSnap.vVelocity.x;
-  lp.vel[1] = lisSnap.vVelocity.y;
-  lp.vel[2] = flipZFloat(lisSnap.vVelocity.z);
-  lp.at[0] = lisSnap.vOrientFront.x;
-  lp.at[1] = lisSnap.vOrientFront.y;
-  lp.at[2] = flipZFloat(lisSnap.vOrientFront.z);
-  lp.up[0] = lisSnap.vOrientTop.x;
-  lp.up[1] = lisSnap.vOrientTop.y;
-  lp.up[2] = flipZFloat(lisSnap.vOrientTop.z);
-  lp.gain = dxca::dsound::dsoundVolumeMbToGain(primaryVolMb);
-  winedxca_submit_packet(DXCA_CMD_SET_LISTENER, 0u, &lp, sizeof(lp), 0, nullptr);
-
-  const DxcaRuntimeConfig* cfg = winedxca_get_config();
-  DxcaCmdGlobalModelPayload gm{};
-  gm.distanceModel = DXCA_DIST_INVERSE_CLAMPED;
-  gm.dopplerFactor = lisSnap.flDopplerFactor;
-  gm.dopplerVelocity = 1.0f;
-  const uint64_t dfMicro =
-      (std::isfinite(lisSnap.flDistanceFactor) && lisSnap.flDistanceFactor > 0.0f)
-          ? static_cast<uint64_t>(std::max<int64_t>(
-                1, dxca::efx_ir::quantizeFiniteI64(lisSnap.flDistanceFactor, 1.0e6, 1000000)))
-          : 0u;
-  gm.speedOfSound = static_cast<float>(dxca::dsound::computeDsSpeedOfSoundMm(dfMicro)) * 0.001f;
-  gm.resamplerMode = cfg ? cfg->resamplerMode : DXCA_RESAMPLER_LINEAR;
-  gm.eaxEnabled = cfg ? cfg->eaxEnabled : 1u;
-  winedxca_submit_packet(DXCA_CMD_SET_GLOBAL_MODEL, 0u, &gm, sizeof(gm), 0, nullptr);
-}
 
 void DxcaDirectSound::commitAllDeferred3D() {
   DxcaBatchGuard batch;

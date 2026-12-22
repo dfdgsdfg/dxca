@@ -1,5 +1,5 @@
-// WASAPI Spatial Audio client, object render streams, and metadata interfaces.
-#include "mmdevapi_internal.hpp"
+// Layer 1: WASAPI Spatial Audio client, object render streams, and metadata interfaces.
+#include "wasapi_spatial.hpp"
 
 namespace dxca::wasapi::detail {
 

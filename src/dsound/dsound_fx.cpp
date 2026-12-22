@@ -1,5 +1,5 @@
-// DirectSound 8 built-in FX nodes, custom DMO bridge, and SetFX/GetObjectInPath.
-#include "dsound_internal.hpp"
+// Layer 2: DirectSound 8 built-in FX nodes, custom DMO bridge, and SetFX/GetObjectInPath.
+#include "dsound_objects.hpp"
 
 namespace dxca::dsound::detail {
 
@@ -790,22 +790,6 @@ DxcaFxNode* createDsfxNode(
   return DxcaFxCustomDmo::create(clsid, owner, auxSlot, wfx);
 }
 
-void DxcaDirectSoundBuffer::clearFxChain() {
-  for (DxcaFxNode* node : fxChain_) {
-    if (node) {
-      const uint32_t slot = node->auxSlot();
-      if (slot >= 1u && slot <= 4u) {
-        DxcaCmdEfxSlotPayload clearSlot{kFxAuxSlotBase + (slot - 1u), 0u, 0.0f, 0u};
-        winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &clearSlot, sizeof(clearSlot), 0, nullptr);
-        gState.freeFxSlot(slot);
-        node->setAuxSlot(0u);
-      }
-      node->detachOwner();
-      node->ReleaseFx();
-    }
-  }
-  fxChain_.clear();
-}
 
 HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
                                             LPDSEFFECTDESC pDSFXDesc,

@@ -1,5 +1,6 @@
-// WASAPI session manager, endpoint volume, peak meter, and IPolicyConfig.
-#include "mmdevapi_internal.hpp"
+// Layer 2: WASAPI session manager, endpoint volume, peak meter, and IPolicyConfig.
+#include "wasapi_session_volume.hpp"
+#include "wasapi_client.hpp"
 
 namespace dxca::wasapi::detail {
 
@@ -36,7 +37,7 @@ class DxcaStandaloneSessionVolume final : public ISimpleAudioVolume {
     EnterCriticalSection(&gState.cs);
     gState.sessionVolumeScalar = fLevel;
     LeaveCriticalSection(&gState.cs);
-    gState.refreshAllRenderClients();
+    refreshAllRenderClients();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetMasterVolume(float* pfLevel) override {
@@ -52,7 +53,7 @@ class DxcaStandaloneSessionVolume final : public ISimpleAudioVolume {
     EnterCriticalSection(&gState.cs);
     gState.sessionMuted = (bMute != FALSE);
     LeaveCriticalSection(&gState.cs);
-    gState.refreshAllRenderClients();
+    refreshAllRenderClients();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetMute(WINBOOL* pbMute) override {
@@ -442,7 +443,7 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
 
     if (flow_ == eRender && openSess) {
       (void)effGain;
-      gState.refreshAllRenderClients();
+      refreshAllRenderClients();
     }
 
     for (auto* cb : cbs) {

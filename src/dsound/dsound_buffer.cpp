@@ -1,5 +1,5 @@
-// DirectSound 8 buffer lifecycle, PCM slab upload/lock, cursor telemetry, and notifications.
-#include "dsound_internal.hpp"
+// Layer 1: DirectSound 8 buffer lifecycle, PCM slab upload/lock, cursor telemetry, and notifications.
+#include "dsound_objects.hpp"
 
 namespace dxca::dsound::detail {
 
@@ -1181,5 +1181,97 @@ HRESULT WINAPI DxcaDirectSoundBuffer::NotifyTearoff::SetNotificationPositions(
 }
 
 // --- IKsPropertySet (EAX 2.0 Listener & Buffer) ---
+
+
+void DxcaDirectSoundBuffer::clearFxChain() {
+  for (DxcaFxNode* node : fxChain_) {
+    if (node) {
+      const uint32_t slot = node->auxSlot();
+      if (slot >= 1u && slot <= 4u) {
+        DxcaCmdEfxSlotPayload clearSlot{kFxAuxSlotBase + (slot - 1u), 0u, 0.0f, 0u};
+        winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &clearSlot, sizeof(clearSlot), 0, nullptr);
+        gState.freeFxSlot(slot);
+        node->setAuxSlot(0u);
+      }
+      node->detachOwner();
+      node->ReleaseFx();
+    }
+  }
+  fxChain_.clear();
+}
+
+
+void DxcaDirectSound::registerBuffer(DxcaDirectSoundBuffer* buf) {
+  dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
+  buffers_.push_back(buf);
+  if (buf->isPrimary_) {
+    primaryBuffer_ = buf;
+  }
+}
+
+void DxcaDirectSound::unregisterBuffer(DxcaDirectSoundBuffer* buf) {
+  dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
+  buffers_.erase(std::remove(buffers_.begin(), buffers_.end(), buf), buffers_.end());
+  if (primaryBuffer_ == buf) {
+    primaryBuffer_ = nullptr;
+  }
+}
+
+void DxcaDirectSound::ensureNotifyThread() {
+  dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
+  if (!notifyThread_) {
+    notifyStopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (notifyStopEvent_) {
+      notifyThread_ = CreateThread(nullptr, 0u, notifyWatcherProc, this, 0u, nullptr);
+    }
+  }
+}
+
+
+void DxcaDirectSound::pushListenerToUnix() {
+  DS3DLISTENER lisSnap{};
+  LONG primaryVolMb = 0;
+  {
+    dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
+    lisSnap = listenerCommitted_;
+    if (primaryBuffer_) {
+      dxca::protocol::ScopedHierarchicalCs priLock(&primaryBuffer_->cs_,
+                                                   dxca::protocol::LockLevel::Voice);
+      primaryVolMb = primaryBuffer_->volumeMb_;
+    }
+  }
+
+  DxcaCmdListenerPayload lp{};
+  lp.pos[0] = lisSnap.vPosition.x;
+  lp.pos[1] = lisSnap.vPosition.y;
+  lp.pos[2] = flipZFloat(lisSnap.vPosition.z);
+  lp.vel[0] = lisSnap.vVelocity.x;
+  lp.vel[1] = lisSnap.vVelocity.y;
+  lp.vel[2] = flipZFloat(lisSnap.vVelocity.z);
+  lp.at[0] = lisSnap.vOrientFront.x;
+  lp.at[1] = lisSnap.vOrientFront.y;
+  lp.at[2] = flipZFloat(lisSnap.vOrientFront.z);
+  lp.up[0] = lisSnap.vOrientTop.x;
+  lp.up[1] = lisSnap.vOrientTop.y;
+  lp.up[2] = flipZFloat(lisSnap.vOrientTop.z);
+  lp.gain = dxca::dsound::dsoundVolumeMbToGain(primaryVolMb);
+  winedxca_submit_packet(DXCA_CMD_SET_LISTENER, 0u, &lp, sizeof(lp), 0, nullptr);
+
+  const DxcaRuntimeConfig* cfg = winedxca_get_config();
+  DxcaCmdGlobalModelPayload gm{};
+  gm.distanceModel = DXCA_DIST_INVERSE_CLAMPED;
+  gm.dopplerFactor = lisSnap.flDopplerFactor;
+  gm.dopplerVelocity = 1.0f;
+  const uint64_t dfMicro =
+      (std::isfinite(lisSnap.flDistanceFactor) && lisSnap.flDistanceFactor > 0.0f)
+          ? static_cast<uint64_t>(std::max<int64_t>(
+                1, dxca::efx_ir::quantizeFiniteI64(lisSnap.flDistanceFactor, 1.0e6, 1000000)))
+          : 0u;
+  gm.speedOfSound = static_cast<float>(dxca::dsound::computeDsSpeedOfSoundMm(dfMicro)) * 0.001f;
+  gm.resamplerMode = cfg ? cfg->resamplerMode : DXCA_RESAMPLER_LINEAR;
+  gm.eaxEnabled = cfg ? cfg->eaxEnabled : 1u;
+  winedxca_submit_packet(DXCA_CMD_SET_GLOBAL_MODEL, 0u, &gm, sizeof(gm), 0, nullptr);
+}
+
 
 }  // namespace dxca::dsound::detail

@@ -1,5 +1,5 @@
-// WinMM MIDI and aux driver entry points hosted by mmdevapi.dll.
-#include "mmdevapi_internal.hpp"
+// Layer 1: WinMM MIDI and aux driver entry points hosted by mmdevapi.dll.
+#include "wasapi_state.hpp"
 
 using namespace dxca::wasapi::detail;
 

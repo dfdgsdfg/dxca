@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// OpenAL source lifecycle, queueing, playback state, and cursor queries.
-#include "openal_internal.hpp"
+// Layer 2: OpenAL source lifecycle, queueing, playback state, and cursor queries.
+#include "openal_source.hpp"
+#include "openal_buffer.hpp"
+
 
 namespace dxca::openal::detail {
 

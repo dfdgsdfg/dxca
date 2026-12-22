@@ -1,56 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// OpenAL buffer lifecycle, upload, and loopback PCM decoding.
-#include "openal_internal.hpp"
+// Layer 1: OpenAL buffer lifecycle, upload, and loopback PCM decoding.
+#include "openal_buffer.hpp"
 
 namespace dxca::openal::detail {
-
-bool mapAlFormat(ALenum alFmt,
-                 uint32_t* outDxcaFmt,
-                 uint32_t* outChannels,
-                 uint32_t* outBits,
-                 uint32_t* outBytesPerFrame) {
-  struct Entry {
-    ALenum al;
-    uint32_t dxca;
-  };
-  static const Entry kTable[] = {
-      {AL_FORMAT_MONO8, DXCA_FMT_MONO8},
-      {AL_FORMAT_MONO16, DXCA_FMT_MONO16},
-      {AL_FORMAT_STEREO8, DXCA_FMT_STEREO8},
-      {AL_FORMAT_STEREO16, DXCA_FMT_STEREO16},
-      {AL_FORMAT_MONO_FLOAT32, DXCA_FMT_MONO_F32},
-      {AL_FORMAT_STEREO_FLOAT32, DXCA_FMT_STEREO_F32},
-      {AL_FORMAT_QUAD8, DXCA_FMT_QUAD8},
-      {AL_FORMAT_QUAD16, DXCA_FMT_QUAD16},
-      {AL_FORMAT_QUAD32, DXCA_FMT_QUAD_F32},
-      {AL_FORMAT_REAR8, DXCA_FMT_REAR8},
-      {AL_FORMAT_REAR16, DXCA_FMT_REAR16},
-      {AL_FORMAT_REAR32, DXCA_FMT_REAR_F32},
-      {AL_FORMAT_51CHN8, DXCA_FMT_51CHN8},
-      {AL_FORMAT_51CHN16, DXCA_FMT_51CHN16},
-      {AL_FORMAT_51CHN32, DXCA_FMT_51CHN_F32},
-      {AL_FORMAT_61CHN8, DXCA_FMT_61CHN8},
-      {AL_FORMAT_61CHN16, DXCA_FMT_61CHN16},
-      {AL_FORMAT_61CHN32, DXCA_FMT_61CHN_F32},
-      {AL_FORMAT_71CHN8, DXCA_FMT_71CHN8},
-      {AL_FORMAT_71CHN16, DXCA_FMT_71CHN16},
-      {AL_FORMAT_71CHN32, DXCA_FMT_71CHN_F32},
-  };
-  for (const auto& e : kTable) {
-    if (e.al == alFmt) {
-      const auto spec = dxca::generated::lookupPcmFormat(e.dxca);
-      if (!spec.valid) {
-        return false;
-      }
-      if (outDxcaFmt) *outDxcaFmt = e.dxca;
-      if (outChannels) *outChannels = spec.inChannels;
-      if (outBits) *outBits = spec.sampleBits;
-      if (outBytesPerFrame) *outBytesPerFrame = spec.inChannels * (spec.sampleBits / 8u);
-      return true;
-    }
-  }
-  return false;
-}
 
 void attachBufferRefLocked(ALuint bid) {
   if (dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&

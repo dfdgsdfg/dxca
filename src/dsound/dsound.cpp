@@ -1,59 +1,11 @@
 // @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.FrontendProtocols, DxcaCore.IdSpace, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.SpatialAndCoreAudio | tla: AudioCircularCursor.tla, EaxDeferredCommit.tla, DsNotifyProtocol.tla, ComLifecycleAndCallback.tla, LockHierarchy.tla
+// Layer 4 (Composition Root): INITGUID, DxcaDirectSound core, full-duplex, factory, and DLL exports.
 #define INITGUID
-#include "dsound_internal.hpp"
+#include "dsound_state.hpp"
+#include "dsound_objects.hpp"
+#include "dsound_capture.hpp"
 
 namespace dxca::dsound::detail {
-
-DsGlobalState gState;
-
-bool stagePoolSlice(const void* srcBytes, uint32_t byteLength, uint32_t* outPoolOffset) {
-  uint32_t poolOff = 0u;
-  if (!winedxca_alloc_pcm_slice(byteLength, 16u, &poolOff)) {
-    return false;
-  }
-  uint8_t* poolBase = winedxca_pcm_pool_base();
-  if (!poolBase) {
-    return false;
-  }
-  std::memcpy(poolBase + poolOff, srcBytes, byteLength);
-  *outPoolOffset = poolOff;
-  return true;
-}
-
-bool isValidWaveFormat(const WAVEFORMATEX* wfx,
-                       WAVEFORMATEXTENSIBLE* outExt,
-                       uint32_t* outDxcaFmt) {
-  if (!wfx || !outExt || !outDxcaFmt) {
-    return false;
-  }
-  if (!dxca::generated::frontend_math::validateWaveFormatEx(
-          wfx->wFormatTag, wfx->nChannels, wfx->nSamplesPerSec, wfx->wBitsPerSample,
-          wfx->nBlockAlign, wfx->nAvgBytesPerSec, wfx->cbSize, 100u, 200000u, 8u)) {
-    return false;
-  }
-
-  std::memset(outExt, 0, sizeof(*outExt));
-  bool isFloat = (wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
-  if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
-    std::memcpy(outExt, wfx, sizeof(WAVEFORMATEXTENSIBLE));
-    if (IsEqualGUID(outExt->SubFormat, kSubformatIeeeFloat)) {
-      isFloat = true;
-    } else if (!IsEqualGUID(outExt->SubFormat, kSubformatPcm)) {
-      return false;
-    }
-  } else {
-    std::memcpy(&outExt->Format, wfx, sizeof(WAVEFORMATEX));
-    outExt->Format.cbSize = 0u;
-  }
-
-  const uint32_t fmt = dxca::dsound::waveFormatToDxcaFormat(wfx->wFormatTag, wfx->nChannels,
-                                                            wfx->wBitsPerSample, isFloat);
-  if (fmt == 0u) {
-    return false;
-  }
-  *outDxcaFmt = fmt;
-  return true;
-}
 
 DxcaDirectSound::DxcaDirectSound(bool isDs8) : isDs8_(isDs8) {
   InitializeCriticalSection(&cs_);
@@ -227,31 +179,6 @@ HRESULT WINAPI DxcaDirectSound::VerifyCertification(LPDWORD pdwCertified) {
   return DS_OK;
 }
 
-void DxcaDirectSound::registerBuffer(DxcaDirectSoundBuffer* buf) {
-  dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
-  buffers_.push_back(buf);
-  if (buf->isPrimary_) {
-    primaryBuffer_ = buf;
-  }
-}
-
-void DxcaDirectSound::unregisterBuffer(DxcaDirectSoundBuffer* buf) {
-  dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
-  buffers_.erase(std::remove(buffers_.begin(), buffers_.end(), buf), buffers_.end());
-  if (primaryBuffer_ == buf) {
-    primaryBuffer_ = nullptr;
-  }
-}
-
-void DxcaDirectSound::ensureNotifyThread() {
-  dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
-  if (!notifyThread_) {
-    notifyStopEvent_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    if (notifyStopEvent_) {
-      notifyThread_ = CreateThread(nullptr, 0u, notifyWatcherProc, this, 0u, nullptr);
-    }
-  }
-}
 
 HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDesc,
                                                   LPLPDIRECTSOUNDBUFFER lplpDirectSoundBuffer,
@@ -458,6 +385,55 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
   return DS_OK;
 }
 
+
+class DxcaDirectSoundFullDuplex final : public IDirectSoundFullDuplex {
+ public:
+  explicit DxcaDirectSoundFullDuplex(bool initialized) : initialized_(initialized) {
+    gState.addObjCount();
+  }
+  ~DxcaDirectSoundFullDuplex() { gState.decObjCount(); }
+
+  HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSoundFullDuplex)) {
+      *ppv = static_cast<IDirectSoundFullDuplex*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG WINAPI AddRef() override { return static_cast<ULONG>(refCount_.addRef()); }
+  ULONG WINAPI Release() override {
+    const int32_t next = refCount_.release();
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+  HRESULT WINAPI Initialize(LPCGUID pcGuidCapture,
+                            LPCGUID pcGuidRender,
+                            LPCDSCBUFFERDESC pcDSCBufferDesc,
+                            LPCDSBUFFERDESC pcDSBufferDesc,
+                            HWND hWnd,
+                            DWORD dwLevel,
+                            LPLPDIRECTSOUNDCAPTUREBUFFER8 ppDSCBuffer8,
+                            LPLPDIRECTSOUNDBUFFER8 ppDSBuffer8) override {
+    if (initialized_) return DSERR_ALREADYINITIALIZED;
+    const HRESULT hr = DirectSoundFullDuplexCreate(
+        pcGuidCapture, pcGuidRender, pcDSCBufferDesc, pcDSBufferDesc, hWnd, dwLevel, nullptr,
+        ppDSCBuffer8, ppDSBuffer8, nullptr);
+    if (SUCCEEDED(hr)) {
+      initialized_ = true;
+    }
+    return hr;
+  }
+
+ private:
+  dxca::protocol::TryAddRefCounter refCount_{1};
+  bool initialized_;
+};
+
+
+
 class DxcaClassFactory final : public IClassFactory {
  public:
   enum class Kind { Render7, Render8, Capture7, Capture8, FullDuplex, Private };
@@ -488,7 +464,11 @@ class DxcaClassFactory final : public IClassFactory {
       return createDirectSoundPrivateInstance(riid, ppv);
     }
     if (kind_ == Kind::FullDuplex) {
-      return createDirectSoundFullDuplexInstance(false, riid, ppv);
+      auto* obj = new (std::nothrow) DxcaDirectSoundFullDuplex(false);
+      if (!obj) return E_OUTOFMEMORY;
+      const HRESULT hr = obj->QueryInterface(riid, ppv);
+      obj->Release();
+      return hr;
     }
     if (kind_ == Kind::Capture7 || kind_ == Kind::Capture8) {
       return createDirectSoundCaptureInstance(kind_ == Kind::Capture8, riid, ppv);
@@ -751,17 +731,15 @@ HRESULT WINAPI DirectSoundFullDuplexCreate(LPCGUID pcGuidCapture,
     return FAILED(hrCapQi) ? hrCapQi : (FAILED(hrDsQi) ? hrDsQi : DSERR_INVALIDPARAM);
   }
   if (ppDSFD) {
-    void* fd = nullptr;
-    const HRESULT hrFd =
-        createDirectSoundFullDuplexInstance(true, IID_IDirectSoundFullDuplex, &fd);
-    if (FAILED(hrFd)) {
+    auto* fd = new (std::nothrow) DxcaDirectSoundFullDuplex(true);
+    if (!fd) {
       (*ppDSCBuffer8)->Release();
       (*ppDSBuffer8)->Release();
       *ppDSCBuffer8 = nullptr;
       *ppDSBuffer8 = nullptr;
-      return hrFd;
+      return DSERR_OUTOFMEMORY;
     }
-    *ppDSFD = static_cast<LPDIRECTSOUNDFULLDUPLEX>(fd);
+    *ppDSFD = fd;
   }
   return DS_OK;
 }

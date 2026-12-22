@@ -1,5 +1,5 @@
-// WASAPI IAudioClient3, render/capture clients, clock, and stream volume.
-#include "mmdevapi_internal.hpp"
+// Layer 1: WASAPI IAudioClient3, render/capture clients, clock, and stream volume.
+#include "wasapi_client.hpp"
 
 namespace dxca::wasapi::detail {
 
@@ -921,7 +921,7 @@ class DxcaAudioClient final : public IAudioClient3 {
     EnterCriticalSection(&gState.cs);
     gState.sessionVolumeScalar = level;
     LeaveCriticalSection(&gState.cs);
-    gState.refreshAllRenderClients();
+    refreshAllRenderClients();
     return S_OK;
   }
 
@@ -941,7 +941,7 @@ class DxcaAudioClient final : public IAudioClient3 {
     EnterCriticalSection(&gState.cs);
     gState.sessionMuted = (bMute != FALSE);
     LeaveCriticalSection(&gState.cs);
-    gState.refreshAllRenderClients();
+    refreshAllRenderClients();
     return S_OK;
   }
 
@@ -1296,6 +1296,7 @@ class DxcaAudioClient final : public IAudioClient3 {
 
  private:
   friend HRESULT STDMETHODCALLTYPE DxcaGetServiceImpl(DxcaAudioClient*, REFIID, void**);
+  friend void refreshAllRenderClients();
   friend struct WasapiGlobalState;
 
   dxca::protocol::TryAddRefCounter refCount_{1};
@@ -1654,17 +1655,17 @@ HRESULT STDMETHODCALLTYPE DxcaAudioClient::GetService(REFIID riid, void** ppv) {
   return DxcaGetServiceImpl(this, riid, ppv);
 }
 
-void WasapiGlobalState::refreshAllRenderClients() {
-  if (!csInitialized) return;
+void refreshAllRenderClients() {
+  if (!gState.csInitialized) return;
   std::vector<DxcaAudioClient*> snapshot;
-  EnterCriticalSection(&cs);
-  snapshot.reserve(activeClients.size());
-  for (auto* c : activeClients) {
+  EnterCriticalSection(&gState.cs);
+  snapshot.reserve(gState.activeClients.size());
+  for (auto* c : gState.activeClients) {
     if (c && c->tryAddRef()) {
       snapshot.push_back(c);
     }
   }
-  LeaveCriticalSection(&cs);
+  LeaveCriticalSection(&gState.cs);
   for (auto* c : snapshot) {
     c->refreshExternalGain();
     c->Release();

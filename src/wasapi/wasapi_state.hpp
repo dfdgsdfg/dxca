@@ -317,7 +317,6 @@ struct WasapiGlobalState {
     outSes = std::isfinite(sessionVolumeScalar) ? std::clamp(sessionVolumeScalar, 0.0f, 1.0f) : 1.0f;
     LeaveCriticalSection(&cs);
   }
-  void refreshAllRenderClients();
 
   void ensureInit() {
     if (!csInitialized) {
@@ -600,14 +599,5 @@ class DxcaAudioSessionControl final : public IAudioSessionControl2 {
   wchar_t displayName_[128] = L"dxca WASAPI Stream";
   wchar_t iconPath_[128] = L"";
 };
-
-// Cross-TU factories
-HRESULT createAudioClientInstance(EDataFlow flow, REFIID iid, void** ppv);
-HRESULT createAudioSessionManagerInstance(REFIID iid, void** ppv);
-HRESULT createAudioEndpointVolumeInstance(EDataFlow flow, REFIID iid, void** ppv);
-HRESULT createAudioMeterInformationInstance(EDataFlow flow, REFIID iid, void** ppv);
-HRESULT createPolicyConfigInstance(REFIID iid, void** ppv);
-HRESULT createSpatialAudioClientInstance(REFIID iid, void** ppv);
-HRESULT createSpatialAudioMetadataClientInstance(REFIID iid, void** ppv);
 
 }  // namespace dxca::wasapi::detail

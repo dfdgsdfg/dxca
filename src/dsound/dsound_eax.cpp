@@ -1,7 +1,9 @@
-// DirectSound EAX 1.0-5.0 property sets (IKsPropertySet) and deferred commit lowering.
-#include "dsound_internal.hpp"
+// Layer 2: DirectSound EAX 1.0-5.0 property sets (IKsPropertySet) and deferred commit lowering.
+#include "dsound_objects.hpp"
 
 namespace dxca::dsound::detail {
+
+namespace {
 
 void applyEax20EnvironmentPreset(Eax20ListenerProps& dst, uint32_t env) noexcept {
   const auto p = dxca::efx_ir::lookupEaxEnvPreset(env);
@@ -17,44 +19,6 @@ void applyEax20EnvironmentPreset(Eax20ListenerProps& dst, uint32_t env) noexcept
   dst.flEnvironmentSize = static_cast<float>(p.envSizeMilli) * 0.001f;
   dst.flEnvironmentDiffusion = static_cast<float>(p.diffusionMilli) * 0.001f;
   dst.flAirAbsorptionHF = static_cast<float>(p.airAbsMb);
-}
-
-uint32_t resolvePrimaryFxSlotIdx(REFGUID primaryGuid) noexcept {
-  for (uint32_t i = 0u; i < 4u; ++i) {
-    if (IsEqualGUID(primaryGuid, kEax40SlotGuids[i]) || IsEqualGUID(primaryGuid, kEax50SlotGuids[i])) {
-      return dxca::dsound::resolveEax45PrimarySlot(i);
-    }
-  }
-  return dxca::dsound::resolveEax45PrimarySlot(4u);
-}
-
-uint32_t matchEax45SlotGuid(REFGUID g, uint32_t primarySlotIdx) noexcept {
-  for (uint32_t i = 0u; i < 4u; ++i) {
-    if (IsEqualGUID(g, kEax40SlotGuids[i]) || IsEqualGUID(g, kEax50SlotGuids[i])) {
-      return i;
-    }
-  }
-  if (IsEqualGUID(g, kEaxPrimaryFxSlotGuid)) {
-    return dxca::dsound::resolveEax45PrimarySlot(primarySlotIdx);
-  }
-  return UINT32_MAX;
-}
-
-uint32_t mapEaxEffectGuid(REFGUID g) noexcept {
-  if (IsEqualGUID(g, GUID_NULL)) return DXCA_EFX_EFFECT_NULL;
-  if (IsEqualGUID(g, kEaxEffectReverb)) return DXCA_EFX_EFFECT_EAXREVERB;
-  if (IsEqualGUID(g, kEaxEffectEcho)) return DXCA_EFX_EFFECT_ECHO;
-  if (IsEqualGUID(g, kEaxEffectChorus)) return DXCA_EFX_EFFECT_CHORUS;
-  if (IsEqualGUID(g, kEaxEffectFlanger)) return DXCA_EFX_EFFECT_FLANGER;
-  if (IsEqualGUID(g, kEaxEffectDistortion)) return DXCA_EFX_EFFECT_DISTORTION;
-  if (IsEqualGUID(g, kEaxEffectEqualizer)) return DXCA_EFX_EFFECT_EQUALIZER;
-  if (IsEqualGUID(g, kEaxEffectCompressor)) return DXCA_EFX_EFFECT_COMPRESSOR;
-  if (IsEqualGUID(g, kEaxEffectAutoWah)) return DXCA_EFX_EFFECT_AUTOWAH;
-  if (IsEqualGUID(g, kEaxEffectRingMod)) return DXCA_EFX_EFFECT_RING_MODULATOR;
-  if (IsEqualGUID(g, kEaxEffectFreqShifter)) return DXCA_EFX_EFFECT_FREQUENCY_SHIFTER;
-  if (IsEqualGUID(g, kEaxEffectVocalMorpher)) return DXCA_EFX_EFFECT_VOCAL_MORPHER;
-  if (IsEqualGUID(g, kEaxEffectPitchShifter)) return DXCA_EFX_EFFECT_PITCH_SHIFTER;
-  return DXCA_EFX_EFFECT_EAXREVERB;
 }
 
 void initEax45EffectDefaults(Eax45SlotProps& sl) noexcept {
@@ -105,6 +69,8 @@ void initEax45EffectDefaults(Eax45SlotProps& sl) noexcept {
       break;
   }
 }
+
+}  // namespace
 
 void DxcaDirectSound::commitEaxListenerToUnix() {
   const DxcaRuntimeConfig* cfg = winedxca_get_config();

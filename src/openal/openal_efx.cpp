@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// OpenAL ALC_EXT_EFX effects, filters, and auxiliary effect slots.
-#include "openal_internal.hpp"
+// Layer 1: OpenAL ALC_EXT_EFX effects, filters, and auxiliary effect slots.
+#include "openal_efx.hpp"
+
 
 namespace dxca::openal::detail {
 
