@@ -169,9 +169,21 @@ public:
       winedxca_submit_packet(DXCA_CMD_BUFFER_DATA, 0u, &bd, sizeof(bd), 0, nullptr);
       DxcaCmdVoiceBufferPayload vb{bid, 0u};
       winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
-      if (running && !started_) {
-        started_ = true;
-        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 0, nullptr);
+      if (running) {
+        bool needPlay = !started_;
+        if (!needPlay) {
+          if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
+            DxcaSharedCursorSlot snap{};
+            (void)dxcaReadCursorSlotConsistent(slot, &snap);
+            if (snap.voiceState == DXCA_VOICE_STOPPED) {
+              needPlay = true;
+            }
+          }
+        }
+        if (needPlay) {
+          started_ = true;
+          winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 0, nullptr);
+        }
       }
     }
     if (endOfStreamPending_) {

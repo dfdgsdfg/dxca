@@ -204,8 +204,11 @@ private def formatFVar (ctx : CompileCtx) (name : String) (ty : String) (signedH
   else
     name
 
+private def formatEuclideanDiv (a b : String) : String :=
+  s!"([](std::int64_t a_, std::int64_t b_) constexpr noexcept -> std::int64_t \{ if (b_ == 0ll) return 0ll; if (a_ == (-9223372036854775807ll - 1ll) && b_ == -1ll) return 9223372036854775807ll; const std::int64_t q_ = a_ / b_; const std::int64_t r_ = a_ % b_; return (r_ < 0ll) ? (b_ > 0ll ? q_ - 1ll : q_ + 1ll) : q_; }(({a}), ({b})))"
+
 private def formatEuclideanMod (a b : String) : String :=
-  s!"(({b}) == 0ll ? ({a}) : (((({a}) % ({b})) + ({b})) % ({b})))"
+  s!"([](std::int64_t a_, std::int64_t b_) constexpr noexcept -> std::int64_t \{ if (b_ == 0ll) return a_; if (a_ == (-9223372036854775807ll - 1ll) && b_ == -1ll) return 0ll; const std::int64_t r_ = a_ % b_; return (r_ < 0ll) ? (b_ > 0ll ? r_ + b_ : r_ - b_) : r_; }(({a}), ({b})))"
 
 mutual
 
@@ -465,7 +468,9 @@ private partial def compileExpr (ctx : CompileCtx) (fuel : Nat) (signedHint : Bo
       let s := isSignedLeanType args[2]!
       let a ← compileExpr ctx (fuel - 1) s args[4]!
       let b ← compileExpr ctx (fuel - 1) s args[5]!
-      let zeroLit := formatNatLit 0 s ctx.opts.wideUint64
+      if s then
+        return formatEuclideanDiv a b
+      let zeroLit := formatNatLit 0 false ctx.opts.wideUint64
       return s!"(({b}) == {zeroLit} ? {zeroLit} : (({a}) / ({b})))"
     if fn == ``Nat.div && args.size == 2 then
       let a ← compileExpr ctx (fuel - 1) false args[0]!

@@ -78,6 +78,7 @@ struct WasapiRingTracker {
   uint64_t playedFramesTotal = 0u;
   uint32_t lastPlayFrame = 0u;
   uint32_t startLifecycleSeq = 0u;
+  bool running = false;
   bool hasStartedSample = false;
 
   void reset(uint32_t inBufferFrames, uint32_t inBlockAlign, uint32_t inSampleRate) noexcept {
@@ -89,14 +90,15 @@ struct WasapiRingTracker {
     playedFramesTotal = 0u;
     lastPlayFrame = 0u;
     startLifecycleSeq = 0u;
+    running = false;
     hasStartedSample = false;
   }
 
   void rewind() noexcept {
-    bool nextRun = false;
+    bool nextRun = running;
     bool resets = false;
-    (void)stepWasapiRingLifecycle(false, "RewindStream", nextRun, resets);
-    if (resets) {
+    if (stepWasapiRingLifecycle(running, "RewindStream", nextRun, resets) && resets) {
+      running = nextRun;
       writeFramePos = 0u;
       writtenFramesTotal = 0u;
       playedFramesTotal = 0u;
@@ -106,18 +108,22 @@ struct WasapiRingTracker {
   }
 
   void onStart(uint32_t inStartLifecycleSeq) noexcept {
-    bool nextRun = false;
+    bool nextRun = running;
     bool resets = false;
-    (void)stepWasapiRingLifecycle(false, "StartStream", nextRun, resets);
-    startLifecycleSeq = inStartLifecycleSeq;
-    hasStartedSample = false;
+    if (stepWasapiRingLifecycle(running, "StartStream", nextRun, resets)) {
+      running = nextRun;
+      startLifecycleSeq = inStartLifecycleSeq;
+      hasStartedSample = false;
+    }
   }
 
   void onStop() noexcept {
-    bool nextRun = false;
+    bool nextRun = running;
     bool resets = false;
-    (void)stepWasapiRingLifecycle(true, "StopStream", nextRun, resets);
-    hasStartedSample = false;
+    if (stepWasapiRingLifecycle(running, "StopStream", nextRun, resets)) {
+      running = nextRun;
+      hasStartedSample = false;
+    }
   }
 
   void observeCursor(uint64_t rawPlayByteOffset, uint32_t notifyEpoch, bool running,

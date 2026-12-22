@@ -252,7 +252,7 @@ struct VqStepFlat {
       if (!(wrapLoop)) {
         return static_cast<std::uint32_t>(0ull);
       } else {
-        return static_cast<std::uint32_t>(((((static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount))) == 0ll ? (idx) : ((((idx) % (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))) + (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))) % (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))))) < 0ll ? 0ull : static_cast<std::uint64_t>(((static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount))) == 0ll ? (idx) : ((((idx) % (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))) + (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))) % (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount))))))));
+        return static_cast<std::uint32_t>(((([](std::int64_t a_, std::int64_t b_) constexpr noexcept -> std::int64_t { if (b_ == 0ll) return a_; if (a_ == (-9223372036854775807ll - 1ll) && b_ == -1ll) return 0ll; const std::int64_t r_ = a_ % b_; return (r_ < 0ll) ? (b_ > 0ll ? r_ + b_ : r_ - b_) : r_; }((idx), (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount)))))) < 0ll ? 0ull : static_cast<std::uint64_t>(([](std::int64_t a_, std::int64_t b_) constexpr noexcept -> std::int64_t { if (b_ == 0ll) return a_; if (a_ == (-9223372036854775807ll - 1ll) && b_ == -1ll) return 0ll; const std::int64_t r_ = a_ % b_; return (r_ < 0ll) ? (b_ > 0ll ? r_ + b_ : r_ - b_) : r_; }((idx), (static_cast<std::int64_t>(static_cast<std::uint64_t>(frameCount))))))));
       }
     } else {
       const auto u_0 = ((idx) < 0ll ? 0ull : static_cast<std::uint64_t>(idx));
@@ -583,12 +583,12 @@ struct VqStepFlat {
 
 // @lean-extracted: DxcaCore.WireValidate.planBatchSafeDrainCount
 [[nodiscard]] inline constexpr std::uint32_t planBatchSafeDrainCount(std::uint32_t pendingCount, std::uint32_t lastSafeCount, std::uint32_t openBatchDepth, std::uint32_t cap) noexcept {
-  const auto safe_0 = ((lastSafeCount) < (pendingCount) ? (lastSafeCount) : (pendingCount));
-  if ((openBatchDepth) == (0u)) {
-    return static_cast<std::uint32_t>(pendingCount);
+  const auto safe_0 = ((static_cast<std::uint64_t>(lastSafeCount)) < (static_cast<std::uint64_t>(pendingCount)) ? (static_cast<std::uint64_t>(lastSafeCount)) : (static_cast<std::uint64_t>(pendingCount)));
+  if ((static_cast<std::uint64_t>(openBatchDepth)) == (0ull)) {
+    return static_cast<std::uint32_t>(static_cast<std::uint64_t>(pendingCount));
   } else {
-    if ((((pendingCount) * (2u))) >= (cap)) {
-      return static_cast<std::uint32_t>(pendingCount);
+    if ((((static_cast<std::uint64_t>(pendingCount)) * (2ull))) >= (static_cast<std::uint64_t>(cap))) {
+      return static_cast<std::uint32_t>(static_cast<std::uint64_t>(pendingCount));
     } else {
       return static_cast<std::uint32_t>(safe_0);
     }

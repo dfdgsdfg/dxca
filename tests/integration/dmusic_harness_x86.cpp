@@ -755,16 +755,46 @@ int main() {
     IUnknown* mport = nullptr;
     IUnknown* mclk = nullptr;
     GUID clkGuid{};
-    const bool dm8Ok =
-        fnDmusGco != nullptr &&
-        SUCCEEDED(
-            fnDmusGco(kClsidDirectMusic, IID_IClassFactory, reinterpret_cast<void**>(&dmCf))) &&
-        dmCf != nullptr &&
-        SUCCEEDED(
-            dmCf->CreateInstance(nullptr, kIidIDirectMusic8, reinterpret_cast<void**>(&dm8))) &&
-        dm8 != nullptr && SUCCEEDED(dm8->CreateMusicBuffer(nullptr, &mbuf, nullptr)) &&
-        mbuf != nullptr && SUCCEEDED(dm8->CreatePort(GUID{}, nullptr, &mport, nullptr)) &&
-        mport != nullptr && SUCCEEDED(dm8->GetMasterClock(&clkGuid, &mclk)) && mclk != nullptr;
+    bool dm8Ok = fnDmusGco != nullptr &&
+                 SUCCEEDED(fnDmusGco(kClsidDirectMusic, IID_IClassFactory,
+                                     reinterpret_cast<void**>(&dmCf))) &&
+                 dmCf != nullptr &&
+                 SUCCEEDED(dmCf->CreateInstance(nullptr, kIidIDirectMusic8,
+                                                reinterpret_cast<void**>(&dm8))) &&
+                 dm8 != nullptr && SUCCEEDED(dm8->CreateMusicBuffer(nullptr, &mbuf, nullptr)) &&
+                 mbuf != nullptr && SUCCEEDED(dm8->CreatePort(GUID{}, nullptr, &mport, nullptr)) &&
+                 mport != nullptr && SUCCEEDED(dm8->GetMasterClock(&clkGuid, &mclk)) &&
+                 mclk != nullptr;
+    if (dm8Ok && mbuf) {
+      // Exact dmusicc.h IDirectMusicBuffer vtable (16 slots: GetStartTime at slot 10, SetUsedBytes at 15).
+      struct IDirectMusicBufferVerify : public IUnknown {
+        virtual HRESULT STDMETHODCALLTYPE Flush() = 0;
+        virtual HRESULT STDMETHODCALLTYPE TotalTime(int64_t*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE PackStructured(int64_t, DWORD, DWORD) = 0;
+        virtual HRESULT STDMETHODCALLTYPE PackUnstructured(int64_t, DWORD, DWORD, uint8_t*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE ResetReadPtr() = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetNextEvent(int64_t*, DWORD*, DWORD*, uint8_t**) = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetRawBufferPtr(uint8_t**) = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetStartTime(int64_t*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetUsedBytes(DWORD*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetMaxBytes(DWORD*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE GetBufferFormat(GUID*) = 0;
+        virtual HRESULT STDMETHODCALLTYPE SetStartTime(int64_t) = 0;
+        virtual HRESULT STDMETHODCALLTYPE SetUsedBytes(DWORD) = 0;
+      };
+      auto* mb = static_cast<IDirectMusicBufferVerify*>(mbuf);
+      uint8_t* rawPtr = nullptr;
+      int64_t stTime = -1;
+      DWORD usedB = 999u;
+      DWORD maxB = 0u;
+      GUID fmtG{};
+      dm8Ok = SUCCEEDED(mb->GetRawBufferPtr(&rawPtr)) && rawPtr != nullptr &&
+              SUCCEEDED(mb->SetStartTime(1234567LL)) && SUCCEEDED(mb->GetStartTime(&stTime)) &&
+              stTime == 1234567LL && SUCCEEDED(mb->SetUsedBytes(16u)) &&
+              SUCCEEDED(mb->GetUsedBytes(&usedB)) && usedB == 16u &&
+              SUCCEEDED(mb->GetMaxBytes(&maxB)) && maxB >= 1024u &&
+              SUCCEEDED(mb->GetBufferFormat(&fmtG));
+    }
     if (mclk) mclk->Release();
     if (mport) mport->Release();
     if (mbuf) mbuf->Release();

@@ -176,13 +176,14 @@ void AudioSession::drainWavTap() {
         if (plan.valid) {
           if (plan.overrunDelta > 0u) {
             __atomic_fetch_add(&capHdr_->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
+          } else {
+            const uint8_t* src = loopbackBytesScratch_.data() + plan.srcSkip;
+            std::memcpy(capData_ + plan.pos, src, plan.firstLen);
+            if (plan.secondLen > 0u) {
+              std::memcpy(capData_, src + plan.firstLen, plan.secondLen);
+            }
+            __atomic_store_n(&capHdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
           }
-          const uint8_t* src = loopbackBytesScratch_.data() + plan.srcSkip;
-          std::memcpy(capData_ + plan.pos, src, plan.firstLen);
-          if (plan.secondLen > 0u) {
-            std::memcpy(capData_, src + plan.firstLen, plan.secondLen);
-          }
-          __atomic_store_n(&capHdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
         }
       }
     }

@@ -29,19 +29,22 @@ fi
 bash "$repo_root/scripts/run_python.sh" \
   "$repo_root/formal/generator/gen_protocol_tables.py" --check
 
-tla_gen_dir="$tla_dir/generated"
-expected_tla_tables=(
-  ControlRingTransitionTable.tla
-  EpochLifetimeTransitionTable.tla
-  ComLifecycleTransitionTable.tla
-  LockHierarchyTable.tla
-  EaxDeferredCommitTable.tla
-  Xa2OperationSetTable.tla
-  DsNotifyProtocolTable.tla
-)
+expected_tla_tables=()
+while IFS= read -r tbl; do
+  [[ -n "$tbl" ]] && expected_tla_tables+=("$tbl")
+done < <(bash "$repo_root/scripts/run_python.sh" -c '
+import pathlib, sys, tomllib
+m = tomllib.loads((pathlib.Path(sys.argv[1]) / "formal/MANIFEST.toml").read_text(encoding="utf-8"))
+for name in m["tla"]["generated_tables"]:
+    print(name)
+' "$repo_root")
+if [[ "${#expected_tla_tables[@]}" -lt 14 ]]; then
+  echo "verify_tla: expected >=14 generated TLA tables in formal/MANIFEST.toml, got ${#expected_tla_tables[@]}" >&2
+  exit 1
+fi
 for tbl in "${expected_tla_tables[@]}"; do
-  if [[ ! -f "$tla_gen_dir/$tbl" ]]; then
-    echo "missing generated TLA table: $tla_gen_dir/$tbl" >&2
+  if [[ ! -f "$repo_root/$tbl" ]]; then
+    echo "missing generated TLA table: $repo_root/$tbl" >&2
     exit 1
   fi
 done

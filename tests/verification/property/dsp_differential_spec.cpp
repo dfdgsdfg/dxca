@@ -2,6 +2,8 @@
 #include "dsp/mixer_rt.hpp"
 #include "dxca/rt_guard.hpp"
 #include "dxca/shared_planes.h"
+#include "generated/efx_schema.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
 #include "pbt_harness.hpp"
 #include "xaudio2_math.hpp"
 
@@ -456,15 +458,28 @@ void evalMixerRef(RefMixerScene& sc, float* outStereo, uint32_t frameCount, floa
       const float stGR = totalG * balR;
       const float effPitch = v.pitch * refDoppler(sc, v);
 
+      uint32_t stoppedAtIdx = chunk;
       for (uint32_t i = 0u; i < chunk; ++i) {
         uint32_t bid = v.queueMode ? (v.queue.empty() ? 0u : v.queue.front().first) : v.staticBuf;
         if (bid == 0u || bid >= sc.bufs.size()) {
           v.state = DXCA_VOICE_STOPPED;
+          stoppedAtIdx = i;
           break;
         }
         const RefBuf* b = &sc.bufs[bid];
         if (v.cursor >= static_cast<double>(b->frameCount)) {
-          if (v.queueMode) {
+          if (v.queueMode && v.looping) {
+            while (v.cursor >= static_cast<double>(b->frameCount)) {
+              v.cursor -= static_cast<double>(b->frameCount);
+              if (v.queue.size() > 1u) {
+                auto head = v.queue.front();
+                v.queue.erase(v.queue.begin());
+                v.queue.push_back(head);
+                bid = v.queue.front().first;
+                b = &sc.bufs[bid];
+              }
+            }
+          } else if (v.queueMode) {
             if (v.queue.front().second > v.buffersProcessed) {
               v.buffersProcessed = v.queue.front().second;
             }
@@ -473,6 +488,7 @@ void evalMixerRef(RefMixerScene& sc, float* outStereo, uint32_t frameCount, floa
             if (v.queue.empty()) {
               v.cursor = 0.0;
               v.state = DXCA_VOICE_STOPPED;
+              stoppedAtIdx = i;
               break;
             }
             bid = v.queue.front().first;
@@ -482,12 +498,13 @@ void evalMixerRef(RefMixerScene& sc, float* outStereo, uint32_t frameCount, floa
           } else {
             v.cursor = 0.0;
             v.state = DXCA_VOICE_STOPPED;
+            stoppedAtIdx = i;
             break;
           }
         }
         const uint32_t i0 = static_cast<uint32_t>(v.cursor);
         const float frac = static_cast<float>(v.cursor - static_cast<double>(i0));
-        const bool wrap = (!v.queueMode && v.looping != 0u);
+        const bool wrap = (v.looping != 0u) && (!v.queueMode || v.queue.size() == 1u);
         uint32_t i1 = i0 + 1u;
         if (i1 >= b->frameCount) {
           i1 = wrap ? (i1 % b->frameCount) : (b->frameCount - 1u);
@@ -510,7 +527,21 @@ void evalMixerRef(RefMixerScene& sc, float* outStereo, uint32_t frameCount, floa
       }
       if (v.state != DXCA_VOICE_PLAYING &&
           (std::fabs(v.lastL) > 1.0e-5f || std::fabs(v.lastR) > 1.0e-5f)) {
-        v.fadeRemaining = dxca::dsp::kFadeOutSamples;
+        uint32_t rem = dxca::dsp::kFadeOutSamples;
+        const float invFade = 1.0f / static_cast<float>(dxca::dsp::kFadeOutSamples);
+        uint32_t idx = stoppedAtIdx;
+        while (idx < chunk && rem > 0u) {
+          const float ratio = static_cast<float>(rem) * invFade;
+          dst[idx * 2u] += v.lastL * ratio;
+          dst[idx * 2u + 1u] += v.lastR * ratio;
+          --rem;
+          ++idx;
+        }
+        v.fadeRemaining = rem;
+        if (rem == 0u) {
+          v.lastL = 0.0f;
+          v.lastR = 0.0f;
+        }
       }
     }
 
@@ -1378,7 +1409,8 @@ bool runRtDspStabilityTest(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits
     eff.gainLf = 1.0f;
     eff.density = 1.0f;
     eff.diffusion = 1.0f;
-    eff.decayTime = 20.0f;
+    // Use moderate decay (2.0s) so 32 blocks (~341ms) demonstrably contract monotonically.
+    eff.decayTime = 2.0f;
     eff.decayHfRatio = 2.0f;
     eff.reflectionsGain = 3.16f;
     eff.reflectionsDelay = 0.3f;
@@ -1390,9 +1422,11 @@ bool runRtDspStabilityTest(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits
     std::vector<float> out(512u * 2u, 0.0f);
     in[0] = 1.0f;
     in[1] = -1.0f;
-    double firstBlockEnergy = 0.0;
+    double peakBlockEnergy = 0.0;
     double lastBlockEnergy = 0.0;
-    for (uint32_t blk = 0u; blk < 32u; ++blk) {
+    // reflectionsDelay(0.3s) + lateReverbDelay(0.1s) = 400ms (~38 blocks); run 128 blocks (~1.36s)
+    // to observe peak energy past pre-delay followed by genuine exponential tail contraction.
+    for (uint32_t blk = 0u; blk < 128u; ++blk) {
       if (blk == 1u) {
         in[0] = 0.0f;
         in[1] = 0.0f;
@@ -1409,15 +1443,37 @@ bool runRtDspStabilityTest(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits
         }
         e += static_cast<double>(s) * s;
       }
-      if (blk == 2u) firstBlockEnergy = e;
-      if (blk == 31u) lastBlockEnergy = e;
+      if (blk < 64u && e > peakBlockEnergy) peakBlockEnergy = e;
+      if (blk == 127u) lastBlockEnergy = e;
     }
-    if (lastBlockEnergy > firstBlockEnergy * 4.0 + 1.0) {
-      std::fprintf(stderr, "dsp_differential_spec: FDN non-contracting tail %.6g -> %.6g\n",
-                   firstBlockEnergy, lastBlockEnergy);
+    if (peakBlockEnergy <= 1.0e-5 || lastBlockEnergy >= peakBlockEnergy * 0.5) {
+      std::fprintf(stderr, "dsp_differential_spec: FDN non-contracting tail peak=%.6g last=%.6g\n",
+                   peakBlockEnergy, lastBlockEnergy);
       return false;
     }
     hits.hit("rt_fdn_feedback_stability");
+  }
+
+  // 2b. Verify CppExtract Euclidean Int.ediv parity (lowerXa2FxEqIr) and Doppler overflow guard.
+  {
+    const auto eqIr = dxca::generated::efx_schema::lowerXa2FxEqIr(
+        200, 1000, 999, 1000, 1000, 1000, 3000, 1000, 1000, 10000, 1000, 1001);
+    // In Lean 4 Int.ediv: (-1) / 20 == -1 -> lowCut = 200 + (-1) = 199 (C++ truncating div gave 200).
+    if (eqIr.lowCutHz != 199 || eqIr.highCutHz != 9999) {
+      std::fprintf(
+          stderr,
+          "dsp_differential_spec: lowerXa2FxEqIr Euclidean div mismatch low=%lld high=%lld\n",
+          static_cast<long long>(eqIr.lowCutHz), static_cast<long long>(eqIr.highCutHz));
+      return false;
+    }
+    // Extreme finite listener velocity (1e12 mm/s) must saturate cleanly to 8000 without uint64 wrap.
+    const uint32_t dopp =
+        dxca::generated::spatial_ca::x3dComputeDopplerMilli(343500, 100000, 1000000000000ll, 0);
+    if (dopp != 8000u) {
+      std::fprintf(stderr, "dsp_differential_spec: x3dComputeDopplerMilli extreme wrap dopp=%u\n",
+                   dopp);
+      return false;
+    }
   }
 
   // 3. All AuxEffectState effects under adversarial extreme feedback / NaN / Inf payload fields.

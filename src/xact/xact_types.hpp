@@ -238,6 +238,7 @@ struct XactNotification {
 };
 
 using XactNotificationCallback = void(CALLBACK*)(const XactNotification*);
+#pragma pack(pop)
 
 struct XactFileIoCallbacks {
   void* readFileCallback;
@@ -271,15 +272,41 @@ struct XactCueProperties {
   uint8_t currentInstances;
 };
 
+struct XactTrackProperties {
+  int32_t duration;
+  uint16_t numVariations;
+  uint8_t numChannels;
+  uint16_t waveVariation;
+  uint8_t loopCount;
+};
+
+struct XactVariationProperties {
+  uint16_t index;
+  uint8_t weight;
+  float iaVariableMin;
+  float iaVariableMax;
+  BOOL linger;
+};
+
+struct XactSoundProperties {
+  uint16_t category;
+  uint8_t priority;
+  int16_t pitch;
+  float volume;
+  uint16_t numTracks;
+  XactTrackProperties arrTrackProperties[1];
+};
+
+struct XactSoundVariationProperties {
+  XactVariationProperties variationProperties;
+  XactSoundProperties soundProperties;
+};
+
 struct XactCueInstanceProperties {
   uint32_t allocAttributes;
   XactCueProperties cueProperties;
-  uint32_t activeVariationIndex;
-  uint8_t activeVariationWeightMin;
-  uint8_t activeVariationWeightMax;
-  uint32_t activeVariationLinger;
+  XactSoundVariationProperties activeVariationProperties;
 };
-#pragma pack(pop)
 
 class DxcaXactEngine;
 class DxcaXactWaveBank;
@@ -306,8 +333,12 @@ struct XactWaveBankEntryArg {
 };
 
 struct XactStreamingParamsArg {
-  uint32_t words[4];
+  HANDLE file;
+  DWORD offset;
+  DWORD flags;
+  WORD packetSize;
 };
+static_assert(sizeof(XactStreamingParamsArg) == (sizeof(void*) == 8u ? 24u : 16u));
 
 struct IXact3CueCom {
   virtual HRESULT STDMETHODCALLTYPE Play() = 0;

@@ -218,14 +218,19 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
     remaining = allVoices_;
   }
   // Enforce DxcaCore.VoiceAndSwitch.canDestroyXa2Submix and Xa2VoiceGraphTable:
-  // detect and detach any active inbound sends before completing submix teardown.
-  bool hadInbound = false;
+  // detach active inbound sends, then verify via real graph inspection that none remain.
   for (VoiceCore* other : remaining) {
     if (other) {
       other->detachSendTarget(v);
     }
   }
-  const bool hasInboundAfterDetach = hadInbound && false;
+  bool hasInboundAfterDetach = false;
+  for (VoiceCore* other : remaining) {
+    if (other && other->hasSendTarget(v)) {
+      hasInboundAfterDetach = true;
+      break;
+    }
+  }
   struct Xa2VoiceGraphRow {
     const char* fromState;
     const char* event;

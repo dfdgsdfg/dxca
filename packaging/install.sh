@@ -86,7 +86,7 @@ if (( UNINSTALL )); then
       uninstall_target "$WINE_ROOT/lib/wine/$arch/winedxca.so"
     fi
   done
-  for pe_sub in i386-windows x86_64-windows aarch64-windows; do
+  for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
     if [[ -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
       for dll in "${ALL_DLLS[@]}"; do
         uninstall_target "$WINE_ROOT/lib/wine/$pe_sub/$dll"
@@ -118,9 +118,12 @@ stage_file() {
   [[ -d "$dst_dir" ]] || return 0
   local backup="${dst}.dxca_orig"
   local marker="${dst}.dxca_staged"
-  if [[ ( -e "$dst" || -L "$dst" ) && ! -e "$backup" && ! -e "$marker" ]]; then
-    cp -p "$dst" "$backup"
+  if [[ ( -e "$dst" || -L "$dst" ) && ! -e "$backup" && ! -L "$backup" && ! -e "$marker" ]]; then
+    mv "$dst" "$backup"
     echo "[dxca-install] backed up $dst"
+  elif [[ -L "$dst" ]]; then
+    # Never write through a Wine symlink into $WINE_ROOT.
+    rm -f "$dst"
   fi
   cp -f "$src" "$dst"
   printf 'staged\n' > "$marker"
@@ -151,26 +154,26 @@ if (( INCLUDE_SAPI )); then
   ENABLED_DLLS+=(sapi.dll)
 fi
 
-for pe_sub in i386-windows x86_64-windows aarch64-windows; do
-  if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
-    for dll in "${ENABLED_DLLS[@]}"; do
-      stage_file "$SCRIPT_DIR/pe/$pe_sub/$dll" "$WINE_ROOT/lib/wine/$pe_sub/$dll"
-    done
-  fi
-done
-
+# Stage $PREFIX BEFORE $WINE_ROOT so prefix symlinks into $WINE_ROOT are preserved
+# cleanly as .dxca_orig backups without dereferencing newly staged dxca DLLs.
 if [[ -n "$PREFIX" ]]; then
-  if [[ -d "$SCRIPT_DIR/pe/i386-windows" && -d "$PREFIX/drive_c/windows/syswow64" ]]; then
-    for dll in "${ENABLED_DLLS[@]}"; do
-      stage_file "$SCRIPT_DIR/pe/i386-windows/$dll" "$PREFIX/drive_c/windows/syswow64/$dll"
-    done
-    if (( INCLUDE_SAPI )) && [[ -d "$PREFIX/drive_c/windows/syswow64/Speech/Common" ]]; then
-      stage_file "$SCRIPT_DIR/pe/i386-windows/sapi.dll" "$PREFIX/drive_c/windows/syswow64/Speech/Common/sapi.dll"
+  if [[ -d "$PREFIX/drive_c/windows/syswow64" ]]; then
+    # 64-bit WoW64 prefix: syswow64 -> i386-windows, system32 -> x86_64 or aarch64.
+    if [[ -d "$SCRIPT_DIR/pe/i386-windows" ]]; then
+      for dll in "${ENABLED_DLLS[@]}"; do
+        stage_file "$SCRIPT_DIR/pe/i386-windows/$dll" "$PREFIX/drive_c/windows/syswow64/$dll"
+      done
+      if (( INCLUDE_SAPI )) && [[ -d "$PREFIX/drive_c/windows/syswow64/Speech/Common" ]]; then
+        stage_file "$SCRIPT_DIR/pe/i386-windows/sapi.dll" "$PREFIX/drive_c/windows/syswow64/Speech/Common/sapi.dll"
+      fi
     fi
-  fi
-  SYS32_PE_SUB="x86_64-windows"
-  if [[ "$UNIX_ARCH" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
-    SYS32_PE_SUB="aarch64-windows"
+    SYS32_PE_SUB="x86_64-windows"
+    if [[ "$UNIX_ARCH" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
+      SYS32_PE_SUB="aarch64-windows"
+    fi
+  else
+    # 32-bit WINEARCH=win32 prefix: system32 expects i386-windows.
+    SYS32_PE_SUB="i386-windows"
   fi
   if [[ -d "$SCRIPT_DIR/pe/$SYS32_PE_SUB" && -d "$PREFIX/drive_c/windows/system32" ]]; then
     for dll in "${ENABLED_DLLS[@]}"; do
@@ -181,5 +184,13 @@ if [[ -n "$PREFIX" ]]; then
     fi
   fi
 fi
+
+for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
+  if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_file "$SCRIPT_DIR/pe/$pe_sub/$dll" "$WINE_ROOT/lib/wine/$pe_sub/$dll"
+    done
+  fi
+done
 
 echo "[dxca-install] install complete (unix=$UNIX_ARCH mmdevapi=$INCLUDE_MMDEVAPI xaudio2=$INCLUDE_XAUDIO2 dmusic=$INCLUDE_DMUSIC xact=$INCLUDE_XACT sapi=$INCLUDE_SAPI)"

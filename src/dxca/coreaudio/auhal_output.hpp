@@ -27,6 +27,9 @@ public:
   void stop() noexcept;
 
   bool pollReconfigure() noexcept;
+  bool hasPendingReconfigure() const noexcept {
+    return reconfigPending_.load(std::memory_order_acquire);
+  }
   void simulateHotSwitch(uint32_t newSampleRate) noexcept;
 
   uint32_t sampleRate() const noexcept { return sampleRate_.load(std::memory_order_acquire); }
@@ -90,6 +93,7 @@ private:
 
   std::atomic<bool> started_{false};
   std::atomic<bool> reconfigPending_{false};
+  std::atomic<uint32_t> activeCallbacks_{0u};
   std::atomic<uint32_t> simulatedSampleRate_{0u};
   std::atomic<uint64_t> reconfigureCount_{0u};
 

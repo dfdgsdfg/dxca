@@ -32,8 +32,13 @@ void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint
   if (!plan.valid) {
     return;
   }
-  if (kCaptureRingClampReadOnOverrun && plan.overrunDelta > 0u) {
-    __atomic_fetch_add(&hdr->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
+  if (plan.overrunDelta > 0u) {
+    // Strict lock-free SPSC drop-newest on full: never overwrite unread bytes that PE may be
+    // concurrently copying out of the capture ring.
+    if (kCaptureRingClampReadOnOverrun) {
+      __atomic_fetch_add(&hdr->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
+    }
+    return;
   }
   const uint8_t* src = bytes + plan.srcSkip;
   std::memcpy(ringData + plan.pos, src, plan.firstLen);

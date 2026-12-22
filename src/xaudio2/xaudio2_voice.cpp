@@ -1273,8 +1273,10 @@ HRESULT SourceVoiceCore::submitBuffer(uint32_t xaFlags, uint32_t audioBytes,
   }
 
   uint32_t poolOffset = 0u;
-  if (uploadBytes > 0u && winedxca_alloc_pcm_slice(uploadBytes, 16u, &poolOffset)) {
-    uint8_t* dst = winedxca_pcm_pool_base() + poolOffset;
+  uint8_t* poolBase = winedxca_pcm_pool_base();
+  if (poolBase != nullptr && uploadBytes > 0u &&
+      winedxca_alloc_pcm_slice(uploadBytes, 16u, &poolOffset)) {
+    uint8_t* dst = poolBase + poolOffset;
     std::memcpy(dst, uploadPtr, uploadBytes);
     DxcaCmdBufferDataPayload bp{};
     bp.bufferId = bufferId;
@@ -1367,21 +1369,11 @@ bool SourceVoiceCore::readCursorSnapshotLocked(uint32_t& outProc, uint64_t& outP
   if (!cursorSlot_) {
     return false;
   }
-  // Bounded epoch-stability snapshot prevents torn (buffersProcessed, playByteOffset, voiceState) reads.
-  for (uint32_t attempt = 0u; attempt < 4u; ++attempt) {
-    const uint64_t ep0 = __atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
-    const uint32_t proc = __atomic_load_n(&cursorSlot_->buffersProcessed, __ATOMIC_RELAXED);
-    const uint64_t playBytes = __atomic_load_n(&cursorSlot_->playByteOffset, __ATOMIC_RELAXED);
-    const uint32_t state = __atomic_load_n(&cursorSlot_->voiceState, __ATOMIC_RELAXED);
-    std::atomic_thread_fence(std::memory_order_acquire);
-    const uint64_t ep1 = __atomic_load_n(&cursorSlot_->completedRenderEpoch, __ATOMIC_ACQUIRE);
-    outProc = proc;
-    outPlayBytes = playBytes;
-    outState = state;
-    if (ep0 == ep1) {
-      return true;
-    }
-  }
+  DxcaSharedCursorSlot snap{};
+  (void)dxcaReadCursorSlotConsistent(cursorSlot_, &snap);
+  outProc = snap.buffersProcessed;
+  outPlayBytes = snap.playByteOffset;
+  outState = snap.voiceState;
   return true;
 }
 

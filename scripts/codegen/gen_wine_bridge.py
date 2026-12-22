@@ -8,12 +8,13 @@ import pathlib
 import re
 from dataclasses import dataclass
 
-ABI_HASH_VERSION_TAG = "dxca-bridge-abi-v2"
+ABI_HASH_VERSION_TAG = "dxca-bridge-abi-v3"
 _FNV_OFFSET_BASIS_64 = 0xCBF29CE484222325
 _FNV_PRIME_64 = 0x100000001B3
 _U64_MASK = 0xFFFFFFFFFFFFFFFF
 
-FORBIDDEN_POD_TOKENS = ("size_t", "ssize_t", "long", "uintptr_t", "intptr_t")
+FORBIDDEN_POD_TOKENS = ("size_t", "ssize_t", "long", "uintptr_t", "intptr_t", "wchar_t", "bool")
+NON_WIRE_STRUCTS = frozenset({"DxcaCounterDesc"})
 
 PROTOTYPE_RE = re.compile(
     r"^(?P<ret>[A-Za-z_][A-Za-z0-9_\s\*]*?)\s+(?P<name>dxcac_[A-Za-z0-9_]+)\s*\((?P<params>.*)\)$",
@@ -22,6 +23,14 @@ PROTOTYPE_RE = re.compile(
 STRUCT_RE = re.compile(
     r"typedef\s+struct\s+(?P<name>Dxca[A-Za-z0-9_]+)\s*\{(?P<body>.*?)\}\s*(?P<alias>Dxca[A-Za-z0-9_]+)\s*;",
     re.S,
+)
+ENUM_RE = re.compile(
+    r"enum\s+(?P<name>Dxca[A-Za-z0-9_]+)\s*\{(?P<body>.*?)\}\s*;",
+    re.S,
+)
+DEFINE_RE = re.compile(
+    r"^\s*#\s*define\s+(?P<name>DXCA_[A-Z0-9_]+)\s+(?P<val>[^\n\\]+)$",
+    re.M,
 )
 
 
@@ -60,6 +69,8 @@ def parse_structs(cleaned: str) -> list[PodStruct]:
     structs: list[PodStruct] = []
     for match in STRUCT_RE.finditer(cleaned):
         name = match.group("name")
+        if name in NON_WIRE_STRUCTS:
+            continue
         alias = match.group("alias")
         if name != alias:
             raise ValueError(f"struct tag '{name}' does not match typedef alias '{alias}'")
@@ -123,10 +134,35 @@ def args_struct_name(func_name: str) -> str:
     return "DxcaArgs" + op_pascal_name(func_name)
 
 
+def parse_enums(cleaned: str) -> list[tuple[str, tuple[str, ...]]]:
+    enums: list[tuple[str, tuple[str, ...]]] = []
+    for match in ENUM_RE.finditer(cleaned):
+        name = match.group("name")
+        items = tuple(normalize_ws(item) for item in match.group("body").split(",") if normalize_ws(item))
+        if items:
+            enums.append((name, items))
+    return enums
+
+
+def parse_defines(cleaned: str) -> list[tuple[str, str]]:
+    defs: list[tuple[str, str]] = []
+    for match in DEFINE_RE.finditer(cleaned):
+        defs.append((match.group("name"), normalize_ws(match.group("val"))))
+    return defs
+
+
 def compute_canonical_schema(
-    structs: list[PodStruct], args_structs: list[PodStruct], protos: list[Proto]
+    structs: list[PodStruct],
+    args_structs: list[PodStruct],
+    protos: list[Proto],
+    enums: list[tuple[str, tuple[str, ...]]],
+    defines: list[tuple[str, str]],
 ) -> str:
     lines = [f"tag={ABI_HASH_VERSION_TAG}"]
+    for k, v in defines:
+        lines.append(f"define {k} = {v}")
+    for name, items in enums:
+        lines.append(f"enum {name} {{ {', '.join(items)} }}")
     for s in structs:
         lines.append(f"struct {s.name} {{ {'; '.join(s.fields)}; }}")
     for s in args_structs:
@@ -278,13 +314,19 @@ def main() -> int:
 
     structs: list[PodStruct] = []
     protos: list[Proto] = []
+    enums: list[tuple[str, tuple[str, ...]]] = []
+    defines: list[tuple[str, str]] = []
     for header_path in args.schema_header:
         cleaned = strip_comments(header_path.read_text(encoding="utf-8"))
         structs.extend(parse_structs(cleaned))
         protos.extend(parse_prototypes(cleaned))
+        enums.extend(parse_enums(cleaned))
+        defines.extend(parse_defines(cleaned))
 
     args_cleaned = strip_comments(args.args_header.read_text(encoding="utf-8"))
     args_structs = parse_structs(args_cleaned)
+    enums.extend(parse_enums(args_cleaned))
+    defines.extend(parse_defines(args_cleaned))
 
     if not structs:
         raise SystemExit("gen_wine_bridge.py: no Dxca* POD structs parsed from schema headers")
@@ -302,7 +344,7 @@ def main() -> int:
             f"gen_wine_bridge.py: args struct bijection mismatch: missing={missing_args} extra={extra_args}"
         )
 
-    canonical = compute_canonical_schema(structs, args_structs, protos)
+    canonical = compute_canonical_schema(structs, args_structs, protos, enums, defines)
     abi_hash = fnv1a_64(canonical.encode("utf-8"))
 
     for out_path, content in [

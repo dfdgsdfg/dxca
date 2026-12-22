@@ -216,10 +216,12 @@ def x3dComputeDopplerMilli
   else
     let c : Int := clampInt speedMmPerSec 1000 100000000
     let ds : Int := clampInt dopplerScalerMilli 0 100000
+    let vL : Int := clampInt vListenerMmPerSec (-1000000000) 1000000000
+    let vE : Int := clampInt vEmitterMmPerSec (-1000000000) 1000000000
     let cScaled : Int := c * 1000
     let minTerm : Int := c * 10
-    let num : Int := max minTerm (cScaled + vListenerMmPerSec * ds)
-    let den : Int := max minTerm (cScaled + vEmitterMmPerSec * ds)
+    let num : Int := max minTerm (cScaled + vL * ds)
+    let den : Int := max minTerm (cScaled + vE * ds)
     if den ≤ 0 then 8000
     else if num ≤ 0 then 125
     else clampNat ((num.toNat * 1000) / den.toNat) 125 8000

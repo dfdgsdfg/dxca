@@ -341,8 +341,42 @@ typedef struct DxcaSharedCursorSlot {
   uint32_t voiceState;
   uint32_t underrunCount;
   uint32_t notifyEpoch;
-  uint64_t reserved[3];
+  uint64_t reserved[3]; /* reserved[0]: odd/even Boehm seqlock published by MixerRt */
 } DxcaSharedCursorSlot;
+
+static inline int dxcaReadCursorSlotConsistent(const DxcaSharedCursorSlot* slot,
+                                               DxcaSharedCursorSlot* out) {
+  if (!slot || !out) {
+    return 0;
+  }
+  for (int attempt = 0; attempt < 8; ++attempt) {
+    const uint64_t s0 = __atomic_load_n(&slot->reserved[0], __ATOMIC_ACQUIRE);
+    if ((s0 & 1u) != 0u) {
+      continue;
+    }
+    out->completedRenderEpoch = __atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_RELAXED);
+    out->playByteOffset = __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
+    out->writeSafeByteOffset = __atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED);
+    out->buffersProcessed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
+    out->voiceState = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
+    out->underrunCount = __atomic_load_n(&slot->underrunCount, __ATOMIC_RELAXED);
+    out->notifyEpoch = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    const uint64_t s1 = __atomic_load_n(&slot->reserved[0], __ATOMIC_RELAXED);
+    if (s0 == s1) {
+      out->reserved[0] = s0;
+      return 1;
+    }
+  }
+  out->completedRenderEpoch = __atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+  out->playByteOffset = __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
+  out->writeSafeByteOffset = __atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED);
+  out->buffersProcessed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
+  out->voiceState = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
+  out->underrunCount = __atomic_load_n(&slot->underrunCount, __ATOMIC_RELAXED);
+  out->notifyEpoch = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
+  return 0;
+}
 
 typedef struct DxcaSharedCaptureRingHeader {
   uint32_t magic;

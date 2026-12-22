@@ -500,6 +500,48 @@ inline dxca::generated::frontend_math::DmoLockStepFlat stepDmoLock(bool bLock,
   return dxca::generated::frontend_math::stepDmoLock(bLock, depth);
 }
 
+enum class DsNotifyState : uint8_t {
+  Stopped,
+  PlayingOneShot,
+  PlayingLoop,
+};
+
+enum class DsNotifyEvent : uint8_t {
+  PlayOneShot,
+  PlayLoop,
+  Advance,
+  OneShotEob,
+  StopCall,
+};
+
+inline constexpr std::string_view dsNotifyStateName(DsNotifyState s) noexcept {
+  switch (s) {
+    case DsNotifyState::Stopped:
+      return "Stopped";
+    case DsNotifyState::PlayingOneShot:
+      return "PlayingOneShot";
+    case DsNotifyState::PlayingLoop:
+      return "PlayingLoop";
+  }
+  return "Stopped";
+}
+
+inline constexpr std::string_view dsNotifyEventName(DsNotifyEvent e) noexcept {
+  switch (e) {
+    case DsNotifyEvent::PlayOneShot:
+      return "PlayOneShot";
+    case DsNotifyEvent::PlayLoop:
+      return "PlayLoop";
+    case DsNotifyEvent::Advance:
+      return "Advance";
+    case DsNotifyEvent::OneShotEob:
+      return "OneShotEob";
+    case DsNotifyEvent::StopCall:
+      return "StopCall";
+  }
+  return "Advance";
+}
+
 struct DsNotifyStepResult {
   std::string_view nextState = "Stopped";
   bool firesOffsetStop = false;
@@ -516,6 +558,11 @@ inline DsNotifyStepResult stepDsNotifyProtocol(std::string_view fromState,
 #include "generated/ds_notify_protocol_table.generated.inc"
 #undef DXCA_DS_NOTIFY_TRANSITION
   return {fromState, false, false, false};
+}
+
+inline DsNotifyStepResult stepDsNotifyProtocol(DsNotifyState fromState,
+                                               DsNotifyEvent event) noexcept {
+  return stepDsNotifyProtocol(dsNotifyStateName(fromState), dsNotifyEventName(event));
 }
 
 inline bool validateDsStructSize(uint32_t actualSize, uint32_t expectedSize) noexcept {

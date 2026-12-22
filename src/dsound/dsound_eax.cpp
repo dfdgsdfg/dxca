@@ -137,6 +137,10 @@ void DxcaDirectSound::commitEaxListenerToUnix() {
 
   DxcaCmdEfxSlotPayload slot{kEaxAuxSlotId, kEaxEffectId, 1.0f, 1u};
   winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+  const uint8_t prevVer = activeListenerEaxVersion_.exchange(2u, std::memory_order_acq_rel);
+  if (prevVer != 2u) {
+    refresh3DBuffers();
+  }
 }
 
 void DxcaDirectSound::commitEax10ToUnix() {
@@ -151,6 +155,10 @@ void DxcaDirectSound::commitEax10ToUnix() {
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
   DxcaCmdEfxSlotPayload slot{kEaxAuxSlotId, kEaxEffectId, 1.0f, 1u};
   winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+  const uint8_t prevVer = activeListenerEaxVersion_.exchange(1u, std::memory_order_acq_rel);
+  if (prevVer != 1u) {
+    refresh3DBuffers();
+  }
 }
 
 void DxcaDirectSound::commitEax30ToUnix() {
@@ -180,6 +188,10 @@ void DxcaDirectSound::commitEax30ToUnix() {
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
   DxcaCmdEfxSlotPayload slot{kEaxAuxSlotId, kEaxEffectId, 1.0f, 1u};
   winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+  const uint8_t prevVer = activeListenerEaxVersion_.exchange(3u, std::memory_order_acq_rel);
+  if (prevVer != 3u) {
+    refresh3DBuffers();
+  }
 }
 
 void DxcaDirectSound::commitEax45SlotToUnix(uint32_t slotIdx) {

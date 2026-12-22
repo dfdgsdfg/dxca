@@ -502,6 +502,37 @@ public:
   HRESULT STDMETHODCALLTYPE GetCategory(void** ppTokenCategory) override;
   HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, DWORD, REFIID riid,
                                            void** ppvObject) override;
+  static std::wstring sanitizeStorageLeaf(const std::wstring& raw, const wchar_t* fallback) {
+    std::wstring out;
+    out.reserve(raw.size());
+    for (wchar_t ch : raw) {
+      const bool ok = (ch >= L'a' && ch <= L'z') || (ch >= L'A' && ch <= L'Z') ||
+                      (ch >= L'0' && ch <= L'9') || ch == L'_' || ch == L'-' || ch == L'.';
+      out.push_back(ok ? ch : L'_');
+    }
+    // Strip any traversal patterns ("..") or empty names.
+    while (out.find(L"..") != std::wstring::npos) {
+      const size_t p = out.find(L"..");
+      out.replace(p, 2u, L"_");
+    }
+    while (!out.empty() && out.front() == L'.') {
+      out.erase(out.begin());
+    }
+    return out.empty() ? std::wstring(fallback) : out;
+  }
+
+  static std::wstring sapiStorageDir() {
+    wchar_t tempDir[MAX_PATH] = {};
+    const DWORD n = GetTempPathW(MAX_PATH, tempDir);
+    std::wstring dir((n > 0u && n < MAX_PATH) ? tempDir : L"C:\\");
+    if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') {
+      dir.push_back(L'\\');
+    }
+    dir += L"dxca_sapi\\";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
+  }
+
   HRESULT STDMETHODCALLTYPE GetStorageFileName(REFCLSID, const wchar_t* pszValueName,
                                                const wchar_t* pszFileNameSpecifier, ULONG,
                                                wchar_t** ppszFilePath) override {
@@ -514,24 +545,17 @@ public:
     auto filesKey = dataKey_.findSubkey(L"Files", true);
     const std::wstring keyLow = toLowerW(pszValueName);
     auto it = filesKey->strings.find(keyLow);
+    const std::wstring baseDir = sapiStorageDir();
     std::wstring path;
-    if (it != filesKey->strings.end() && !it->second.empty()) {
+    if (it != filesKey->strings.end() && it->second.rfind(baseDir, 0u) == 0u &&
+        it->second.find(L"..") == std::wstring::npos) {
       path = it->second;
     } else {
-      wchar_t tempDir[MAX_PATH] = {};
-      const DWORD n = GetTempPathW(MAX_PATH, tempDir);
-      path.assign((n > 0u && n < MAX_PATH) ? tempDir : L"C:\\");
-      if (pszFileNameSpecifier && *pszFileNameSpecifier) {
-        std::wstring spec(pszFileNameSpecifier);
-        for (wchar_t& ch : spec) {
-          if (ch == L'\\' || ch == L'/' || ch == L':' || ch == L'*' || ch == L'?') ch = L'_';
-        }
-        path += spec;
-      } else {
-        path += L"dxca_sapi_";
-        path += keyLow;
-        path += L".dat";
-      }
+      const std::wstring leaf =
+          (pszFileNameSpecifier && *pszFileNameSpecifier)
+              ? sanitizeStorageLeaf(pszFileNameSpecifier, L"storage.dat")
+              : (L"dxca_sapi_" + sanitizeStorageLeaf(keyLow, L"item") + L".dat");
+      path = baseDir + leaf;
       filesKey->strings[keyLow] = path;
     }
     LeaveCriticalSection(&cs_);
@@ -553,7 +577,10 @@ public:
     }
     LeaveCriticalSection(&cs_);
     if (fDeleteFile && !pathToDelete.empty()) {
-      DeleteFileW(pathToDelete.c_str());
+      const std::wstring baseDir = sapiStorageDir();
+      if (pathToDelete.rfind(baseDir, 0u) == 0u && pathToDelete.find(L"..") == std::wstring::npos) {
+        DeleteFileW(pathToDelete.c_str());
+      }
     }
     return S_OK;
   }

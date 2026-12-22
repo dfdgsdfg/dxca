@@ -208,9 +208,11 @@ public:
   Eax45SourceProps eax45SourceDeferred_{};
   bool eax45SourceDirty_ = false;
   uint8_t activeEaxVersion_ = 0u;
-  float eax10ReverbMix_ = 0.0f;
+  // Creative EAX 1.0 default is EAX_REVERBMIX_USEDISTANCE (-1.0f), not 0.0f (dry).
+  float eax10ReverbMix_ = -1.0f;
   uint32_t voiceManagerMode_ = 0u;
   uint32_t voiceManagerPriority_ = 0u;
+  bool playPending_ = false;
 
   ListenerTearoff listenerTearoff_{this};
   Buffer3DTearoff buffer3dTearoff_{this};
@@ -285,6 +287,7 @@ public:
   Eax45SlotProps eax45Slots_[4]{};
   Eax45SlotProps eax45SlotsDeferred_[4]{};
   bool eax45SlotDirty_[4]{};
+  std::atomic<uint8_t> activeListenerEaxVersion_{0u};
 };
 
 DWORD WINAPI notifyWatcherProc(LPVOID param);

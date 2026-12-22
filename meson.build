@@ -101,6 +101,7 @@ dxca_bridge_codegen = custom_target(
   input: files(
     'include/dxca/shared_planes.h',
     'include/dxca/audio_c.h',
+    'include/dxca/metrics.h',
     'src/winedxca/winedxca_bridge_args.h',
   ),
   output: [
@@ -114,7 +115,8 @@ dxca_bridge_codegen = custom_target(
     files('scripts/codegen/gen_wine_bridge.py'),
     '--schema-header', '@INPUT0@',
     '--schema-header', '@INPUT1@',
-    '--args-header', '@INPUT2@',
+    '--schema-header', '@INPUT2@',
+    '--args-header', '@INPUT3@',
     '--ops-header', '@OUTPUT0@',
     '--table-header', '@OUTPUT1@',
     '--unix-entries-header', '@OUTPUT2@',

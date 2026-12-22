@@ -243,9 +243,11 @@ int main() {
     session->ringDoorbell(1u);
 
     const uint64_t capW = __atomic_load_n(&capHdr->writeByteOffset, __ATOMIC_ACQUIRE);
+    const uint64_t capR = __atomic_load_n(&capHdr->readByteOffset, __ATOMIC_ACQUIRE);
     const uint64_t capOverruns = __atomic_load_n(&capHdr->overrunCount, __ATOMIC_ACQUIRE);
-    if (!check(capW > kCaptureCap && capOverruns >= 1u,
-               "expected capture silence producer to advance and record overrun when unread")) {
+    if (!check(capW > 0u && capW <= kCaptureCap && capR == 0u && capOverruns >= 1u,
+               "expected capture silence producer to fill within capacity and record drop-newest "
+               "overrun when unread")) {
       return 1;
     }
   }

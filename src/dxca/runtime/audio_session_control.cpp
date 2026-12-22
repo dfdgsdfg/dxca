@@ -26,10 +26,14 @@ void AudioSession::processPendingSyncUploads() {
     {
       std::lock_guard<std::mutex> lock(syncUploadMu_);
       if (syncUploads_.empty()) {
+        syncUploadsPending_.store(false, std::memory_order_release);
         break;
       }
       req = std::move(syncUploads_.front());
       syncUploads_.pop();
+      if (syncUploads_.empty()) {
+        syncUploadsPending_.store(false, std::memory_order_release);
+      }
     }
     if (!req) {
       continue;
@@ -95,10 +99,15 @@ void AudioSession::drainControlRing() {
   }
 }
 
-bool AudioSession::pushRtCommandWithWait(const dsp::RtCommand& cmd) {
-  while (!mixer_->tryPushCommand(cmd)) {
+bool AudioSession::pushRtCommandWithWait(const dsp::RtCommand& cmd, uint64_t* outCmdSeq) {
+  while (!mixer_->tryPushCommand(cmd, outCmdSeq)) {
     if (steppable_ || stopRequested_.load(std::memory_order_acquire)) {
       return false;
+    }
+    // Service pending hardware hot-switch / stall reconfigure so a dead AUHAL unit
+    // cannot deadlock the control thread while cmdRing_ is full.
+    if (auhal_.hasPendingReconfigure()) {
+      (void)auhal_.pollReconfigure();
     }
     std::this_thread::sleep_for(std::chrono::microseconds(100));
   }
@@ -288,8 +297,8 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt, const
                            __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->sampleFormat, static_cast<uint16_t>(loopbackFormat_),
                            __ATOMIC_RELEASE);
-          __atomic_store_n(&capHdr_->writeByteOffset, 0u, __ATOMIC_RELEASE);
-          __atomic_store_n(&capHdr_->readByteOffset, 0u, __ATOMIC_RELEASE);
+          const uint64_t curR = __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
+          __atomic_store_n(&capHdr_->writeByteOffset, curR, __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->overrunCount, 0u, __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->magic, DXCA_CAPTURE_RING_MAGIC, __ATOMIC_RELEASE);
         }
@@ -525,7 +534,10 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt, const
       }
       DxcaCmdFlushSyncPayload flush{};
       std::memcpy(&flush, payload, sizeof(flush));
-      __atomic_store_n(&ringHdr_->completedSyncSeq, flush.syncSeq, __ATOMIC_RELEASE);
+      const uint64_t cur = __atomic_load_n(&ringHdr_->completedSyncSeq, __ATOMIC_RELAXED);
+      if (flush.syncSeq > cur) {
+        __atomic_store_n(&ringHdr_->completedSyncSeq, flush.syncSeq, __ATOMIC_RELEASE);
+      }
       break;
     }
 
@@ -550,13 +562,16 @@ bool AudioSession::bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab
       1u,
   };
   activeSlabs_[bufferId] = std::move(slab);
-  if (!pushRtCommandWithWait(cmd)) {
+  uint64_t pushedCmdSeq = 0u;
+  if (!pushRtCommandWithWait(cmd, &pushedCmdSeq)) {
     // Do not retire `previous` if MixerRt never received the BindBuffer replacement.
     activeSlabs_[bufferId] = std::move(previous);
     return false;
   }
 
   if (previous) {
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    previous->retireCmdSeq = pushedCmdSeq;
     previous->retireEpoch =
         dxca::generated::wire::computeRetireWaterline(mixer_->completedRenderEpoch());
     retiredSlabs_.push_back(std::move(previous));
@@ -569,12 +584,15 @@ bool AudioSession::retireBufferSlot(uint32_t bufferId) {
   dsp::RtCommand cmd{};
   cmd.op = dsp::RtOp::UnbindBuffer;
   cmd.argU32 = bufferId;
-  if (!pushRtCommandWithWait(cmd)) {
+  uint64_t pushedCmdSeq = 0u;
+  if (!pushRtCommandWithWait(cmd, &pushedCmdSeq)) {
     // Keep `previous` alive while MixerRt may still hold a pointer to it.
     activeSlabs_[bufferId] = std::move(previous);
     return false;
   }
   if (previous) {
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    previous->retireCmdSeq = pushedCmdSeq;
     previous->retireEpoch =
         dxca::generated::wire::computeRetireWaterline(mixer_->completedRenderEpoch());
     retiredSlabs_.push_back(std::move(previous));
@@ -594,9 +612,10 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
   std::lock_guard<std::mutex> lock(hrirMu_);
   auto previous = std::move(activeHrirTable_);
   activeHrirTable_ = std::move(*loaded);
-  // Publish the new table pointer before sampling completedRenderEpoch so any
-  // in-flight IOProc holding `previous` finishes before the +2u waterline.
+  // Publish the new table pointer + seq_cst fence before sampling completedRenderEpoch so
+  // ARM64 Store-Load reordering cannot sample an earlier epoch before the store is visible.
   mixer_->setCustomHrirTable(activeHrirTable_.get());
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   if (previous) {
     RetiredHrirTable retired{};
     retired.table = std::move(previous);
@@ -621,6 +640,7 @@ void AudioSession::updateDefaultKemarForSampleRate(uint32_t sampleRate) {
   activeDefaultKemar_ = std::move(table);
   activeDefaultKemarSr_ = sampleRate;
   mixer_->setDefaultKemarTable(activeDefaultKemar_.get());
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   if (previous) {
     RetiredHrirTable retired{};
     retired.table = std::move(previous);
@@ -639,10 +659,11 @@ void AudioSession::reapRetiredSlabs() noexcept {
 #undef DXCA_EPOCH_RECLAIM_GUARD
 #undef DXCA_EPOCH_SLAB_TRANSITION
   const uint64_t doneEpoch = mixer_->completedRenderEpoch();
+  const uint64_t doneCmdSeq = mixer_->completedCmdSeq();
   uint32_t reclaimedNow = 0u;
   size_t writeIdx = 0u;
   for (size_t i = 0u; i < retiredSlabs_.size(); ++i) {
-    if (safeStrictGuard &&
+    if (safeStrictGuard && doneCmdSeq >= retiredSlabs_[i]->retireCmdSeq &&
         dxca::generated::wire::canReclaimAtEpoch(doneEpoch, retiredSlabs_[i]->retireEpoch)) {
       retiredSlabs_[i].reset();
       reclaimedSlabs_.fetch_add(1u, std::memory_order_release);

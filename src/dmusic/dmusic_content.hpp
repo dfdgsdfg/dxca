@@ -71,7 +71,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE InsertTrack(IUnknown*, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE RemoveTrack(IUnknown*) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE InitPlay(IUnknown**, IUnknown*, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE InitPlay(IUnknown** ppSegState, IUnknown*, DWORD) override;
   HRESULT STDMETHODCALLTYPE GetGraph(IUnknown** pp) override {
     if (pp) *pp = nullptr;
     return E_NOINTERFACE;

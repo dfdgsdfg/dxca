@@ -145,16 +145,24 @@ public:
       }
       LeaveCriticalSection(&cs_);
     } else if (!data.midiEvents.empty()) {
-      // Always stop the previous sequencer thread before overwriting activeSegData_/seqThread_.
+      // Stop previous sequencer thread, then pass an owned copy of DmusSegmentData and record
+      // seqThread_ under cs_ so concurrent PlaySegment/Stop/CloseDown can never UAF activeSegData_.
       stopSequencerThread();
+      auto* ctx = new (std::nothrow) SeqThreadCtx{this, data};
+      if (!ctx) {
+        state->Release();
+        return E_OUTOFMEMORY;
+      }
       EnterCriticalSection(&cs_);
       if (activeState_) activeState_->Release();
       activeState_ = state;
       activeState_->AddRef();
-      activeSegData_ = data;
       stopSeq_.store(false, std::memory_order_release);
+      seqThread_ = CreateThread(nullptr, 0u, &DxcaPerformance::sequencerEntry, ctx, 0u, nullptr);
+      if (!seqThread_) {
+        delete ctx;
+      }
       LeaveCriticalSection(&cs_);
-      seqThread_ = CreateThread(nullptr, 0u, &DxcaPerformance::sequencerEntry, this, 0u, nullptr);
     } else {
       state->setPlaying(false);
     }
@@ -404,11 +412,13 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetDefaultAudioPath(IDirectMusicAudioPath8Com* pPath) override {
+    if (pPath) pPath->AddRef();
+    DxcaAudioPath* oldPath = nullptr;
     EnterCriticalSection(&cs_);
-    if (defaultPath_) defaultPath_->Release();
+    oldPath = defaultPath_;
     defaultPath_ = static_cast<DxcaAudioPath*>(pPath);
-    if (defaultPath_) defaultPath_->AddRef();
     LeaveCriticalSection(&cs_);
+    if (oldPath) oldPath->Release();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetDefaultAudioPath(IDirectMusicAudioPath8Com** ppPath) override {
@@ -444,7 +454,13 @@ public:
     if (p) *p = 50u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SendPMsg(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SendPMsg(void* pPMsg) override {
+    // DirectMusic SendPMsg takes ownership of messages allocated via AllocPMsg.
+    if (pPMsg) {
+      CoTaskMemFree(pPMsg);
+    }
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE AllocPMsg(ULONG cb, void** ppPMsg) override {
     if (!ppPMsg) return E_POINTER;
     *ppPMsg = nullptr;
@@ -608,8 +624,17 @@ public:
   }
 
 private:
+  struct SeqThreadCtx {
+    DxcaPerformance* self = nullptr;
+    DmusSegmentData segData{};
+  };
+
   static DWORD WINAPI sequencerEntry(LPVOID param) {
-    static_cast<DxcaPerformance*>(param)->sequencerLoop();
+    auto* ctx = static_cast<SeqThreadCtx*>(param);
+    if (ctx && ctx->self) {
+      ctx->self->sequencerLoop(ctx->segData);
+    }
+    delete ctx;
     return 0u;
   }
 
@@ -651,10 +676,10 @@ private:
     }
   }
 
-  void sequencerLoop() {
+  void sequencerLoop(const DmusSegmentData& segData) {
     (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 2000u);
     DmusTimelinePlayer player;
-    player.load(&activeSegData_, activeSegData_.repeats);
+    player.load(&segData, segData.repeats);
 
     LARGE_INTEGER freq{}, prev{};
     QueryPerformanceFrequency(&freq);

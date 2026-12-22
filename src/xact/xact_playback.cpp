@@ -195,13 +195,15 @@ HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Stop(uint16_t nWaveIndex, DWORD dwFl
 }
 #endif
 
-HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Prepare(uint16_t nWaveIndex, DWORD, DWORD,
-                                                    uint8_t nLoopCount, IXact3WaveCom** ppWave) {
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Prepare(uint16_t nWaveIndex, DWORD dwFlags,
+                                                    DWORD dwPlayOffset, uint8_t nLoopCount,
+                                                    IXact3WaveCom** ppWave) {
   if (!ppWave) return E_POINTER;
   if (nWaveIndex >= parsed_.entries.size()) return E_INVALIDARG;
   std::vector<int16_t> pcm;
   (void)decodeWaveEntryPcm16(raw_, parsed_, nWaveIndex, pcm);
   const WaveEntry& entry = parsed_.entries[nWaveIndex];
+  DxcaXactEngine::applyPlayOffsetToPcm16(pcm, entry.format, dwFlags, dwPlayOffset);
   auto* w = new (std::nothrow)
       DxcaXactWave(engine_, this, nWaveIndex, entry.name, entry.format, entry.loopStart,
                    entry.loopLength, std::move(pcm), nLoopCount);

@@ -74,7 +74,13 @@ extern "C" OSStatus dxcaAudioHalRenderCallback(void* inRefCon,
   const uint32_t maxFrames = buf.mDataByteSize / (2u * sizeof(float));
   const uint32_t frames = inNumberFrames < maxFrames ? inNumberFrames : maxFrames;
   if (frames > 0u) {
+    if (bridge->activeCallbacks != nullptr) {
+      bridge->activeCallbacks->fetch_add(1u, std::memory_order_acq_rel);
+    }
     bridge->fn(bridge->userData, static_cast<float*>(buf.mData), frames, bridge->sampleRate);
+    if (bridge->activeCallbacks != nullptr) {
+      bridge->activeCallbacks->fetch_sub(1u, std::memory_order_release);
+    }
   }
   return noErr;
 }

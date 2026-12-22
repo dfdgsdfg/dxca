@@ -78,7 +78,11 @@ struct XwmaCumStepFlat {
 // @lean-extracted: DxcaCore.SystemGuards.stepAvrtGroupMembers
 [[nodiscard]] inline constexpr std::uint32_t stepAvrtGroupMembers(std::uint32_t memberCount, bool isJoin) noexcept {
   if (isJoin) {
-    return static_cast<std::uint32_t>(((memberCount) + (1u)));
+    if ((memberCount) < (4294967295u)) {
+      return static_cast<std::uint32_t>(((memberCount) + (1u)));
+    } else {
+      return static_cast<std::uint32_t>(4294967295u);
+    }
   } else {
     if ((memberCount) > (0u)) {
       return static_cast<std::uint32_t>(((memberCount) > (1u) ? ((memberCount) - (1u)) : 0u));

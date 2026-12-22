@@ -46,19 +46,24 @@ void enforceBiquadJuryStability(BiquadFilter& flt) noexcept {
   }
   const bool finiteCoeffs = std::isfinite(flt.b0) && std::isfinite(flt.b1) &&
                             std::isfinite(flt.b2) && std::isfinite(flt.a1) && std::isfinite(flt.a2);
-  const int64_t a1Micro =
-      finiteCoeffs ? static_cast<int64_t>(std::llround(static_cast<double>(flt.a1) * 1000000.0))
-                   : 2000000;
-  const int64_t a2Micro =
-      finiteCoeffs ? static_cast<int64_t>(std::llround(static_cast<double>(flt.a2) * 1000000.0))
-                   : 2000000;
-  if (!finiteCoeffs || !dxca::generated::isBiquadJuryStableMicro(a1Micro, a2Micro)) {
+  const double a1d = finiteCoeffs ? static_cast<double>(flt.a1) : 2.0;
+  const double a2d = finiteCoeffs ? static_cast<double>(flt.a2) : 2.0;
+  // Bound before llround to avoid long-long overflow UB, and keep exact double-precision Jury
+  // acceptance for valid high-Q poles (a2 near 1.0) while running the Lean-extracted guard.
+  const bool inRange = (std::fabs(a1d) <= 2.0 && std::fabs(a2d) <= 2.0);
+  const int64_t a1Micro = inRange ? static_cast<int64_t>(std::llround(a1d * 1000000.0)) : 2000000;
+  const int64_t a2Micro = inRange ? static_cast<int64_t>(std::llround(a2d * 1000000.0)) : 2000000;
+  const bool leanStable = dxca::generated::isBiquadJuryStableMicro(a1Micro, a2Micro);
+  const bool exactDoubleStable =
+      inRange && (std::fabs(a2d) < 1.0 - 1.0e-7) && (std::fabs(a1d) < (1.0 + a2d) - 1.0e-7);
+  if (!finiteCoeffs || (!leanStable && !exactDoubleStable)) {
     flt.active = false;
     flt.b0 = 1.0f;
     flt.b1 = 0.0f;
     flt.b2 = 0.0f;
     flt.a1 = 0.0f;
     flt.a2 = 0.0f;
+    flt.resetState();
   }
 }
 
@@ -153,6 +158,7 @@ void BiquadFilter::configure(uint32_t filterType, float gain, float gainHf, floa
     b2 = 0.0f;
     a1 = 0.0f;
     a2 = 0.0f;
+    resetState();
     return;
   }
 

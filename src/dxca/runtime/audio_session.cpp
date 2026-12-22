@@ -191,7 +191,14 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc, void* controlRingPtr,
 }
 
 void AudioSession::shutdown() noexcept {
-  stopRequested_.store(true, std::memory_order_release);
+  std::lock_guard<std::mutex> shutLock(shutdownMu_);
+  if (shutdownDone_) {
+    return;
+  }
+  {
+    std::lock_guard<std::mutex> wakeLock(wakeMu_);
+    stopRequested_.store(true, std::memory_order_release);
+  }
   wakeCv_.notify_all();
   syncUploadCv_.notify_all();
   if (controlThread_.joinable()) {
@@ -206,16 +213,19 @@ void AudioSession::shutdown() noexcept {
         req->result = false;
       }
     }
+    syncUploadsPending_.store(false, std::memory_order_release);
   }
   syncUploadCv_.notify_all();
   headTracker_.stop();
   capture_.stop();
+  auhal_.stop();
   closeLiveStatusFile();
   drainWavTap();
   loopbackActive_ = false;
   closeWavTap();
   drainTraceRing();
   closeTraceFile();
+  shutdownDone_ = true;
 }
 
 void AudioSession::rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
@@ -284,6 +294,10 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t
       return false;
     }
     syncUploads_.push(req);
+    syncUploadsPending_.store(true, std::memory_order_release);
+  }
+  {
+    std::lock_guard<std::mutex> wakeLock(wakeMu_);
   }
   wakeCv_.notify_all();
 
@@ -319,7 +333,8 @@ bool AudioSession::tryEnterControlSleep(void (*beforeRecheck)(void*), void* hook
   }
   const uint64_t r = __atomic_load_n(&ringHdr_->readOffset, __ATOMIC_RELAXED);
   const uint64_t w = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_ACQUIRE);
-  if (r < w) {
+  if (r < w || syncUploadsPending_.load(std::memory_order_acquire) ||
+      auhal_.hasPendingReconfigure()) {
     __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
     return false;
   }
@@ -415,7 +430,8 @@ void AudioSession::controlThreadLoop() {
 
     std::unique_lock<std::mutex> lock(wakeMu_);
     wakeCv_.wait_for(lock, std::chrono::milliseconds(2), [this]() {
-      if (stopRequested_.load(std::memory_order_acquire)) {
+      if (stopRequested_.load(std::memory_order_acquire) ||
+          syncUploadsPending_.load(std::memory_order_acquire) || auhal_.hasPendingReconfigure()) {
         return true;
       }
       const uint64_t curR = __atomic_load_n(&ringHdr_->readOffset, __ATOMIC_RELAXED);

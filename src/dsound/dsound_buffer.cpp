@@ -509,9 +509,17 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
       }
     }
     if (sendIdx == fxSendCount) {
-      const uint32_t sendGainM = (activeEaxVersion_ >= 2u)
-                                     ? static_cast<uint32_t>(eaxLowered.roomSendGainMilli)
-                                     : eax10MixMilli;
+      const uint8_t devEaxVer =
+          device_ ? device_->activeListenerEaxVersion_.load(std::memory_order_acquire) : 0u;
+      uint32_t sendGainM = 0u;
+      if (activeEaxVersion_ >= 2u) {
+        sendGainM = static_cast<uint32_t>(eaxLowered.roomSendGainMilli);
+      } else if (activeEaxVersion_ == 1u) {
+        sendGainM = eax10MixMilli;
+      } else if (use3D && devEaxVer != 0u) {
+        sendGainM =
+            (devEaxVer >= 2u) ? static_cast<uint32_t>(eaxLowered.roomSendGainMilli) : eax10MixMilli;
+      }
       const auto sp =
           dxca::dsound::planVoiceAuxSendSlot(sendIdx, 4u, sendGainM, eaxFlt.roomLpGainHfMilli);
       if (sp.emit) {
@@ -595,16 +603,19 @@ void DxcaDirectSoundBuffer::readCursorAndStateLocked(DWORD& outPlay, DWORD& outW
   if (!slab_ || slab_->byteSize == 0u) {
     return;
   }
+  if (playPending_) {
+    outWrite = dxca::dsound::computeFallbackWriteLead(outPlay, slab_->byteSize,
+                                                      slab_->bytesPerFrame, outPlaying);
+    return;
+  }
   const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
   if (slot != nullptr) {
-    const uint32_t epochSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-    if (dxca::dsound::shouldAcceptCursorSlotState(epochSeq, lastLifecycleSeq_)) {
-      outPlay = static_cast<DWORD>(__atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED) %
-                                   slab_->byteSize);
-      outWrite = static_cast<DWORD>(__atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED) %
-                                    slab_->byteSize);
-      const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-      outPlaying = (st == DXCA_VOICE_PLAYING);
+    DxcaSharedCursorSlot snap{};
+    (void)dxcaReadCursorSlotConsistent(slot, &snap);
+    if (dxca::dsound::shouldAcceptCursorSlotState(snap.notifyEpoch, lastLifecycleSeq_)) {
+      outPlay = static_cast<DWORD>(snap.playByteOffset % slab_->byteSize);
+      outWrite = static_cast<DWORD>(snap.writeSafeByteOffset % slab_->byteSize);
+      outPlaying = (snap.voiceState == DXCA_VOICE_PLAYING);
       trackedPlayByte_ = outPlay;
       playing_ = outPlaying;
     } else {
@@ -838,10 +849,11 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetStatus(LPDWORD lpdwStatus) {
   }
   const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
   bool curPlaying = playing_;
-  if (slot != nullptr) {
-    const uint32_t epochSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-    if (dxca::dsound::shouldAcceptCursorSlotState(epochSeq, lastLifecycleSeq_)) {
-      curPlaying = (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_PLAYING);
+  if (slot != nullptr && !playPending_) {
+    DxcaSharedCursorSlot snap{};
+    (void)dxcaReadCursorSlotConsistent(slot, &snap);
+    if (dxca::dsound::shouldAcceptCursorSlotState(snap.notifyEpoch, lastLifecycleSeq_)) {
+      curPlaying = (snap.voiceState == DXCA_VOICE_PLAYING);
       playing_ = curPlaying;
     }
   }
@@ -1003,13 +1015,19 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
       voiceManagerPriority_ = dwReserved2;
     }
     const bool wantLoop = (dwFlags & DSBPLAY_LOOPING) != 0u;
-    const std::string_view prevNotifyState =
-        alreadyPlaying ? (looping_ ? "PlayingLoop" : "PlayingOneShot") : "Stopped";
-    const auto tr =
-        dxca::dsound::stepDsNotifyProtocol(prevNotifyState, wantLoop ? "PlayLoop" : "PlayOneShot");
+    const dxca::dsound::DsNotifyState prevNotifyState =
+        alreadyPlaying ? (looping_ ? dxca::dsound::DsNotifyState::PlayingLoop
+                                   : dxca::dsound::DsNotifyState::PlayingOneShot)
+                       : dxca::dsound::DsNotifyState::Stopped;
+    const auto tr = dxca::dsound::stepDsNotifyProtocol(
+        prevNotifyState, wantLoop ? dxca::dsound::DsNotifyEvent::PlayLoop
+                                  : dxca::dsound::DsNotifyEvent::PlayOneShot);
     looping_ = (tr.nextState == "PlayingLoop");
     playing_ = (tr.nextState != "Stopped");
     notifyWasPlaying_ = playing_;
+    if (!alreadyPlaying && playing_) {
+      playPending_ = true;
+    }
   }
 
   // Strict lock hierarchy: call pushVoiceParams() without holding cs_.
@@ -1020,6 +1038,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
     if (playing_) {
       winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, &lastLifecycleSeq_);
     }
+    playPending_ = false;
   }
   return DS_OK;
 }
@@ -1194,15 +1213,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::NotifyTearoff::SetNotificationPositions(
 void DxcaDirectSoundBuffer::clearFxChain() {
   for (DxcaFxNode* node : fxChain_) {
     if (node) {
+      // Detach owner and clear auxSlot BEFORE releasing the slot back to gState so concurrent
+      // SetAllParameters() calls on a retained IDirectSoundFX* cannot clobber a recycled slot.
       const uint32_t slot = node->auxSlot();
+      node->detachOwner();
+      node->setAuxSlot(0u);
       if (slot >= 1u && slot <= 4u) {
         DxcaCmdEfxSlotPayload clearSlot{kFxAuxSlotBase + (slot - 1u), 0u, 0.0f, 0u};
         winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &clearSlot, sizeof(clearSlot), 0,
                                nullptr);
         gState.freeFxSlot(slot);
-        node->setAuxSlot(0u);
       }
-      node->detachOwner();
       node->ReleaseFx();
     }
   }

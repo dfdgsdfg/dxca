@@ -90,7 +90,11 @@ def run_cmd(label: str, cmd: list[str], extra_env: dict[str, str] | None = None)
 def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = False) -> int:
     py = str(REPO_ROOT / "scripts" / "run_python.sh")
     tla_step = (
-        ("tla-live-tlc", ["bash", "scripts/check/verify_tla.sh"], None)
+        (
+            "tla-live-tlc",
+            ["bash", "scripts/check/verify_tla.sh"] + (["--strict"] if strict else []),
+            None,
+        )
         if live_tla
         else ("tla-inventory+table", ["bash", "scripts/check/verify_tla.sh", "--inventory-only"], None)
     )

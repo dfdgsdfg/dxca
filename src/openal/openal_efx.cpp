@@ -143,10 +143,16 @@ void pushEffectPacketLocked(ALuint eid, const EffectMeta& e) {
       p.effectType = DXCA_EFX_EFFECT_NULL;
       break;
   }
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &p, sizeof(p), 1, nullptr);
 }
 
 void pushFilterPacketLocked(ALuint fid, const FilterMeta& f) {
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   DxcaCmdEfxFilterPayload p{};
   p.filterId = fid;
   switch (f.type) {
@@ -170,6 +176,9 @@ void pushFilterPacketLocked(ALuint fid, const FilterMeta& f) {
 }
 
 void pushSlotPacketLocked(ALuint slotId, const AuxSlotMeta& slot) {
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   DxcaCmdEfxSlotPayload p{};
   p.slotId = slotId;
   p.effectId = slot.effectId;

@@ -105,14 +105,15 @@ theorem computeAvrtPeriodTicks_pos (periodHns qpcFreq : Nat) :
   split <;> omega
 
 def stepAvrtGroupMembers (memberCount : Nat) (isJoin : Bool) : Nat :=
-  if isJoin then memberCount + 1
+  if isJoin then
+    if memberCount < 0xFFFFFFFF then memberCount + 1 else 0xFFFFFFFF
   else if memberCount > 0 then memberCount - 1
   else 0
 
-theorem stepAvrtGroupMembers_join_leave (n : Nat) :
+theorem stepAvrtGroupMembers_join_leave (n : Nat) (h : n < 0xFFFFFFFF) :
     stepAvrtGroupMembers (stepAvrtGroupMembers n true) false = n := by
   unfold stepAvrtGroupMembers
-  simp only [Bool.false_eq_true, ↓reduceIte]
+  simp only [h, ↓reduceIte, Bool.false_eq_true]
   have hpos : n + 1 > 0 := by omega
   simp only [hpos, ↓reduceIte]
   omega

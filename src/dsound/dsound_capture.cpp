@@ -317,7 +317,8 @@ public:
       remaining -= chunk;
       writeCursor_ = (writeCursor_ + chunk) % bufBytes_;
       if (!looping_ && writeCursor_ == 0u) {
-        const auto tr = dxca::dsound::stepDsNotifyProtocol("PlayingOneShot", "EndOfBuffer");
+        const auto tr = dxca::dsound::stepDsNotifyProtocol(
+            dxca::dsound::DsNotifyState::PlayingOneShot, dxca::dsound::DsNotifyEvent::OneShotEob);
         capturing_ = (tr.nextState != "Stopped");
         hitEobStop = tr.firesOffsetStop;
         DxcaCmdCaptureControlPayload stopCmd{DXCA_CAPTURE_ACT_STOP, 0u, 0u, 0u};

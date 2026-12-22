@@ -75,6 +75,7 @@ struct RtCommand {
   uint32_t argU32 = 0u;
   uint32_t argSeq = 0u;
   uint64_t argU64 = 0u;
+  uint64_t cmdSeq = 0u;
   RtBufferView bufferView{};
   DxcaCmdListenerPayload listener{};
   DxcaCmdVoiceParamsPayload voiceParams{};
@@ -169,12 +170,13 @@ class MixerRt {
 public:
   void reset() noexcept;
 
-  bool tryPushCommand(const RtCommand& cmd) noexcept;
+  bool tryPushCommand(const RtCommand& cmd, uint64_t* outCmdSeq = nullptr) noexcept;
 
   void renderBlock(float* outStereo, uint32_t frameCount, uint32_t outputSampleRate,
                    DxcaSharedCursorSlot* cursorTable, uint32_t cursorSlotCount) noexcept;
 
   uint64_t completedRenderEpoch() const noexcept;
+  uint64_t completedCmdSeq() const noexcept;
   uint64_t underrunCount() const noexcept;
   uint32_t activeVoiceCount() const noexcept {
     return activeVoiceCount_.load(std::memory_order_relaxed);
@@ -347,9 +349,12 @@ private:
 
   alignas(64) std::atomic<uint32_t> cmdWriteIdx_{0u};
   alignas(64) std::atomic<uint32_t> cmdReadIdx_{0u};
+  uint64_t nextCmdSeq_ = 1u;
+  uint64_t appliedCmdSeq_ = 0u;
   std::array<RtCommand, kRtCmdCapacity> cmdRing_{};
 
   alignas(64) std::atomic<uint64_t> completedRenderEpoch_{0u};
+  std::atomic<uint64_t> completedCmdSeq_{0u};
   std::atomic<uint64_t> underrunCount_{0u};
   std::atomic<uint32_t> activeVoiceCount_{0u};
 

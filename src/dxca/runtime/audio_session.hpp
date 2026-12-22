@@ -77,6 +77,7 @@ public:
   }
   bool voiceProcessingConfigured() const noexcept { return capture_.voiceProcessingEnabled(); }
   const dsp::MixerRt* mixerForTest() const noexcept { return mixer_.get(); }
+  void shutdown() noexcept;
 
 private:
   struct BufferSlab {
@@ -88,6 +89,7 @@ private:
     uint32_t byteSize = 0u;
     uint32_t bytesPerFrame = 0u;
     uint64_t retireEpoch = 0u;
+    uint64_t retireCmdSeq = 0u;
   };
 
   struct PendingSyncUpload {
@@ -99,7 +101,6 @@ private:
   AudioSession() = default;
   bool init(const DxcaSessionCreateDesc& desc, void* controlRingPtr, void* pcmPoolPtr,
             void* cursorTablePtr, bool forceFallbackClock, void* captureRingPtr, bool steppable);
-  void shutdown() noexcept;
 
   static void rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
                                  uint32_t sampleRate) noexcept;
@@ -109,7 +110,7 @@ private:
   void drainControlRing();
   void processPendingSyncUploads();
   void handleControlPacket(const DxcaControlPacketHeader& pkt, const uint8_t* payload);
-  bool pushRtCommandWithWait(const dsp::RtCommand& cmd);
+  bool pushRtCommandWithWait(const dsp::RtCommand& cmd, uint64_t* outCmdSeq = nullptr);
   bool bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab);
   bool retireBufferSlot(uint32_t bufferId);
   void updateDefaultKemarForSampleRate(uint32_t sampleRate);
@@ -164,7 +165,10 @@ private:
   std::mutex syncUploadMu_{};
   std::condition_variable syncUploadCv_{};
   std::queue<std::shared_ptr<PendingSyncUpload>> syncUploads_{};
+  std::atomic<bool> syncUploadsPending_{false};
 
+  std::mutex shutdownMu_{};
+  bool shutdownDone_ = false;
   std::atomic<bool> stopRequested_{false};
   bool forceFallbackClock_ = false;
   bool steppable_ = false;

@@ -156,7 +156,6 @@ struct IDirectMusicBufferCom : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetNextEvent(int64_t* prt, DWORD* pdwChannelGroup,
                                                  DWORD* pdwLength, uint8_t** ppData) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetRawBufferPtr(uint8_t** ppData) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetRawBufferSize(DWORD* pcb) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetStartTime(int64_t* prt) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetUsedBytes(DWORD* pcb) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetMaxBytes(DWORD* pcb) = 0;
@@ -230,11 +229,6 @@ public:
   HRESULT STDMETHODCALLTYPE GetRawBufferPtr(uint8_t** ppData) override {
     if (!ppData) return E_POINTER;
     *ppData = data_.data();
-    return S_OK;
-  }
-  HRESULT STDMETHODCALLTYPE GetRawBufferSize(DWORD* pcb) override {
-    if (!pcb) return E_POINTER;
-    *pcb = static_cast<DWORD>(data_.size());
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetStartTime(int64_t* prt) override {
@@ -415,6 +409,17 @@ IUnknown* newDmusDownloadedInstrument() {
 }
 IUnknown* newDmusPort() {
   return new (std::nothrow) DxcaMusicPort();
+}
+
+HRESULT STDMETHODCALLTYPE DxcaSegment::InitPlay(IUnknown** ppSegState, IUnknown*, DWORD) {
+  if (!ppSegState) return E_POINTER;
+  auto* st = new (std::nothrow) DxcaSegmentState(this);
+  if (!st) {
+    *ppSegState = nullptr;
+    return E_OUTOFMEMORY;
+  }
+  *ppSegState = static_cast<IDirectMusicSegmentState8Com*>(st);
+  return S_OK;
 }
 
 class DxcaCollection final : public IDirectMusicCollection8Com {

@@ -119,6 +119,7 @@ ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename) {
     return nullptr;
   }
   gDevice.open = st.nextOpen;
+  ++gDevice.openRefCount;
   gDevice.isCapture = false;
   gDevice.lastError = ALC_NO_ERROR;
   const char* openedName = (devicename && *devicename) ? devicename : gDefaultOutputName;
@@ -134,6 +135,11 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
     return ALC_FALSE;
   }
   const bool wasLoopback = (device == &gLoopbackDevice);
+  if (!wasLoopback && device->openRefCount > 1u) {
+    --device->openRefCount;
+    return ALC_TRUE;
+  }
+  device->openRefCount = 0u;
   for (auto& c : gContexts) {
     if (c.active && c.device == device) {
       if (gCurrentContext == &c) {

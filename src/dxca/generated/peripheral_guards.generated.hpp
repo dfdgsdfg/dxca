@@ -162,7 +162,7 @@ struct ConfigClampFlat {
 
 // @lean-extracted: DxcaCore.PeripheralGuards.validateAsioCreateBuffersArgs
 [[nodiscard]] inline constexpr bool validateAsioCreateBuffersArgs(bool hasInfos, std::int64_t numChannels, bool hasCbs, bool hasAnyCb, std::int64_t bufSize, std::int64_t minBuf, std::int64_t maxBuf, std::int64_t gran) noexcept {
-  return ((((((((((((((hasInfos) && (((numChannels) > (0ll))))) && (hasCbs))) && (hasAnyCb))) && (((bufSize) >= (minBuf))))) && (((bufSize) <= (maxBuf))))) && (((gran) > (0ll))))) && (((((gran) == 0ll ? (bufSize) : ((((bufSize) % (gran)) + (gran)) % (gran)))) == (0ll))));
+  return ((((((((((((((hasInfos) && (((numChannels) > (0ll))))) && (hasCbs))) && (hasAnyCb))) && (((bufSize) >= (minBuf))))) && (((bufSize) <= (maxBuf))))) && (((gran) > (0ll))))) && (((([](std::int64_t a_, std::int64_t b_) constexpr noexcept -> std::int64_t { if (b_ == 0ll) return a_; if (a_ == (-9223372036854775807ll - 1ll) && b_ == -1ll) return 0ll; const std::int64_t r_ = a_ % b_; return (r_ < 0ll) ? (b_ > 0ll ? r_ + b_ : r_ - b_) : r_; }((bufSize), (gran)))) == (0ll))));
 }
 
 // @lean-extracted: DxcaCore.PeripheralGuards.validateAsioChannelIndex

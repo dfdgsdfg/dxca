@@ -12,12 +12,25 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <shared_mutex>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 namespace dxca::coreaudio {
 
 namespace {
+
+// Live-instance barrier synchronizing async CoreAudio HAL property listeners against stop()/~AuhalOutput().
+std::shared_mutex& auhalLiveMutex() {
+  static std::shared_mutex mu;
+  return mu;
+}
+
+std::unordered_set<AuhalOutput*>& auhalLiveSet() {
+  static std::unordered_set<AuhalOutput*> set;
+  return set;
+}
 
 struct HotSwitchTableRow {
   const char* fromState;
@@ -166,7 +179,10 @@ OSStatus propertyListenerProc(AudioObjectID inObjectID, UInt32 inNumberAddresses
   (void)inAddresses;
   auto* self = static_cast<AuhalOutput*>(inClientData);
   if (self) {
-    self->notifyPropertyChanged();
+    std::shared_lock<std::shared_mutex> liveLock(auhalLiveMutex());
+    if (auhalLiveSet().contains(self)) {
+      self->notifyPropertyChanged();
+    }
   }
   return noErr;
 }
@@ -271,6 +287,7 @@ bool AuhalOutput::openHardwareUnit(uint32_t targetRate) noexcept {
       bridge_.fn = callback_;
       bridge_.userData = userData_;
       bridge_.sampleRate = targetRate;
+      bridge_.activeCallbacks = &activeCallbacks_;
 
       AURenderCallbackStruct cb{};
       cb.inputProc = &dxcaAudioHalRenderCallback;
@@ -440,6 +457,10 @@ bool AuhalOutput::start(uint32_t requestedSampleRate, uint32_t requestedPeriodFr
   simulatedSampleRate_.store(0u, std::memory_order_release);
 
   started_.store(true, std::memory_order_release);
+  {
+    std::unique_lock<std::shared_mutex> liveLock(auhalLiveMutex());
+    auhalLiveSet().insert(this);
+  }
   if (!forceFallbackClock_) {
     registerSystemListeners();
     if (openHardwareUnit(rate)) {
@@ -459,6 +480,11 @@ void AuhalOutput::stop() noexcept {
 
   unregisterSystemListeners();
   closeHardwareUnit();
+  // Drain any in-flight asynchronous CoreAudio HAL property listener before tearing down members.
+  {
+    std::unique_lock<std::shared_mutex> liveLock(auhalLiveMutex());
+    auhalLiveSet().erase(this);
+  }
   stopFallbackClock();
   {
     std::lock_guard<std::mutex> lock(deviceChangeMu_);
@@ -475,12 +501,18 @@ bool AuhalOutput::pollReconfigure() noexcept {
     return false;
   }
   bool updatesRate = false;
-  (void)hotSwitchBarrierCheck("Running", "PauseForSwitch", false, updatesRate);
+  const bool cbActiveBefore = activeCallbacks_.load(std::memory_order_acquire) != 0u;
+  (void)hotSwitchBarrierCheck("Running", "PauseForSwitch", cbActiveBefore, updatesRate);
 
   closeHardwareUnit();
   stopFallbackClock();
+  for (uint32_t spin = 0u; spin < 200u && activeCallbacks_.load(std::memory_order_acquire) != 0u;
+       ++spin) {
+    std::this_thread::sleep_for(std::chrono::microseconds(100));
+  }
 
-  if (!hotSwitchBarrierCheck("Paused", "CompleteSwitchBarrier", false, updatesRate) ||
+  const bool cbActiveAfter = activeCallbacks_.load(std::memory_order_acquire) != 0u;
+  if (!hotSwitchBarrierCheck("Paused", "CompleteSwitchBarrier", cbActiveAfter, updatesRate) ||
       !updatesRate) {
     return false;
   }

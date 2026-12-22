@@ -49,6 +49,7 @@ struct XactNotification {
 };
 
 using XactNotificationCallback = void(CALLBACK*)(const XactNotification*);
+#pragma pack(pop)
 
 struct XactFileIoCallbacks {
   void* readFileCallback;
@@ -81,15 +82,41 @@ struct XactCueProperties {
   uint8_t currentInstances;
 };
 
+struct XactTrackProperties {
+  int32_t duration;
+  uint16_t numVariations;
+  uint8_t numChannels;
+  uint16_t waveVariation;
+  uint8_t loopCount;
+};
+
+struct XactVariationProperties {
+  uint16_t index;
+  uint8_t weight;
+  float iaVariableMin;
+  float iaVariableMax;
+  BOOL linger;
+};
+
+struct XactSoundProperties {
+  uint16_t category;
+  uint8_t priority;
+  int16_t pitch;
+  float volume;
+  uint16_t numTracks;
+  XactTrackProperties arrTrackProperties[1];
+};
+
+struct XactSoundVariationProperties {
+  XactVariationProperties variationProperties;
+  XactSoundProperties soundProperties;
+};
+
 struct XactCueInstanceProperties {
   uint32_t allocAttributes;
   XactCueProperties cueProperties;
-  uint32_t activeVariationIndex;
-  uint8_t activeVariationWeightMin;
-  uint8_t activeVariationWeightMax;
-  uint32_t activeVariationLinger;
+  XactSoundVariationProperties activeVariationProperties;
 };
-#pragma pack(pop)
 
 struct IXact3WaveCom {
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
@@ -110,7 +137,10 @@ struct XactWaveBankEntryArg {
 };
 
 struct XactStreamingParamsArg {
-  uint32_t words[4];
+  HANDLE file;
+  DWORD offset;
+  DWORD flags;
+  WORD packetSize;
 };
 
 struct IXact3CueCom {
@@ -744,8 +774,8 @@ int main() {
                            WriteFile(hFile, dirPcm.data(), validEntry.words[3], &wrote, nullptr) &&
                            wrote == validEntry.words[3];
     XactStreamingParamsArg validStream{};
-    validStream.words[0] = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(hFile));
-    validStream.words[1] = 0u;
+    validStream.file = hFile;
+    validStream.offset = 0u;
     IXact3WaveCom* strWave = nullptr;
     DWORD strSt = 0u;
     const bool strOk = fileWrote &&

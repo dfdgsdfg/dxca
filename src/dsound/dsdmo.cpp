@@ -344,14 +344,19 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Lock(LONG bLock) override {
+    const DWORD tid = GetCurrentThreadId();
     if (bLock != 0) {
       EnterCriticalSection(&lockCs_);
+      lockOwnerTid_ = tid;
       const auto st = dxca::dsound::stepDmoLock(true, lockDepth_);
       lockDepth_ = static_cast<uint32_t>(st.nextDepth);
-    } else {
+    } else if (lockOwnerTid_ == tid) {
       const auto st = dxca::dsound::stepDmoLock(false, lockDepth_);
       if (st.shouldLeave) {
         lockDepth_ = static_cast<uint32_t>(st.nextDepth);
+        if (lockDepth_ == 0u) {
+          lockOwnerTid_ = 0u;
+        }
         LeaveCriticalSection(&lockCs_);
       }
     }
@@ -457,6 +462,7 @@ private:
 
   dxca::protocol::TryAddRefCounter refCount_{1};
   CRITICAL_SECTION lockCs_{};
+  DWORD lockOwnerTid_ = 0u;
   uint32_t lockDepth_ = 0u;
   bool inputSet_ = false;
   bool outputSet_ = false;

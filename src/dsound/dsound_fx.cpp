@@ -854,11 +854,37 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC
     return anyBadParam ? DSERR_INVALIDPARAM : DSERR_OBJECTNOTFOUND;
   }
   clearFxChain();
+  bool hasCustomDmo = false;
   for (DxcaFxNode* n : created) {
     n->setAuxSlot(gState.allocFxSlot());
     n->pushToUnix();
+    if (n->auxSlot() == 0u) {
+      hasCustomDmo = true;
+    }
   }
   fxChain_ = std::move(created);
+  // Apply custom DMOs to already-uploaded static PCM buffers (Unlock -> SetFX -> Play sequence).
+  if (hasCustomDmo && slab_ && !slab_->pcmBytes.empty()) {
+    std::vector<uint8_t> processed = slab_->pcmBytes;
+    const uint32_t totalBytes = static_cast<uint32_t>(processed.size());
+    for (DxcaFxNode* n : fxChain_) {
+      if (n) {
+        n->processInPlace(processed.data(), totalBytes, 0u);
+      }
+    }
+    uint32_t poolOff = 0u;
+    if (totalBytes <= kMaxInlinePoolUpload &&
+        stagePoolSlice(processed.data(), totalBytes, &poolOff)) {
+      DxcaCmdBufferDataPayload bp{
+          slab_->bufferId, slab_->dxcaFormat, slab_->fmt.Format.nSamplesPerSec,
+          poolOff,         totalBytes,        0u};
+      winedxca_submit_packet(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp), 1, nullptr);
+    } else {
+      winedxca_upload_buffer_sync(slab_->bufferId, slab_->dxcaFormat,
+                                  slab_->fmt.Format.nSamplesPerSec, processed.data(), totalBytes);
+    }
+    slab_->uploadedOnce = true;
+  }
   bufLock.unlock();
   pushVoiceParams();
   return DS_OK;

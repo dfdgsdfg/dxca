@@ -146,6 +146,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(void* pSpCallback, WPARAM wParam,
                                                        LPARAM lParam) override {
+    std::lock_guard<std::mutex> cbLock(notifyCbMu_);
     EnterCriticalSection(&cs_);
     notifyHwnd_ = nullptr;
     notifyFn_ = nullptr;
@@ -156,6 +157,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWin32Event() override {
+    std::lock_guard<std::mutex> cbLock(notifyCbMu_);
     EnterCriticalSection(&cs_);
     notifyHwnd_ = nullptr;
     notifyFn_ = nullptr;
@@ -208,30 +210,32 @@ public:
   // ISpVoice
   HRESULT STDMETHODCALLTYPE SetOutput(IUnknown* pUnkOutput, BOOL fAllowFormatChanges) override {
     (void)fAllowFormatChanges;
-    EnterCriticalSection(&cs_);
-    if (outputStream_) {
-      outputStream_->Release();
-      outputStream_ = nullptr;
-    }
-    if (outputToken_) {
-      outputToken_->Release();
-      outputToken_ = nullptr;
-    }
+    // Acquire incoming interfaces BEFORE releasing old pointers (prevents self-assignment UAF
+    // and keeps external COM QueryInterface calls outside cs_).
+    IStream* newStream = nullptr;
+    IUnknown* newToken = nullptr;
     if (pUnkOutput) {
-      IStream* stream = nullptr;
-      if (SUCCEEDED(pUnkOutput->QueryInterface(IID_IStream, reinterpret_cast<void**>(&stream))) &&
-          stream) {
-        outputStream_ = stream;
+      if (SUCCEEDED(
+              pUnkOutput->QueryInterface(IID_IStream, reinterpret_cast<void**>(&newStream))) &&
+          newStream) {
       } else if (SUCCEEDED(pUnkOutput->QueryInterface(kIidISpStreamFormat,
-                                                      reinterpret_cast<void**>(&stream))) &&
-                 stream) {
-        outputStream_ = stream;
+                                                      reinterpret_cast<void**>(&newStream))) &&
+                 newStream) {
       } else {
-        outputToken_ = pUnkOutput;
-        outputToken_->AddRef();
+        newToken = pUnkOutput;
+        newToken->AddRef();
       }
     }
+    IStream* oldStream = nullptr;
+    IUnknown* oldToken = nullptr;
+    EnterCriticalSection(&cs_);
+    oldStream = outputStream_;
+    oldToken = outputToken_;
+    outputStream_ = newStream;
+    outputToken_ = newToken;
     LeaveCriticalSection(&cs_);
+    if (oldStream) oldStream->Release();
+    if (oldToken) oldToken->Release();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputObjectToken(void** ppObjectToken) override {
@@ -278,33 +282,33 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetVoice(void* pToken) override {
-    EnterCriticalSection(&cs_);
-    if (selectedVoiceToken_) {
-      selectedVoiceToken_->Release();
-      selectedVoiceToken_ = nullptr;
-    }
-    selectedVoiceUtf8_.clear();
+    ISpObjectTokenCom* newTok = nullptr;
+    std::string newVoiceUtf8;
     if (pToken) {
       auto* unk = static_cast<IUnknown*>(pToken);
-      ISpObjectTokenCom* tokCom = nullptr;
-      if (SUCCEEDED(unk->QueryInterface(kIidISpObjectToken, reinterpret_cast<void**>(&tokCom))) &&
-          tokCom) {
-        selectedVoiceToken_ = tokCom;
+      if (SUCCEEDED(unk->QueryInterface(kIidISpObjectToken, reinterpret_cast<void**>(&newTok))) &&
+          newTok) {
         wchar_t* idW = nullptr;
         wchar_t* nameW = nullptr;
-        if (SUCCEEDED(tokCom->GetStringValue(L"Id", &idW)) && idW) {
-          selectedVoiceUtf8_ = wideToUtf8(idW);
+        if (SUCCEEDED(newTok->GetStringValue(L"Id", &idW)) && idW) {
+          newVoiceUtf8 = wideToUtf8(idW);
           CoTaskMemFree(idW);
-        } else if (SUCCEEDED(tokCom->GetStringValue(L"Name", &nameW)) && nameW) {
-          selectedVoiceUtf8_ = wideToUtf8(nameW);
+        } else if (SUCCEEDED(newTok->GetStringValue(L"Name", &nameW)) && nameW) {
+          newVoiceUtf8 = wideToUtf8(nameW);
           CoTaskMemFree(nameW);
-        } else if (SUCCEEDED(tokCom->GetStringValue(nullptr, &nameW)) && nameW) {
-          selectedVoiceUtf8_ = wideToUtf8(nameW);
+        } else if (SUCCEEDED(newTok->GetStringValue(nullptr, &nameW)) && nameW) {
+          newVoiceUtf8 = wideToUtf8(nameW);
           CoTaskMemFree(nameW);
         }
       }
     }
+    ISpObjectTokenCom* oldTok = nullptr;
+    EnterCriticalSection(&cs_);
+    oldTok = selectedVoiceToken_;
+    selectedVoiceToken_ = newTok;
+    selectedVoiceUtf8_ = std::move(newVoiceUtf8);
     LeaveCriticalSection(&cs_);
+    if (oldTok) oldTok->Release();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetVoice(void** ppToken) override {
@@ -358,6 +362,7 @@ public:
       if (purge) {
         EnterCriticalSection(&cs_);
         queue_.purgeAll();
+        rawWavQueue_.clear();
         if (sessionOpen_) {
           winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
         }
@@ -391,8 +396,11 @@ public:
     ctx.basePitch = 0;
     ctx.baseVolume = volume_;
     std::vector<SapiSegment> segs = parseSapiMarkup(utf8, dwFlags, ctx);
-    if (purge && sessionOpen_) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+    if (purge) {
+      rawWavQueue_.clear();
+      if (sessionOpen_) {
+        winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+      }
     }
     const uint32_t streamNo = queue_.enqueue(std::move(segs), selectedVoiceUtf8_, purge);
     if (completeEvent_) ResetEvent(completeEvent_);
@@ -462,8 +470,11 @@ public:
         ULONG syncTimeout = INFINITE;
         EnterCriticalSection(&cs_);
         const bool purge = ((dwFlags & kSpfPurgeBeforeSpeak) != 0u);
-        if (purge && sessionOpen_ && voiceId_ != 0u) {
-          winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+        if (purge) {
+          rawWavQueue_.clear();
+          if (sessionOpen_ && voiceId_ != 0u) {
+            winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+          }
         }
         if (completeEvent_) ResetEvent(completeEvent_);
         SapiSegment wavSeg{};
@@ -646,11 +657,19 @@ private:
     return out;
   }
 
-  static void dispatchPendingNotify(const PendingNotify& pn) {
-    if (pn.fn) {
+  void dispatchPendingNotify(const PendingNotify& pn) {
+    if (!pn.fn && !pn.iface) {
+      return;
+    }
+    std::lock_guard<std::mutex> cbLock(notifyCbMu_);
+    EnterCriticalSection(&cs_);
+    const bool fnStillValid = (pn.fn != nullptr && pn.fn == notifyFn_);
+    const bool ifStillValid = (pn.iface != nullptr && pn.iface == notifyIf_);
+    LeaveCriticalSection(&cs_);
+    if (fnStillValid) {
       pn.fn(pn.fnW, pn.fnL);
     }
-    if (pn.iface) {
+    if (ifStillValid) {
       struct MinSpNotifyCb {
         virtual HRESULT STDMETHODCALLTYPE NotifyCallback(WPARAM, LPARAM) = 0;
       };
@@ -944,6 +963,7 @@ private:
 
   std::atomic<LONG> ref_{1};
   CRITICAL_SECTION cs_;
+  std::mutex notifyCbMu_{};
   SapiQueueState queue_{};
   int32_t rate_ = 0;
   uint32_t volume_ = 100u;

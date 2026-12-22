@@ -286,7 +286,8 @@ def renderWireValidateHeader : String :=
     dxca_cpp_fn% DxcaCore.WireValidate.planBatchSafeDrainCount
       as "planBatchSafeDrainCount"
       (pendingCount : "std::uint32_t", lastSafeCount : "std::uint32_t",
-       openBatchDepth : "std::uint32_t", cap : "std::uint32_t") -> "std::uint32_t",
+       openBatchDepth : "std::uint32_t", cap : "std::uint32_t") -> "std::uint32_t"
+      wide64,
     "",
     dxca_cpp_fn% DxcaCore.RtRings.cmdRingUsedFlat
       as "cmdRingUsed"

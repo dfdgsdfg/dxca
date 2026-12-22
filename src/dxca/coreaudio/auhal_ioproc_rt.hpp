@@ -24,6 +24,7 @@ struct AuhalCallbackBridge {
   RenderCallbackFn fn = nullptr;
   void* userData = nullptr;
   uint32_t sampleRate = 48000u;
+  std::atomic<uint32_t>* activeCallbacks = nullptr;
 };
 
 /**

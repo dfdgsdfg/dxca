@@ -103,6 +103,9 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
   p.looping = s.looping;
   p.sourceRelative = s.sourceRelative;
   p.paramMask = mask | ((panOffset != 0.0f || s.hadEaxPan) ? DXCA_VPARAM_PAN : 0u);
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, sid, &p, sizeof(p), 0, nullptr);
 }
 
@@ -113,6 +116,9 @@ float angleDegToCos(float deg) {
 }
 
 void pushSourceEfxLocked(ALuint sid, const SourceMeta& s, uint32_t updateMask) {
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   DxcaCmdVoiceEfxPayload p{};
   p.directFilterId = s.directFilterId;
   for (uint32_t i = 0u; i < kMaxAuxSends; ++i) {
@@ -169,8 +175,10 @@ uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src) {
     const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
     winedxca_inc_cursor_poll();
     if (slot) {
-      doneSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-      rtProcessed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
+      DxcaSharedCursorSlot snap{};
+      (void)dxcaReadCursorSlotConsistent(slot, &snap);
+      doneSeq = snap.notifyEpoch;
+      rtProcessed = snap.buffersProcessed;
     }
   }
   return dxca::openal::computeProcessedCount(lb, src.loopbackQueueIdx, src.fifoCount, doneSeq,
@@ -189,10 +197,11 @@ ALenum querySourceStateLocked(ALuint sid, const SourceMeta& src) {
   if (!slot) {
     return src.expectedState;
   }
-  const uint32_t doneSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-  const uint32_t rtState = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-  return static_cast<ALenum>(dxca::openal::resolveSourceState(
-      false, static_cast<uint32_t>(src.expectedState), doneSeq, src.lastLifecycleSeq, rtState));
+  DxcaSharedCursorSlot snap{};
+  (void)dxcaReadCursorSlotConsistent(slot, &snap);
+  return static_cast<ALenum>(
+      dxca::openal::resolveSourceState(false, static_cast<uint32_t>(src.expectedState),
+                                       snap.notifyEpoch, src.lastLifecycleSeq, snap.voiceState));
 }
 
 uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src) {
@@ -225,11 +234,12 @@ uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src) {
   if (!slot) {
     return 0u;
   }
-  const uint32_t doneSeq = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_ACQUIRE);
-  if (doneSeq < src.lastLifecycleSeq) {
+  DxcaSharedCursorSlot snap{};
+  (void)dxcaReadCursorSlotConsistent(slot, &snap);
+  if (snap.notifyEpoch < src.lastLifecycleSeq) {
     return 0u;
   }
-  return __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
+  return snap.playByteOffset;
 }
 
 ALuint currentSourceBufferIdLocked(const SourceMeta& src) {

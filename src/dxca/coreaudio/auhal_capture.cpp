@@ -170,8 +170,9 @@ void AuhalCapture::configure(uint32_t sampleRate, uint32_t channels,
     __atomic_store_n(&hdr_->sampleRate, sampleRate_, __ATOMIC_RELEASE);
     __atomic_store_n(&hdr_->channels, static_cast<uint16_t>(channels_), __ATOMIC_RELEASE);
     __atomic_store_n(&hdr_->sampleFormat, static_cast<uint16_t>(sampleFormat_), __ATOMIC_RELEASE);
-    __atomic_store_n(&hdr_->writeByteOffset, 0u, __ATOMIC_RELEASE);
-    __atomic_store_n(&hdr_->readByteOffset, 0u, __ATOMIC_RELEASE);
+    // Align writeByteOffset to PE-owned readByteOffset without mutating readByteOffset from Unix.
+    const uint64_t curR = __atomic_load_n(&hdr_->readByteOffset, __ATOMIC_ACQUIRE);
+    __atomic_store_n(&hdr_->writeByteOffset, curR, __ATOMIC_RELEASE);
   }
   syncRtBridge();
   if (wasStarted) {

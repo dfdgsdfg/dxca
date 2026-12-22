@@ -26,13 +26,18 @@ inline bool isEaxAuxSlotId(uint32_t slotId) noexcept {
 void atomicPublishCursor(DxcaSharedCursorSlot* slot, uint64_t epoch, uint64_t playBytes,
                          uint64_t writeSafeBytes, uint32_t processed, uint32_t voiceState,
                          uint32_t lifecycleSeq, uint32_t underruns) noexcept {
+  // Odd/even Boehm seqlock in reserved[0] prevents torn multi-field cursor snapshots on PE.
+  const uint64_t seq = __atomic_load_n(&slot->reserved[0], __ATOMIC_RELAXED);
+  __atomic_store_n(&slot->reserved[0], seq + 1u, __ATOMIC_RELAXED);
+  __atomic_thread_fence(__ATOMIC_RELEASE);
   __atomic_store_n(&slot->playByteOffset, playBytes, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->writeSafeByteOffset, writeSafeBytes, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->buffersProcessed, processed, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->voiceState, voiceState, __ATOMIC_RELAXED);
   __atomic_store_n(&slot->underrunCount, underruns, __ATOMIC_RELAXED);
-  __atomic_store_n(&slot->notifyEpoch, lifecycleSeq, __ATOMIC_RELEASE);
-  __atomic_store_n(&slot->completedRenderEpoch, epoch, __ATOMIC_RELEASE);
+  __atomic_store_n(&slot->notifyEpoch, lifecycleSeq, __ATOMIC_RELAXED);
+  __atomic_store_n(&slot->completedRenderEpoch, epoch, __ATOMIC_RELAXED);
+  __atomic_store_n(&slot->reserved[0], seq + 2u, __ATOMIC_RELEASE);
 }
 
 }  // namespace
@@ -119,26 +124,38 @@ void MixerRt::reset() noexcept {
   }
   cmdWriteIdx_.store(0u, std::memory_order_relaxed);
   cmdReadIdx_.store(0u, std::memory_order_relaxed);
+  nextCmdSeq_ = 1u;
+  appliedCmdSeq_ = 0u;
   completedRenderEpoch_.store(0u, std::memory_order_relaxed);
+  completedCmdSeq_.store(0u, std::memory_order_relaxed);
   underrunCount_.store(0u, std::memory_order_relaxed);
   tapWriteFrame_.store(0u, std::memory_order_relaxed);
   tapReadFrame_.store(0u, std::memory_order_relaxed);
 }
 
-bool MixerRt::tryPushCommand(const RtCommand& cmd) noexcept {
+bool MixerRt::tryPushCommand(const RtCommand& cmd, uint64_t* outCmdSeq) noexcept {
   const uint32_t w = cmdWriteIdx_.load(std::memory_order_relaxed);
   const uint32_t r = cmdReadIdx_.load(std::memory_order_acquire);
   const auto step = dxca::generated::wire::cmdRingPush(kRtCmdCapacity, w, r);
   if (!step.ok) {
     return false;
   }
+  const uint64_t seq = nextCmdSeq_++;
   cmdRing_[step.slotIdx] = cmd;
+  cmdRing_[step.slotIdx].cmdSeq = seq;
   cmdWriteIdx_.store(static_cast<uint32_t>(step.nextIdx), std::memory_order_release);
+  if (outCmdSeq) {
+    *outCmdSeq = seq;
+  }
   return true;
 }
 
 uint64_t MixerRt::completedRenderEpoch() const noexcept {
   return completedRenderEpoch_.load(std::memory_order_acquire);
+}
+
+uint64_t MixerRt::completedCmdSeq() const noexcept {
+  return completedCmdSeq_.load(std::memory_order_acquire);
 }
 
 uint64_t MixerRt::underrunCount() const noexcept {
@@ -508,10 +525,34 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
     case RtOp::VoiceSeek: {
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.seekPending = true;
+      double targetFrame = static_cast<double>(cmd.argU64);
+      if (voice.queueMode) {
+        while (voice.queueCount > 1u) {
+          const uint32_t headBufId = voice.queue[voice.queueHead].bufferId;
+          if (headBufId == 0u || headBufId >= kMaxBuffers || buffers_[headBufId].valid == 0u) {
+            break;
+          }
+          const double headFrames = static_cast<double>(buffers_[headBufId].frameCount);
+          if (targetFrame < headFrames) {
+            break;
+          }
+          const auto cons = dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead,
+                                                                 voice.queueCount);
+          if (!cons.ok) {
+            break;
+          }
+          const QueueEntry finished = voice.queue[cons.slotIdx];
+          if (finished.queueSeq > voice.buffersProcessed) {
+            voice.buffersProcessed = finished.queueSeq;
+          }
+          targetFrame -= headFrames;
+          voice.queueHead = static_cast<uint32_t>(cons.nextHead);
+          voice.queueCount = static_cast<uint32_t>(cons.nextCount);
+        }
+      }
       const uint32_t activeBuf =
           voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
                           : voice.staticBufferId;
-      double targetFrame = static_cast<double>(cmd.argU64);
       if (activeBuf > 0u && activeBuf < kMaxBuffers && buffers_[activeBuf].valid != 0u) {
         const double maxF = static_cast<double>(buffers_[activeBuf].frameCount);
         if (targetFrame >= maxF) {
@@ -973,6 +1014,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
     }
   }
 
+  uint32_t stoppedAtIdx = chunkFrames;
   for (uint32_t outIdx = 0u; outIdx < chunkFrames; ++outIdx) {
     uint32_t activeBufId =
         voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
@@ -980,6 +1022,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
     if (activeBufId == 0u || activeBufId >= kMaxBuffers) {
       voice.seekPending = false;
       voice.state = DXCA_VOICE_STOPPED;
+      stoppedAtIdx = outIdx;
       break;
     }
     const RtBufferView* buf = &buffers_[activeBufId];
@@ -987,6 +1030,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
         (buf->channels != 1u && buf->channels != 2u)) {
       voice.seekPending = false;
       voice.state = DXCA_VOICE_STOPPED;
+      stoppedAtIdx = outIdx;
       break;
     }
 
@@ -994,11 +1038,47 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
       voice.frameCursor = 0.0;
     }
     if (voice.frameCursor >= static_cast<double>(buf->frameCount)) {
-      if (voice.queueMode && voice.looping != 0u && voice.queueCount == 1u) {
-        // Infinite loop on single queued head buffer (XAudio2 XAUDIO2_LOOP_INFINITE / OpenAL single-buffer queue loop).
-        voice.frameCursor = std::fmod(voice.frameCursor, static_cast<double>(buf->frameCount));
-        if (!std::isfinite(voice.frameCursor) || voice.frameCursor < 0.0) {
-          voice.frameCursor = 0.0;
+      if (voice.queueMode && voice.looping != 0u && voice.queueCount > 0u) {
+        if (voice.queueCount == 1u) {
+          voice.frameCursor = std::fmod(voice.frameCursor, static_cast<double>(buf->frameCount));
+          if (!std::isfinite(voice.frameCursor) || voice.frameCursor < 0.0) {
+            voice.frameCursor = 0.0;
+          }
+        } else {
+          // OpenAL 1.1 §4.3.2: multi-buffer looping queues rotate continuously without
+          // consuming buffers or incrementing AL_BUFFERS_PROCESSED.
+          bool queueInvalid = false;
+          uint32_t hops = 0u;
+          while (voice.frameCursor >= static_cast<double>(buf->frameCount) &&
+                 hops < voice.queueCount) {
+            voice.frameCursor -= static_cast<double>(buf->frameCount);
+            const QueueEntry headEntry = voice.queue[voice.queueHead];
+            voice.queueHead = (voice.queueHead + 1u) % kMaxVoiceQueue;
+            const uint32_t tailIdx = (voice.queueHead + voice.queueCount - 1u) % kMaxVoiceQueue;
+            voice.queue[tailIdx] = headEntry;
+            ++hops;
+            activeBufId = voice.queue[voice.queueHead].bufferId;
+            if (activeBufId == 0u || activeBufId >= kMaxBuffers) {
+              queueInvalid = true;
+              break;
+            }
+            buf = &buffers_[activeBufId];
+            if (buf->valid == 0u || buf->interleavedSamples == nullptr || buf->frameCount == 0u ||
+                (buf->channels != 1u && buf->channels != 2u)) {
+              queueInvalid = true;
+              break;
+            }
+          }
+          if (queueInvalid) {
+            voice.frameCursor = 0.0;
+            voice.seekPending = false;
+            voice.state = DXCA_VOICE_STOPPED;
+            stoppedAtIdx = outIdx;
+            break;
+          }
+          if (voice.frameCursor >= static_cast<double>(buf->frameCount)) {
+            voice.frameCursor = std::fmod(voice.frameCursor, static_cast<double>(buf->frameCount));
+          }
         }
       } else if (voice.queueMode) {
         bool queueStopped = false;
@@ -1045,6 +1125,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
           }
         }
         if (queueStopped) {
+          stoppedAtIdx = outIdx;
           break;
         }
       } else if (voice.looping != 0u) {
@@ -1056,6 +1137,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
         voice.frameCursor = 0.0;
         voice.seekPending = false;
         voice.state = DXCA_VOICE_STOPPED;
+        stoppedAtIdx = outIdx;
         break;
       }
     }
@@ -1167,7 +1249,23 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
 
   if (voice.state != DXCA_VOICE_PLAYING &&
       (std::fabs(voice.lastSampleL) > 1.0e-5f || std::fabs(voice.lastSampleR) > 1.0e-5f)) {
-    voice.fadeRemaining = kFadeOutSamples;
+    // Render fade-out immediately starting at stoppedAtIdx (zero silent gap / double-pop)
+    // and carry only any remaining ramp samples to the next render chunk.
+    uint32_t rem = kFadeOutSamples;
+    const float invFade = 1.0f / static_cast<float>(kFadeOutSamples);
+    uint32_t idx = stoppedAtIdx;
+    while (idx < chunkFrames && rem > 0u) {
+      const float scale = static_cast<float>(rem) * invFade;
+      dryStereo[idx * 2u] += voice.lastSampleL * scale;
+      dryStereo[idx * 2u + 1u] += voice.lastSampleR * scale;
+      --rem;
+      ++idx;
+    }
+    voice.fadeRemaining = rem;
+    if (rem == 0u) {
+      voice.lastSampleL = 0.0f;
+      voice.lastSampleR = 0.0f;
+    }
   }
 }
 
@@ -1213,7 +1311,11 @@ void MixerRt::renderBlock(float* outStereo, uint32_t frameCount, uint32_t output
     if (!pop.ok) {
       break;
     }
-    applyCommand(cmdRing_[pop.slotIdx], outputSampleRate);
+    const RtCommand& c = cmdRing_[pop.slotIdx];
+    applyCommand(c, outputSampleRate);
+    if (c.cmdSeq > appliedCmdSeq_) {
+      appliedCmdSeq_ = c.cmdSeq;
+    }
     r = static_cast<uint32_t>(pop.nextIdx);
   }
   cmdReadIdx_.store(r, std::memory_order_release);
@@ -1420,6 +1522,7 @@ void MixerRt::renderBlock(float* outStereo, uint32_t frameCount, uint32_t output
   writeTapStereo(outStereo, frameCount);
 
   const uint64_t nextEpoch = completedRenderEpoch_.load(std::memory_order_relaxed) + 1u;
+  completedCmdSeq_.store(appliedCmdSeq_, std::memory_order_release);
   completedRenderEpoch_.store(nextEpoch, std::memory_order_release);
 
   const uint32_t underruns = static_cast<uint32_t>(underrunCount_.load(std::memory_order_relaxed));

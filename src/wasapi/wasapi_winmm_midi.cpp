@@ -198,7 +198,10 @@ DWORD WINAPI midMessage(UINT uDeviceID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR d
         state->started.store(false, std::memory_order_release);
         state->stopThread.store(true, std::memory_order_release);
         if (state->pollThread) {
-          WaitForSingleObject(state->pollThread, INFINITE);
+          // Guard against self-join deadlock when MIDM_CLOSE is invoked from a MIDI input callback.
+          if (GetThreadId(state->pollThread) != GetCurrentThreadId()) {
+            WaitForSingleObject(state->pollThread, INFINITE);
+          }
           CloseHandle(state->pollThread);
           state->pollThread = nullptr;
         }

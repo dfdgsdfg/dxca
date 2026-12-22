@@ -351,17 +351,19 @@ struct WasapiGainPanFlat {
   } else {
     const auto c_0 = clampInt(speedMmPerSec, 1000ll, 100000000ll);
     const auto ds_1 = clampInt(dopplerScalerMilli, 0ll, 100000ll);
-    const auto cScaled_2 = ((c_0) * (1000ll));
-    const auto minTerm_3 = ((c_0) * (10ll));
-    const auto num_4 = ((minTerm_3) > (((cScaled_2) + (((vListenerMmPerSec) * (ds_1))))) ? (minTerm_3) : (((cScaled_2) + (((vListenerMmPerSec) * (ds_1))))));
-    const auto den_5 = ((minTerm_3) > (((cScaled_2) + (((vEmitterMmPerSec) * (ds_1))))) ? (minTerm_3) : (((cScaled_2) + (((vEmitterMmPerSec) * (ds_1))))));
-    if ((den_5) <= (0ll)) {
+    const auto vL_2 = clampInt(vListenerMmPerSec, (-1000000000ll), 1000000000ll);
+    const auto vE_3 = clampInt(vEmitterMmPerSec, (-1000000000ll), 1000000000ll);
+    const auto cScaled_4 = ((c_0) * (1000ll));
+    const auto minTerm_5 = ((c_0) * (10ll));
+    const auto num_6 = ((minTerm_5) > (((cScaled_4) + (((vL_2) * (ds_1))))) ? (minTerm_5) : (((cScaled_4) + (((vL_2) * (ds_1))))));
+    const auto den_7 = ((minTerm_5) > (((cScaled_4) + (((vE_3) * (ds_1))))) ? (minTerm_5) : (((cScaled_4) + (((vE_3) * (ds_1))))));
+    if ((den_7) <= (0ll)) {
       return static_cast<std::uint32_t>(8000ull);
     } else {
-      if ((num_4) <= (0ll)) {
+      if ((num_6) <= (0ll)) {
         return static_cast<std::uint32_t>(125ull);
       } else {
-        return static_cast<std::uint32_t>(clampNat(((((den_5) < 0ll ? 0ull : static_cast<std::uint64_t>(den_5))) == 0ull ? 0ull : ((((((num_4) < 0ll ? 0ull : static_cast<std::uint64_t>(num_4))) * (1000ull))) / (((den_5) < 0ll ? 0ull : static_cast<std::uint64_t>(den_5))))), 125ull, 8000ull));
+        return static_cast<std::uint32_t>(clampNat(((((den_7) < 0ll ? 0ull : static_cast<std::uint64_t>(den_7))) == 0ull ? 0ull : ((((((num_6) < 0ll ? 0ull : static_cast<std::uint64_t>(num_6))) * (1000ull))) / (((den_7) < 0ll ? 0ull : static_cast<std::uint64_t>(den_7))))), 125ull, 8000ull));
       }
     }
   }

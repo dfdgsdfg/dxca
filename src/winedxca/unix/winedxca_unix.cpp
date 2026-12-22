@@ -23,17 +23,23 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <unordered_map>
 
 namespace {
+
+struct RegisteredSession {
+  std::shared_ptr<dxca::runtime::AudioSession> session;
+  std::shared_mutex rpcMu;
+};
 
 std::mutex& sessionRegistryMutex() {
   static std::mutex mu;
   return mu;
 }
 
-std::unordered_map<uint64_t, std::shared_ptr<dxca::runtime::AudioSession>>& sessionRegistry() {
-  static std::unordered_map<uint64_t, std::shared_ptr<dxca::runtime::AudioSession>> map;
+std::unordered_map<uint64_t, std::shared_ptr<RegisteredSession>>& sessionRegistry() {
+  static std::unordered_map<uint64_t, std::shared_ptr<RegisteredSession>> map;
   return map;
 }
 
@@ -42,7 +48,7 @@ uint64_t& nextSessionId() {
   return counter;
 }
 
-std::shared_ptr<dxca::runtime::AudioSession> lookupSession(uint64_t handle) {
+std::shared_ptr<RegisteredSession> lookupSession(uint64_t handle) {
   std::lock_guard<std::mutex> lock(sessionRegistryMutex());
   auto it = sessionRegistry().find(handle);
   if (it == sessionRegistry().end()) {
@@ -113,9 +119,11 @@ NTSTATUS unixSessionCreate(void* rawArgs) {
     return DXCA_STATUS_SUCCESS;
   }
 
+  auto entry = std::make_shared<RegisteredSession>();
+  entry->session = std::move(session);
   std::lock_guard<std::mutex> lock(sessionRegistryMutex());
   const uint64_t handle = nextSessionId()++;
-  sessionRegistry().emplace(handle, std::move(session));
+  sessionRegistry().emplace(handle, std::move(entry));
   args->outSession = handle;
   args->result = 0;
   return DXCA_STATUS_SUCCESS;
@@ -126,7 +134,7 @@ NTSTATUS unixSessionDestroy(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsSessionDestroy*>(rawArgs);
-  std::shared_ptr<dxca::runtime::AudioSession> removed;
+  std::shared_ptr<RegisteredSession> removed;
   {
     std::lock_guard<std::mutex> lock(sessionRegistryMutex());
     auto it = sessionRegistry().find(args->session);
@@ -136,6 +144,12 @@ NTSTATUS unixSessionDestroy(void* rawArgs) {
     }
     removed = std::move(it->second);
     sessionRegistry().erase(it);
+  }
+  // Synchronously shut down control thread + CoreAudio AUHAL AND drain all in-flight RPCs
+  // before returning so PE VirtualFree(sharedRegion) can never race with Unix memory accesses.
+  if (removed && removed->session) {
+    removed->session->shutdown();
+    std::unique_lock<std::shared_mutex> drainLock(removed->rpcMu);
   }
   removed.reset();
   args->result = 0;
@@ -147,12 +161,13 @@ NTSTATUS unixRingDoorbell(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsRingDoorbell*>(rawArgs);
-  auto session = lookupSession(args->session);
-  if (!session) {
+  auto entry = lookupSession(args->session);
+  if (!entry || !entry->session) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
-  session->ringDoorbell(args->wakeReason);
+  std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  entry->session->ringDoorbell(args->wakeReason);
   args->result = 0;
   return DXCA_STATUS_SUCCESS;
 }
@@ -196,15 +211,17 @@ NTSTATUS unixBufferUploadSync(void* rawArgs) {
   }
   auto* args = static_cast<DxcaArgsBufferUploadSync*>(rawArgs);
   constexpr uint32_t kMaxSyncUploadBytes = 64u * 1024u * 1024u;
-  auto session = lookupSession(args->desc.sessionHandle);
+  auto entry = lookupSession(args->desc.sessionHandle);
   if (!dxca::generated::system_guards::validateBridgeSyncUpload(
-          session != nullptr, args->desc.peDataAddr, args->desc.byteSize, kMaxSyncUploadBytes)) {
+          entry != nullptr && entry->session != nullptr, args->desc.peDataAddr, args->desc.byteSize,
+          kMaxSyncUploadBytes)) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
+  std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
   const void* srcPtr = reinterpret_cast<const void*>(static_cast<uintptr_t>(args->desc.peDataAddr));
-  const bool ok = session->uploadBufferSync(args->desc.bufferId, args->desc.format,
-                                            args->desc.sampleRate, srcPtr, args->desc.byteSize);
+  const bool ok = entry->session->uploadBufferSync(
+      args->desc.bufferId, args->desc.format, args->desc.sampleRate, srcPtr, args->desc.byteSize);
   args->result = ok ? 0 : -1;
   return DXCA_STATUS_SUCCESS;
 }
@@ -214,12 +231,13 @@ NTSTATUS unixSessionGetMetrics(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsSessionGetMetrics*>(rawArgs);
-  auto session = lookupSession(args->inOutMetrics.sessionHandle);
-  if (!session) {
+  auto entry = lookupSession(args->inOutMetrics.sessionHandle);
+  if (!entry || !entry->session) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
-  session->getMetrics(&args->inOutMetrics.counters);
+  std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  entry->session->getMetrics(&args->inOutMetrics.counters);
   args->result = 0;
   return DXCA_STATUS_SUCCESS;
 }

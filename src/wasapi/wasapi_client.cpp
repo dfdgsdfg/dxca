@@ -119,6 +119,7 @@ public:
     fmt_ = parsedFmt;
     dxcaFmt_ = dxcaFmt;
     streamFlags_ = StreamFlags;
+    isExclusive_ = isExclusive;
     loopback_ = reqLoopback;
     periodFrames_ = effPeriodFrames;
     bufferFrames_ = bufFrames;
@@ -982,7 +983,9 @@ private:
         if (!isCapturePathLocked()) {
           refreshCursorLocked();
           const uint32_t avail = tracker_.availableWriteFrames();
-          if (avail >= periodFrames_ && tracker_.playedFramesTotal != lastSignaledWriteMarker) {
+          // Exclusive event-driven callers request bufferFrames_ per wake (MSDN contract).
+          const uint32_t wakeThreshold = isExclusive_ ? bufferFrames_ : periodFrames_;
+          if (avail >= wakeThreshold && tracker_.playedFramesTotal != lastSignaledWriteMarker) {
             lastSignaledWriteMarker = tracker_.playedFramesTotal;
             shouldSignal = true;
           }
@@ -1092,11 +1095,17 @@ private:
     if (!slot) {
       return;
     }
-    // Acquire barrier on completedRenderEpoch guarantees coherent playByteOffset/notifyEpoch.
-    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
-    const uint64_t rawPlayBytes = __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
-    const uint32_t notifyEpoch = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_RELAXED);
-    tracker_.observeCursor(rawPlayBytes, notifyEpoch, started_, renderLocked_);
+    DxcaSharedCursorSlot snap{};
+    (void)dxcaReadCursorSlotConsistent(slot, &snap);
+    const uint64_t prevWritten = tracker_.writtenFramesTotal;
+    tracker_.observeCursor(snap.playByteOffset, snap.notifyEpoch, started_, renderLocked_);
+    // On render underrun (writtenFramesTotal jumped forward by observeCursor), zero stale PCM
+    // in the ring so looping AUHAL playback does not repeat old frames in a stutter loop.
+    if (tracker_.writtenFramesTotal > prevWritten && !renderRing_.empty()) {
+      const uint8_t silenceByte = (fmt_.Format.wBitsPerSample == 8u) ? 0x80u : 0x00u;
+      std::fill(renderRing_.begin(), renderRing_.end(), silenceByte);
+      patchBufferRangeLocked(0u, bufferBytes_);
+    }
   }
 
   uint32_t availableCaptureFramesLocked() const noexcept {
@@ -1251,6 +1260,7 @@ private:
   dxca::wasapi::WasapiRingTracker tracker_{};
 
   bool renderLocked_ = false;
+  bool isExclusive_ = false;
   bool renderDirectRing_ = false;
   uint32_t renderLockStartFrame_ = 0u;
   uint32_t renderLockFrames_ = 0u;

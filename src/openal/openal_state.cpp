@@ -161,6 +161,9 @@ uint32_t mapDistanceModel(ALenum alModel, bool* outValid) {
 }
 
 void pushGlobalModelLocked() {
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   bool valid = false;
   const uint32_t dm = mapDistanceModel(gDistanceModel, &valid);
   const auto* cfg = winedxca_get_config();
@@ -175,6 +178,9 @@ void pushGlobalModelLocked() {
 }
 
 void pushListenerState() {
+  if (isCurrentContextLoopback()) {
+    return;
+  }
   DxcaCmdListenerPayload p{};
   std::memcpy(p.pos, gListener.pos, sizeof(p.pos));
   std::memcpy(p.vel, gListener.vel, sizeof(p.vel));

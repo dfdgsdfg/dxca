@@ -386,28 +386,17 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE DoWork() override {
-    std::vector<DxcaXactCue*> cueSnap;
-    std::vector<DxcaXactWave*> waveSnap;
     EnterCriticalSection(&cs_);
-    cueSnap = cues_;
-    waveSnap = waves_;
-    LeaveCriticalSection(&cs_);
+    std::vector<DxcaXactCue*> cueSnap = cues_;
+    std::vector<DxcaXactWave*> waveSnap = waves_;
 
     for (auto* c : cueSnap) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->pollState();
       }
     }
     for (auto* w : waveSnap) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(waves_.begin(), waves_.end(), w) != waves_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(waves_.begin(), waves_.end(), w) != waves_.end()) {
         w->pollState();
       }
     }
@@ -415,7 +404,6 @@ public:
     // Reclaim fire-and-forget cues/waves (Play(..., nullptr)) once stopped.
     std::vector<DxcaXactCue*> reclaimCues;
     std::vector<DxcaXactWave*> reclaimWaves;
-    EnterCriticalSection(&cs_);
     for (auto* c : cues_) {
       if (c && c->isAutoReclaim() && c->isStopped()) {
         reclaimCues.push_back(c);
@@ -426,25 +414,17 @@ public:
         reclaimWaves.push_back(w);
       }
     }
-    LeaveCriticalSection(&cs_);
     for (auto* c : reclaimCues) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->Destroy();
       }
     }
     for (auto* w : reclaimWaves) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(waves_.begin(), waves_.end(), w) != waves_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(waves_.begin(), waves_.end(), w) != waves_.end()) {
         w->Destroy();
       }
     }
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
 
@@ -593,17 +573,8 @@ public:
                                                  DWORD*, DWORD dwPlayOffset, uint8_t nLoopCount,
                                                  IXact3WaveCom** ppWave) override {
     if (ppWave) *ppWave = nullptr;
-    HANDLE file = nullptr;
-    DWORD baseOffset = 0u;
-    if constexpr (sizeof(void*) == 8u) {
-      const uint64_t hVal = static_cast<uint64_t>(streamingParams.words[0]) |
-                            (static_cast<uint64_t>(streamingParams.words[1]) << 32u);
-      file = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(hVal));
-      baseOffset = streamingParams.words[2];
-    } else {
-      file = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(streamingParams.words[0]));
-      baseOffset = streamingParams.words[1];
-    }
+    HANDLE file = streamingParams.file;
+    DWORD baseOffset = streamingParams.offset;
     const WaveFormatInfo fmt = decodePackedWaveFormat(entry.words[1], entry.words[0] >> 4u);
     const bool validHandle = (file != nullptr && file != INVALID_HANDLE_VALUE);
     const uint32_t verdict = dxca::generated::peripheral_guards::validateXactDirectWaveArgs(
@@ -683,18 +654,7 @@ private:
     if (!decodeWaveEntryPcm16(waveBytes, synth, 0u, pcm16)) {
       return E_FAIL;
     }
-    if (dwPlayOffset > 0u && !pcm16.empty()) {
-      const uint64_t skipFrames =
-          ((dwFlags & 0x00000001u) != 0u)
-              ? (static_cast<uint64_t>(dwPlayOffset) * fmt.sampleRate) / 1000u
-              : static_cast<uint64_t>(dwPlayOffset);
-      const uint64_t skipSamples = skipFrames * std::max<uint16_t>(1u, fmt.channels);
-      if (skipSamples < pcm16.size()) {
-        pcm16.erase(pcm16.begin(), pcm16.begin() + static_cast<ptrdiff_t>(skipSamples));
-      } else {
-        pcm16.clear();
-      }
-    }
+    applyPlayOffsetToPcm16(pcm16, fmt, dwFlags, dwPlayOffset);
     auto* w = new (std::nothrow) DxcaXactWave(this, nullptr, 0u, "direct", fmt, entry.words[4],
                                               entry.words[5], std::move(pcm16), nLoopCount);
     if (!w) return E_OUTOFMEMORY;
@@ -707,6 +667,21 @@ private:
 
 public:
 #endif
+
+  static void applyPlayOffsetToPcm16(std::vector<int16_t>& pcm16, const WaveFormatInfo& fmt,
+                                     DWORD dwFlags, DWORD dwPlayOffset) {
+    if (dwPlayOffset == 0u || pcm16.empty()) return;
+    // XACT_FLAG_UNITS_MS = 0x00000004, XACT_FLAG_UNITS_SAMPLES = 0x00000008 (default).
+    const uint64_t skipFrames = ((dwFlags & 0x00000004u) != 0u)
+                                    ? (static_cast<uint64_t>(dwPlayOffset) * fmt.sampleRate) / 1000u
+                                    : static_cast<uint64_t>(dwPlayOffset);
+    const uint64_t skipSamples = skipFrames * std::max<uint16_t>(1u, fmt.channels);
+    if (skipSamples < pcm16.size()) {
+      pcm16.erase(pcm16.begin(), pcm16.begin() + static_cast<ptrdiff_t>(skipSamples));
+    } else {
+      pcm16.clear();
+    }
+  }
 
   HRESULT STDMETHODCALLTYPE RegisterNotification(const XactNotificationDesc* desc) override {
     if (!desc) return E_INVALIDARG;

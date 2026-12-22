@@ -429,6 +429,17 @@ public:
   bool routesToReverb(uint32_t depth = 0u) const;
   bool routesToFx(uint32_t depth = 0u) const;
 
+  bool hasSendTarget(const VoiceCore* target) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    for (const auto& s : sends_) {
+      if (s.targetCore == target) return true;
+    }
+    for (const auto& r : outputRoutes_) {
+      if (r.dst == target) return true;
+    }
+    return false;
+  }
+
   void detachSendTarget(const VoiceCore* dying) {
     std::lock_guard<std::mutex> lock(mu_);
     const size_t before = sends_.size();

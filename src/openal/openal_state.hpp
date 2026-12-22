@@ -25,6 +25,7 @@
 
 struct ALCdevice_struct {
   bool open = false;
+  uint32_t openRefCount = 0u;
   bool isCapture = false;
   bool isLoopback = false;
   bool paused = false;
