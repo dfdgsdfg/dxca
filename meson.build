@@ -101,7 +101,13 @@ if host_machine.system() == 'darwin'
 
   dxca_dsp_rt_lib = static_library(
     'dxca_dsp_rt',
-    files('src/dxca/dsp/rt_kernel_stub.cpp', 'src/dxca/dsp/mixer_rt.cpp', 'src/dxca/dsp/hrtf_hrir.cpp'),
+    files(
+      'src/dxca/dsp/rt_kernel_stub.cpp',
+      'src/dxca/dsp/pcm_decode.cpp',
+      'src/dxca/dsp/efx_dsp_rt.cpp',
+      'src/dxca/dsp/mixer_rt.cpp',
+      'src/dxca/dsp/hrtf_hrir.cpp',
+    ),
     include_directories: [dxca_inc, include_directories('src')],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
@@ -169,6 +175,8 @@ if host_machine.system() == 'darwin'
       'src/dxca/coreaudio/coremidi_output.cpp',
       'src/dxca/coreaudio/dlssynth_midi.cpp',
       'src/dxca/coreaudio/head_tracker_coremotion.mm',
+      'src/dxca/runtime/audio_session_telemetry.cpp',
+      'src/dxca/runtime/audio_session_control.cpp',
       'src/dxca/runtime/audio_session.cpp',
     ),
     include_directories: [dxca_inc, include_directories('src')],

@@ -61,6 +61,8 @@ FUZZ_RUNS="${DXCA_FUZZ_RUNS:-4000}"
   -I"${REPO_ROOT}/src" \
   -I"${REPO_ROOT}/tests/verification/fuzz" \
   "${REPO_ROOT}/tests/verification/fuzz/codec_parser_libfuzzer.cpp" \
+  "${REPO_ROOT}/src/dxca/dsp/pcm_decode.cpp" \
+  "${REPO_ROOT}/src/dxca/dsp/efx_dsp_rt.cpp" \
   "${REPO_ROOT}/src/dxca/dsp/mixer_rt.cpp" \
   "${REPO_ROOT}/src/dxca/dsp/hrtf_hrir.cpp" \
   "${REPO_ROOT}/src/dxca/protocol/control_ring_state.cpp" \
