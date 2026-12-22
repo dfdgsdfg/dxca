@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Offline Semantic Lowering & MixerRt PCM Oracle Spec (Phases S1-S3).
 
-#include "asio/asio_core.hpp"
-#include "dmusic/dmusic_core.hpp"
-#include "dsound/dsound_math.hpp"
-#include "dxca/config/config_parser.hpp"
-#include "dxca/dsp/mixer_rt.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/efx_ir.hpp"
-#include "sapi/sapi_core.hpp"
-#include "wasapi/wasapi_math.hpp"
-#include "xact/xact_core.hpp"
-#include "xaudio2/xaudio2_math.hpp"
+#include "asio_core.hpp"
+#include "dmusic_core.hpp"
+#include "dsound_math.hpp"
+#include "config/config_parser.hpp"
+#include "dsp/mixer_rt.hpp"
+#include "generated/peripheral_sem.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/efx_ir.hpp"
+#include "sapi_core.hpp"
+#include "wasapi_math.hpp"
+#include "xact_core.hpp"
+#include "xaudio2_math.hpp"
 
 #include <cmath>
 #include <cstdint>

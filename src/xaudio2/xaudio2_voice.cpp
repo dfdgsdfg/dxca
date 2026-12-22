@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 1: XAudio2 global ID pool, VoiceCore, and SourceVoiceCore implementations.
-#include "xaudio2/xaudio2_engine_types.hpp"
+#include "xaudio2_engine_types.hpp"
 
 #define DXCA_ABI_CHECK_XAUDIO2
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 
 namespace dxca::xaudio2 {
 

@@ -174,7 +174,8 @@ executable(
   files('asio_harness_x86.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_asio_inc,
   ],
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: [
@@ -210,7 +211,8 @@ executable(
   files('xact_harness_x86.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_xact_inc,
   ],
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: [
@@ -228,7 +230,8 @@ executable(
   files('dmusic_harness_x86.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_dmusic_inc,
   ],
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: [
@@ -246,7 +249,8 @@ executable(
   files('sapi_harness_x86.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_sapi_inc,
   ],
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: [

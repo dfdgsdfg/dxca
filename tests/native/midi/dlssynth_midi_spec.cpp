@@ -1,4 +1,4 @@
-#include "dxca/coreaudio/dlssynth_midi.hpp"
+#include "coreaudio/dlssynth_midi.hpp"
 
 #include <cmath>
 #include <cstdint>

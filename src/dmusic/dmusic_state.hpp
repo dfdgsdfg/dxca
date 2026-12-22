@@ -6,11 +6,11 @@
 #include <objbase.h>
 #include <oleauto.h>
 
-#include "dmusic/dmusic_core.hpp"
+#include "dmusic_core.hpp"
 #include "dxca/audio_c.h"
-#include "dxca/generated/frontend_math.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/com_lifecycle.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
 #include "winedxca_pe.h"

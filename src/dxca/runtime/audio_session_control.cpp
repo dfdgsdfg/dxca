@@ -1,9 +1,9 @@
 // Layer 1: AudioSession control ring dispatch, slab bind/retire/reap, and HRIR reload.
-#include "dxca/runtime/audio_session.hpp"
+#include "runtime/audio_session.hpp"
 
-#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "coreaudio/auhal_ioproc_rt.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -620,7 +620,7 @@ void AudioSession::reapRetiredSlabs() noexcept {
   bool safeStrictGuard = true;
 #define DXCA_EPOCH_SLAB_TRANSITION(FROM_STATE, EVENT, NEXT_STATE)
 #define DXCA_EPOCH_RECLAIM_GUARD(SAFE_STRICT, UNSAFE_LEAD) safeStrictGuard = (SAFE_STRICT);
-#include "dxca/generated/epoch_lifetime_transition_table.generated.inc"
+#include "generated/epoch_lifetime_transition_table.generated.inc"
 #undef DXCA_EPOCH_RECLAIM_GUARD
 #undef DXCA_EPOCH_SLAB_TRANSITION
   const uint64_t doneEpoch = mixer_->completedRenderEpoch();

@@ -11,10 +11,10 @@
 #include <dsound.h>
 
 #include "dsound_math.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/com_lifecycle.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>

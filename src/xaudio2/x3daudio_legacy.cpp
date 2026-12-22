@@ -5,7 +5,7 @@ extern "C" {
 #include <x3daudio.h>
 }
 
-#include "xaudio2/x3daudio_bridge.hpp"
+#include "x3daudio_bridge.hpp"
 
 extern "C" {
 

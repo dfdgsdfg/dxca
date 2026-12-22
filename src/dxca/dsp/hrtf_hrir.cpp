@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-BACK-1.3, F-BACK-2.2 | lean: DxcaCore.GraphAndHrir, DxcaCore.SpatialAndCoreAudio, DxcaCore.SystemGuards
-#include "dxca/dsp/hrtf_hrir.hpp"
-#include "dxca/generated/system_guards.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "dsp/hrtf_hrir.hpp"
+#include "generated/system_guards.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>

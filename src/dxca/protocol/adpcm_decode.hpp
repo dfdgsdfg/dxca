@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-#include "dxca/protocol/wire_validate.hpp"
+#include "protocol/wire_validate.hpp"
 
 namespace dxca::protocol {
 

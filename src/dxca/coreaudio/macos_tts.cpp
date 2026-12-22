@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-SAPI-1.1, F-SAPI-2.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.PeripheralSemantics
-#include "dxca/config/env.hpp"
-#include "dxca/coreaudio/macos_tts.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "config/env.hpp"
+#include "coreaudio/macos_tts.hpp"
+#include "generated/peripheral_sem.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <poll.h>

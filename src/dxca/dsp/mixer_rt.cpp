@@ -1,10 +1,10 @@
 // @formal-binding: F-BACK-1.4, F-BACK-1.5, F-BACK-2.1, F-BACK-2.2 | lean: DxcaCore.RtRings, DxcaCore.OpenAlAndDspBounds, DxcaCore.GraphAndHrir, DxcaCore.EfxSchema, DxcaCore.SpatialAndCoreAudio
-#include "dxca/dsp/mixer_rt.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dsp_math_internal.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/efx_ir.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "protocol/efx_ir.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>

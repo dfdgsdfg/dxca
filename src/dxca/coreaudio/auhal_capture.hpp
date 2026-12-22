@@ -1,7 +1,7 @@
 #pragma once
 
 #include "dxca/audio_c.h"
-#include "dxca/coreaudio/auhal_capture_ioproc_rt.hpp"
+#include "coreaudio/auhal_capture_ioproc_rt.hpp"
 
 #include <array>
 #include <atomic>

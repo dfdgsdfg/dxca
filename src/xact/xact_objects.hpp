@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
-#include "dxca/generated/id_space.generated.hpp"
-#include "dxca/generated/peripheral_guards.generated.hpp"
+#include "generated/id_space.generated.hpp"
+#include "generated/peripheral_guards.generated.hpp"
 #include "xact_types.hpp"
 
 namespace dxca::xact::com {

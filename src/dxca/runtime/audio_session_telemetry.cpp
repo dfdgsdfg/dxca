@@ -1,10 +1,10 @@
 // Layer 0: AudioSession WAV tap, RT trace JSON drain, and Live Status mmap snapshot.
-#include "dxca/runtime/audio_session.hpp"
+#include "runtime/audio_session.hpp"
 
-#include "dxca/config/env.hpp"
-#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "config/env.hpp"
+#include "coreaudio/auhal_ioproc_rt.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>

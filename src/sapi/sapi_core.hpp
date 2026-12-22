@@ -2,8 +2,8 @@
 // @formal-binding: F-SAPI-1.1, F-SAPI-2.1 | lean: DxcaCore.WireValidate, DxcaCore.UpperStateMachines, DxcaCore.PeripheralSemantics
 #pragma once
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/peripheral_sem.generated.hpp"
 
 #include <algorithm>
 #include <cctype>

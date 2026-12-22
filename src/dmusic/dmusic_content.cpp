@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 1: DirectMusic Collection, DirectMusic8, Loader, and content factories.
-#include "dxca/generated/peripheral_guards.generated.hpp"
+#include "generated/peripheral_guards.generated.hpp"
 #include "dmusic_content.hpp"
 
 namespace dxca::dmusic::com {

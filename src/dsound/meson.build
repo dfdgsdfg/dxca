@@ -23,7 +23,7 @@ dsound_dll = shared_library(
   vs_module_defs: files('dsound.def')[0],
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
@@ -50,7 +50,7 @@ dsdmo_dll = shared_library(
   name_prefix: '',
   name_suffix: 'dll',
   vs_module_defs: files('dsdmo.def')[0],
-  include_directories: [dxca_inc, dxca_src_inc],
+  include_directories: [dxca_inc, dxca_runtime_root_inc],
   dependencies: dxca_pe_builtin_deps,
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: dsdmo_link_args,

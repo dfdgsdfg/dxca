@@ -2,9 +2,9 @@
 // @formal-binding: F-XA2-1.1 | lean: DxcaCore.WireValidate, DxcaCore.SystemGuards
 #pragma once
 
-#include "dxca/generated/system_guards.generated.hpp"
-#include "dxca/protocol/com_lifecycle.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "generated/system_guards.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <array>

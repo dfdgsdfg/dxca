@@ -16,8 +16,8 @@
 #include <utility>
 #include <vector>
 
-#include "dxca/protocol/com_lifecycle.hpp"
-#include "xaudio2/xaudio2_engine.hpp"
+#include "protocol/com_lifecycle.hpp"
+#include "xaudio2_engine.hpp"
 
 #ifndef DXCA_XAUDIO2_MINOR_VER
 #define DXCA_XAUDIO2_MINOR_VER 7

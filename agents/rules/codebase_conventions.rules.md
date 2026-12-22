@@ -124,14 +124,14 @@ checked automatically by `scripts/check/audit_code_style.py`:
 
 | Layer | Directory | Role | May Depend On | Forbidden From |
 |---|---|---|---|---|
-| **L0 — Public ABI & Generated** | `include/dxca/`, `src/dxca/generated/` | Dual C17/C++23 ABI headers, shared-plane PODs, Lean/TLA+ generated headers & tables | `include/dxca/` (and `id_space.h` -> `dxca/generated/id_space.generated.hpp`; `generated/` -> sibling `generated/*` only) | All other `src/` domains, `tests/`, Apple/ObjC |
-| **L1 — PE-Safe Shared Core** | `src/dxca/config/`, `src/dxca/protocol/` | Cold config parser & centralized `env.hpp`, pure wire/ADPCM/EFX/lifecycle validators | L0 only | `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/`, PE frontends, cross-links between `config/` and `protocol/`, Apple/ObjC |
-| **L2 — Observability Leaves & RT DSP** | `src/dxca/tracing/`, `src/dxca/perf/`, `src/dxca/dsp/` | Lock-free `RtTraceRing` & private Perfetto drain, metrics table, hard-RT pure-C++ mixer/EFX/HRTF/PCM DSP | L0 (`tracing/`, `perf/`); L0 + `protocol/` (`dsp/`) | `coreaudio/`, `runtime/`, `winedxca/`, PE frontends, cross-links between `tracing/`/`perf/`/`dsp/`, `config/` (for `dsp/`), Apple/ObjC, `.mm`/`.m` |
-| **L3 — macOS Backend (Sole Apple Domain)** | `src/dxca/coreaudio/` | `AUHAL`, CoreMIDI, `DLSSynth`, `CoreMotion`, `AVSpeechSynthesizer` | L0, L1 (`config/`, `protocol/`), `dsp/`, `tracing/`, Apple frameworks | `runtime/`, `perf/`, `winedxca/`, PE frontends. `*_rt.{hpp,cpp}` hard-RT units additionally forbid `config/`, `#import`, and `@interface`/`@implementation` |
-| **L4 — Unix Orchestrator** | `src/dxca/runtime/` | `AudioSession`, ring pump, epoch reclamation, WAV tap, live status, trace drain | L0, L1, L2, L3 (`coreaudio/`) | `winedxca/`, PE frontends, Apple/ObjC, `.mm`/`.m` |
-| **L5 — Wine Bridge Split** | `src/winedxca/{winedxca_bridge_args.h,pe,unix}` | Generated bridge args, PE dispatcher (`winedxca.dll`), Unix provider (`winedxca.so`) | `winedxca_bridge_args.h`: L0 only. `pe/`: L0, L1. `unix/`: L0, L1, L2, L3, L4, plus Darwin kernel thread-QoS headers (`<mach/*>`, `<pthread/qos.h>`) | `pe/` <-> `unix/` cross-includes; `pe/` -> `dsp/`/`coreaudio/`/`runtime/`/`tracing/`/`perf/`/Apple/Darwin; either -> PE frontends; `unix/` -> Apple audio/UI/ObjC frameworks or `.mm`/`.m` |
-| **L6 — Isolated PE Frontends** | `src/{asio,avrt,dmusic,dsound,openal,sapi,wasapi,xact,xaudio2}/` | Windows API/COM surfaces lowered to shared protocol & `winedxca.dll` | L0, L1 (`config/`, `protocol/`), `winedxca/pe/` | Any sibling PE frontend (`F != D`), `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/unix/`, Apple/ObjC, `.mm`/`.m` |
-| **CLI Tools** | `src/tools/` | Standalone developer/monitoring utilities (`dxca_mon.cpp`) | L0, `dxca/config/` | `protocol/`, `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/`, PE frontends, Apple/ObjC |
+| **L0 — Public ABI & Generated** | `include/dxca/`, `src/dxca/generated/` | Dual C17/C++23 ABI headers, shared-plane PODs, Lean/TLA+ generated headers & tables | `include/dxca/` (and `id_space.h` -> `generated/id_space.generated.hpp`; `generated/` -> sibling `generated/*` only) | All other `src/` domains, `tests/`, Apple/Darwin/ObjC |
+| **L1 — PE-Safe Shared Core** | `src/dxca/config/`, `src/dxca/protocol/` | Cold config parser & centralized `env.hpp`, pure wire/ADPCM/EFX/lifecycle validators | L0 only | `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/`, PE frontends, cross-links between `config/` and `protocol/`, Apple/Darwin/ObjC |
+| **L2 — Observability Leaves & RT DSP** | `src/dxca/tracing/`, `src/dxca/perf/`, `src/dxca/dsp/` | Lock-free `RtTraceRing` & private Perfetto drain, metrics table, hard-RT pure-C++ mixer/EFX/HRTF/PCM DSP | L0 (`tracing/`, `perf/`); L0 + `protocol/` (`dsp/`) | `coreaudio/`, `runtime/`, `winedxca/`, PE frontends, cross-links between `tracing/`/`perf/`/`dsp/`, `config/` (for `dsp/`), Apple/Darwin/ObjC, `.mm`/`.m` |
+| **L3 — macOS Backend (Sole Apple/Darwin Domain)** | `src/dxca/coreaudio/` | `AUHAL`, CoreMIDI, `DLSSynth`, `CoreMotion`, `AVSpeechSynthesizer`, `mach_thread_qos.{hpp,cpp}` | L0, L1 (`config/`, `protocol/`), `dsp/`, `tracing/`, Apple/Darwin frameworks | `runtime/`, `perf/`, `winedxca/`, PE frontends. `*_rt.{hpp,cpp}` hard-RT units additionally forbid `config/`, `#import`, and `@interface`/`@implementation` |
+| **L4 — Unix Orchestrator** | `src/dxca/runtime/` | `AudioSession`, ring pump, epoch reclamation, WAV tap, live status, trace drain | L0, L1, L2, L3 (`coreaudio/`) | `winedxca/`, PE frontends, Apple/Darwin/ObjC, `.mm`/`.m` |
+| **L5 — Wine Bridge Split** | `src/winedxca/{winedxca_bridge_args.h,pe,unix}` | Generated bridge args, PE dispatcher (`winedxca.dll`), Unix provider (`winedxca.so`) | `winedxca_bridge_args.h`: L0 only. `pe/`: L0, L1. `unix/`: L0, L1, L2, L3, L4 | `pe/` <-> `unix/` cross-includes; `pe/` -> `dsp/`/`coreaudio/`/`runtime/`/`tracing/`/`perf/`; either -> PE frontends, Apple/Darwin/ObjC, or `.mm`/`.m` |
+| **L6 — Isolated PE Frontends** | `src/{asio,avrt,dmusic,dsound,openal,sapi,wasapi,xact,xaudio2}/` | Windows API/COM surfaces lowered to shared protocol & `winedxca.dll` | L0, L1 (`config/`, `protocol/`), `winedxca/pe/` | Any sibling PE frontend (`F != D`), `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/unix/`, Apple/Darwin/ObjC, `.mm`/`.m` |
+| **CLI Tools** | `src/tools/` | Standalone developer/monitoring utilities (`dxca_mon.cpp`) | L0, `config/` | `protocol/`, `dsp/`, `coreaudio/`, `runtime/`, `tracing/`, `perf/`, `winedxca/`, PE frontends, Apple/Darwin/ObjC |
 
 **Hard unidirectional rules:**
 
@@ -150,6 +150,13 @@ checked automatically by `scripts/check/audit_code_style.py`:
   (`dxca::config::getenvNonEmpty`). Because `dsp/` and `coreaudio/*_rt.{hpp,cpp}`
   cannot include `dxca/config/`, environment lookups are structurally
   unreachable from hard-RT code.
+- **Collision-free include roots (zero `-Isrc`):** `"dxca/..."` maps exclusively
+  to `include/dxca/` (public C17/C++23 ABI). Internal `src/dxca/` domains use
+  `"generated/..."`, `"config/..."`, `"protocol/..."`, `"dsp/..."`,
+  `"coreaudio/..."`, and `"runtime/..."` via `dxca_runtime_root_inc`. Per-
+  frontend headers live under dedicated `dxca_<frontend>_inc` roots.
+  `include_directories('src')` and reverse-parent `include_directories('../...')`
+  are forbidden across all `meson.build` files.
 - **No relative parent `#include "../..."`:** use downward domain paths exposed
   from root `meson.build`.
 - **Intra-frontend unidirectional DAG shape:** each PE frontend layers strictly
@@ -240,8 +247,10 @@ Inside the `AUHAL` render/capture callbacks (`auhal_ioproc_rt.cpp`,
 ## CoreAudio / ObjC++ Runtime
 
 - `src/dxca/coreaudio/` is the **sole** domain permitted to `#import` or
-  `#include` Apple/macOS audio, motion, speech, or Objective-C frameworks and
-  the **sole** domain permitted to contain `.mm`/`.m` files.
+  `#include` Apple/macOS audio, motion, speech, Darwin kernel (`<mach/*>`,
+  `<dispatch/*>`, `<os/*>`), or Objective-C frameworks (including
+  `mach_thread_qos.{hpp,cpp}`), and the **sole** domain permitted to contain
+  `.mm`/`.m` files.
 - `.mm` targets compile with `-std=c++23 -fobjc-arc -Werror`. Keep ObjC++
   surfaces thin (logic stays in C++ translation units).
 - Scope ObjC object creation and enumeration in `@autoreleasepool`.
@@ -255,14 +264,19 @@ Inside the `AUHAL` render/capture callbacks (`auhal_ioproc_rt.cpp`,
 
 ## Meson And Build Files
 
+- Keep root `meson.build` as a concise top-level router delegating to
+  `src/dxca/meson.build`, `src/winedxca/{pe,unix}/meson.build`,
+  `src/tools/meson.build`, frontend `src/<name>/meson.build`,
+  `tests/meson.build`, and `tests/native/scripts/meson.build`.
 - Keep target ownership narrow: DSP RT, protocol RT, trace RT, trace drain,
   metrics, AUHAL IOProcs, runtime, TTS, PE bridge, Unix provider, PE frontends,
   and tests.
 - Declare shared downward `include_directories(...)` variables (`dxca_inc`,
-  `dxca_src_inc`, `dxca_winedxca_inc`, `dxca_winedxca_pe_inc`,
-  `dxca_openal_inc`, `dxca_test_support_inc`) in root `meson.build` before OS
-  branching. Subdirectory `meson.build` files must never use reverse-parent
-  `include_directories('../...')` paths (enforced by `audit_code_style.py`).
+  `dxca_runtime_root_inc`, `dxca_winedxca_inc`, `dxca_winedxca_pe_inc`,
+  `dxca_<frontend>_inc`, `dxca_all_frontend_incs`, `dxca_test_support_inc`) in
+  root `meson.build` before OS branching. Zero `include_directories('src')` and
+  zero reverse-parent `include_directories('../...')` (enforced by
+  `audit_code_style.py`).
 - Add new tests with stable `dxca-` target names and explicit `suite:` tags.
 - Represent generated headers/sources as Meson `custom_target`s with explicit
   inputs, outputs, and `depend_files`.

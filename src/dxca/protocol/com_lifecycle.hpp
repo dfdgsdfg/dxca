@@ -15,7 +15,7 @@ namespace dxca::protocol {
 enum class LockLevel : uint8_t {
   None = 0u,
 #define DXCA_LOCK_LEVEL(NAME, RANK) NAME = (RANK),
-#include "dxca/generated/lock_hierarchy_table.generated.inc"
+#include "generated/lock_hierarchy_table.generated.inc"
 #undef DXCA_LOCK_LEVEL
 };
 
@@ -70,7 +70,7 @@ constexpr ComObjState comLifecycleNextState(const char* fromState,
     return detail::parseComObjState(FROM);                                   \
   }
 #define DXCA_COM_WORKER_TRANSITION(FROM, EVT, NEXT)
-#include "dxca/generated/com_lifecycle_transition_table.generated.inc"
+#include "generated/com_lifecycle_transition_table.generated.inc"
 #undef DXCA_COM_WORKER_TRANSITION
 #undef DXCA_COM_OBJ_TRANSITION
   return detail::parseComObjState(fromState);

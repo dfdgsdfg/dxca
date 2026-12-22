@@ -4,8 +4,8 @@
 // @formal-binding: F-WINMM-2.1, F-DMUS-2.1, F-SAPI-2.1, F-ASIO-2.1 | lean: DxcaCore.PeripheralSemantics, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.FrontendProtocols
 #pragma once
 
-#include "dxca/generated/efx_schema.generated.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
+#include "generated/efx_schema.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
 
 #include <cstdint>
 

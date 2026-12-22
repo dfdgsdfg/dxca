@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 2: XAudio2 EngineCore lifecycle, OperationSet commit, and callback watcher.
-#include "xaudio2/xaudio2_engine_types.hpp"
+#include "xaudio2_engine_types.hpp"
 
 namespace dxca::xaudio2 {
 
@@ -236,7 +236,7 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
   static constexpr Xa2VoiceGraphRow kGraphRows[] = {
 #define DXCA_XA2_VOICE_GRAPH_TRANSITION(FromSt, Evt, NextSt, ReqUnr) \
   {FromSt, Evt, NextSt, ReqUnr},
-#include "dxca/generated/xa2_voice_graph_table.generated.inc"
+#include "generated/xa2_voice_graph_table.generated.inc"
 #undef DXCA_XA2_VOICE_GRAPH_TRANSITION
   };
   const char* teardownEvt =

@@ -6,8 +6,8 @@
 #include <vector>
 
 #include "pbt_harness.hpp"
-#include "xaudio2/xaudio2_math.hpp"
-#include "xaudio2/xwma_decoder.hpp"
+#include "xaudio2_math.hpp"
+#include "xwma_decoder.hpp"
 
 namespace {
 

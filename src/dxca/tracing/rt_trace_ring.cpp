@@ -2,7 +2,7 @@
 // @formal-binding: F-TRACE-1.1 | lean: DxcaCore.RtRings
 #include "dxca/tracing.hpp"
 
-#include "dxca/generated/wire_validate.generated.hpp"
+#include "generated/wire_validate.generated.hpp"
 
 namespace dxca::tracing {
 

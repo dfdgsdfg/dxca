@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "xact/xact_core.hpp"
+#include "xact_core.hpp"
 
 #include <cmath>
 #include <cstdint>

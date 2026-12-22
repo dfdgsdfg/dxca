@@ -1,8 +1,8 @@
 // @formal-binding: F-WASAPI-1.1, F-WASAPI-2.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.SpatialAndCoreAudio | tla: WasapiEventRing.tla
 #pragma once
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -27,7 +27,7 @@ inline constexpr WasapiRingTableRow kWasapiRingTransitions[] = {
 #define DXCA_WASAPI_RING_TRANSITION(FromSt, Evt, NextSt, Allow, Resets) \
   {FromSt, Evt, NextSt, Allow, Resets},
 #define DXCA_WASAPI_RING_GUARD(ReqPad)
-#include "dxca/generated/wasapi_event_ring_table.generated.inc"
+#include "generated/wasapi_event_ring_table.generated.inc"
 #undef DXCA_WASAPI_RING_GUARD
 #undef DXCA_WASAPI_RING_TRANSITION
 };

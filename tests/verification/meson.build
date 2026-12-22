@@ -10,9 +10,9 @@ core_lean_diff_exe = executable(
   ),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     include_directories('property'),
-  ],
+  ] + dxca_all_frontend_incs,
   link_with: [dxca_protocol_rt_lib, dxca_trace_rt_lib, dxca_dsp_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
   dependencies: [dxca_apple_audio_dep],
 )
@@ -40,7 +40,8 @@ dsp_diff_exe = executable(
   include_directories: [
     dxca_inc,
     dxca_test_support_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_xaudio2_inc,
   ],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -57,8 +58,8 @@ semantic_lowering_exe = executable(
   include_directories: [
     dxca_inc,
     dxca_test_support_inc,
-    dxca_src_inc,
-  ],
+    dxca_runtime_root_inc,
+  ] + dxca_all_frontend_incs,
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
 
@@ -74,9 +75,9 @@ parser_adv_exe = executable(
   include_directories: [
     dxca_inc,
     dxca_test_support_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     include_directories('fuzz'),
-  ],
+  ] + dxca_all_frontend_incs,
   link_with: [dxca_dsp_rt_lib, dxca_protocol_rt_lib],
 )
 
@@ -91,7 +92,8 @@ dxca_runtime_hunt_exe = executable(
   files('hunt/runtime_hunt_driver.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_asio_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -102,9 +104,9 @@ domain_stateful_pbt_exe = executable(
   include_directories: [
     dxca_inc,
     dxca_test_support_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     include_directories('fuzz'),
-  ],
+  ] + dxca_all_frontend_incs,
   link_with: [dxca_runtime_lib, dxca_tts_lib, dxca_dsp_rt_lib, dxca_protocol_rt_lib, dxca_rt_guard_lib],
   dependencies: [dxca_apple_audio_dep],
 )

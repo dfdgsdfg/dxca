@@ -1,4 +1,4 @@
-#include "dxca/dsp/rt_kernel_stub.hpp"
+#include "dsp/rt_kernel_stub.hpp"
 #include "dxca/rt_guard.hpp"
 
 #include <array>

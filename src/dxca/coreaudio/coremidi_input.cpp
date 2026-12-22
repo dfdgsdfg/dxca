@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-WINMM-1.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.RtPeripherals | tla: MidiInFifo.tla
-#include "dxca/coreaudio/coremidi_input.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "coreaudio/coremidi_input.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -30,7 +30,7 @@ struct MidiInTableRow {
 constexpr bool kMidiInDropOnFull =
 #define DXCA_MIDI_IN_TRANSITION(FromSt, Evt, NextSt, Allow, Clr)
 #define DXCA_MIDI_IN_OVERFLOW_POLICY(DropOnFull) (DropOnFull)
-#include "dxca/generated/midi_in_fifo_table.generated.inc"
+#include "generated/midi_in_fifo_table.generated.inc"
 #undef DXCA_MIDI_IN_OVERFLOW_POLICY
 #undef DXCA_MIDI_IN_TRANSITION
     ;
@@ -40,7 +40,7 @@ bool stepMidiInFifoTable(bool started, const char* event, bool& outNextStarted, 
 #define DXCA_MIDI_IN_TRANSITION(FromSt, Evt, NextSt, Allow, Clr) \
   {FromSt, Evt, NextSt, Allow, Clr},
 #define DXCA_MIDI_IN_OVERFLOW_POLICY(DropOnFull)
-#include "dxca/generated/midi_in_fifo_table.generated.inc"
+#include "generated/midi_in_fifo_table.generated.inc"
 #undef DXCA_MIDI_IN_OVERFLOW_POLICY
 #undef DXCA_MIDI_IN_TRANSITION
   };

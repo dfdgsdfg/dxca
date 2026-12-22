@@ -10,8 +10,8 @@
 #include <mediaobj.h>
 #include <dsound.h>
 
-#include "dsound/dsound_math.hpp"
-#include "dxca/protocol/com_lifecycle.hpp"
+#include "dsound_math.hpp"
+#include "protocol/com_lifecycle.hpp"
 
 #include <algorithm>
 #include <array>

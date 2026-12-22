@@ -18,7 +18,7 @@ winedxca_unix_module = shared_library(
     dxca_inc,
     dxca_bridge_gen_inc,
     dxca_winedxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_whole: [
     dxca_runtime_lib,

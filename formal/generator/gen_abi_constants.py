@@ -145,7 +145,7 @@ def verify_against_sdk_headers(domains: list[dict], strict: bool) -> list[str]:
             "-I",
             str(REPO_ROOT / "include"),
             "-I",
-            str(REPO_ROOT / "src"),
+            str(REPO_ROOT / "src" / "dxca"),
             "-x",
             "c++",
             "-",

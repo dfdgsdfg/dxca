@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "dmusic/dmusic_core.hpp"
-#include "dxca/coreaudio/dlssynth_midi.hpp"
+#include "dmusic_core.hpp"
+#include "coreaudio/dlssynth_midi.hpp"
 
 #include <cmath>
 #include <cstdint>

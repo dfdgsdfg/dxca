@@ -6,10 +6,10 @@
 
 #include "asio_core.hpp"
 #include "dxca/audio_c.h"
-#include "dxca/generated/id_space.generated.hpp"
-#include "dxca/generated/peripheral_guards.generated.hpp"
+#include "generated/id_space.generated.hpp"
+#include "generated/peripheral_guards.generated.hpp"
 #define DXCA_ABI_CHECK_ASIO
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
@@ -49,7 +49,7 @@ bool asioPumpTableAllows(uint32_t curState, const char* event, bool hostInCb) no
   static constexpr AsioPumpTableRow kRows[] = {
 #define DXCA_ASIO_PUMP_TRANSITION(FromSt, Evt, NextSt, ReqNotInCb, Mutant) \
   {FromSt, Evt, NextSt, ReqNotInCb, Mutant},
-#include "dxca/generated/asio_pump_table.generated.inc"
+#include "generated/asio_pump_table.generated.inc"
 #undef DXCA_ASIO_PUMP_TRANSITION
   };
   const char* cur = asioPumpStateName(curState);

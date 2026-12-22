@@ -4,7 +4,7 @@
 #include "openal_state.hpp"
 
 #define DXCA_ABI_CHECK_OPENAL
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 
 namespace {
 

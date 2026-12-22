@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-BACK-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.RtPeripherals | tla: SharedCaptureRing.tla
-#include "dxca/coreaudio/auhal_capture_ioproc_rt.hpp"
+#include "coreaudio/auhal_capture_ioproc_rt.hpp"
 
-#include "dxca/generated/pcm_format.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "generated/pcm_format.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@ namespace {
 constexpr bool kCaptureRingClampReadOnOverrun =
 #define DXCA_CAPTURE_RING_POLICY(Evt, AdvW, AdvR, IncOv)
 #define DXCA_CAPTURE_RING_OVERFLOW_GUARD(ClampRead) (ClampRead)
-#include "dxca/generated/capture_ring_table.generated.inc"
+#include "generated/capture_ring_table.generated.inc"
 #undef DXCA_CAPTURE_RING_OVERFLOW_GUARD
 #undef DXCA_CAPTURE_RING_POLICY
     ;

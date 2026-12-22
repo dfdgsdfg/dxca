@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "dxca/coreaudio/coremidi_output.hpp"
+#include "coreaudio/coremidi_output.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 

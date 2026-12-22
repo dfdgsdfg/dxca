@@ -3,10 +3,10 @@
 #pragma once
 
 #include "dxca/audio_c.h"
-#include "dxca/protocol/wire_validate.hpp"
-#include "sapi/sapi_core.hpp"
-#include "xact/xact_core.hpp"
-#include "xaudio2/xwma_decoder.hpp"
+#include "protocol/wire_validate.hpp"
+#include "sapi_core.hpp"
+#include "xact_core.hpp"
+#include "xwma_decoder.hpp"
 
 #include <cstdint>
 #include <cstring>

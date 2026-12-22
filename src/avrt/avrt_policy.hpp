@@ -3,8 +3,8 @@
 #pragma once
 
 #include "dxca/audio_c.h"
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/system_guards.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/system_guards.generated.hpp"
 
 #include <algorithm>
 #include <array>

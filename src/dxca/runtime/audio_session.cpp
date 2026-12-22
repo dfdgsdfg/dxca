@@ -1,10 +1,10 @@
 // @formal-binding: F-BACK-1.1, F-BACK-1.3, F-BACK-2.2, F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.ControlRing, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.RtPeripherals, DxcaCore.SpatialAndCoreAudio | tla: AudioEpochLifetime.tla, SharedControlRing.tla, SharedCaptureRing.tla
-#include "dxca/runtime/audio_session.hpp"
+#include "runtime/audio_session.hpp"
 
-#include "dxca/config/env.hpp"
-#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "config/env.hpp"
+#include "coreaudio/auhal_ioproc_rt.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -50,7 +50,7 @@ constexpr DoorbellPc stepDoorbellPc(const char* fromPc, const char* event) noexc
   if (doorbellStrEq(FROM_PC, fromPc) && doorbellStrEq(EVENT, event)) {   \
     return parseDoorbellPc(SAFE_NEXT);                                   \
   }
-#include "dxca/generated/control_ring_transition_table.generated.inc"
+#include "generated/control_ring_transition_table.generated.inc"
 #undef DXCA_DOORBELL_TRANSITION
   return parseDoorbellPc(fromPc);
 }

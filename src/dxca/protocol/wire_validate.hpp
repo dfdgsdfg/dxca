@@ -2,9 +2,9 @@
 // @formal-binding: F-BRG-1.2, F-BRG-1.3, F-BRG-1.4, F-BACK-1.3, F-BACK-1.4, F-BACK-1.5, F-XA2-1.1, F-XA2-1.3, F-WINMM-1.1, F-DMUS-1.1, F-XACT-1.1, F-SAPI-1.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.PoolAndQueue, DxcaCore.BridgeRoundTrip, DxcaCore.IdSpace, DxcaCore.RtPeripherals, DxcaCore.GraphAndHrir, DxcaCore.OpenAlAndDspBounds
 #pragma once
 
-#include "dxca/generated/id_space.generated.hpp"
-#include "dxca/generated/midi_tables.generated.hpp"
-#include "dxca/generated/wire_validate.generated.hpp"
+#include "generated/id_space.generated.hpp"
+#include "generated/midi_tables.generated.hpp"
+#include "generated/wire_validate.generated.hpp"
 #include "dxca/id_space.h"
 
 #include <cstdint>

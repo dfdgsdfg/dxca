@@ -18,7 +18,7 @@ openal32_dll = shared_library(
   vs_module_defs: files('openal32.def')[0],
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],

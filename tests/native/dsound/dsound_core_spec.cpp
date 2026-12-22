@@ -1,5 +1,5 @@
-#include "dsound/dsound_math.hpp"
-#include "dxca/protocol/com_lifecycle.hpp"
+#include "dsound_math.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "pbt_harness.hpp"
 
 #include <cmath>

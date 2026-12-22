@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 2: DirectMusic Performance8 implementation.
-#include "dxca/generated/id_space.generated.hpp"
-#include "dxca/generated/peripheral_guards.generated.hpp"
+#include "generated/id_space.generated.hpp"
+#include "generated/peripheral_guards.generated.hpp"
 #include "dmusic_performance.hpp"
 #include "dmusic_content.hpp"
 

@@ -2,7 +2,7 @@
 // @formal-binding: F-BACK-2.1, F-DS-2.1, F-OAL-2.1, F-XA2-2.1 | lean: DxcaCore.EfxSchema, DxcaCore.EaxLowering
 #pragma once
 
-#include "dxca/generated/efx_schema.generated.hpp"
+#include "generated/efx_schema.generated.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -329,7 +329,7 @@ inline constexpr EaxDeferredTransition stepEaxDeferred(bool isDirty, const char*
   if (detail::eaxStrEq(FROM, from) && detail::eaxStrEq(EVT, evt)) {               \
     return EaxDeferredTransition{detail::eaxStrEq(NEXT, "Dirty"), (PUB), (STG)};  \
   }
-#include "dxca/generated/eax_deferred_commit_table.generated.inc"
+#include "generated/eax_deferred_commit_table.generated.inc"
 #undef DXCA_EAX_DEFERRED_TRANSITION
   return EaxDeferredTransition{isDirty, false, false};
 }

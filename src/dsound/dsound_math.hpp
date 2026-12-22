@@ -1,9 +1,9 @@
 // @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.FrontendProtocols, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.SpatialAndCoreAudio | tla: AudioCircularCursor.tla, DsNotifyProtocol.tla, ComLifecycleAndCallback.tla, LockHierarchy.tla
 #pragma once
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/pcm_format.generated.hpp"
-#include "dxca/protocol/efx_ir.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/pcm_format.generated.hpp"
+#include "protocol/efx_ir.hpp"
 #include "dxca/shared_planes.h"
 
 #include <algorithm>
@@ -26,7 +26,7 @@ inline constexpr CircularCursorTableRow kCircularCursorTransitions[] = {
 #define DXCA_CIRCULAR_CURSOR_TRANSITION(FromSt, Evt, NextSt, ReqNoOv, Mutant) \
   {FromSt, Evt, NextSt, ReqNoOv, Mutant},
 #define DXCA_CIRCULAR_CURSOR_GUARD(ForbidOv)
-#include "dxca/generated/circular_cursor_table.generated.inc"
+#include "generated/circular_cursor_table.generated.inc"
 #undef DXCA_CIRCULAR_CURSOR_GUARD
 #undef DXCA_CIRCULAR_CURSOR_TRANSITION
 };
@@ -627,7 +627,7 @@ inline DsNotifyStepResult stepDsNotifyProtocol(std::string_view fromState,
   if (fromState == std::string_view(FromState) && eventName == std::string_view(Event)) {         \
     return {NextState, FiresStop, SuppressZero, AllowSet};                                        \
   }
-#include "dxca/generated/ds_notify_protocol_table.generated.inc"
+#include "generated/ds_notify_protocol_table.generated.inc"
 #undef DXCA_DS_NOTIFY_TRANSITION
   return {fromState, false, false, false};
 }

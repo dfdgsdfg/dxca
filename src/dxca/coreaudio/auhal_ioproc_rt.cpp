@@ -1,6 +1,6 @@
-#include "dxca/coreaudio/auhal_ioproc_rt.hpp"
+#include "coreaudio/auhal_ioproc_rt.hpp"
 
-#include "dxca/dsp/mixer_rt.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dxca/tracing.hpp"
 
 #include <time.h>

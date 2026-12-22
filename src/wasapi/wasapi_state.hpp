@@ -15,11 +15,11 @@
 #include <spatialaudioclient.h>
 #include <propsys.h>
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/id_space.generated.hpp"
-#include "dxca/generated/pcm_format.generated.hpp"
-#include "dxca/generated/wasapi_guards.generated.hpp"
-#include "dxca/protocol/com_lifecycle.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/id_space.generated.hpp"
+#include "generated/pcm_format.generated.hpp"
+#include "generated/wasapi_guards.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 
 #ifndef __IAudioMeterInformation_INTERFACE_DEFINED__
 #define __IAudioMeterInformation_INTERFACE_DEFINED__

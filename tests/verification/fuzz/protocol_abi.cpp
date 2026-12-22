@@ -1,7 +1,7 @@
 #include "protocol_abi.h"
 
-#include "dxca/protocol/control_ring_state.hpp"
-#include "dxca/protocol/frontend_protocol_state.hpp"
+#include "protocol/control_ring_state.hpp"
+#include "protocol/frontend_protocol_state.hpp"
 
 #include <algorithm>
 #include <cstring>

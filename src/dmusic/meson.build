@@ -28,7 +28,7 @@ dxca_dmusic_core_lib = static_library(
   ),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
@@ -52,7 +52,7 @@ foreach entry : dmusic_modules
     vs_module_defs: def_cfg,
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
       dxca_winedxca_pe_inc,
     ],
     link_with: [dxca_dmusic_core_lib],

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit source/header hygiene, layer boundaries, unidirectional dependencies, and clean-room policy."""
+"""Audit source/header hygiene, collision-free includes, layer DAG, and clean-room policy."""
 
 from __future__ import annotations
 
@@ -26,6 +26,8 @@ PE_FRONTENDS = (
     "xaudio2",
 )
 FRONTEND_ALT_RE = "|".join(PE_FRONTENDS)
+INTERNAL_DXCA_DOMAINS_RE = r"(?:generated|config|protocol|tracing|perf|dsp|coreaudio|runtime)"
+NAMESPACE_COLLISION_PREFIXES = ("dxca/", "winedxca/") + tuple(f"{f}/" for f in PE_FRONTENDS)
 
 RESERVED_GUARD_RE = re.compile(r"^\s*#\s*ifndef\s+(_[A-Z0-9_]+_H(?:PP)?)\b", re.M)
 RESERVED_DXCA_GUARD_RE = re.compile(r"^\s*#\s*(ifndef|define)\s+_DXCA_[A-Z0-9_]*_H_?\b")
@@ -53,8 +55,8 @@ APPLE_FRAMEWORK_RE = re.compile(
     re.M,
 )
 
-# Darwin kernel headers (<mach/*>, <dispatch/*>, <os/*>) — forbidden in PE/portable/non-host layers;
-# permitted in src/winedxca/unix/ (Mach thread QoS) and src/dxca/coreaudio/ (and tests/native/midi/).
+# Darwin kernel headers (<mach/*>, <dispatch/*>, <os/*>) — strictly confined to
+# src/dxca/coreaudio/ (including mach_thread_qos.{hpp,cpp}) and tests/native/midi/.
 DARWIN_KERNEL_RE = re.compile(
     r"^\s*#\s*include\s*<\s*(?:mach|dispatch|os)/",
     re.M,
@@ -62,6 +64,7 @@ DARWIN_KERNEL_RE = re.compile(
 
 INCLUDE_DIRS_CALL_RE = re.compile(r"\binclude_directories\s*\((.*?)\)", re.S)
 PARENT_INC_ARG_RE = re.compile(r"""['"]\.\.(?:/[^'"]*)?['"]""")
+SRC_ROOT_INC_ARG_RE = re.compile(r"""['"]src/?['"]""")
 TEST_REL_SRC_RE = re.compile(r"""['"](?:\.\./)+src/""")
 TEST_ONLY_IN_SRC_RE = re.compile(r"(?:_test(?:_helpers)?|_spec)\.")
 
@@ -93,6 +96,15 @@ def _frontend_of_src(rel: str) -> str | None:
     return None
 
 
+def _check_isrc_collision(repo_root: Path, inc: str) -> str | None:
+    if inc.startswith(NAMESPACE_COLLISION_PREFIXES):
+        if re.match(rf"^dxca/{INTERNAL_DXCA_DOMAINS_RE}/", inc):
+            return f"include '{inc}' relies on -Isrc or collides with public include/ namespace"
+        if (repo_root / "src" / inc).exists() and not (repo_root / "include" / inc).exists():
+            return f"include '{inc}' relies on -Isrc or collides with public include/ namespace"
+    return None
+
+
 def _check_src_layer_include(rel: str, inc: str) -> str | None:
     if rel.startswith("src/") and inc.startswith(("tests/", "../tests/")):
         return f"src file must not include test header '{inc}'"
@@ -101,31 +113,23 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
         return f"cross-domain include of private internal header '{inc}'"
 
     if rel.startswith("include/dxca/"):
-        if rel == "include/dxca/id_space.h" and inc == "dxca/generated/id_space.generated.hpp":
+        if rel == "include/dxca/id_space.h" and inc == "generated/id_space.generated.hpp":
             return None
-        if inc.startswith((
-            "dxca/generated/",
-            "dxca/config/",
-            "dxca/protocol/",
-            "dxca/tracing/",
-            "dxca/perf/",
-            "dxca/dsp/",
-            "dxca/coreaudio/",
-            "dxca/runtime/",
-            "winedxca",
-            "tests/",
-        )) or re.match(rf"^(?:{FRONTEND_ALT_RE})(?:/|_)", inc):
+        if re.match(
+            rf"^(?:{INTERNAL_DXCA_DOMAINS_RE}/|winedxca|tests/|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            inc,
+        ):
             return f"public ABI header must not depend on internal header '{inc}'"
         return None
 
     if rel.startswith("src/dxca/generated/"):
-        if not inc.startswith("dxca/generated/"):
-            return f"generated header must only include sibling dxca/generated/* headers, got '{inc}'"
+        if not inc.startswith("generated/"):
+            return f"generated header must only include sibling generated/* headers, got '{inc}'"
         return None
 
     if rel.startswith("src/dxca/config/"):
         if re.match(
-            rf"^(?:dxca/(?:protocol|tracing|perf|dsp|coreaudio|runtime)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:protocol|tracing|perf|dsp|coreaudio|runtime)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"config layer must not include '{inc}'"
@@ -133,7 +137,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/dxca/protocol/"):
         if re.match(
-            rf"^(?:dxca/(?:config|tracing|perf|dsp|coreaudio|runtime)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:config|tracing|perf|dsp|coreaudio|runtime)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"protocol layer must not include '{inc}'"
@@ -141,7 +145,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/dxca/tracing/"):
         if re.match(
-            rf"^(?:dxca/(?:perf|dsp|coreaudio|runtime|protocol|config)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:perf|dsp|coreaudio|runtime|protocol|config)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"tracing leaf layer must not include '{inc}'"
@@ -149,7 +153,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/dxca/perf/"):
         if re.match(
-            rf"^(?:dxca/(?:tracing|dsp|coreaudio|runtime|protocol|config)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:tracing|dsp|coreaudio|runtime|protocol|config)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"perf leaf layer must not include '{inc}'"
@@ -157,7 +161,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/dxca/dsp/"):
         if re.match(
-            rf"^(?:dxca/(?:coreaudio|runtime|tracing|perf|config)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:coreaudio|runtime|tracing|perf|config)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"hard-RT dsp layer must not include '{inc}'"
@@ -165,11 +169,11 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/dxca/coreaudio/"):
         if re.match(
-            rf"^(?:dxca/(?:runtime|perf)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:runtime|perf)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"coreaudio backend must not include '{inc}'"
-        if _is_coreaudio_rt(rel) and inc.startswith("dxca/config/"):
+        if _is_coreaudio_rt(rel) and inc.startswith("config/"):
             return f"hard-RT coreaudio unit must not include config header '{inc}'"
         return None
 
@@ -180,7 +184,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel == "src/winedxca/winedxca_bridge_args.h":
         if re.match(
-            rf"^(?:dxca/(?:config|protocol|tracing|perf|dsp|coreaudio|runtime)/|winedxca/|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:config|protocol|tracing|perf|dsp|coreaudio|runtime)/|winedxca/|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"shared bridge args header must not include '{inc}'"
@@ -188,7 +192,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/winedxca/pe/"):
         if re.match(
-            rf"^(?:winedxca/unix/|dxca/(?:dsp|coreaudio|runtime|tracing|perf)/|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:winedxca/unix/|(?:dsp|coreaudio|runtime|tracing|perf)/|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"PE bridge must not include '{inc}'"
@@ -201,7 +205,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     if rel.startswith("src/tools/"):
         if re.match(
-            rf"^(?:dxca/(?:protocol|dsp|coreaudio|runtime|tracing|perf)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
+            rf"^(?:(?:protocol|dsp|coreaudio|runtime|tracing|perf)/|winedxca|(?:{FRONTEND_ALT_RE})(?:/|_))",
             inc,
         ):
             return f"CLI tool must not include '{inc}'"
@@ -209,10 +213,7 @@ def _check_src_layer_include(rel: str, inc: str) -> str | None:
 
     frontend = _frontend_of_src(rel)
     if frontend is not None:
-        if re.match(
-            r"^(?:dxca/(?:dsp|coreaudio|runtime|tracing|perf)/|winedxca/unix/)",
-            inc,
-        ):
+        if re.match(r"^(?:(?:dsp|coreaudio|runtime|tracing|perf)/|winedxca/unix/)", inc):
             return f"PE frontend '{frontend}' must not include '{inc}'"
         for other in PE_FRONTENDS:
             if other == frontend:
@@ -253,28 +254,28 @@ def _audit_test_boundaries(path: Path, rel: str, text: str) -> list[str]:
         inc = match.group(1)
         if inc.endswith("_internal.hpp") and "/" in inc:
             allowed_prefixes = {
-                "dsp": ("dxca/dsp/", "dsp/"),
-                "observability": ("dxca/tracing/", "dxca/perf/", "tracing/", "perf/"),
-            }.get(dom, (f"{dom}/", f"dxca/{dom}/"))
+                "dsp": ("dsp/",),
+                "observability": ("tracing/", "perf/"),
+            }.get(dom, (f"{dom}/",))
             if not inc.startswith(allowed_prefixes):
                 errors.append(
                     f"{rel}: cross-domain internal header include '{inc}' is forbidden in tests/native/{dom}/"
                 )
 
         if dom in {"asio", "avrt", "dsound", "openal", "wasapi", "xact", "xaudio2"}:
-            if re.match(r"^(?:dxca/(?:dsp|coreaudio|runtime)/|winedxca/unix/)", inc):
+            if re.match(r"^(?:(?:dsp|coreaudio|runtime)/|winedxca/unix/)", inc):
                 errors.append(f"{rel}: frontend test '{dom}' must not include '{inc}'")
             for other in PE_FRONTENDS:
                 if other != dom and (re.match(rf"^(?:.*/)?{other}/", inc) or re.match(rf"^{other}_", inc)):
                     errors.append(f"{rel}: frontend test '{dom}' must not include sibling frontend '{inc}'")
         elif dom in {"dsp", "rt", "bridge", "config", "observability", "support"}:
-            if re.match(rf"^(?:dxca/(?:coreaudio|runtime)/|(?:{FRONTEND_ALT_RE})(?:/|_))", inc):
+            if re.match(rf"^(?:(?:coreaudio|runtime)/|(?:{FRONTEND_ALT_RE})(?:/|_))", inc):
                 errors.append(f"{rel}: infra/RT test '{dom}' must not include '{inc}'")
         elif dom == "runtime":
             if re.match(rf"^(?:(?:{FRONTEND_ALT_RE})(?:/|_))", inc):
                 errors.append(f"{rel}: runtime test must not include PE frontend header '{inc}'")
         elif dom in {"dmusic", "sapi"}:
-            if inc.startswith("dxca/runtime/"):
+            if inc.startswith("runtime/"):
                 errors.append(f"{rel}: '{dom}' test must not include '{inc}'")
             for other in PE_FRONTENDS:
                 if other != dom and (re.match(rf"^(?:.*/)?{other}/", inc) or re.match(rf"^{other}_", inc)):
@@ -283,7 +284,7 @@ def _audit_test_boundaries(path: Path, rel: str, text: str) -> list[str]:
             if re.match(rf"^(?:(?:{FRONTEND_ALT_RE})(?:/|_))", inc):
                 errors.append(f"{rel}: midi test must not include PE frontend header '{inc}'")
         elif dom == "frontends":
-            if inc.startswith("dxca/runtime/"):
+            if inc.startswith("runtime/"):
                 errors.append(f"{rel}: frontends test must not include '{inc}'")
 
     return errors
@@ -365,6 +366,11 @@ def audit_file(path: Path, repo_root: Path = REPO_ROOT, check_boundaries: bool =
     if not check_boundaries or path.suffix not in SOURCE_SUFFIXES:
         return errors
 
+    for match in QUOTED_INCLUDE_RE.finditer(text):
+        col_err = _check_isrc_collision(repo_root, match.group(1))
+        if col_err:
+            errors.append(f"{rel}: {col_err}")
+
     if rel.startswith(("include/", "src/")):
         if rel != "src/dxca/config/env.hpp" and RAW_GETENV_RE.search(non_comment):
             errors.append(
@@ -381,11 +387,9 @@ def audit_file(path: Path, repo_root: Path = REPO_ROOT, check_boundaries: bool =
                 )
             if OBJC_DIRECTIVE_RE.search(non_comment):
                 errors.append(f"{rel}: Objective-C directive outside src/dxca/coreaudio/")
-
-        if not rel.startswith(("src/dxca/coreaudio/", "src/winedxca/unix/")):
             if DARWIN_KERNEL_RE.search(text):
                 errors.append(
-                    f"{rel}: Darwin kernel header (<mach|dispatch|os/>) is forbidden in this layer"
+                    f"{rel}: Darwin kernel header (<mach|dispatch|os/>) is only permitted in src/dxca/coreaudio/"
                 )
 
         if _is_coreaudio_rt(rel):
@@ -395,8 +399,7 @@ def audit_file(path: Path, repo_root: Path = REPO_ROOT, check_boundaries: bool =
                 errors.append(f"{rel}: hard-RT coreaudio unit must not use Objective-C directives")
 
         for match in QUOTED_INCLUDE_RE.finditer(text):
-            inc = match.group(1)
-            msg = _check_src_layer_include(rel, inc)
+            msg = _check_src_layer_include(rel, match.group(1))
             if msg:
                 errors.append(f"{rel}: {msg}")
 
@@ -422,9 +425,10 @@ def detect_include_cycles(repo_root: Path = REPO_ROOT) -> list[str]:
     file_set = set(files)
     search_roots = [
         repo_root / "include",
-        repo_root / "src",
+        repo_root / "src" / "dxca",
         repo_root / "src" / "winedxca",
         repo_root / "src" / "winedxca" / "pe",
+        *(repo_root / "src" / f for f in PE_FRONTENDS),
     ]
     adj: dict[Path, list[Path]] = {}
     for f in files:
@@ -474,6 +478,9 @@ def detect_include_cycles(repo_root: Path = REPO_ROOT) -> list[str]:
 def audit_meson_files(repo_root: Path = REPO_ROOT) -> tuple[list[str], int]:
     errors: list[str] = []
     meson_files: list[Path] = []
+    root_meson = repo_root / "meson.build"
+    if root_meson.is_file():
+        meson_files.append(root_meson)
     for top in ("src", "tests"):
         root_dir = repo_root / top
         if root_dir.exists():
@@ -484,16 +491,21 @@ def audit_meson_files(repo_root: Path = REPO_ROOT) -> tuple[list[str], int]:
         lines = meson_path.read_text(encoding="utf-8", errors="replace").splitlines()
         stripped = "\n".join(line.split("#", 1)[0] for line in lines)
         for match in INCLUDE_DIRS_CALL_RE.finditer(stripped):
-            bad = PARENT_INC_ARG_RE.search(match.group(1))
+            args_text = match.group(1)
+            bad = PARENT_INC_ARG_RE.search(args_text)
             if bad:
                 errors.append(
                     f"{rel}: include_directories() uses reverse-parent path {bad.group(0)} "
                     "(declare downward variable in root meson.build)"
                 )
+            bad_src = SRC_ROOT_INC_ARG_RE.search(args_text)
+            if bad_src:
+                errors.append(
+                    f"{rel}: include_directories({bad_src.group(0)}) exposes -Isrc root "
+                    "(use dxca_runtime_root_inc or per-frontend include dir)"
+                )
         if rel.startswith("tests/") and TEST_REL_SRC_RE.search(stripped):
-            errors.append(
-                f"{rel}: references relative '../src/' source path"
-            )
+            errors.append(f"{rel}: references relative '../src/' source path")
     return errors, len(meson_files)
 
 

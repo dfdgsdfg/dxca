@@ -1,5 +1,5 @@
-#include "dxca/protocol/control_ring_state.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
+#include "protocol/control_ring_state.hpp"
+#include "generated/frontend_math.generated.hpp"
 
 namespace dxca::protocol {
 
@@ -37,7 +37,7 @@ ConsPc lookupConsNextPc(const char* fromPc, const char* evt, bool allowUnsafe) n
   if (strEqRt(FROM_PC, fromPc) && strEqRt(EVENT, evt)) {                 \
     return parseConsPcRt(allowUnsafe ? (UNSAFE_NEXT) : (SAFE_NEXT));     \
   }
-#include "dxca/generated/control_ring_transition_table.generated.inc"
+#include "generated/control_ring_transition_table.generated.inc"
 #undef DXCA_DOORBELL_TRANSITION
   return parseConsPcRt(fromPc);
 }
@@ -58,7 +58,7 @@ SlabState lookupSlabNextState(const char* fromState, const char* evt) noexcept {
     return parseSlabStateRt(NEXT_STATE);                          \
   }
 #define DXCA_EPOCH_RECLAIM_GUARD(SAFE_STRICT, UNSAFE_LEAD)
-#include "dxca/generated/epoch_lifetime_transition_table.generated.inc"
+#include "generated/epoch_lifetime_transition_table.generated.inc"
 #undef DXCA_EPOCH_RECLAIM_GUARD
 #undef DXCA_EPOCH_SLAB_TRANSITION
   return parseSlabStateRt(fromState);
@@ -73,7 +73,7 @@ bool canReclaimSlabFromTable(uint32_t retiredAt,
 #define DXCA_EPOCH_RECLAIM_GUARD(SAFE_STRICT, UNSAFE_LEAD) \
   safeStrict = (SAFE_STRICT);                              \
   unsafeLead = (UNSAFE_LEAD);
-#include "dxca/generated/epoch_lifetime_transition_table.generated.inc"
+#include "generated/epoch_lifetime_transition_table.generated.inc"
 #undef DXCA_EPOCH_RECLAIM_GUARD
 #undef DXCA_EPOCH_SLAB_TRANSITION
   if (allowUnsafe) {

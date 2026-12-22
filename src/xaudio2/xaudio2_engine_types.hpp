@@ -19,15 +19,15 @@
 #include <mutex>
 #include <vector>
 
-#include "dxca/generated/id_space.generated.hpp"
-#include "dxca/generated/xa2_guards.generated.hpp"
+#include "generated/id_space.generated.hpp"
+#include "generated/xa2_guards.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/wire_validate.hpp"
+#include "protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
-#include "xaudio2/dxca_xapo.hpp"
-#include "xaudio2/xaudio2_math.hpp"
-#include "xaudio2/xwma_decoder.hpp"
+#include "dxca_xapo.hpp"
+#include "xaudio2_math.hpp"
+#include "xwma_decoder.hpp"
 
 namespace dxca::xaudio2 {
 

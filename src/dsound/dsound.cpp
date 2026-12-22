@@ -7,7 +7,7 @@
 
 #define DXCA_ABI_CHECK_DSOUND
 #define DXCA_ABI_CHECK_KSMEDIA
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 
 namespace dxca::dsound::detail {
 

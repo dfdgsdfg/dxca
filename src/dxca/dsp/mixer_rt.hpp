@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dxca/dsp/hrtf_hrir.hpp"
+#include "dsp/hrtf_hrir.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 

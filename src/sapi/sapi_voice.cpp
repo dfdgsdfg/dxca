@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 2: SAPI SpVoice implementation and SpObjectToken::CreateInstance.
-#include "dxca/generated/peripheral_guards.generated.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
+#include "generated/peripheral_guards.generated.hpp"
+#include "generated/peripheral_sem.generated.hpp"
 #include "sapi_voice.hpp"
 #include "sapi_tokens.hpp"
 

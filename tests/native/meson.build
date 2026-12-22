@@ -16,7 +16,7 @@ pcm_oracle_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_dsp_rt_lib],
 )
@@ -33,7 +33,7 @@ mixer_rt_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -50,7 +50,7 @@ mixer_efx_prop_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -64,7 +64,7 @@ test(
 rt_guard_exe = executable(
   'dxca-rt-guard-spec',
   files('rt/rt_guard_spec.cpp'),
-  include_directories: [dxca_inc, dxca_src_inc],
+  include_directories: [dxca_inc, dxca_runtime_root_inc],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
 
@@ -96,7 +96,7 @@ control_ring_prop_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_protocol_rt_lib],
 )
@@ -137,7 +137,7 @@ test(
 audio_session_exe = executable(
   'dxca-audio-session-spec',
   files('runtime/audio_session_spec.cpp'),
-  include_directories: [dxca_inc, dxca_src_inc],
+  include_directories: [dxca_inc, dxca_runtime_root_inc],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
 
@@ -153,7 +153,8 @@ dsound_core_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_dsound_inc,
   ],
 )
 
@@ -169,7 +170,8 @@ openal_core_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_openal_inc,
   ],
 )
 
@@ -185,7 +187,8 @@ wasapi_core_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_wasapi_inc,
   ],
 )
 
@@ -200,7 +203,7 @@ dlssynth_midi_exe = executable(
   files('midi/dlssynth_midi_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
   dependencies: [dxca_apple_audio_dep],
@@ -217,7 +220,7 @@ coremidi_in_exe = executable(
   files('midi/coremidi_in_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
   dependencies: [dxca_apple_audio_dep],
@@ -234,7 +237,7 @@ coremidi_out_exe = executable(
   files('midi/coremidi_out_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
   dependencies: [dxca_apple_audio_dep],
@@ -252,8 +255,8 @@ frontends_prop_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
-  ],
+    dxca_runtime_root_inc,
+  ] + dxca_all_frontend_incs,
   link_with: [dxca_runtime_lib, dxca_protocol_rt_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
   dependencies: [dxca_apple_audio_dep],
 )
@@ -269,7 +272,8 @@ asio_core_exe = executable(
   files('asio/asio_core_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_asio_inc,
   ],
 )
 
@@ -284,7 +288,8 @@ xact_core_exe = executable(
   files('xact/xact_core_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_xact_inc,
   ],
 )
 
@@ -299,7 +304,8 @@ dmusic_core_exe = executable(
   files('dmusic/dmusic_core_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_dmusic_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_trace_rt_lib],
   dependencies: [dxca_apple_audio_dep],
@@ -317,7 +323,8 @@ xaudio2_core_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_xaudio2_inc,
   ],
 )
 
@@ -332,7 +339,8 @@ avrt_policy_exe = executable(
   files('avrt/avrt_policy_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_avrt_inc,
   ],
 )
 
@@ -347,7 +355,7 @@ config_parser_exe = executable(
   files('config/config_parser_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
 )
 
@@ -362,7 +370,8 @@ sapi_core_exe = executable(
   files('sapi/sapi_core_spec.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
+    dxca_sapi_inc,
   ],
   link_with: [dxca_tts_lib],
   dependencies: [dxca_apple_tts_dep],
@@ -380,7 +389,7 @@ runtime_ring_prop_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -397,7 +406,7 @@ cop_xrsound_prop_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -413,7 +422,7 @@ dxca_bench_exe = executable(
   files('bench/dxca_bench.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
@@ -437,8 +446,8 @@ dxca_fuzz_bench_exe = executable(
   include_directories: [
     dxca_inc,
     include_directories('support'),
-    dxca_src_inc,
-  ],
+    dxca_runtime_root_inc,
+  ] + dxca_all_frontend_incs,
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib, dxca_trace_rt_lib],
   dependencies: [dxca_apple_audio_dep],
 )

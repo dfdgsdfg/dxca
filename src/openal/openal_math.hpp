@@ -2,10 +2,10 @@
 // @formal-binding: F-OAL-1.1, F-OAL-2.1 | lean: DxcaCore.OpenAlAndDspBounds, DxcaCore.IdSpace, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: EaxDeferredCommit.tla, LockHierarchy.tla
 #pragma once
 
-#include "dxca/generated/efx_schema.generated.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/pcm_format.generated.hpp"
-#include "dxca/protocol/efx_ir.hpp"
+#include "generated/efx_schema.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/pcm_format.generated.hpp"
+#include "protocol/efx_ir.hpp"
 
 #include <cmath>
 #include <cstdint>

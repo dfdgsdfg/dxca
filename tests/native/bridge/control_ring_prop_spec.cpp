@@ -1,4 +1,4 @@
-#include "dxca/protocol/control_ring_state.hpp"
+#include "protocol/control_ring_state.hpp"
 #include "pbt_harness.hpp"
 
 #include <cstdio>

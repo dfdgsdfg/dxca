@@ -60,7 +60,15 @@ FUZZ_RUNS="${DXCA_FUZZ_RUNS:-4000}"
   -std=c++23 -O1 -g -fno-omit-frame-pointer \
   -fsanitize=fuzzer,address,undefined \
   -I"${REPO_ROOT}/include" \
-  -I"${REPO_ROOT}/src" \
+  -I"${REPO_ROOT}/src/dxca" \
+  -I"${REPO_ROOT}/src/avrt" \
+  -I"${REPO_ROOT}/src/dmusic" \
+  -I"${REPO_ROOT}/src/dsound" \
+  -I"${REPO_ROOT}/src/openal" \
+  -I"${REPO_ROOT}/src/sapi" \
+  -I"${REPO_ROOT}/src/wasapi" \
+  -I"${REPO_ROOT}/src/xact" \
+  -I"${REPO_ROOT}/src/xaudio2" \
   -I"${REPO_ROOT}/tests/verification/fuzz" \
   "${REPO_ROOT}/tests/verification/fuzz/codec_parser_libfuzzer.cpp" \
   "${REPO_ROOT}/src/dxca/dsp/pcm_decode.cpp" \
@@ -76,7 +84,16 @@ if [[ -x "${REPO_ROOT}/build/tests/verification/dxca-parser-adversarial-spec" ]]
   "${REPO_ROOT}/build/tests/verification/dxca-parser-adversarial-spec" --dump-seeds "${CORPUS_DIR}"
 else
   "${FUZZ_CXX}" -std=c++23 -O1 \
-    -I"${REPO_ROOT}/include" -I"${REPO_ROOT}/src" \
+    -I"${REPO_ROOT}/include" \
+    -I"${REPO_ROOT}/src/dxca" \
+    -I"${REPO_ROOT}/src/avrt" \
+    -I"${REPO_ROOT}/src/dmusic" \
+    -I"${REPO_ROOT}/src/dsound" \
+    -I"${REPO_ROOT}/src/openal" \
+    -I"${REPO_ROOT}/src/sapi" \
+    -I"${REPO_ROOT}/src/wasapi" \
+    -I"${REPO_ROOT}/src/xact" \
+    -I"${REPO_ROOT}/src/xaudio2" \
     -I"${REPO_ROOT}/tests/native/support" -I"${REPO_ROOT}/tests/verification/fuzz" \
     "${REPO_ROOT}/tests/verification/fuzz/parser_adversarial_spec.cpp" \
     "${REPO_ROOT}/src/dxca/dsp/pcm_decode.cpp" \

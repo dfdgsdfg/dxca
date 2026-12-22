@@ -14,9 +14,9 @@
 #include <memory>
 #include <mutex>
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/xa2_guards.generated.hpp"
-#include "xaudio2/xaudio2_math.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/xa2_guards.generated.hpp"
+#include "xaudio2_math.hpp"
 
 namespace dxca::xaudio2 {
 

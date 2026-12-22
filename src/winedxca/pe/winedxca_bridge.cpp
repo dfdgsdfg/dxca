@@ -4,11 +4,11 @@
 #include <winternl.h>
 
 #include "dxca/audio_c.h"
-#include "dxca/config/config_parser.hpp"
-#include "dxca/config/env.hpp"
-#include "dxca/generated/system_guards.generated.hpp"
+#include "config/config_parser.hpp"
+#include "config/env.hpp"
+#include "generated/system_guards.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/wire_validate.hpp"
+#include "protocol/wire_validate.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
 #include "dxca_wine_pe_dispatch.generated.h"

@@ -1,6 +1,6 @@
-#include "asio/asio_core.hpp"
-#include "dxca/protocol/wire_validate.hpp"
-#include "dxca/runtime/audio_session.hpp"
+#include "asio_core.hpp"
+#include "protocol/wire_validate.hpp"
+#include "runtime/audio_session.hpp"
 #include "dxca/rt_guard.hpp"
 
 #include <algorithm>

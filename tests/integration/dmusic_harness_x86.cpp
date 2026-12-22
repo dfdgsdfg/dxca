@@ -3,7 +3,7 @@
 #include <windows.h>
 #include <objbase.h>
 
-#include "dmusic/dmusic_core.hpp"
+#include "dmusic_core.hpp"
 
 #include <cmath>
 #include <cstdint>

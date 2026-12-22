@@ -7,7 +7,7 @@
 #include "wasapi_spatial.hpp"
 
 #define DXCA_ABI_CHECK_KSMEDIA
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 
 namespace dxca::wasapi::detail {
 

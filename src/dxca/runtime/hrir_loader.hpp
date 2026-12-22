@@ -2,9 +2,9 @@
 // @formal-binding: F-BACK-1.3 | lean: DxcaCore.WireValidate, DxcaCore.GraphAndHrir, DxcaCore.SystemGuards
 #pragma once
 
-#include "dxca/dsp/hrtf_hrir.hpp"
-#include "dxca/generated/system_guards.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "dsp/hrtf_hrir.hpp"
+#include "generated/system_guards.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>

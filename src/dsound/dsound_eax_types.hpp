@@ -6,7 +6,7 @@
 #include <cstring>
 
 #include "dsound_math.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
 
 namespace dxca::dsound::detail {
 

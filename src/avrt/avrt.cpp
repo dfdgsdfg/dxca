@@ -5,8 +5,8 @@
 #include <avrt.h>
 
 #include "avrt_policy.hpp"
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/system_guards.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/system_guards.generated.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>

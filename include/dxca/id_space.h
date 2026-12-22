@@ -2,7 +2,7 @@
 // @formal-binding: F-BRG-1.4, F-OAL-1.1, F-DS-1.1, F-WASAPI-1.1, F-XA2-1.2, F-XACT-1.1, F-ASIO-1.1, F-SAPI-1.1, F-DMUS-1.1 | lean: DxcaCore.IdSpace, DxcaCore.OpenAlAndDspBounds
 #pragma once
 
-#include "dxca/generated/id_space.generated.hpp"
+#include "generated/id_space.generated.hpp"
 
 // Single-source-of-truth (SSOT) global resource ID partitioning across all dxca PE frontends
 // sharing a single Unix AudioSession / MixerRt instance.

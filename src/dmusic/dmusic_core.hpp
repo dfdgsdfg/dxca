@@ -2,9 +2,9 @@
 // @formal-binding: F-DMUS-1.1, F-DMUS-2.1 | lean: DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.PeripheralSemantics
 #pragma once
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/peripheral_sem.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>

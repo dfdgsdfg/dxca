@@ -30,7 +30,7 @@ foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
     vs_module_defs: def_cfg,
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
       dxca_winedxca_pe_inc,
     ],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
@@ -58,7 +58,7 @@ foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7']
     vs_module_defs: def_cfg,
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
       dxca_winedxca_pe_inc,
     ],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],

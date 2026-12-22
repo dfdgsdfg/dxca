@@ -1,7 +1,7 @@
 // @formal-binding: F-BACK-1.2, F-BACK-2.2 | lean: DxcaCore.VoiceAndSwitch, DxcaCore.SpatialAndCoreAudio | tla: AudioHotSwitch.tla
-#include "dxca/coreaudio/auhal_output.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/generated/wire_validate.generated.hpp"
+#include "coreaudio/auhal_output.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "generated/wire_validate.generated.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -35,14 +35,14 @@ constexpr bool hotSwitchBarrierCheck(const char* fromState,
 #define DXCA_HOT_SWITCH_TRANSITION(FromSt, Evt, NextSt, ReqIdle, UpdRate) \
   {FromSt, Evt, NextSt, ReqIdle, UpdRate},
 #define DXCA_HOT_SWITCH_GUARD(ReqBarrier)
-#include "dxca/generated/hot_switch_table.generated.inc"
+#include "generated/hot_switch_table.generated.inc"
 #undef DXCA_HOT_SWITCH_GUARD
 #undef DXCA_HOT_SWITCH_TRANSITION
   };
   constexpr bool kRequireBarrier =
 #define DXCA_HOT_SWITCH_TRANSITION(FromSt, Evt, NextSt, ReqIdle, UpdRate)
 #define DXCA_HOT_SWITCH_GUARD(ReqBarrier) (ReqBarrier)
-#include "dxca/generated/hot_switch_table.generated.inc"
+#include "generated/hot_switch_table.generated.inc"
 #undef DXCA_HOT_SWITCH_GUARD
 #undef DXCA_HOT_SWITCH_TRANSITION
       ;

@@ -3,15 +3,16 @@
 #if defined(WINE_UNIX_LIB)
 
 #include "dxca/audio_c.h"
-#include "dxca/config/env.hpp"
-#include "dxca/coreaudio/auhal_capture.hpp"
-#include "dxca/coreaudio/auhal_output.hpp"
-#include "dxca/coreaudio/coremidi_input.hpp"
-#include "dxca/coreaudio/coremidi_output.hpp"
-#include "dxca/coreaudio/dlssynth_midi.hpp"
-#include "dxca/coreaudio/macos_tts.hpp"
-#include "dxca/generated/system_guards.generated.hpp"
-#include "dxca/runtime/audio_session.hpp"
+#include "config/env.hpp"
+#include "coreaudio/auhal_capture.hpp"
+#include "coreaudio/auhal_output.hpp"
+#include "coreaudio/coremidi_input.hpp"
+#include "coreaudio/coremidi_output.hpp"
+#include "coreaudio/dlssynth_midi.hpp"
+#include "coreaudio/mach_thread_qos.hpp"
+#include "coreaudio/macos_tts.hpp"
+#include "generated/system_guards.generated.hpp"
+#include "runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
 #include "winedxca_bridge_args.h"
@@ -23,13 +24,6 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
-
-#ifdef __APPLE__
-#include <mach/mach.h>
-#include <mach/mach_time.h>
-#include <mach/thread_policy.h>
-#include <pthread/qos.h>
-#endif
 
 namespace {
 
@@ -465,54 +459,8 @@ NTSTATUS unixSetThreadQos(void* rawArgs) {
   if (!args) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
-#ifdef __APPLE__
-  qos_class_t qos = QOS_CLASS_DEFAULT;
-  switch (args->desc.qosClass) {
-    case DXCA_THREAD_QOS_UTILITY:
-      qos = QOS_CLASS_UTILITY;
-      break;
-    case DXCA_THREAD_QOS_USER_INITIATED:
-      qos = QOS_CLASS_USER_INITIATED;
-      break;
-    case DXCA_THREAD_QOS_USER_INTERACTIVE:
-    case DXCA_THREAD_QOS_REALTIME_AUDIO:
-      qos = QOS_CLASS_USER_INTERACTIVE;
-      break;
-    case DXCA_THREAD_QOS_DEFAULT:
-    default:
-      qos = QOS_CLASS_DEFAULT;
-      break;
-  }
-  mach_timebase_info_data_t tb{};
-  const bool hasTb = (mach_timebase_info(&tb) == KERN_SUCCESS);
-  const auto rtPlan = dxca::generated::system_guards::planMachRtPolicy(
-      args->desc.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO,
-      args->desc.relativePriority,
-      args->desc.periodUs,
-      hasTb ? tb.numer : 0u,
-      hasTb ? tb.denom : 0u);
-  const int relPrio = static_cast<int>(rtPlan.clampedRelPrio);
-  const mach_port_t selfPort = mach_thread_self();
-  if (selfPort != MACH_PORT_NULL) {
-    if (rtPlan.useRt) {
-      thread_time_constraint_policy_data_t rtPolicy{};
-      rtPolicy.period = static_cast<uint32_t>(rtPlan.periodTicks);
-      rtPolicy.computation = static_cast<uint32_t>(rtPlan.compTicks);
-      rtPolicy.constraint = static_cast<uint32_t>(rtPlan.constraintTicks);
-      rtPolicy.preemptible = 1;
-      (void)thread_policy_set(selfPort, THREAD_TIME_CONSTRAINT_POLICY,
-                              reinterpret_cast<thread_policy_t>(&rtPolicy),
-                              THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-    } else {
-      thread_standard_policy_data_t stdPolicy{};
-      (void)thread_policy_set(selfPort, THREAD_STANDARD_POLICY,
-                              reinterpret_cast<thread_policy_t>(&stdPolicy),
-                              THREAD_STANDARD_POLICY_COUNT);
-    }
-    mach_port_deallocate(mach_task_self(), selfPort);
-  }
-  (void)pthread_set_qos_class_self_np(qos, relPrio);
-#endif
+  dxca::coreaudio::applyMachThreadQos(args->desc.qosClass, args->desc.relativePriority,
+                                      args->desc.periodUs);
   args->result = 0;
   return DXCA_STATUS_SUCCESS;
 }

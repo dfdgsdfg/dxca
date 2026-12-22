@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "avrt/avrt_policy.hpp"
+#include "avrt_policy.hpp"
 
 #include <cstdio>
 

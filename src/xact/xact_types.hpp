@@ -11,10 +11,10 @@
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
 #include "winedxca_pe.h"
-#include "xact/xact_core.hpp"
+#include "xact_core.hpp"
 
 #define DXCA_ABI_CHECK_XACT
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 
 #include <algorithm>
 #include <atomic>

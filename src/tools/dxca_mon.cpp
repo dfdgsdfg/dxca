@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "dxca/config/env.hpp"
+#include "config/env.hpp"
 #include "dxca/live_status.h"
 
 #include <fcntl.h>

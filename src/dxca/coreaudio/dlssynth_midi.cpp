@@ -1,8 +1,8 @@
 // @formal-binding: F-WINMM-1.1, F-WINMM-2.1 | lean: DxcaCore.RtPeripherals, DxcaCore.PeripheralSemantics
-#include "dxca/config/env.hpp"
-#include "dxca/coreaudio/dlssynth_midi.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "config/env.hpp"
+#include "coreaudio/dlssynth_midi.hpp"
+#include "generated/peripheral_sem.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>

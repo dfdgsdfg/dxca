@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "asio/asio_core.hpp"
-#include "avrt/avrt_policy.hpp"
-#include "dxca/coreaudio/coremidi_input.hpp"
-#include "dxca/dsp/mixer_rt.hpp"
+#include "asio_core.hpp"
+#include "avrt_policy.hpp"
+#include "coreaudio/coremidi_input.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dxca/rt_guard.hpp"
-#include "dxca/runtime/audio_session.hpp"
+#include "runtime/audio_session.hpp"
 #include "pbt_harness.hpp"
-#include "wasapi/wasapi_math.hpp"
-#include "xaudio2/xaudio2_math.hpp"
+#include "wasapi_math.hpp"
+#include "xaudio2_math.hpp"
 
 #include <time.h>
 

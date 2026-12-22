@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "dxca/dsp/mixer_rt.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dxca/rt_guard.hpp"
 #include "dxca/shared_planes.h"
 #include "pbt_harness.hpp"
-#include "xaudio2/xaudio2_math.hpp"
+#include "xaudio2_math.hpp"
 
 #include <algorithm>
 #include <array>

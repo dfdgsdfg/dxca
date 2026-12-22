@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "dxca/coreaudio/macos_tts.hpp"
-#include "sapi/sapi_core.hpp"
+#include "coreaudio/macos_tts.hpp"
+#include "sapi_core.hpp"
 
 #include <sys/socket.h>
 #include <sys/un.h>

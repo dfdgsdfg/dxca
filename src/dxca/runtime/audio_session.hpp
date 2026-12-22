@@ -1,12 +1,12 @@
 #pragma once
 
 #include "dxca/audio_c.h"
-#include "dxca/coreaudio/auhal_capture.hpp"
-#include "dxca/coreaudio/auhal_output.hpp"
-#include "dxca/coreaudio/head_tracker.hpp"
-#include "dxca/dsp/mixer_rt.hpp"
+#include "coreaudio/auhal_capture.hpp"
+#include "coreaudio/auhal_output.hpp"
+#include "coreaudio/head_tracker.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dxca/live_status.h"
-#include "dxca/runtime/hrir_loader.hpp"
+#include "runtime/hrir_loader.hpp"
 #include "dxca/tracing.hpp"
 
 #include <atomic>

@@ -3,7 +3,7 @@
 #include <objbase.h>
 #include <unknwn.h>
 
-#include "xaudio2/dxca_xapo.hpp"
+#include "dxca_xapo.hpp"
 
 extern "C" {
 

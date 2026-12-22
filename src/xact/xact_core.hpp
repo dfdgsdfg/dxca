@@ -2,10 +2,10 @@
 // @formal-binding: F-XACT-1.1, F-XACT-2.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.SpatialAndCoreAudio
 #pragma once
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/adpcm_decode.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/adpcm_decode.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <array>

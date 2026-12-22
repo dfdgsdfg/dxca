@@ -3,8 +3,8 @@
 #import <CoreMotion/CoreMotion.h>
 #import <Foundation/Foundation.h>
 
-#include "dxca/coreaudio/head_tracker.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "coreaudio/head_tracker.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
 #include <poll.h>

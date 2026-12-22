@@ -11,11 +11,11 @@
 #include <span>
 #include <vector>
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/adpcm_decode.hpp"
-#include "dxca/protocol/efx_ir.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/adpcm_decode.hpp"
+#include "protocol/efx_ir.hpp"
+#include "protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 
 namespace dxca::xaudio2 {
@@ -1095,7 +1095,7 @@ struct Xa2OpSetTransitionRow {
 inline constexpr Xa2OpSetTransitionRow kXa2OpSetTransitions[] = {
 #define DXCA_XA2_OPSET_TRANSITION(FromState, Event, NextState, PubLive, ClrStaged) \
   {FromState, Event, NextState, PubLive, ClrStaged},
-#include "dxca/generated/xa2_opset_table.generated.inc"
+#include "generated/xa2_opset_table.generated.inc"
 #undef DXCA_XA2_OPSET_TRANSITION
 };
 

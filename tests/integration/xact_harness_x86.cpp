@@ -4,7 +4,7 @@
 #include <mmreg.h>
 #include <objbase.h>
 
-#include "xact/xact_core.hpp"
+#include "xact_core.hpp"
 
 #include <atomic>
 #include <cmath>

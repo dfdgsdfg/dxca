@@ -5,10 +5,10 @@ extern "C" {
 #include <x3daudio.h>
 }
 
-#include "xaudio2/x3daudio_bridge.hpp"
+#include "x3daudio_bridge.hpp"
 
 #define DXCA_ABI_CHECK_X3DAUDIO
-#include "dxca/generated/abi_constants_check.generated.hpp"
+#include "generated/abi_constants_check.generated.hpp"
 
 extern "C" {
 

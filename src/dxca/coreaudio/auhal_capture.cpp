@@ -1,7 +1,7 @@
 // @formal-binding: F-BACK-1.3 | lean: DxcaCore.EpochLifetime, DxcaCore.RtPeripherals | tla: SharedCaptureRing.tla
-#include "dxca/coreaudio/auhal_capture.hpp"
-#include "dxca/generated/pcm_format.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "coreaudio/auhal_capture.hpp"
+#include "generated/pcm_format.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>

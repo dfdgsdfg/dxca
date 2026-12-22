@@ -1,5 +1,5 @@
 #include "pbt_harness.hpp"
-#include "wasapi/wasapi_math.hpp"
+#include "wasapi_math.hpp"
 
 #include <cmath>
 #include <cstdio>

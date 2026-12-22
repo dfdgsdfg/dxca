@@ -2,8 +2,8 @@
 // @formal-binding: F-ASIO-1.1, F-ASIO-2.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.PeripheralSemantics | tla: AsioDoubleBufferPump.tla
 #pragma once
 
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/peripheral_sem.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/peripheral_sem.generated.hpp"
 
 #include <algorithm>
 #include <array>

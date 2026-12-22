@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-#include "dxca/protocol/frontend_protocol_state.hpp"
+#include "protocol/frontend_protocol_state.hpp"
 
 namespace dxca::protocol {
 

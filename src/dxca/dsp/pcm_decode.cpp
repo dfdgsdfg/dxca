@@ -1,9 +1,9 @@
 // Layer 0: RT-safe PCM layout query and decode-to-float conversion.
-#include "dxca/dsp/mixer_rt.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dsp_math_internal.hpp"
-#include "dxca/generated/pcm_format.generated.hpp"
-#include "dxca/generated/spatial_ca.generated.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "generated/pcm_format.generated.hpp"
+#include "generated/spatial_ca.generated.hpp"
+#include "protocol/wire_validate.hpp"
 
 namespace dxca::dsp {
 

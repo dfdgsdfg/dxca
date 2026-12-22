@@ -7,12 +7,12 @@
 #include <objbase.h>
 
 #include "dxca/audio_c.h"
-#include "dxca/generated/id_space.generated.hpp"
+#include "generated/id_space.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/wire_validate.hpp"
+#include "protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
 #include "pe_com_reg.hpp"
-#include "sapi/sapi_core.hpp"
+#include "sapi_core.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>

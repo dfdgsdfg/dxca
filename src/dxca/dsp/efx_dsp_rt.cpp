@@ -1,8 +1,8 @@
 // Layer 1: RT-safe biquad filter, FDN reverb, and auxiliary effect processors.
-#include "dxca/dsp/mixer_rt.hpp"
+#include "dsp/mixer_rt.hpp"
 #include "dsp_math_internal.hpp"
-#include "dxca/protocol/efx_ir.hpp"
-#include "dxca/protocol/wire_validate.hpp"
+#include "protocol/efx_ir.hpp"
+#include "protocol/wire_validate.hpp"
 
 #include <algorithm>
 #include <cmath>

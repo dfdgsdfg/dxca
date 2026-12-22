@@ -18,9 +18,9 @@ extern "C" {
 #include <utility>
 #include <vector>
 
-#include "dxca/protocol/com_lifecycle.hpp"
-#include "xaudio2/x3daudio_bridge.hpp"
-#include "xaudio2/xaudio2_engine.hpp"
+#include "protocol/com_lifecycle.hpp"
+#include "x3daudio_bridge.hpp"
+#include "xaudio2_engine.hpp"
 
 namespace {
 

@@ -1,7 +1,7 @@
 ephyra_protocol_lib = shared_library(
   'dxca_ephyra_protocol',
   files('protocol_abi.cpp'),
-  include_directories: [dxca_inc, dxca_src_inc],
+  include_directories: [dxca_inc, dxca_runtime_root_inc],
   link_with: [dxca_protocol_rt_lib],
 )
 

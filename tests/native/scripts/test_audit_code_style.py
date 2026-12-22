@@ -36,30 +36,43 @@ class AuditCodeStyleTest(unittest.TestCase):
         errors, scanned, meson_count = audit_mod.audit_repo(REPO_ROOT)
         self.assertEqual(errors, [], "\n".join(errors))
         self.assertGreater(scanned, 100)
-        self.assertGreater(meson_count, 5)
+        self.assertGreater(meson_count, 10)
+
+    def test_isrc_namespace_collision_rejected(self) -> None:
+        errs = self._audit_single(
+            "src/dxca/runtime/a.cpp",
+            '#include "dxca/protocol/wire_validate.hpp"\n',
+        )
+        self.assertTrue(any("-Isrc" in e for e in errs), errs)
+        errs_fe = self._audit_single(
+            "src/dxca/runtime/a.cpp",
+            '#include "dxca/generated/id_space.generated.hpp"\n',
+        )
+        self.assertTrue(any("-Isrc" in e for e in errs_fe), errs_fe)
 
     def test_cross_frontend_violations(self) -> None:
         for rel, bad_inc in (
             ("src/openal/openal_state.hpp", '#pragma once\n#include "xaudio2/xaudio2_math.hpp"\n'),
-            ("src/xact/xact_core.hpp", '#pragma once\n#include "xaudio2/xaudio2_math.hpp"\n'),
-            ("src/dsound/dsound_state.hpp", '#pragma once\n#include "openal/openal_math.hpp"\n'),
+            ("src/openal/openal_state.hpp", '#pragma once\n#include "xaudio2_math.hpp"\n'),
+            ("src/xact/xact_core.hpp", '#pragma once\n#include "xaudio2_math.hpp"\n'),
+            ("src/dsound/dsound_state.hpp", '#pragma once\n#include "openal_math.hpp"\n'),
         ):
             errs = self._audit_single(rel, bad_inc)
             self.assertTrue(any("sibling frontend" in e for e in errs), f"{rel}: {errs}")
 
     def test_upward_layer_violations(self) -> None:
         cases = (
-            ("src/dxca/dsp/mixer.cpp", '#include "dxca/coreaudio/auhal_output.hpp"\n'),
-            ("src/dxca/coreaudio/out.cpp", '#include "dxca/runtime/audio_session.hpp"\n'),
-            ("src/dxca/protocol/p.hpp", '#pragma once\n#include "dxca/dsp/mixer_rt.hpp"\n'),
-            ("src/dxca/config/c.hpp", '#pragma once\n#include "dxca/protocol/wire_validate.hpp"\n'),
-            ("src/dxca/tracing/t.cpp", '#include "dxca/perf/metrics_table.hpp"\n'),
-            ("src/dxca/perf/m.cpp", '#include "dxca/tracing/rt_trace_ring.hpp"\n'),
+            ("src/dxca/dsp/mixer.cpp", '#include "coreaudio/auhal_output.hpp"\n'),
+            ("src/dxca/coreaudio/out.cpp", '#include "runtime/audio_session.hpp"\n'),
+            ("src/dxca/protocol/p.hpp", '#pragma once\n#include "dsp/mixer_rt.hpp"\n'),
+            ("src/dxca/config/c.hpp", '#pragma once\n#include "protocol/wire_validate.hpp"\n'),
+            ("src/dxca/tracing/t.cpp", '#include "perf/metrics_table.hpp"\n'),
+            ("src/dxca/perf/m.cpp", '#include "tracing/rt_trace_ring.hpp"\n'),
             ("src/dxca/runtime/r.cpp", '#include "winedxca/pe/winedxca_pe.h"\n'),
-            ("src/winedxca/pe/b.cpp", '#include "dxca/runtime/audio_session.hpp"\n'),
+            ("src/winedxca/pe/b.cpp", '#include "runtime/audio_session.hpp"\n'),
             ("src/winedxca/unix/u.cpp", '#include "winedxca/pe/winedxca_pe.h"\n'),
-            ("src/tools/mon.cpp", '#include "dxca/runtime/audio_session.hpp"\n'),
-            ("include/dxca/audio_c.h", '#pragma once\n#include "dxca/protocol/wire_validate.hpp"\n'),
+            ("src/tools/mon.cpp", '#include "runtime/audio_session.hpp"\n'),
+            ("include/dxca/audio_c.h", '#pragma once\n#include "protocol/wire_validate.hpp"\n'),
         )
         for rel, content in cases:
             errs = self._audit_single(rel, content)
@@ -68,7 +81,7 @@ class AuditCodeStyleTest(unittest.TestCase):
     def test_public_id_space_exception_allowed(self) -> None:
         errs = self._audit_single(
             "include/dxca/id_space.h",
-            '#pragma once\n#include "dxca/generated/id_space.generated.hpp"\n',
+            '#pragma once\n#include "generated/id_space.generated.hpp"\n',
         )
         self.assertEqual(errs, [])
 
@@ -78,14 +91,17 @@ class AuditCodeStyleTest(unittest.TestCase):
         self.assertTrue(self._audit_single("src/openal/x.cpp", "#include <AudioToolbox/AudioToolbox.h>\n"))
         self.assertTrue(self._audit_single("src/openal/x.mm", "int f() { return 0; }\n"))
         self.assertTrue(self._audit_single("src/winedxca/unix/x.cpp", "#include <CoreAudio/CoreAudio.h>\n"))
+        self.assertTrue(self._audit_single("src/winedxca/unix/x.cpp", "#include <mach/mach.h>\n"))
         self.assertTrue(self._audit_single("src/winedxca/pe/x.cpp", "#include <mach/mach.h>\n"))
         self.assertTrue(self._audit_single("tests/native/dsp/x_spec.cpp", "#include <CoreAudio/CoreAudio.h>\n"))
         self.assertTrue(self._audit_single("tests/native/dsp/x_spec.mm", "int main() { return 0; }\n"))
-        # Darwin Mach thread QoS is permitted in winedxca/unix/.
-        self.assertEqual(self._audit_single("src/winedxca/unix/x.cpp", "#include <mach/mach.h>\n"), [])
-        # Apple frameworks are permitted in src/dxca/coreaudio/ and tests/native/midi/.
+        # Apple and Darwin kernel headers are strictly permitted in src/dxca/coreaudio/ (and tests/native/midi/).
         self.assertEqual(
             self._audit_single("src/dxca/coreaudio/x.mm", "#import <Foundation/Foundation.h>\n"),
+            [],
+        )
+        self.assertEqual(
+            self._audit_single("src/dxca/coreaudio/mach_thread_qos.cpp", "#include <mach/mach.h>\n"),
             [],
         )
         self.assertEqual(
@@ -96,7 +112,7 @@ class AuditCodeStyleTest(unittest.TestCase):
     def test_hard_rt_coreaudio_rules(self) -> None:
         errs = self._audit_single(
             "src/dxca/coreaudio/foo_rt.cpp",
-            '#include "dxca/config/env.hpp"\n#import <Foundation/Foundation.h>\n',
+            '#include "config/env.hpp"\n#import <Foundation/Foundation.h>\n',
         )
         self.assertTrue(any("config header" in e for e in errs), errs)
         self.assertTrue(any("#import" in e for e in errs), errs)
@@ -104,17 +120,17 @@ class AuditCodeStyleTest(unittest.TestCase):
     def test_include_cycle_detection(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self._write(root, "src/dxca/protocol/a.hpp", '#pragma once\n#include "dxca/protocol/b.hpp"\n')
-            self._write(root, "src/dxca/protocol/b.hpp", '#pragma once\n#include "dxca/protocol/a.hpp"\n')
+            self._write(root, "src/dxca/protocol/a.hpp", '#pragma once\n#include "protocol/b.hpp"\n')
+            self._write(root, "src/dxca/protocol/b.hpp", '#pragma once\n#include "protocol/a.hpp"\n')
             cycles2 = audit_mod.detect_include_cycles(root)
             self.assertEqual(len(cycles2), 1, cycles2)
             self.assertIn("include cycle:", cycles2[0])
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            self._write(root, "src/dxca/protocol/x.hpp", '#pragma once\n#include "dxca/protocol/y.hpp"\n')
-            self._write(root, "src/dxca/protocol/y.hpp", '#pragma once\n#include "dxca/protocol/z.hpp"\n')
-            self._write(root, "src/dxca/protocol/z.hpp", '#pragma once\n#include "dxca/protocol/x.hpp"\n')
+            self._write(root, "src/dxca/protocol/x.hpp", '#pragma once\n#include "protocol/y.hpp"\n')
+            self._write(root, "src/dxca/protocol/y.hpp", '#pragma once\n#include "protocol/z.hpp"\n')
+            self._write(root, "src/dxca/protocol/z.hpp", '#pragma once\n#include "protocol/x.hpp"\n')
             cycles3 = audit_mod.detect_include_cycles(root)
             self.assertEqual(len(cycles3), 1, cycles3)
 
@@ -143,24 +159,26 @@ class AuditCodeStyleTest(unittest.TestCase):
         )
         self.assertTrue(self._audit_single("src/winedxca/pe/a.c", '#include "foo.hpp"\n'))
         self.assertTrue(
-            self._audit_single("src/dxca/runtime/a.cpp", '#include "dxca/dsp/dsp_math_internal.hpp"\n')
+            self._audit_single("src/dxca/runtime/a.cpp", '#include "dsp/dsp_math_internal.hpp"\n')
         )
         self.assertTrue(
-            self._audit_single("tests/native/runtime/a_spec.cpp", '#include "dxca/dsp/dsp_math_internal.hpp"\n')
+            self._audit_single("tests/native/runtime/a_spec.cpp", '#include "dsp/dsp_math_internal.hpp"\n')
         )
         self.assertTrue(
             self._audit_single("src/dxca/runtime/a.cpp", '#include "../dsp/mixer_rt.hpp"\n')
         )
 
-    def test_meson_reverse_parent_and_test_registration(self) -> None:
+    def test_meson_rules_and_test_registration(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            self._write(root, "meson.build", "src_inc = include_directories('src')\n")
             self._write(root, "src/openal/meson.build", "inc = include_directories('..')\n")
             self._write(root, "tests/native/meson.build", "s = files('../../src/foo.cpp')\n")
             self._write(root, "tests/native/dsp/orphan_spec.cpp", "int main() { return 0; }\n")
             self._write(root, "scripts/test_misplaced.py", "pass\n")
             meson_errs, meson_count = audit_mod.audit_meson_files(root)
-            self.assertEqual(meson_count, 2)
+            self.assertEqual(meson_count, 3)
+            self.assertTrue(any("-Isrc" in e for e in meson_errs), meson_errs)
             self.assertTrue(any("reverse-parent" in e for e in meson_errs), meson_errs)
             self.assertTrue(any("../src/" in e for e in meson_errs), meson_errs)
             reg_errs = audit_mod.audit_test_registration(root)

@@ -9,7 +9,7 @@ extern "C" {
 
 #include <cstring>
 
-#include "xaudio2/xaudio2_math.hpp"
+#include "xaudio2_math.hpp"
 
 namespace dxca::xaudio2 {
 

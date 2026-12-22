@@ -5,14 +5,14 @@
 #include <windows.h>
 
 #include "al_types.h"
-#include "dxca/generated/frontend_math.generated.hpp"
-#include "dxca/generated/pcm_format.generated.hpp"
+#include "generated/frontend_math.generated.hpp"
+#include "generated/pcm_format.generated.hpp"
 #include "dxca/id_space.h"
-#include "dxca/protocol/adpcm_decode.hpp"
-#include "dxca/protocol/com_lifecycle.hpp"
-#include "dxca/protocol/efx_ir.hpp"
+#include "protocol/adpcm_decode.hpp"
+#include "protocol/com_lifecycle.hpp"
+#include "protocol/efx_ir.hpp"
 #include "dxca/shared_planes.h"
-#include "openal/openal_math.hpp"
+#include "openal_math.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>

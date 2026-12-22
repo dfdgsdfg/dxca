@@ -15,7 +15,7 @@ x3daudio1_7_dll = shared_library(
   vs_module_defs: files('x3daudio1_7.def')[0],
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
   ],
   dependencies: dxca_pe_builtin_deps,
   cpp_args: dxca_pe_builtin_cpp_args,
@@ -37,7 +37,7 @@ foreach x3d_minor : ['0', '1', '2']
     vs_module_defs: x3d_def,
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
     ],
     dependencies: dxca_pe_builtin_deps,
     cpp_args: dxca_pe_builtin_cpp_args,
@@ -59,7 +59,7 @@ foreach x3d_minor : ['3', '4', '5', '6']
     vs_module_defs: files(x3d_name + '.def')[0],
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
     ],
     dependencies: dxca_pe_builtin_deps,
     cpp_args: dxca_pe_builtin_cpp_args,
@@ -81,7 +81,7 @@ dxca_xaudio2_engine_lib = static_library(
   files('xaudio2_voice.cpp', 'xaudio2_engine.cpp'),
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
@@ -96,7 +96,7 @@ xaudio2_9_dll = shared_library(
   vs_module_defs: files('xaudio2_9.def')[0],
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   link_with: [dxca_xaudio2_engine_lib],
@@ -116,7 +116,7 @@ xaudio2_9redist_dll = shared_library(
   vs_module_defs: files('xaudio2_9redist.def')[0],
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   link_with: [dxca_xaudio2_engine_lib],
@@ -136,7 +136,7 @@ xaudio2_8_dll = shared_library(
   vs_module_defs: files('xaudio2_8.def')[0],
   include_directories: [
     dxca_inc,
-    dxca_src_inc,
+    dxca_runtime_root_inc,
     dxca_winedxca_pe_inc,
   ],
   link_with: [dxca_xaudio2_engine_lib],
@@ -159,7 +159,7 @@ foreach xa_minor : ['0', '1', '2', '3', '4', '5', '6', '7']
     vs_module_defs: files(xa_name + '.def')[0],
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
       dxca_winedxca_pe_inc,
     ],
     link_with: [dxca_xaudio2_engine_lib],
@@ -192,7 +192,7 @@ foreach fx_minor : ['0', '1', '2', '3', '4', '5']
     vs_module_defs: files(fx_name + '.def')[0],
     include_directories: [
       dxca_inc,
-      dxca_src_inc,
+      dxca_runtime_root_inc,
     ],
     dependencies: dxca_pe_builtin_deps,
     cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XAPOFX_MINOR_VER=' + fx_minor],

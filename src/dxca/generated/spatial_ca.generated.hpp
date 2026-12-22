@@ -4,7 +4,7 @@
 // @formal-binding: F-BACK-2.2, F-WASAPI-2.1, F-XACT-2.1, F-XA2-2.2 | lean: DxcaCore.SpatialAndCoreAudio, DxcaCore.X3dAudio, DxcaCore.EfxSchema
 #pragma once
 
-#include "dxca/generated/efx_schema.generated.hpp"
+#include "generated/efx_schema.generated.hpp"
 
 #include <cstdint>
 
