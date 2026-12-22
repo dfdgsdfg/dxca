@@ -50,7 +50,20 @@ generated_headers = [
 ]
 support_files = [
   "Codegen/CppExtract.lean",
+  "Codegen/IdSpaceGen.lean",
+  "Codegen/PcmFormatGen.lean",
+  "Codegen/MidiTablesGen.lean",
+  "Codegen/WireValidateGen.lean",
+  "Codegen/FrontendMathGen.lean",
+  "Codegen/EfxSchemaGen.lean",
+  "Codegen/SpatialCaGen.lean",
+  "Codegen/PeripheralSemGen.lean",
   "CodegenMain.lean",
+  "Oracle/Protocol.lean",
+  "Oracle/CoreDispatch.lean",
+  "Oracle/FrontendDispatch.lean",
+  "Oracle/LoweringDispatch.lean",
+  "Oracle/ResidualDispatch.lean",
   "OracleMain.lean",
   "AxiomAudit.lean",
 ]

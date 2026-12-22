@@ -61,9 +61,22 @@ required_files=(
   "DxcaCore/SpatialAndCoreAudio.lean"
   "DxcaCore/PeripheralSemantics.lean"
   "DxcaCore/AxiomAudit.lean"
+  "DxcaCore/Oracle/Protocol.lean"
+  "DxcaCore/Oracle/CoreDispatch.lean"
+  "DxcaCore/Oracle/FrontendDispatch.lean"
+  "DxcaCore/Oracle/LoweringDispatch.lean"
+  "DxcaCore/Oracle/ResidualDispatch.lean"
   "DxcaCore/OracleMain.lean"
-  "DxcaCore/CodegenMain.lean"
   "DxcaCore/Codegen/CppExtract.lean"
+  "DxcaCore/Codegen/IdSpaceGen.lean"
+  "DxcaCore/Codegen/PcmFormatGen.lean"
+  "DxcaCore/Codegen/MidiTablesGen.lean"
+  "DxcaCore/Codegen/WireValidateGen.lean"
+  "DxcaCore/Codegen/FrontendMathGen.lean"
+  "DxcaCore/Codegen/EfxSchemaGen.lean"
+  "DxcaCore/Codegen/SpatialCaGen.lean"
+  "DxcaCore/Codegen/PeripheralSemGen.lean"
+  "DxcaCore/CodegenMain.lean"
 )
 for rel in "${required_files[@]}"; do
   if [[ ! -f "$lean_dir/$rel" ]]; then
