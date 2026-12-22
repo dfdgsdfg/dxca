@@ -1,10 +1,11 @@
-// @formal-binding: F-BRG-1.1, F-BRG-1.2, F-BRG-1.3, F-BRG-1.4 | lean: DxcaCore.ControlRing, DxcaCore.BridgeRoundTrip, DxcaCore.PoolAndQueue, DxcaCore.IdSpace | tla: SharedControlRing.tla
+// @formal-binding: F-BRG-1.1, F-BRG-1.2, F-BRG-1.3, F-BRG-1.4 | lean: DxcaCore.ControlRing, DxcaCore.BridgeRoundTrip, DxcaCore.PoolAndQueue, DxcaCore.IdSpace, DxcaCore.SystemGuards | tla: SharedControlRing.tla
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <winternl.h>
 
 #include "dxca/audio_c.h"
 #include "dxca/config/config_parser.hpp"
+#include "dxca/generated/system_guards.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/wire_validate.hpp"
 #include "dxca/wineunixlib.h"
@@ -94,11 +95,8 @@ uint32_t computeFocusAttenMilli(bool muteEnabled,
                                  uint32_t bgVolumeMilli,
                                  bool hasOwnedWindow,
                                  bool isForeground) noexcept {
-  if (!muteEnabled || !hasOwnedWindow || isForeground) {
-    return 0u;
-  }
-  const uint32_t clampedBg = (bgVolumeMilli > 1000u) ? 1000u : bgVolumeMilli;
-  return 1000u - clampedBg;
+  return dxca::generated::system_guards::computeFocusAttenMilli(
+      muteEnabled, bgVolumeMilli, hasOwnedWindow, isForeground);
 }
 
 DWORD WINAPI focusWatcherProc(LPVOID) {
@@ -265,7 +263,7 @@ int32_t submitPacketLocked(uint16_t opcode,
   if (!gState.sessionOpen || !gState.ringHdr || !gState.ringData) {
     return 0;
   }
-  if ((payloadBytes % 8u) != 0u || payloadBytes > 256u) {
+  if (!dxca::generated::system_guards::validateBridgePacketPayload(payloadBytes, 256u)) {
     return 0;
   }
 
@@ -501,8 +499,10 @@ int32_t winedxca_session_open(void) {
     return 0;
   }
   EnterCriticalSection(&gState.cs);
-  if (gState.sessionOpen) {
-    ++gState.sessionRefCount;
+  const auto openStep = dxca::generated::system_guards::stepBridgeSessionRef(
+      gState.sessionRefCount, gState.sessionOpen, true);
+  if (!openStep.shouldCreate) {
+    gState.sessionRefCount = static_cast<uint32_t>(openStep.nextRef);
     LeaveCriticalSection(&gState.cs);
     return 1;
   }
@@ -581,7 +581,7 @@ int32_t winedxca_session_open(void) {
 
   gState.sessionHandle = args.outSession;
   gState.sessionOpen = true;
-  gState.sessionRefCount = 1u;
+  gState.sessionRefCount = static_cast<uint32_t>(openStep.nextRef);
   if (gState.config.muteOnFocusLost != 0u) {
     gState.focusStopEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     if (gState.focusStopEvent) {
@@ -601,10 +601,10 @@ void winedxca_session_close(void) {
     return;
   }
   EnterCriticalSection(&gState.cs);
-  if (gState.sessionRefCount > 0u) {
-    --gState.sessionRefCount;
-  }
-  if (gState.sessionRefCount == 0u && gState.sessionOpen) {
+  const auto closeStep = dxca::generated::system_guards::stepBridgeSessionRef(
+      gState.sessionRefCount, gState.sessionOpen, false);
+  gState.sessionRefCount = static_cast<uint32_t>(closeStep.nextRef);
+  if (closeStep.shouldDestroy) {
     if (gState.config.metricsEnabled) {
       LeaveCriticalSection(&gState.cs);
       winedxca_report_metrics();
@@ -684,7 +684,11 @@ int32_t winedxca_upload_buffer_sync(uint32_t bufferId,
                                     uint32_t sampleRate,
                                     const void* data,
                                     uint32_t byteSize) {
-  if (!gState.csInitialized || !data || byteSize == 0u) {
+  constexpr uint32_t kMaxSyncUploadBytes = 64u * 1024u * 1024u;
+  if (!gState.csInitialized ||
+      !dxca::generated::system_guards::validateBridgeSyncUpload(
+          true, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)),
+          byteSize, kMaxSyncUploadBytes)) {
     return 0;
   }
   EnterCriticalSection(&gState.cs);

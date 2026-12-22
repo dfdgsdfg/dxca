@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-XA2-1.1 | lean: DxcaCore.WireValidate, DxcaCore.SystemGuards
 #pragma once
 
+#include "dxca/generated/system_guards.generated.hpp"
 #include "dxca/protocol/com_lifecycle.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
@@ -110,19 +112,23 @@ inline bool validateXwmaBuffer(const XwmaBufferMeta* meta,
                                uint32_t audioBytes,
                                uint16_t blockAlign,
                                uint32_t* outExpectedDecodedBytes) noexcept {
-  if (!meta || !meta->decodedPacketCumulativeBytes || meta->packetCount == 0u || blockAlign == 0u) {
-    return false;
-  }
-  if (static_cast<uint64_t>(meta->packetCount) * blockAlign < audioBytes) {
+  if (!dxca::generated::system_guards::validateXwmaBufferHeader(
+          meta != nullptr,
+          meta != nullptr && meta->decodedPacketCumulativeBytes != nullptr,
+          meta ? meta->packetCount : 0u,
+          blockAlign,
+          audioBytes)) {
     return false;
   }
   uint32_t prev = 0u;
   for (uint32_t i = 0u; i < meta->packetCount; ++i) {
     const uint32_t cur = meta->decodedPacketCumulativeBytes[i];
-    if (cur < prev || cur > kMaxXwmaDecodedBytes) {
+    const auto step = dxca::generated::system_guards::stepXwmaCumulativeBytes(
+        prev, cur, kMaxXwmaDecodedBytes);
+    if (!step.valid) {
       return false;
     }
-    prev = cur;
+    prev = static_cast<uint32_t>(step.nextPrev);
   }
   if (audioBytes > 0u && prev == 0u) {
     return false;
@@ -407,6 +413,9 @@ inline bool decodeXwmaToS16(std::span<const uint8_t> payload,
                             std::vector<int16_t>& outPcm,
                             XwmaPacketDecodeFn customDecoder = nullptr,
                             void* customUser = nullptr) {
+  if (payload.size() > kMaxXwmaDecodedBytes) {
+    return false;
+  }
   uint32_t expectedBytes = 0u;
   if (!validateXwmaBuffer(&meta, static_cast<uint32_t>(payload.size()), cfg.blockAlign,
                           &expectedBytes)) {

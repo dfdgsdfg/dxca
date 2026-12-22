@@ -29,3 +29,4 @@ import DxcaCore.PeripheralSemantics
 import DxcaCore.WasapiGuards
 import DxcaCore.Xa2Guards
 import DxcaCore.PeripheralGuards
+import DxcaCore.SystemGuards

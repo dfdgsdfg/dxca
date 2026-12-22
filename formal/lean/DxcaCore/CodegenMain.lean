@@ -9,6 +9,7 @@ import DxcaCore.Codegen.PeripheralSemGen
 import DxcaCore.Codegen.WasapiGuardsGen
 import DxcaCore.Codegen.Xa2GuardsGen
 import DxcaCore.Codegen.PeripheralGuardsGen
+import DxcaCore.Codegen.SystemGuardsGen
 
 open DxcaCore.Codegen
 
@@ -47,6 +48,9 @@ def main (args : List String) : IO UInt32 := do
   | ["peripheral_guards"] =>
     IO.print renderPeripheralGuardsHeader
     return 0
+  | ["system_guards"] =>
+    IO.print renderSystemGuardsHeader
+    return 0
   | _ =>
-    IO.eprintln "usage: dxca-core-lean-codegen <id_space|pcm_format|midi_tables|wire_validate|frontend_math|efx_schema|spatial_ca|peripheral_sem|wasapi_guards|xa2_guards|peripheral_guards>"
+    IO.eprintln "usage: dxca-core-lean-codegen <id_space|pcm_format|midi_tables|wire_validate|frontend_math|efx_schema|spatial_ca|peripheral_sem|wasapi_guards|xa2_guards|peripheral_guards|system_guards>"
     return 2

@@ -47,7 +47,7 @@ if [[ ! -x "$codegen_bin" ]]; then
   exit 1
 fi
 
-tables=(id_space pcm_format midi_tables wire_validate frontend_math efx_schema spatial_ca peripheral_sem wasapi_guards xa2_guards peripheral_guards)
+tables=(id_space pcm_format midi_tables wire_validate frontend_math efx_schema spatial_ca peripheral_sem wasapi_guards xa2_guards peripheral_guards system_guards)
 mkdir -p "$out_dir"
 
 tmp_dir="$(mktemp -d)"

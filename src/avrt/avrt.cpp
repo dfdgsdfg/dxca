@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines
+// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines, DxcaCore.SystemGuards
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <avrt.h>
 
 #include "avrt_policy.hpp"
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/system_guards.generated.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>
@@ -327,7 +328,9 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(
     GUID* ThreadOrderingGuid,
     PLARGE_INTEGER,
     LPCWSTR TaskName) {
-  if (!Context || !Period || Period->QuadPart <= 0 || !ThreadOrderingGuid) {
+  if (!dxca::generated::system_guards::validateAvrtCreateGroupArgs(
+          Context != nullptr, Period != nullptr, Period ? Period->QuadPart : 0,
+          ThreadOrderingGuid != nullptr)) {
     SetLastError(ERROR_INVALID_PARAMETER);
     return FALSE;
   }
@@ -400,7 +403,7 @@ WINBOOL WINAPI AvRtJoinThreadOrderingGroup(PHANDLE Context, GUID* ThreadOrdering
   std::lock_guard<std::mutex> lock(avrtMutex());
   for (const auto& g : avrtGroups()) {
     if (g && std::memcmp(&g->groupGuid, ThreadOrderingGuid, sizeof(GUID)) == 0) {
-      ++g->memberCount;
+      g->memberCount = dxca::generated::system_guards::stepAvrtGroupMembers(g->memberCount, true);
       *Context = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(g->handleId));
       return TRUE;
     }
@@ -418,9 +421,7 @@ WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
       SetLastError(ERROR_INVALID_HANDLE);
       return FALSE;
     }
-    if (g->memberCount > 0u) {
-      --g->memberCount;
-    }
+    g->memberCount = dxca::generated::system_guards::stepAvrtGroupMembers(g->memberCount, false);
   }
   const DWORD tid = GetCurrentThreadId();
   std::lock_guard<std::mutex> tLock(g->targetMu);
@@ -444,9 +445,8 @@ WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
   if (g->qpcFreq > 0 && g->periodHns > 0) {
     const uint64_t qpcFreq = static_cast<uint64_t>(g->qpcFreq);
     const uint64_t pHns = static_cast<uint64_t>(g->periodHns);
-    const uint64_t periodTicks = std::max<uint64_t>(
-        1ull,
-        (pHns / 10000000ull) * qpcFreq + ((pHns % 10000000ull) * qpcFreq) / 10000000ull);
+    const uint64_t periodTicks =
+        dxca::generated::system_guards::computeAvrtPeriodTicks(pHns, qpcFreq);
     const DWORD tid = GetCurrentThreadId();
     uint64_t targetTicks = 0ull;
     {

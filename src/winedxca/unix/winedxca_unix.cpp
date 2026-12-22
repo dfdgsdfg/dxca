@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.ControlRing, DxcaCore.BridgeRoundTrip | tla: SharedControlRing.tla
+// @formal-binding: F-BRG-1.1, F-BRG-1.2, F-BRG-1.3 | lean: DxcaCore.ControlRing, DxcaCore.BridgeRoundTrip, DxcaCore.SystemGuards | tla: SharedControlRing.tla
 #if defined(WINE_UNIX_LIB)
 
 #include "dxca/audio_c.h"
@@ -9,6 +9,7 @@
 #include "dxca/coreaudio/coremidi_output.hpp"
 #include "dxca/coreaudio/dlssynth_midi.hpp"
 #include "dxca/coreaudio/macos_tts.hpp"
+#include "dxca/generated/system_guards.generated.hpp"
 #include "dxca/runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
@@ -76,8 +77,9 @@ NTSTATUS unixHandshake(void* rawArgs) {
   args->serverInfo.capabilities = 1u;
   args->serverInfo.reserved = 0u;
 
-  if (args->clientInfo.abiHash != DXCA_WINEDXCA_CALL_ABI_HASH ||
-      args->clientInfo.abiVersion != DXCA_ABI_VERSION) {
+  if (!dxca::generated::system_guards::validateBridgeHandshake(
+          args->clientInfo.abiHash, DXCA_WINEDXCA_CALL_ABI_HASH,
+          args->clientInfo.abiVersion, DXCA_ABI_VERSION)) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
@@ -90,8 +92,9 @@ NTSTATUS unixSessionCreate(void* rawArgs) {
     return DXCA_STATUS_INVALID_PARAMETER;
   }
   auto* args = static_cast<DxcaArgsSessionCreate*>(rawArgs);
-  if (args->desc.config.abiVersion != DXCA_ABI_VERSION || !args->desc.controlRingAddr ||
-      !args->desc.cursorTableAddr) {
+  if (!dxca::generated::system_guards::validateBridgeSessionCreate(
+          args->desc.config.abiVersion, DXCA_ABI_VERSION,
+          args->desc.controlRingAddr, args->desc.cursorTableAddr)) {
     args->outSession = 0u;
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -199,8 +202,8 @@ NTSTATUS unixBufferUploadSync(void* rawArgs) {
   auto* args = static_cast<DxcaArgsBufferUploadSync*>(rawArgs);
   constexpr uint32_t kMaxSyncUploadBytes = 64u * 1024u * 1024u;
   auto session = lookupSession(args->desc.sessionHandle);
-  if (!session || !args->desc.peDataAddr || args->desc.byteSize == 0u ||
-      args->desc.byteSize > kMaxSyncUploadBytes) {
+  if (!dxca::generated::system_guards::validateBridgeSyncUpload(
+          session != nullptr, args->desc.peDataAddr, args->desc.byteSize, kMaxSyncUploadBytes)) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
@@ -266,7 +269,9 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       // callers like direct tests pass shortMsg==0 when unconfigured, so also check PE buffer).
       char sfBuf[512] = {};
       const char* sfPtr = nullptr;
-      if (args->cmd.peDataAddr != 0u && args->cmd.dataBytes > 0u && args->cmd.dataBytes < sizeof(sfBuf)) {
+      if (dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 1u,
+              static_cast<uint32_t>(sizeof(sfBuf) - 1u))) {
         const auto* src = reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
         std::memcpy(sfBuf, src, args->cmd.dataBytes);
         sfBuf[args->cmd.dataBytes] = '\0';
@@ -309,7 +314,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       ok = midi.sendShortMsg(args->cmd.shortMsg);
       break;
     case DXCA_MIDI_ACT_SYSEX: {
-      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 65536u) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 1u, 65536u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -334,7 +340,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     case DXCA_MIDI_ACT_IN_GET_NAME: {
       midiIn.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
-      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 512u) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 1u, 512u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -360,7 +367,9 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       ok = midiIn.reset();
       break;
     case DXCA_MIDI_ACT_IN_POLL: {
-      if (!args->cmd.peDataAddr || args->cmd.dataBytes < sizeof(DxcaMidiInEvent)) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes,
+              static_cast<uint32_t>(sizeof(DxcaMidiInEvent)), 0xFFFFFFFFu)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -388,7 +397,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     case DXCA_MIDI_ACT_OUT_GET_NAME: {
       midiOut.setVirtualPortEnabled((args->cmd.flags & 0x2u) != 0u);
-      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 512u) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 1u, 512u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -416,7 +426,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     }
     case DXCA_MIDI_ACT_OUT_SYSEX: {
-      if (!args->cmd.peDataAddr || args->cmd.dataBytes == 0u || args->cmd.dataBytes > 65536u) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 1u, 65536u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -430,7 +441,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     case DXCA_MIDI_ACT_LOAD_BANK: {
       constexpr uint32_t kMaxBankBytes = 64u * 1024u * 1024u;
-      if (!args->cmd.peDataAddr || args->cmd.dataBytes < 12u || args->cmd.dataBytes > kMaxBankBytes) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 12u, kMaxBankBytes)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -470,25 +482,26 @@ NTSTATUS unixSetThreadQos(void* rawArgs) {
       qos = QOS_CLASS_DEFAULT;
       break;
   }
-  const int relPrio = std::clamp<int>(args->desc.relativePriority, -15, 0);
+  mach_timebase_info_data_t tb{};
+  const bool hasTb = (mach_timebase_info(&tb) == KERN_SUCCESS);
+  const auto rtPlan = dxca::generated::system_guards::planMachRtPolicy(
+      args->desc.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO,
+      args->desc.relativePriority,
+      args->desc.periodUs,
+      hasTb ? tb.numer : 0u,
+      hasTb ? tb.denom : 0u);
+  const int relPrio = static_cast<int>(rtPlan.clampedRelPrio);
   const mach_port_t selfPort = mach_thread_self();
   if (selfPort != MACH_PORT_NULL) {
-    if (args->desc.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO && args->desc.periodUs > 0u) {
-      mach_timebase_info_data_t tb{};
-      if (mach_timebase_info(&tb) == KERN_SUCCESS && tb.numer > 0u) {
-        const uint32_t periodUs = std::clamp<uint32_t>(args->desc.periodUs, 1000u, 50000u);
-        const uint64_t periodNs = static_cast<uint64_t>(periodUs) * 1000ull;
-        const uint32_t periodTicks =
-            static_cast<uint32_t>(std::max<uint64_t>(1ull, (periodNs * tb.denom) / tb.numer));
-        thread_time_constraint_policy_data_t rtPolicy{};
-        rtPolicy.period = periodTicks;
-        rtPolicy.computation = std::max<uint32_t>(1u, periodTicks / 4u);
-        rtPolicy.constraint = std::max<uint32_t>(1u, periodTicks / 2u);
-        rtPolicy.preemptible = 1;
-        (void)thread_policy_set(selfPort, THREAD_TIME_CONSTRAINT_POLICY,
-                                reinterpret_cast<thread_policy_t>(&rtPolicy),
-                                THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-      }
+    if (rtPlan.useRt) {
+      thread_time_constraint_policy_data_t rtPolicy{};
+      rtPolicy.period = static_cast<uint32_t>(rtPlan.periodTicks);
+      rtPolicy.computation = static_cast<uint32_t>(rtPlan.compTicks);
+      rtPolicy.constraint = static_cast<uint32_t>(rtPlan.constraintTicks);
+      rtPolicy.preemptible = 1;
+      (void)thread_policy_set(selfPort, THREAD_TIME_CONSTRAINT_POLICY,
+                              reinterpret_cast<thread_policy_t>(&rtPolicy),
+                              THREAD_TIME_CONSTRAINT_POLICY_COUNT);
     } else {
       thread_standard_policy_data_t stdPolicy{};
       (void)thread_policy_set(selfPort, THREAD_STANDARD_POLICY,
@@ -523,8 +536,10 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
     }
     case DXCA_TTS_ACT_GET_VOICE_INFO: {
       const auto voices = eng.enumerateVoices(args->cmd.backend);
-      if (args->cmd.index >= voices.size() || args->cmd.peOutAddr == 0u ||
-          args->cmd.outCapacityBytes < sizeof(DxcaTtsVoiceInfo)) {
+      if (args->cmd.index >= voices.size() ||
+          !dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peOutAddr != 0u, args->cmd.outCapacityBytes,
+              static_cast<uint32_t>(sizeof(DxcaTtsVoiceInfo)), 0xFFFFFFFFu)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -543,10 +558,9 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
     }
     case DXCA_TTS_ACT_SYNTHESIZE: {
       constexpr uint32_t kMaxTextBytes = 256u * 1024u;
-      if (args->cmd.textBytes > kMaxTextBytes ||
-          (args->cmd.textBytes > 0u && args->cmd.peTextAddr == 0u) ||
-          args->cmd.voiceBytes > 256u ||
-          (args->cmd.voiceBytes > 0u && args->cmd.peVoiceAddr == 0u)) {
+      if (!dxca::generated::system_guards::validateBridgeTtsSynthIn(
+              args->cmd.textBytes, kMaxTextBytes, args->cmd.peTextAddr != 0u,
+              args->cmd.voiceBytes, 256u, args->cmd.peVoiceAddr != 0u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -574,7 +588,10 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
       }
       const uint64_t needBytes64 =
           static_cast<uint64_t>(res.pcmMono.size()) * sizeof(int16_t);
-      if (needBytes64 > 64ull * 1024ull * 1024ull) {
+      const uint32_t outClass = dxca::generated::system_guards::classifyBridgeTtsSynthOut(
+          needBytes64, 64ull * 1024ull * 1024ull,
+          args->cmd.peOutAddr != 0u, args->cmd.outCapacityBytes);
+      if (outClass == 1u) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -583,11 +600,11 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
       args->cmd.outSampleRate = res.sampleRate;
       args->cmd.outChannels = 1u;
       args->cmd.outValue = res.activeBackend;
+      if (outClass == 2u) {
+        args->result = -2;
+        return DXCA_STATUS_SUCCESS;
+      }
       if (needBytes > 0u) {
-        if (args->cmd.peOutAddr == 0u || args->cmd.outCapacityBytes < needBytes) {
-          args->result = -2;
-          return DXCA_STATUS_SUCCESS;
-        }
         auto* dst = reinterpret_cast<void*>(static_cast<uintptr_t>(args->cmd.peOutAddr));
         std::memcpy(dst, res.pcmMono.data(), needBytes);
       }
@@ -595,7 +612,8 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
       return DXCA_STATUS_SUCCESS;
     }
     case DXCA_TTS_ACT_SET_IPC_SOCKET: {
-      if (args->cmd.peTextAddr == 0u || args->cmd.textBytes == 0u || args->cmd.textBytes >= 256u) {
+      if (!dxca::generated::system_guards::validateBridgeMidiPayload(
+              args->cmd.peTextAddr != 0u, args->cmd.textBytes, 1u, 255u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }

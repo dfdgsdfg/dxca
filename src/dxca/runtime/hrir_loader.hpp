@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-BACK-1.3 | lean: DxcaCore.WireValidate, DxcaCore.GraphAndHrir
+// @formal-binding: F-BACK-1.3 | lean: DxcaCore.WireValidate, DxcaCore.GraphAndHrir, DxcaCore.SystemGuards
 #pragma once
 
 #include "dxca/dsp/hrtf_hrir.hpp"
+#include "dxca/generated/system_guards.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -68,11 +69,12 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
     if (!protocol::validateDxhrV2Header(magic, version, flags, got, sr, azBins, elBins, taps)) {
       return nullptr;
     }
-    if (azBins > dsp::kHrirAzBins || elBins > dsp::kHrirElBins || taps > dsp::kHrirTaps) {
+    if (!dxca::generated::system_guards::validateHrirTableDims(
+            azBins, elBins, taps, dsp::kHrirAzBins, dsp::kHrirElBins, dsp::kHrirTaps)) {
       return nullptr;
     }
     auto table = std::make_unique<dsp::HrirTable>();
-    table->sampleRate = (sr >= 8000u && sr <= 192000u) ? sr : targetSampleRate;
+    table->sampleRate = dxca::generated::system_guards::sanitizeHrirSampleRate(sr, targetSampleRate);
     table->azBins = azBins;
     table->elBins = elBins;
     table->taps = taps;
@@ -85,8 +87,6 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
     }
     size_t off = 24u + static_cast<size_t>(elBins) * sizeof(float);
     const size_t entryCount = static_cast<size_t>(azBins) * elBins;
-    const uint8_t maxDelay = static_cast<uint8_t>(table->taps > 0u ? (table->taps - 1u) : 0u);
-    const float maxDelayF = static_cast<float>(maxDelay);
     for (size_t i = 0u; i < entryCount; ++i) {
       const float dL = readF32(off);
       const float dR = readF32(off + 4u);
@@ -95,8 +95,10 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
         return nullptr;
       }
       auto& e = table->entries[i];
-      e.delayL = static_cast<uint8_t>(std::lround(std::clamp(dL, 0.0f, maxDelayF)));
-      e.delayR = static_cast<uint8_t>(std::lround(std::clamp(dR, 0.0f, maxDelayF)));
+      e.delayL = static_cast<uint8_t>(
+          dxca::generated::system_guards::clampHrirDelayTap(std::llround(dL), table->taps));
+      e.delayR = static_cast<uint8_t>(
+          dxca::generated::system_guards::clampHrirDelayTap(std::llround(dR), table->taps));
       const size_t leftOff = off;
       const size_t rightOff = off + static_cast<size_t>(taps) * sizeof(float);
       off = rightOff + static_cast<size_t>(taps) * sizeof(float);
@@ -130,16 +132,17 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
   const size_t entryCount = static_cast<size_t>(azBins) * elBins;
 
   auto table = std::make_unique<dsp::HrirTable>();
-  table->sampleRate = (sr >= 8000u && sr <= 192000u) ? sr : targetSampleRate;
+  table->sampleRate = dxca::generated::system_guards::sanitizeHrirSampleRate(sr, targetSampleRate);
   table->azBins = azBins;
   table->elBins = elBins;
   table->taps = taps;
   size_t off = protocol::kDxhrV1HeaderBytes;
-  const uint8_t maxDelay = static_cast<uint8_t>(taps > 0u ? (taps - 1u) : 0u);
   for (size_t i = 0u; i < entryCount; ++i) {
     auto& e = table->entries[i];
-    e.delayL = std::min<uint8_t>(raw[off++], maxDelay);
-    e.delayR = std::min<uint8_t>(raw[off++], maxDelay);
+    e.delayL = static_cast<uint8_t>(
+        dxca::generated::system_guards::clampHrirDelayTap(raw[off++], taps));
+    e.delayR = static_cast<uint8_t>(
+        dxca::generated::system_guards::clampHrirDelayTap(raw[off++], taps));
     std::memcpy(e.left.data(), raw.data() + off, taps * sizeof(float));
     off += taps * sizeof(float);
     std::memcpy(e.right.data(), raw.data() + off, taps * sizeof(float));

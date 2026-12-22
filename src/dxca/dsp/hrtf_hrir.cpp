@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-BACK-1.3, F-BACK-2.2 | lean: DxcaCore.GraphAndHrir, DxcaCore.SpatialAndCoreAudio
+// @formal-binding: F-BACK-1.3, F-BACK-2.2 | lean: DxcaCore.GraphAndHrir, DxcaCore.SpatialAndCoreAudio, DxcaCore.SystemGuards
 #include "dxca/dsp/hrtf_hrir.hpp"
+#include "dxca/generated/system_guards.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <algorithm>
@@ -31,8 +32,8 @@ void buildEarImpulse(float earSign,
     const float lateral = std::clamp((-sinTheta) * cosEl, 0.0f, 1.0f);
     const float theta = std::asin(lateral);
     const float itdSec = (0.0875f / 343.3f) * (lateral + theta);
-    const float maxD = static_cast<float>(kHrirTaps - 1u);
-    outDelay = static_cast<uint8_t>(std::lround(std::clamp(itdSec * sr, 0.0f, maxD)));
+    outDelay = static_cast<uint8_t>(
+        dxca::generated::system_guards::clampHrirDelayTap(std::llround(itdSec * sr), kHrirTaps));
   } else {
     outDelay = 0u;
   }
@@ -97,7 +98,7 @@ void buildEarImpulse(float earSign,
 }  // namespace
 
 void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept {
-  outTable.sampleRate = (sampleRate >= 8000u && sampleRate <= 192000u) ? sampleRate : 48000u;
+  outTable.sampleRate = dxca::generated::system_guards::sanitizeHrirSampleRate(sampleRate, 48000u);
   outTable.azBins = kHrirAzBins;
   outTable.elBins = kHrirElBins;
   outTable.taps = kHrirTaps;
@@ -163,8 +164,10 @@ void sampleHrirPair(const HrirTable& table,
                    static_cast<float>(q01.delayL) * w01 + static_cast<float>(q11.delayL) * w11;
   const float dR = static_cast<float>(q00.delayR) * w00 + static_cast<float>(q10.delayR) * w10 +
                    static_cast<float>(q01.delayR) * w01 + static_cast<float>(q11.delayR) * w11;
-  outInterp.delayL = static_cast<uint8_t>(std::lround(dL));
-  outInterp.delayR = static_cast<uint8_t>(std::lround(dR));
+  outInterp.delayL = static_cast<uint8_t>(
+      dxca::generated::system_guards::clampHrirDelayTap(std::llround(dL), taps));
+  outInterp.delayR = static_cast<uint8_t>(
+      dxca::generated::system_guards::clampHrirDelayTap(std::llround(dR), taps));
 }
 
 }  // namespace dxca::dsp

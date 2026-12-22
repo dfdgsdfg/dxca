@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines
+// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines, DxcaCore.SystemGuards
 #pragma once
 
 #include "dxca/audio_c.h"
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/system_guards.generated.hpp"
 
 #include <algorithm>
 #include <array>
@@ -91,10 +92,10 @@ inline bool lookupAvrtTaskWide(const wchar_t* wideName, AvrtTaskProfile& outProf
 }
 
 inline AvrtTaskProfile combineMaxAvrtTask(const AvrtTaskProfile& a, const AvrtTaskProfile& b) {
-  if (a.baseRank != b.baseRank) {
-    return (a.baseRank > b.baseRank) ? a : b;
-  }
-  return (a.relativePriority >= b.relativePriority) ? a : b;
+  return dxca::generated::system_guards::selectMaxAvrtTask(
+             a.baseRank, a.relativePriority, b.baseRank, b.relativePriority)
+             ? a
+             : b;
 }
 
 inline bool resolveAvrtPriority(
@@ -107,28 +108,14 @@ inline bool resolveAvrtPriority(
   outAdjusted = base;
   outAdjusted.qosClass = static_cast<uint32_t>(g.qosClass);
   outAdjusted.winThreadPriority = static_cast<int32_t>(g.winPriority);
-  if (avrtPriority == 2) {  // AVRT_PRIORITY_CRITICAL
-    outAdjusted.relativePriority = 0;
-    if (base.isAudioRealtime) {
-      outAdjusted.periodUs = (base.periodUs > 0u) ? base.periodUs : 10000u;
-    }
-  } else if (avrtPriority == 1) {  // AVRT_PRIORITY_HIGH
-    outAdjusted.relativePriority = std::clamp(base.relativePriority, -15, 0);
-    if (base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO) {
-      outAdjusted.periodUs = (base.periodUs > 0u) ? base.periodUs : 10000u;
-    }
-  } else if (avrtPriority == 0) {  // AVRT_PRIORITY_NORMAL
-    outAdjusted.relativePriority = std::clamp(base.relativePriority - 1, -15, 0);
-    if (base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO && !base.isAudioRealtime) {
-      outAdjusted.periodUs = 0u;
-    }
-  } else if (avrtPriority == -1) {  // AVRT_PRIORITY_LOW
-    outAdjusted.periodUs = 0u;
-    outAdjusted.relativePriority = -4;
-  } else {  // AVRT_PRIORITY_VERYLOW
-    outAdjusted.periodUs = 0u;
-    outAdjusted.relativePriority = -8;
-  }
+  const auto adj = dxca::generated::system_guards::resolveAvrtPriorityAdjust(
+      base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO,
+      base.relativePriority,
+      base.periodUs,
+      base.isAudioRealtime,
+      avrtPriority);
+  outAdjusted.relativePriority = static_cast<int32_t>(adj.relPrio);
+  outAdjusted.periodUs = static_cast<uint32_t>(adj.periodUs);
   return true;
 }
 

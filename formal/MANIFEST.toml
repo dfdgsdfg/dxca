@@ -49,6 +49,7 @@ modules = [
   "WasapiGuards",
   "Xa2Guards",
   "PeripheralGuards",
+  "SystemGuards",
 ]
 generated_headers = [
   "src/dxca/generated/id_space.generated.hpp",
@@ -62,6 +63,7 @@ generated_headers = [
   "src/dxca/generated/wasapi_guards.generated.hpp",
   "src/dxca/generated/xa2_guards.generated.hpp",
   "src/dxca/generated/peripheral_guards.generated.hpp",
+  "src/dxca/generated/system_guards.generated.hpp",
 ]
 support_files = [
   "Codegen/CppExtract.lean",
@@ -76,6 +78,7 @@ support_files = [
   "Codegen/WasapiGuardsGen.lean",
   "Codegen/Xa2GuardsGen.lean",
   "Codegen/PeripheralGuardsGen.lean",
+  "Codegen/SystemGuardsGen.lean",
   "CodegenMain.lean",
   "Oracle/Protocol.lean",
   "Oracle/CoreDispatch.lean",
@@ -168,7 +171,7 @@ bound_sources = [
   "src/winedxca/pe/winedxca_bridge.cpp",
   "src/winedxca/unix/winedxca_unix.cpp",
 ]
-lean_modules = ["ControlRing", "BridgeRoundTrip", "PoolAndQueue", "IdSpace"]
+lean_modules = ["ControlRing", "BridgeRoundTrip", "PoolAndQueue", "IdSpace", "SystemGuards"]
 tla_models = ["SharedControlRing", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
@@ -187,7 +190,7 @@ bound_sources = [
   "src/dxca/coreaudio/auhal_capture_ioproc_rt.cpp",
   "src/dxca/coreaudio/head_tracker_coremotion.mm",
 ]
-lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds", "EfxSchema", "SpatialAndCoreAudio"]
+lean_modules = ["EpochLifetime", "VoiceAndSwitch", "RtRings", "RtPeripherals", "WireValidate", "GraphAndHrir", "OpenAlAndDspBounds", "EfxSchema", "SpatialAndCoreAudio", "SystemGuards"]
 tla_models = ["AudioEpochLifetime", "AudioHotSwitch", "SharedCaptureRing"]
 
 [[domain]]
@@ -240,7 +243,7 @@ bound_sources = [
   "src/xaudio2/x3daudio1_7.cpp",
   "src/xaudio2/x3daudio_legacy.cpp",
 ]
-lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering", "Xa2Lowering", "SpatialAndCoreAudio", "X3dAudio", "FrontendGuards", "Xa2Guards"]
+lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering", "Xa2Lowering", "SpatialAndCoreAudio", "X3dAudio", "FrontendGuards", "Xa2Guards", "SystemGuards"]
 tla_models = ["XAudio2VoiceGraph", "Xa2OperationSet", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
@@ -319,7 +322,7 @@ bound_sources = [
   "src/avrt/avrt.cpp",
   "src/avrt/avrt_policy.hpp",
 ]
-lean_modules = ["UpperStateMachines", "FrontendGuards", "PeripheralGuards"]
+lean_modules = ["UpperStateMachines", "FrontendGuards", "PeripheralGuards", "SystemGuards"]
 tla_models = []
 
 [[domain]]
