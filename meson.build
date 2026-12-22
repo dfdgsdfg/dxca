@@ -125,7 +125,7 @@ if host_machine.system() == 'darwin'
   dxca_trace_rt_lib = static_library(
     'dxca_trace_rt',
     files('src/dxca/tracing/rt_trace_ring.cpp'),
-    include_directories: [dxca_inc],
+    include_directories: [dxca_inc, include_directories('src')],
     cpp_args: ['-fno-exceptions', '-fno-rtti'],
   )
 

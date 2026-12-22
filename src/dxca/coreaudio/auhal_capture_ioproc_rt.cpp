@@ -11,6 +11,16 @@
 
 namespace dxca::coreaudio {
 
+namespace {
+constexpr bool kCaptureRingClampReadOnOverrun =
+#define DXCA_CAPTURE_RING_POLICY(Evt, AdvW, AdvR, IncOv)
+#define DXCA_CAPTURE_RING_OVERFLOW_GUARD(ClampRead) (ClampRead)
+#include "dxca/generated/capture_ring_table.generated.inc"
+#undef DXCA_CAPTURE_RING_OVERFLOW_GUARD
+#undef DXCA_CAPTURE_RING_POLICY
+    ;
+}  // namespace
+
 void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr,
                        uint8_t* ringData,
                        uint32_t capBytes,
@@ -25,7 +35,7 @@ void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr,
   if (!plan.valid) {
     return;
   }
-  if (plan.overrunDelta > 0u) {
+  if (kCaptureRingClampReadOnOverrun && plan.overrunDelta > 0u) {
     __atomic_fetch_add(&hdr->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
   }
   const uint8_t* src = bytes + plan.srcSkip;

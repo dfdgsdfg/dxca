@@ -1,5 +1,5 @@
 -------------------------- MODULE SharedCaptureRing --------------------------
-EXTENDS Naturals
+EXTENDS Naturals, CaptureRingTable
 
 CONSTANTS Capacity, MaxWrite, AllowOverflowCorrupt
 
@@ -27,13 +27,10 @@ ProduceChunk(n) ==
   /\ writeOffset + n <= MaxWrite
   /\ LET nextW == writeOffset + n
          usedNext == nextW - readOffset
-     IN IF usedNext > Capacity /\ ~AllowOverflowCorrupt
-        THEN /\ writeOffset' = nextW
-             /\ readOffset' = nextW - Capacity
-             /\ overrunCount' = overrunCount + 1
-             /\ UNCHANGED <<active>>
-        ELSE /\ writeOffset' = nextW
-             /\ UNCHANGED <<readOffset, overrunCount, active>>
+     IN /\ writeOffset' = nextW
+        /\ readOffset' = CaptureRingNextRead(readOffset, nextW, Capacity, AllowOverflowCorrupt)
+        /\ overrunCount' = CaptureRingNextOverrun(overrunCount, usedNext, Capacity, AllowOverflowCorrupt)
+        /\ UNCHANGED <<active>>
 
 ConsumeChunk(n) ==
   /\ active

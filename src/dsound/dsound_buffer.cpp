@@ -875,11 +875,16 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Lock(DWORD dwOffset,
   {
     dxca::protocol::ScopedHierarchicalCs slabLock(&slab_->cs, dxca::protocol::LockLevel::Xapo);
     const uint32_t totalLen = len1 + len2;
+    bool overlapsExisting = false;
     for (const auto& existing : slab_->activeLocks) {
       if (dxca::dsound::locksOverlapCircular(slab_->byteSize, off1, totalLen, existing.off1,
                                              existing.len1 + existing.len2)) {
-        return DSERR_INVALIDPARAM;
+        overlapsExisting = true;
+        break;
       }
+    }
+    if (!dxca::dsound::stepCircularCursorLock(false, "BeginSafeLock", overlapsExisting)) {
+      return DSERR_INVALIDPARAM;
     }
     uint8_t* base = slab_->pcmBytes.data();
     ActiveLock al{};

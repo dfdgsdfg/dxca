@@ -1,27 +1,33 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// @formal-binding: F-TRACE-1.1 | lean: DxcaCore.RtRings
 #include "dxca/tracing.hpp"
+
+#include "dxca/generated/wire_validate.generated.hpp"
 
 namespace dxca::tracing {
 
 bool RtTraceRing::tryPush(const DxcaTraceEvent& ev) noexcept {
   const uint64_t w = writeIdx_.load(std::memory_order_relaxed);
   const uint64_t r = readIdx_.load(std::memory_order_acquire);
-  if ((w - r) >= kCapacity) {
+  const auto step = dxca::generated::wire::spscTryPush(kCapacity, w, r);
+  if (!step.ok) {
     dropped_.fetch_add(1u, std::memory_order_relaxed);
     return false;
   }
-  slots_[w & (kCapacity - 1u)] = ev;
-  writeIdx_.store(w + 1u, std::memory_order_release);
+  slots_[step.slotIdx] = ev;
+  writeIdx_.store(step.nextIdx, std::memory_order_release);
   return true;
 }
 
 bool RtTraceRing::tryPop(DxcaTraceEvent& outEv) noexcept {
   const uint64_t r = readIdx_.load(std::memory_order_relaxed);
   const uint64_t w = writeIdx_.load(std::memory_order_acquire);
-  if (r >= w) {
+  const auto step = dxca::generated::wire::spscTryPop(kCapacity, w, r);
+  if (!step.ok) {
     return false;
   }
-  outEv = slots_[r & (kCapacity - 1u)];
-  readIdx_.store(r + 1u, std::memory_order_release);
+  outEv = slots_[step.slotIdx];
+  readIdx_.store(step.nextIdx, std::memory_order_release);
   return true;
 }
 

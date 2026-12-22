@@ -375,3 +375,216 @@ fires_offset_stop = false
 suppress_zero_cross = false
 allows_set_notifies = false
 
+# =============================================================================
+# 8. AudioHotSwitch AUHAL Reconfigure Barrier Table (AudioHotSwitch.tla <-> auhal_output.cpp)
+# =============================================================================
+[[hot_switch.transition]]
+from_state = "Running"
+event = "PauseForSwitch"
+next_state = "Paused"
+requires_idle_callback = true
+updates_configured_rate = false
+
+[[hot_switch.transition]]
+from_state = "Paused"
+event = "CompleteSwitchBarrier"
+next_state = "Running"
+requires_idle_callback = true
+updates_configured_rate = true
+
+[[hot_switch.transition]]
+from_state = "Running"
+event = "CompleteSwitchBarrier"
+next_state = "Running"
+requires_idle_callback = true
+updates_configured_rate = true
+
+[hot_switch.guard]
+require_barrier_before_rate_update = true
+
+# =============================================================================
+# 9. WasapiEventRing State & Write-Bound Table (WasapiEventRing.tla <-> wasapi_math.hpp)
+# =============================================================================
+[[wasapi_event_ring.transition]]
+from_state = "Stopped"
+event = "StartStream"
+next_state = "Running"
+allowed = true
+resets_cursors = false
+
+[[wasapi_event_ring.transition]]
+from_state = "Running"
+event = "StopStream"
+next_state = "Stopped"
+allowed = true
+resets_cursors = false
+
+[[wasapi_event_ring.transition]]
+from_state = "Stopped"
+event = "RewindStream"
+next_state = "Stopped"
+allowed = true
+resets_cursors = true
+
+[[wasapi_event_ring.transition]]
+from_state = "Running"
+event = "AdvancePlay"
+next_state = "Running"
+allowed = true
+resets_cursors = false
+
+[wasapi_event_ring.guard]
+require_padding_below_buffer = true
+
+# =============================================================================
+# 10. AsioDoubleBufferPump FSM Table (AsioDoubleBufferPump.tla <-> dxcaasio.cpp)
+# =============================================================================
+[[asio_pump.transition]]
+from_state = "Idle"
+event = "CreateBuffers"
+next_state = "Prepared"
+requires_not_in_cb = false
+mutant_only = false
+
+[[asio_pump.transition]]
+from_state = "Prepared"
+event = "StartPump"
+next_state = "Running"
+requires_not_in_cb = true
+mutant_only = false
+
+[[asio_pump.transition]]
+from_state = "Running"
+event = "BeginBufferSwitch"
+next_state = "Running"
+requires_not_in_cb = true
+mutant_only = false
+
+[[asio_pump.transition]]
+from_state = "Running"
+event = "StopPump"
+next_state = "Prepared"
+requires_not_in_cb = true
+mutant_only = false
+
+[[asio_pump.transition]]
+from_state = "Prepared"
+event = "DisposeBuffers"
+next_state = "Disposing"
+requires_not_in_cb = true
+mutant_only = false
+
+[[asio_pump.transition]]
+from_state = "Running"
+event = "DisposeBuffers"
+next_state = "Disposing"
+requires_not_in_cb = false
+mutant_only = true
+
+[[asio_pump.transition]]
+from_state = "Disposing"
+event = "FinishDispose"
+next_state = "Idle"
+requires_not_in_cb = true
+mutant_only = false
+
+# =============================================================================
+# 11. MidiInFifo State & Drop-On-Full Table (MidiInFifo.tla <-> coremidi_input.cpp)
+# =============================================================================
+[[midi_in_fifo.transition]]
+from_state = "Stopped"
+event = "StartMidi"
+next_state = "Started"
+allowed = true
+clears_queue = false
+
+[[midi_in_fifo.transition]]
+from_state = "Started"
+event = "StopMidi"
+next_state = "Stopped"
+allowed = true
+clears_queue = false
+
+[[midi_in_fifo.transition]]
+from_state = "Stopped"
+event = "ResetMidi"
+next_state = "Stopped"
+allowed = true
+clears_queue = true
+
+[[midi_in_fifo.transition]]
+from_state = "Started"
+event = "ResetMidi"
+next_state = "Started"
+allowed = true
+clears_queue = true
+
+[midi_in_fifo.overflow_policy]
+drop_on_full = true
+
+# =============================================================================
+# 12. XAudio2VoiceGraph Teardown Table (XAudio2VoiceGraph.tla <-> xaudio2_engine.cpp)
+# =============================================================================
+[[xa2_voice_graph.transition]]
+from_state = "Active"
+event = "DestroySubmix"
+next_state = "Destroyed"
+requires_unrouted = true
+
+[[xa2_voice_graph.transition]]
+from_state = "Active"
+event = "DestroySource"
+next_state = "Destroyed"
+requires_unrouted = false
+
+# =============================================================================
+# 13. AudioCircularCursor Lock/Advance Table (AudioCircularCursor.tla <-> dsound_math.hpp)
+# =============================================================================
+[[circular_cursor.transition]]
+from_state = "Unlocked"
+event = "BeginSafeLock"
+next_state = "Locked"
+requires_no_overlap = true
+mutant_only = false
+
+[[circular_cursor.transition]]
+from_state = "Unlocked"
+event = "BeginUnsafeOverlapLock"
+next_state = "Locked"
+requires_no_overlap = false
+mutant_only = true
+
+[[circular_cursor.transition]]
+from_state = "Locked"
+event = "EndLock"
+next_state = "Unlocked"
+requires_no_overlap = false
+mutant_only = false
+
+[circular_cursor.guard]
+forbid_overlap_on_advance = true
+
+# =============================================================================
+# 14. SharedCaptureRing Overrun Policy Table (SharedCaptureRing.tla <-> auhal_capture_ioproc_rt.cpp)
+# =============================================================================
+[[capture_ring.policy]]
+event = "ProduceNormal"
+advances_write = true
+advances_read = false
+increments_overrun = false
+
+[[capture_ring.policy]]
+event = "ProduceOverrun"
+advances_write = true
+advances_read = true
+increments_overrun = true
+
+[[capture_ring.policy]]
+event = "Consume"
+advances_write = false
+advances_read = true
+increments_overrun = false
+
+[capture_ring.overflow_policy]
+clamp_read_to_cap = true
+

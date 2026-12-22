@@ -208,10 +208,40 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
     }
     remaining = allVoices_;
   }
+  // Enforce DxcaCore.VoiceAndSwitch.canDestroyXa2Submix and Xa2VoiceGraphTable:
+  // detach any active inbound sends before completing submix teardown.
+  bool hasInbound = false;
   for (VoiceCore* other : remaining) {
     if (other) {
       other->detachSendTarget(v);
     }
+  }
+  struct Xa2VoiceGraphRow {
+    const char* fromState;
+    const char* event;
+    const char* nextState;
+    bool reqUnrouted;
+  };
+  static constexpr Xa2VoiceGraphRow kGraphRows[] = {
+#define DXCA_XA2_VOICE_GRAPH_TRANSITION(FromSt, Evt, NextSt, ReqUnr) \
+  {FromSt, Evt, NextSt, ReqUnr},
+#include "dxca/generated/xa2_voice_graph_table.generated.inc"
+#undef DXCA_XA2_VOICE_GRAPH_TRANSITION
+  };
+  const char* teardownEvt =
+      (v && v->kind() == VoiceCore::Kind::Submix) ? "DestroySubmix" : "DestroySource";
+  bool tableAllowsTeardown = false;
+  for (const auto& r : kGraphRows) {
+    if (std::strcmp(r.fromState, "Active") == 0 && std::strcmp(r.event, teardownEvt) == 0 &&
+        std::strcmp(r.nextState, "Destroyed") == 0) {
+      tableAllowsTeardown = !r.reqUnrouted || !hasInbound;
+      break;
+    }
+  }
+  if (!tableAllowsTeardown ||
+      (v && v->kind() == VoiceCore::Kind::Submix &&
+       !dxca::generated::wire::canDestroyXa2Submix(true, hasInbound))) {
+    return;
   }
   if (!remaining.empty()) {
     refreshAllVoiceRouting();

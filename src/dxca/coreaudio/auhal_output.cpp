@@ -1,6 +1,7 @@
 // @formal-binding: F-BACK-1.2, F-BACK-2.2 | lean: DxcaCore.VoiceAndSwitch, DxcaCore.SpatialAndCoreAudio | tla: AudioHotSwitch.tla
 #include "dxca/coreaudio/auhal_output.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
+#include "dxca/generated/wire_validate.generated.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -17,6 +18,45 @@
 namespace dxca::coreaudio {
 
 namespace {
+
+struct HotSwitchTableRow {
+  const char* fromState;
+  const char* event;
+  const char* nextState;
+  bool reqIdleCb;
+  bool updatesRate;
+};
+
+constexpr bool hotSwitchBarrierCheck(const char* fromState,
+                                     const char* event,
+                                     bool inCallback,
+                                     bool& outUpdatesRate) noexcept {
+  constexpr HotSwitchTableRow kRows[] = {
+#define DXCA_HOT_SWITCH_TRANSITION(FromSt, Evt, NextSt, ReqIdle, UpdRate) \
+  {FromSt, Evt, NextSt, ReqIdle, UpdRate},
+#define DXCA_HOT_SWITCH_GUARD(ReqBarrier)
+#include "dxca/generated/hot_switch_table.generated.inc"
+#undef DXCA_HOT_SWITCH_GUARD
+#undef DXCA_HOT_SWITCH_TRANSITION
+  };
+  constexpr bool kRequireBarrier =
+#define DXCA_HOT_SWITCH_TRANSITION(FromSt, Evt, NextSt, ReqIdle, UpdRate)
+#define DXCA_HOT_SWITCH_GUARD(ReqBarrier) (ReqBarrier)
+#include "dxca/generated/hot_switch_table.generated.inc"
+#undef DXCA_HOT_SWITCH_GUARD
+#undef DXCA_HOT_SWITCH_TRANSITION
+      ;
+  for (const auto& r : kRows) {
+    if (std::strcmp(r.fromState, fromState) == 0 && std::strcmp(r.event, event) == 0) {
+      if ((r.reqIdleCb || kRequireBarrier) && inCallback) {
+        return false;
+      }
+      outUpdatesRate = r.updatesRate;
+      return true;
+    }
+  }
+  return false;
+}
 
 bool containsIgnoreCase(const char* haystack, const char* needle) noexcept {
   if (!haystack || !needle || *needle == '\0') {
@@ -436,15 +476,22 @@ void AuhalOutput::stop() noexcept {
 }
 
 bool AuhalOutput::pollReconfigure() noexcept {
-  if (!started_.load(std::memory_order_acquire)) {
+  const bool isStarted = started_.load(std::memory_order_acquire);
+  const bool wasPending = isStarted ? reconfigPending_.exchange(false, std::memory_order_acq_rel)
+                                    : false;
+  if (!dxca::generated::wire::canBeginHotSwitchBarrier(isStarted, wasPending)) {
     return false;
   }
-  if (!reconfigPending_.exchange(false, std::memory_order_acq_rel)) {
-    return false;
-  }
+  bool updatesRate = false;
+  (void)hotSwitchBarrierCheck("Running", "PauseForSwitch", false, updatesRate);
 
   closeHardwareUnit();
   stopFallbackClock();
+
+  if (!hotSwitchBarrierCheck("Paused", "CompleteSwitchBarrier", false, updatesRate) ||
+      !updatesRate) {
+    return false;
+  }
 
   const uint32_t simRate = simulatedSampleRate_.exchange(0u, std::memory_order_acq_rel);
   const uint32_t nomRate = queryDeviceNominalRate(queryDefaultOutputDeviceId(), 48000u);
@@ -465,10 +512,9 @@ bool AuhalOutput::pollReconfigure() noexcept {
 }
 
 void AuhalOutput::simulateHotSwitch(uint32_t newSampleRate) noexcept {
-  if (!started_.load(std::memory_order_acquire)) {
-    return;
-  }
-  if (newSampleRate == 0u || newSampleRate == sampleRate_.load(std::memory_order_acquire)) {
+  if (!dxca::generated::wire::canRequestHotSwitch(
+          started_.load(std::memory_order_acquire), newSampleRate,
+          sampleRate_.load(std::memory_order_acquire))) {
     return;
   }
   simulatedSampleRate_.store(newSampleRate, std::memory_order_release);

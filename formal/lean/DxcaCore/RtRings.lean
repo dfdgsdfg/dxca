@@ -225,4 +225,119 @@ theorem vqConsumeHead_inv (s s' : VoiceQueueState) (h : VqInv s)
 theorem vqResetStatic_inv (s : VoiceQueueState) (h : VqInv s) : VqInv (vqResetStatic s) :=
   ⟨h.1, h.1, Nat.zero_le _⟩
 
+/-! ## 4. Flat POD Projections for Direct C++23 `dxca_cpp_fn%` Extraction -/
+
+structure RtRingStepFlat where
+  ok : Bool
+  slotIdx : Nat
+  nextIdx : Nat
+  deriving DecidableEq, Repr
+
+def cmdRingUsedFlat (cap writeIdx readIdx : Nat) : Nat :=
+  if writeIdx ≥ readIdx then writeIdx - readIdx
+  else cap - readIdx + writeIdx
+
+def cmdRingPushFlat (cap writeIdx readIdx : Nat) : RtRingStepFlat :=
+  if cap < 2 then
+    { ok := false, slotIdx := 0, nextIdx := writeIdx }
+  else
+    let next := (writeIdx + 1) % cap
+    if next == readIdx then
+      { ok := false, slotIdx := 0, nextIdx := writeIdx }
+    else
+      { ok := true, slotIdx := writeIdx % cap, nextIdx := next }
+
+def cmdRingPopFlat (cap writeIdx readIdx : Nat) : RtRingStepFlat :=
+  if cap < 2 || readIdx == writeIdx then
+    { ok := false, slotIdx := 0, nextIdx := readIdx }
+  else
+    { ok := true, slotIdx := readIdx % cap, nextIdx := (readIdx + 1) % cap }
+
+def spscTryPushFlat (cap writeIdx readIdx : Nat) : RtRingStepFlat :=
+  if cap == 0 || writeIdx < readIdx || writeIdx - readIdx ≥ cap then
+    { ok := false, slotIdx := 0, nextIdx := writeIdx }
+  else
+    { ok := true, slotIdx := writeIdx % cap, nextIdx := writeIdx + 1 }
+
+def spscTryPopFlat (cap writeIdx readIdx : Nat) : RtRingStepFlat :=
+  if cap == 0 || readIdx ≥ writeIdx then
+    { ok := false, slotIdx := 0, nextIdx := readIdx }
+  else
+    { ok := true, slotIdx := readIdx % cap, nextIdx := readIdx + 1 }
+
+structure VqStepFlat where
+  ok : Bool
+  slotIdx : Nat
+  nextHead : Nat
+  nextCount : Nat
+  deriving DecidableEq, Repr
+
+def vqEnqueueFlat (cap head count : Nat) : VqStepFlat :=
+  if cap == 0 || count ≥ cap then
+    { ok := false, slotIdx := 0, nextHead := head, nextCount := count }
+  else
+    { ok := true, slotIdx := (head + count) % cap, nextHead := head, nextCount := count + 1 }
+
+def vqConsumeHeadFlat (cap head count : Nat) : VqStepFlat :=
+  if cap == 0 || count == 0 then
+    { ok := false, slotIdx := 0, nextHead := head, nextCount := count }
+  else
+    { ok := true, slotIdx := head % cap, nextHead := (head + 1) % cap, nextCount := count - 1 }
+
+theorem cmdRingPushFlat_matches (s : CmdRingState) :
+    (cmdRingPushFlat s.cap s.writeIdx s.readIdx).ok = (cmdRingPush s).isSome := by
+  unfold cmdRingPushFlat cmdRingPush
+  by_cases hcap : s.cap < 2
+  · simp [hcap]
+  · simp only [hcap, ↓reduceIte]
+    by_cases hfull : (s.writeIdx + 1) % s.cap = s.readIdx
+    · simp [hfull]
+    · simp [hfull]
+
+theorem cmdRingPopFlat_matches (s : CmdRingState) :
+    (cmdRingPopFlat s.cap s.writeIdx s.readIdx).ok = (cmdRingPop s).isSome := by
+  unfold cmdRingPopFlat cmdRingPop
+  by_cases h1 : s.cap < 2
+  · simp [h1]
+  · by_cases h2 : s.readIdx = s.writeIdx
+    · simp [h1, h2]
+    · simp [h1, h2]
+
+theorem spscTryPushFlat_matches (s : SpscState) (h : SpscInv s) :
+    (spscTryPushFlat s.cap s.writeIdx s.readIdx).ok = (spscTryPush s).2 := by
+  rcases h with ⟨hcap, hle, _, _⟩
+  unfold spscTryPushFlat spscTryPush
+  have hnz : (s.cap == 0) = false := by simp [Nat.ne_of_gt hcap]
+  have hnlt : ¬ (s.writeIdx < s.readIdx) := by omega
+  by_cases hfull : s.writeIdx - s.readIdx ≥ s.cap
+  · simp [hnz, hnlt, hfull]
+  · simp [hnz, hnlt, hfull]
+
+theorem spscTryPopFlat_matches (s : SpscState) (h : SpscInv s) :
+    (spscTryPopFlat s.cap s.writeIdx s.readIdx).ok = (spscTryPop s).2 := by
+  rcases h with ⟨hcap, _, _, _⟩
+  unfold spscTryPopFlat spscTryPop
+  have hnz : (s.cap == 0) = false := by simp [Nat.ne_of_gt hcap]
+  by_cases hempty : s.readIdx ≥ s.writeIdx
+  · simp [hnz, hempty]
+  · simp [hnz, hempty]
+
+theorem vqEnqueueFlat_matches (s : VoiceQueueState) :
+    (vqEnqueueFlat s.cap s.head s.count).ok = (vqEnqueue s).isSome := by
+  unfold vqEnqueueFlat vqEnqueue
+  by_cases h1 : s.cap = 0
+  · simp [h1]
+  · by_cases h2 : s.count ≥ s.cap
+    · simp [h1, h2]
+    · simp [h1, h2]
+
+theorem vqConsumeHeadFlat_matches (s : VoiceQueueState) :
+    (vqConsumeHeadFlat s.cap s.head s.count).ok = (vqConsumeHead s).isSome := by
+  unfold vqConsumeHeadFlat vqConsumeHead
+  by_cases h1 : s.cap = 0
+  · simp [h1]
+  · by_cases h2 : s.count = 0
+    · simp [h1, h2]
+    · simp [h1, h2]
+
 end DxcaCore.RtRings

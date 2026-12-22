@@ -321,4 +321,30 @@ theorem hsCompleteSwitchBarrier_inv (s s' : HotSwitchState) (_h : HsInv s)
     injection hstep with hstep; subst hstep
     exact ⟨by dsimp; omega, fun _ => rfl⟩
 
+/-- Direct runtime hot-switch request guard (`started ∧ newRate > 0 ∧ newRate ≠ curRate`). -/
+def canRequestHotSwitch (started : Bool) (newRate curRate : Nat) : Bool :=
+  if started && newRate > 0 && newRate != curRate then true else false
+
+/-- Direct runtime hot-switch reconfigure barrier guard (`started ∧ pending`). -/
+def canBeginHotSwitchBarrier (started pending : Bool) : Bool :=
+  started && pending
+
+theorem canRequestHotSwitch_rejects_zero_or_same (st : Bool) (r : Nat) :
+    canRequestHotSwitch st 0 r = false ∧ canRequestHotSwitch st r r = false := by
+  unfold canRequestHotSwitch
+  constructor
+  · simp
+  · simp
+
+/-- Direct runtime XAudio2 submix destroy guard (`submixActive ∧ !hasActiveInboundSend`). -/
+def canDestroyXa2Submix (submixActive hasInboundSend : Bool) : Bool :=
+  submixActive && !hasInboundSend
+
+theorem canDestroyXa2Submix_matches (s : Xa2State) :
+    canDestroyXa2Submix (s.submixState == .active)
+      (s.sourceState != .destroyed && s.routesToSubmix) =
+      (xa2DestroySubmix s).isSome := by
+  unfold canDestroyXa2Submix xa2DestroySubmix
+  cases s.submixState <;> cases s.sourceState <;> cases s.routesToSubmix <;> simp
+
 end DxcaCore.VoiceAndSwitch

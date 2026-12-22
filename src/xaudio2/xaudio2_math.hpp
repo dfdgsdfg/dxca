@@ -976,10 +976,12 @@ class XAudio2QueueShadow {
       return 0u;
     }
 
+    const auto countPlan = dxca::generated::frontend_math::queueAdvance(
+        static_cast<uint32_t>(entries_.size()), processedBeforeQueueReset_, rawBuffersProcessed);
     size_t completedCount = 0u;
     for (size_t i = 0u; i < entries_.size(); ++i) {
       auto& e = entries_[i];
-      const bool doneByBufferCount = (processedBeforeQueueReset_ + i) < rawBuffersProcessed;
+      const bool doneByBufferCount = i < static_cast<size_t>(countPlan.completed);
       const bool doneByByte = e.endCumulativeByte > e.startCumulativeByte && rawPlayByteOffset >= e.endCumulativeByte;
       const bool done = doneByBufferCount || doneByByte;
 
@@ -1002,7 +1004,10 @@ class XAudio2QueueShadow {
     }
 
     if (completedCount > 0u) {
-      processedBeforeQueueReset_ += static_cast<uint32_t>(completedCount);
+      processedBeforeQueueReset_ =
+          (completedCount == static_cast<size_t>(countPlan.completed))
+              ? static_cast<uint32_t>(countPlan.nextWatermark)
+              : (processedBeforeQueueReset_ + static_cast<uint32_t>(completedCount));
       entries_.erase(entries_.begin(), entries_.begin() + static_cast<ptrdiff_t>(completedCount));
     }
     return static_cast<uint32_t>(entries_.size());
@@ -1010,6 +1015,8 @@ class XAudio2QueueShadow {
 
   uint32_t flush(std::vector<XaCallbackEvent>& outEvents) {
     outEvents.clear();
+    const auto plan = dxca::generated::frontend_math::queueFlush(
+        static_cast<uint32_t>(entries_.size()), processedBeforeQueueReset_);
     uint32_t flushed = 0u;
     for (const auto& e : entries_) {
       if (!e.ended) {
@@ -1017,7 +1024,10 @@ class XAudio2QueueShadow {
         ++flushed;
       }
     }
-    processedBeforeQueueReset_ += flushed;
+    processedBeforeQueueReset_ =
+        (flushed == static_cast<uint32_t>(plan.flushed))
+            ? static_cast<uint32_t>(plan.nextWatermark)
+            : (processedBeforeQueueReset_ + flushed);
     entries_.clear();
     return flushed;
   }
@@ -1031,10 +1041,13 @@ class XAudio2QueueShadow {
     if (entries_.empty()) {
       return 0u;
     }
+    const auto plan = dxca::generated::frontend_math::queueAdvance(
+        static_cast<uint32_t>(entries_.size()), processedBeforeQueueReset_, rawBuffersProcessed);
+    const size_t completedTarget = static_cast<size_t>(plan.completed);
     size_t completedCount = 0u;
     for (size_t i = 0u; i < entries_.size(); ++i) {
       auto& e = entries_[i];
-      const bool completed = (processedBeforeQueueReset_ + i) < rawBuffersProcessed;
+      const bool completed = i < completedTarget;
       if (!e.started && (completed || (i == 0u && voicePlaying))) {
         e.started = true;
         outEvents.push_back({XaCallbackEvent::Kind::BufferStart, e.desc.context});
@@ -1058,7 +1071,7 @@ class XAudio2QueueShadow {
       }
     }
     if (completedCount > 0u) {
-      processedBeforeQueueReset_ += static_cast<uint32_t>(completedCount);
+      processedBeforeQueueReset_ = static_cast<uint32_t>(plan.nextWatermark);
       entries_.erase(entries_.begin(), entries_.begin() + static_cast<ptrdiff_t>(completedCount));
     }
     return static_cast<uint32_t>(entries_.size());
@@ -1067,6 +1080,8 @@ class XAudio2QueueShadow {
   uint32_t flushWithBufferIds(std::vector<XaCallbackEvent>& outEvents,
                               std::vector<uint32_t>& outFlushedBufferIds) {
     outEvents.clear();
+    const auto plan = dxca::generated::frontend_math::queueFlush(
+        static_cast<uint32_t>(entries_.size()), processedBeforeQueueReset_);
     uint32_t flushed = 0u;
     for (const auto& e : entries_) {
       if (!e.ended) {
@@ -1077,7 +1092,10 @@ class XAudio2QueueShadow {
         outFlushedBufferIds.push_back(e.desc.bufferId);
       }
     }
-    processedBeforeQueueReset_ += flushed;
+    processedBeforeQueueReset_ =
+        (flushed == static_cast<uint32_t>(plan.flushed))
+            ? static_cast<uint32_t>(plan.nextWatermark)
+            : (processedBeforeQueueReset_ + flushed);
     entries_.clear();
     return flushed;
   }

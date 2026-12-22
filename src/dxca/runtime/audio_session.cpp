@@ -25,6 +25,35 @@ bool isPowerOfTwo(uint32_t value) noexcept {
   return value != 0u && (value & (value - 1u)) == 0u;
 }
 
+enum class DoorbellPc : uint8_t { Running = 0u, SetSleep = 1u, Recheck = 2u, Asleep = 3u };
+
+constexpr bool doorbellStrEq(const char* a, const char* b) noexcept {
+  while (*a != '\0' && *b != '\0') {
+    if (*a != *b) return false;
+    ++a;
+    ++b;
+  }
+  return *a == *b;
+}
+
+constexpr DoorbellPc parseDoorbellPc(const char* s) noexcept {
+  if (doorbellStrEq(s, "Running")) return DoorbellPc::Running;
+  if (doorbellStrEq(s, "SetSleep")) return DoorbellPc::SetSleep;
+  if (doorbellStrEq(s, "Recheck")) return DoorbellPc::Recheck;
+  return DoorbellPc::Asleep;
+}
+
+// Direct bidirectional TLA+ table consumer (`SharedControlRing.tla` <-> `audio_session.cpp`).
+constexpr DoorbellPc stepDoorbellPc(const char* fromPc, const char* event) noexcept {
+#define DXCA_DOORBELL_TRANSITION(FROM_PC, EVENT, SAFE_NEXT, UNSAFE_NEXT) \
+  if (doorbellStrEq(FROM_PC, fromPc) && doorbellStrEq(EVENT, event)) {   \
+    return parseDoorbellPc(SAFE_NEXT);                                   \
+  }
+#include "dxca/generated/control_ring_transition_table.generated.inc"
+#undef DXCA_DOORBELL_TRANSITION
+  return parseDoorbellPc(fromPc);
+}
+
 }  // namespace
 
 std::unique_ptr<AudioSession> AudioSession::create(const DxcaSessionCreateDesc& desc,
@@ -310,14 +339,21 @@ bool AudioSession::tryEnterControlSleep(void (*beforeRecheck)(void*), void* hook
     __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
     return false;
   }
-  __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_SLEEPING, __ATOMIC_SEQ_CST);
+  const DoorbellPc pcSetSleep = stepDoorbellPc("Running", "TrySleep");
+  if (pcSetSleep == DoorbellPc::SetSleep) {
+    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_SLEEPING, __ATOMIC_SEQ_CST);
+  }
   if (beforeRecheck) {
     beforeRecheck(hookCtx);
   }
-  const uint64_t recheckW = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_SEQ_CST);
-  if (r < recheckW) {
-    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
-    return false;
+  if (stepDoorbellPc("SetSleep", "CommitSleep") == DoorbellPc::Recheck) {
+    const uint64_t recheckW = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_SEQ_CST);
+    const DoorbellPc afterRecheck =
+        stepDoorbellPc("Recheck", (r < recheckW) ? "QueueNonEmpty" : "QueueEmpty");
+    if (afterRecheck == DoorbellPc::Running) {
+      __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+      return false;
+    }
   }
   return true;
 }
@@ -390,16 +426,7 @@ void AudioSession::controlThreadLoop() {
     drainTraceRing();
     publishLiveStatus(false);
 
-    const uint64_t r = __atomic_load_n(&ringHdr_->readOffset, __ATOMIC_RELAXED);
-    const uint64_t w = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_ACQUIRE);
-    if (r < w) {
-      continue;
-    }
-
-    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_SLEEPING, __ATOMIC_SEQ_CST);
-    const uint64_t recheckW = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_SEQ_CST);
-    if (r < recheckW) {
-      __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+    if (!tryEnterControlSleep(nullptr, nullptr)) {
       continue;
     }
 
@@ -412,7 +439,9 @@ void AudioSession::controlThreadLoop() {
       const uint64_t curW = __atomic_load_n(&ringHdr_->writeOffset, __ATOMIC_ACQUIRE);
       return curR < curW;
     });
-    __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+    if (stepDoorbellPc("Asleep", "ProdWake") == DoorbellPc::Running) {
+      __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
+    }
   }
 
   drainControlRing();

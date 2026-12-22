@@ -1,5 +1,5 @@
 --------------------------- MODULE WasapiEventRing ----------------------------
-EXTENDS Naturals
+EXTENDS Naturals, WasapiEventRingTable
 
 CONSTANTS BufferFrames, MaxTotal, AllowUnsafeOverflow
 
@@ -20,17 +20,17 @@ Init ==
   /\ eventSignaled = FALSE
 
 StartStream ==
-  /\ ~running
-  /\ running' = TRUE
+  /\ WasapiRingTransitionAllowed(running, "StartStream")
+  /\ running' = WasapiRingNextRunning(running, "StartStream")
   /\ UNCHANGED <<written, played, eventSignaled>>
 
 StopStream ==
-  /\ running
-  /\ running' = FALSE
+  /\ WasapiRingTransitionAllowed(running, "StopStream")
+  /\ running' = WasapiRingNextRunning(running, "StopStream")
   /\ UNCHANGED <<written, played, eventSignaled>>
 
 RewindStream ==
-  /\ ~running
+  /\ WasapiRingTransitionAllowed(running, "RewindStream")
   /\ written' = 0
   /\ played' = 0
   /\ eventSignaled' = FALSE
@@ -38,12 +38,12 @@ RewindStream ==
 
 WriteFrames ==
   /\ written < MaxTotal
-  /\ (AllowUnsafeOverflow \/ (written >= played /\ (written - played) < BufferFrames))
+  /\ WasapiWriteAllowed(written, played, BufferFrames, AllowUnsafeOverflow)
   /\ written' = written + 1
   /\ UNCHANGED <<played, running, eventSignaled>>
 
 AdvancePlay ==
-  /\ running
+  /\ WasapiRingTransitionAllowed(running, "AdvancePlay")
   /\ played < MaxTotal
   /\ LET nextPlayed == played + 1
          nextWritten == IF nextPlayed > written THEN nextPlayed ELSE written

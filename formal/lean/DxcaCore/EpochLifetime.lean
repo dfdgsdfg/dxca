@@ -168,6 +168,24 @@ theorem waterlineMargin2_refines_noUseAfterFree
     ioEpochUsingSlab < completedNow := by
   omega
 
+/-- Direct runtime waterline calculation (`completedRenderEpoch + 2`) extracted to C++23. -/
+def computeRetireWaterline (completedEpoch : Nat) : Nat :=
+  completedEpoch + 2
+
+/-- Direct runtime reclamation predicate (`completedNow ≥ retireWaterline`) extracted to C++23. -/
+def canReclaimAtEpoch (completedNow retireWaterline : Nat) : Bool :=
+  if completedNow ≥ retireWaterline then true else false
+
+theorem canReclaimAtEpoch_refines_noUseAfterFree
+    (completedAtRetire ioEpochUsingSlab completedNow : Nat)
+    (hUseBounded : ioEpochUsingSlab ≤ completedAtRetire + 1)
+    (hReady : canReclaimAtEpoch completedNow (computeRetireWaterline completedAtRetire) = true) :
+    ioEpochUsingSlab < completedNow := by
+  unfold canReclaimAtEpoch computeRetireWaterline at hReady
+  split at hReady
+  · omega
+  · simp at hReady
+
 /-! ## 2. SharedCaptureRing Drop-Oldest Overrun Protocol -/
 
 structure CaptureState where

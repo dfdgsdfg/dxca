@@ -249,20 +249,30 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
     state_ = kXactStateStopped;
     return S_OK;
   }
-  if (voiceId_ == 0u) {
-    voiceId_ = engine_->allocateVoice();
-  }
-  if (voiceId_ == 0u) {
-    return E_FAIL;
-  }
   float rpcVolDb = 0.0f;
   float rpcPitchCents = 0.0f;
   engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents, &localVars_, &localVarSet_);
   const float gain = xactDbToLinear(meta_.volumeDb + rpcVolDb) *
                      engine_->categoryVolume(meta_.category) * matrixGain_;
+  DxcaXactCue* stolenVictim = nullptr;
+  if (!engine_->acquireCueCategorySlot(meta_.category, instanceId_, gain, stolenVictim)) {
+    state_ = kXactStateStopped;
+    return E_FAIL;
+  }
+  if (stolenVictim && stolenVictim != this) {
+    (void)stolenVictim->Stop(0u);
+  }
+  if (voiceId_ == 0u) {
+    voiceId_ = engine_->allocateVoice();
+  }
+  if (voiceId_ == 0u) {
+    engine_->releaseCueCategorySlot(meta_.category, instanceId_);
+    return E_FAIL;
+  }
   const float pitchRatio = xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents);
   if (!engine_->submitPcmToVoice(voiceId_, pcm.data(), pcm.size(), ch, rate, gain, pitchRatio,
                                  hasLoop)) {
+    engine_->releaseCueCategorySlot(meta_.category, instanceId_);
     return E_FAIL;
   }
   if (pan_ != 0.0f) {
@@ -300,6 +310,7 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::SetMatrixCoefficients(
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::Stop(DWORD) {
+  engine_->releaseCueCategorySlot(meta_.category, instanceId_);
   if (voiceId_ != 0u) {
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
   }

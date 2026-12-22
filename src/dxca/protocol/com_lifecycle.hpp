@@ -163,7 +163,30 @@ class TryAddRefCounter {
 
   // Returns the decremented reference count (0 means caller must destroy the object).
   int32_t release() noexcept {
-    return count_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    const int32_t next = count_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    if (next == 0) {
+      objState_.store(
+          comLifecycleNextState("Alive", "ReleaseToZero", false, false),
+          std::memory_order_release);
+    }
+    return next;
+  }
+
+  // Advances Destroying -> Freed via ComLifecycleTransitionTable once registry lock is
+  // released and any worker thread has joined.
+  ComObjState finishDestroy(bool registryLocked, bool workerStopped) noexcept {
+    const ComObjState cur = objState_.load(std::memory_order_acquire);
+    const char* curName = (cur == ComObjState::Alive)
+                              ? "Alive"
+                              : (cur == ComObjState::Destroying ? "Destroying" : "Freed");
+    const ComObjState next =
+        comLifecycleNextState(curName, "FinishDestroy", registryLocked, workerStopped);
+    objState_.store(next, std::memory_order_release);
+    return next;
+  }
+
+  ComObjState state() const noexcept {
+    return objState_.load(std::memory_order_acquire);
   }
 
   int32_t load() const noexcept {
@@ -172,6 +195,7 @@ class TryAddRefCounter {
 
  private:
   std::atomic<int32_t> count_;
+  std::atomic<ComObjState> objState_{ComObjState::Alive};
 };
 
 #if defined(_WIN32)

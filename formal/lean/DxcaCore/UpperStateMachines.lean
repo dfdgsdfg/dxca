@@ -185,6 +185,34 @@ theorem acquireCategoryCount_bounded (activeLen maxInstances : Nat) (canSteal : 
     · omega
     · split <;> exact hle
 
+/-- Flat POD projection of `acquireCategoryCount` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure CategoryAcquireFlat where
+  allowed : Bool
+  shouldSteal : Bool
+  nextActiveLen : Nat
+  deriving DecidableEq, Repr
+
+def acquireCategoryCountFlat (activeLen maxInstances : Nat) (canSteal : Bool) :
+    CategoryAcquireFlat :=
+  if maxInstances = 0 then
+    { allowed := false, shouldSteal := false, nextActiveLen := activeLen }
+  else if activeLen < maxInstances then
+    { allowed := true, shouldSteal := false, nextActiveLen := activeLen + 1 }
+  else if canSteal then
+    { allowed := true, shouldSteal := true, nextActiveLen := activeLen }
+  else
+    { allowed := false, shouldSteal := false, nextActiveLen := activeLen }
+
+theorem acquireCategoryCountFlat_matches (activeLen maxInstances : Nat) (canSteal : Bool) :
+    let f := acquireCategoryCountFlat activeLen maxInstances canSteal
+    (f.nextActiveLen, f.allowed) = acquireCategoryCount activeLen maxInstances canSteal := by
+  unfold acquireCategoryCountFlat acquireCategoryCount
+  split
+  · rfl
+  · split
+    · rfl
+    · split <;> rfl
+
 /-! ## 3. SAPI `SapiQueueState` -/
 
 structure SapiState where

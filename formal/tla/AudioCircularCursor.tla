@@ -1,5 +1,5 @@
 ------------------------- MODULE AudioCircularCursor -------------------------
-EXTENDS Naturals
+EXTENDS Naturals, CircularCursorTable
 
 CONSTANTS BufferBytes, LeadBytes, MaxSteps, AllowUnsafeOverlap
 
@@ -32,7 +32,7 @@ Init ==
 AdvancePlay ==
   /\ totalPlayed < MaxSteps
   /\ LET nextPlay == (playPos + 1) % BufferBytes
-     IN /\ (AllowUnsafeOverlap \/ ~isLocked \/ ~InRangeCircular(nextPlay, lockedStart, lockedLen))
+     IN /\ CircularCursorCanAdvance(isLocked, InRangeCircular(nextPlay, lockedStart, lockedLen), AllowUnsafeOverlap)
         /\ prevPlayPos' = playPos
         /\ playPos' = nextPlay
         /\ totalPlayed' = totalPlayed + 1
@@ -43,7 +43,7 @@ BeginSafeLock ==
   /\ \E len \in 1..(BufferBytes - LeadBytes) :
        /\ lockedStart' = (playPos + LeadBytes) % BufferBytes
        /\ lockedLen' = len
-       /\ isLocked' = TRUE
+       /\ isLocked' = CircularCursorNextLocked(isLocked, "BeginSafeLock")
        /\ UNCHANGED <<playPos, prevPlayPos, totalPlayed>>
 
 BeginUnsafeOverlapLock ==
@@ -51,12 +51,12 @@ BeginUnsafeOverlapLock ==
   /\ ~isLocked
   /\ lockedStart' = playPos
   /\ lockedLen' = 1
-  /\ isLocked' = TRUE
+  /\ isLocked' = CircularCursorNextLocked(isLocked, "BeginUnsafeOverlapLock")
   /\ UNCHANGED <<playPos, prevPlayPos, totalPlayed>>
 
 EndLock ==
   /\ isLocked
-  /\ isLocked' = FALSE
+  /\ isLocked' = CircularCursorNextLocked(isLocked, "EndLock")
   /\ lockedLen' = 0
   /\ UNCHANGED <<playPos, prevPlayPos, totalPlayed, lockedStart>>
 

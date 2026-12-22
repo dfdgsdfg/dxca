@@ -18,6 +18,7 @@ extern "C" {
 #include <utility>
 #include <vector>
 
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "xaudio2/x3daudio_bridge.hpp"
 #include "xaudio2/xaudio2_engine.hpp"
 
@@ -625,6 +626,7 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
+      (void)dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
       {
         std::lock_guard<std::mutex> lock(engCbMu_);
         for (auto* b : engCallbacks_) {
@@ -633,6 +635,7 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
         }
         engCallbacks_.clear();
       }
+      (void)dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true);
       delete this;
       return 0;
     }

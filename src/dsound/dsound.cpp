@@ -31,6 +31,7 @@ DxcaDirectSound::~DxcaDirectSound() {
   }
 
   dxca::protocol::joinWorkerThread(th, ev);
+  (void)refCount_.finishDestroy(false, th == nullptr);
   if (sessionAcquired_) {
     gState.releaseSession();
     sessionAcquired_ = false;

@@ -2,6 +2,7 @@
 // @formal-binding: F-XACT-1.1, F-XACT-2.1 | lean: DxcaCore.WireValidate, DxcaCore.AssetCodecs, DxcaCore.UpperStateMachines, DxcaCore.SpatialAndCoreAudio
 #pragma once
 
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/generated/spatial_ca.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 #include "xaudio2/xaudio2_math.hpp"
@@ -589,15 +590,16 @@ inline CategoryAcquireResult acquireCategorySlot(std::vector<CategorySlotState>&
                                                  uint32_t newCueId,
                                                  float newGainLinear,
                                                  uint64_t startSeq) {
-  if (maxInstances == 0u) {
+  const bool canSteal =
+      (policy != StealPolicy::FailToPlay && policy != StealPolicy::Queue);
+  const auto plan = dxca::generated::frontend_math::acquireCategoryCount(
+      static_cast<uint32_t>(active.size()), maxInstances, canSteal);
+  if (!plan.allowed) {
     return {false, 0u};
   }
-  if (active.size() < maxInstances) {
+  if (!plan.shouldSteal) {
     active.push_back({newCueId, newGainLinear, startSeq});
     return {true, 0u};
-  }
-  if (policy == StealPolicy::FailToPlay || policy == StealPolicy::Queue) {
-    return {false, 0u};
   }
   size_t victimIdx = 0u;
   if (policy == StealPolicy::ReplaceQuietest) {

@@ -541,7 +541,8 @@ bool AudioSession::bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab
   }
 
   if (previous) {
-    previous->retireEpoch = mixer_->completedRenderEpoch() + 2u;
+    previous->retireEpoch =
+        dxca::generated::wire::computeRetireWaterline(mixer_->completedRenderEpoch());
     retiredSlabs_.push_back(std::move(previous));
   }
   return true;
@@ -558,7 +559,8 @@ bool AudioSession::retireBufferSlot(uint32_t bufferId) {
     return false;
   }
   if (previous) {
-    previous->retireEpoch = mixer_->completedRenderEpoch() + 2u;
+    previous->retireEpoch =
+        dxca::generated::wire::computeRetireWaterline(mixer_->completedRenderEpoch());
     retiredSlabs_.push_back(std::move(previous));
   }
   return true;
@@ -583,7 +585,8 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
   if (previous) {
     RetiredHrirTable retired{};
     retired.table = std::move(previous);
-    retired.retireEpoch = mixer_->completedRenderEpoch() + 2u;
+    retired.retireEpoch =
+        dxca::generated::wire::computeRetireWaterline(mixer_->completedRenderEpoch());
     retiredHrirTables_.push_back(std::move(retired));
   }
   return true;
@@ -606,17 +609,26 @@ void AudioSession::updateDefaultKemarForSampleRate(uint32_t sampleRate) {
   if (previous) {
     RetiredHrirTable retired{};
     retired.table = std::move(previous);
-    retired.retireEpoch = mixer_->completedRenderEpoch() + 2u;
+    retired.retireEpoch =
+        dxca::generated::wire::computeRetireWaterline(mixer_->completedRenderEpoch());
     retiredHrirTables_.push_back(std::move(retired));
   }
 }
 
 void AudioSession::reapRetiredSlabs() noexcept {
+  // Direct bidirectional TLA+ epoch-reclamation guard (`AudioEpochLifetime.tla` <-> runtime).
+  bool safeStrictGuard = true;
+#define DXCA_EPOCH_SLAB_TRANSITION(FROM_STATE, EVENT, NEXT_STATE)
+#define DXCA_EPOCH_RECLAIM_GUARD(SAFE_STRICT, UNSAFE_LEAD) safeStrictGuard = (SAFE_STRICT);
+#include "dxca/generated/epoch_lifetime_transition_table.generated.inc"
+#undef DXCA_EPOCH_RECLAIM_GUARD
+#undef DXCA_EPOCH_SLAB_TRANSITION
   const uint64_t doneEpoch = mixer_->completedRenderEpoch();
   uint32_t reclaimedNow = 0u;
   size_t writeIdx = 0u;
   for (size_t i = 0u; i < retiredSlabs_.size(); ++i) {
-    if (doneEpoch >= retiredSlabs_[i]->retireEpoch) {
+    if (safeStrictGuard &&
+        dxca::generated::wire::canReclaimAtEpoch(doneEpoch, retiredSlabs_[i]->retireEpoch)) {
       retiredSlabs_[i].reset();
       reclaimedSlabs_.fetch_add(1u, std::memory_order_release);
       ++reclaimedNow;
@@ -633,7 +645,8 @@ void AudioSession::reapRetiredSlabs() noexcept {
     std::lock_guard<std::mutex> lock(hrirMu_);
     size_t hrirWriteIdx = 0u;
     for (size_t i = 0u; i < retiredHrirTables_.size(); ++i) {
-      if (doneEpoch >= retiredHrirTables_[i].retireEpoch) {
+      if (safeStrictGuard &&
+          dxca::generated::wire::canReclaimAtEpoch(doneEpoch, retiredHrirTables_[i].retireEpoch)) {
         retiredHrirTables_[i].table.reset();
         reclaimedHrirCount_.fetch_add(1u, std::memory_order_release);
         ++reclaimedNow;

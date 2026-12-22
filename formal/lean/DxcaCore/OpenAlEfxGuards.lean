@@ -291,8 +291,8 @@ theorem validateOalLoopbackContextAttrs_requires_all :
 /-- OpenAL 1.1 `alSourcei(AL_BUFFER)` validator including streaming-source rejection (`0=OK, 1=NAME, 2=OP`). -/
 def validateOalSourceBufferBindStream
     (curState bid base count : Nat) (allocated queueMode : Bool) (fifoCount : Nat) : Nat :=
-  if bid != 0 && (!validateOalObjectId bid base count || !allocated) then 1
-  else if curState == 0x1012 || curState == 0x1013 then 2
+  let baseCode := validateOalSourceBufferBind curState bid base count allocated
+  if baseCode != 0 then baseCode
   else if bid != 0 && queueMode && fifoCount > 0 then 2
   else 0
 

@@ -133,12 +133,12 @@ void MixerRt::reset() noexcept {
 bool MixerRt::tryPushCommand(const RtCommand& cmd) noexcept {
   const uint32_t w = cmdWriteIdx_.load(std::memory_order_relaxed);
   const uint32_t r = cmdReadIdx_.load(std::memory_order_acquire);
-  const uint32_t next = (w + 1u) & (kRtCmdCapacity - 1u);
-  if (next == r) {
+  const auto step = dxca::generated::wire::cmdRingPush(kRtCmdCapacity, w, r);
+  if (!step.ok) {
     return false;
   }
-  cmdRing_[w] = cmd;
-  cmdWriteIdx_.store(next, std::memory_order_release);
+  cmdRing_[step.slotIdx] = cmd;
+  cmdWriteIdx_.store(static_cast<uint32_t>(step.nextIdx), std::memory_order_release);
   return true;
 }
 
@@ -500,10 +500,12 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
     case RtOp::VoiceQueueBuffer: {
       voice.queueMode = true;
       voice.staticBufferId = 0u;
-      if (voice.queueCount < kMaxVoiceQueue) {
-        const uint32_t tail = (voice.queueHead + voice.queueCount) % kMaxVoiceQueue;
-        voice.queue[tail] = QueueEntry{cmd.argU32, cmd.argSeq};
-        ++voice.queueCount;
+      const auto enq =
+          dxca::generated::wire::vqEnqueue(kMaxVoiceQueue, voice.queueHead, voice.queueCount);
+      if (enq.ok) {
+        voice.queue[enq.slotIdx] = QueueEntry{cmd.argU32, cmd.argSeq};
+        voice.queueHead = static_cast<uint32_t>(enq.nextHead);
+        voice.queueCount = static_cast<uint32_t>(enq.nextCount);
       }
       break;
     }
@@ -1012,13 +1014,22 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice,
       } else if (voice.queueMode) {
         bool queueStopped = false;
         while (voice.frameCursor >= static_cast<double>(buf->frameCount)) {
-          const QueueEntry finished = voice.queue[voice.queueHead];
+          const auto cons =
+              dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead, voice.queueCount);
+          if (!cons.ok) {
+            voice.frameCursor = 0.0;
+            voice.seekPending = false;
+            voice.state = DXCA_VOICE_STOPPED;
+            queueStopped = true;
+            break;
+          }
+          const QueueEntry finished = voice.queue[cons.slotIdx];
           if (finished.queueSeq > voice.buffersProcessed) {
             voice.buffersProcessed = finished.queueSeq;
           }
           voice.frameCursor -= static_cast<double>(buf->frameCount);
-          voice.queueHead = (voice.queueHead + 1u) % kMaxVoiceQueue;
-          --voice.queueCount;
+          voice.queueHead = static_cast<uint32_t>(cons.nextHead);
+          voice.queueCount = static_cast<uint32_t>(cons.nextCount);
           if (voice.queueCount == 0u) {
             voice.frameCursor = 0.0;
             voice.seekPending = false;
@@ -1190,7 +1201,7 @@ void MixerRt::renderBlock(float* outStereo,
 
   uint32_t r = cmdReadIdx_.load(std::memory_order_relaxed);
   const uint32_t w = cmdWriteIdx_.load(std::memory_order_acquire);
-  const uint32_t pending = (w - r) & (kRtCmdCapacity - 1u);
+  const uint32_t pending = dxca::generated::wire::cmdRingUsed(kRtCmdCapacity, w, r);
   uint32_t lastSafe = 0u;
   uint32_t batchDepth = 0u;
   for (uint32_t i = 0u; i < pending; ++i) {
@@ -1210,8 +1221,12 @@ void MixerRt::renderBlock(float* outStereo,
   const uint32_t toDrain =
       dxca::protocol::planBatchSafeDrainCount(pending, lastSafe, batchDepth, kRtCmdCapacity);
   for (uint32_t i = 0u; i < toDrain; ++i) {
-    applyCommand(cmdRing_[r], outputSampleRate);
-    r = (r + 1u) & (kRtCmdCapacity - 1u);
+    const auto pop = dxca::generated::wire::cmdRingPop(kRtCmdCapacity, w, r);
+    if (!pop.ok) {
+      break;
+    }
+    applyCommand(cmdRing_[pop.slotIdx], outputSampleRate);
+    r = static_cast<uint32_t>(pop.nextIdx);
   }
   cmdReadIdx_.store(r, std::memory_order_release);
 

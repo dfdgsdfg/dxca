@@ -111,6 +111,13 @@ generated_tables = [
   "formal/tla/generated/EaxDeferredCommitTable.tla",
   "formal/tla/generated/Xa2OperationSetTable.tla",
   "formal/tla/generated/DsNotifyProtocolTable.tla",
+  "formal/tla/generated/HotSwitchTransitionTable.tla",
+  "formal/tla/generated/WasapiEventRingTable.tla",
+  "formal/tla/generated/AsioPumpTransitionTable.tla",
+  "formal/tla/generated/MidiInFifoTable.tla",
+  "formal/tla/generated/Xa2VoiceGraphTable.tla",
+  "formal/tla/generated/CircularCursorTable.tla",
+  "formal/tla/generated/CaptureRingTable.tla",
 ]
 generated_incs = [
   "src/dxca/generated/control_ring_transition_table.generated.inc",
@@ -120,6 +127,13 @@ generated_incs = [
   "src/dxca/generated/eax_deferred_commit_table.generated.inc",
   "src/dxca/generated/xa2_opset_table.generated.inc",
   "src/dxca/generated/ds_notify_protocol_table.generated.inc",
+  "src/dxca/generated/hot_switch_table.generated.inc",
+  "src/dxca/generated/wasapi_event_ring_table.generated.inc",
+  "src/dxca/generated/asio_pump_table.generated.inc",
+  "src/dxca/generated/midi_in_fifo_table.generated.inc",
+  "src/dxca/generated/xa2_voice_graph_table.generated.inc",
+  "src/dxca/generated/circular_cursor_table.generated.inc",
+  "src/dxca/generated/capture_ring_table.generated.inc",
 ]
 
 [verification]

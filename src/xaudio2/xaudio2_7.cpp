@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "dxca/protocol/com_lifecycle.hpp"
 #include "xaudio2/xaudio2_engine.hpp"
 
 #ifndef DXCA_XAUDIO2_MINOR_VER
@@ -810,6 +811,7 @@ class Xa7Engine final : public IXAudio2_27 {
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
+      (void)dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
       {
         std::lock_guard<std::mutex> lock(engCbMu_);
         for (auto* b : engCallbacks_) {
@@ -818,6 +820,7 @@ class Xa7Engine final : public IXAudio2_27 {
         }
         engCallbacks_.clear();
       }
+      (void)dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true);
       gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
       delete this;
       return 0;

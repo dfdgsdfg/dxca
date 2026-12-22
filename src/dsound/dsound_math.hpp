@@ -9,9 +9,42 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <string_view>
 
 namespace dxca::dsound {
+
+struct CircularCursorTableRow {
+  const char* fromState;
+  const char* event;
+  const char* nextState;
+  bool reqNoOverlap;
+  bool mutantOnly;
+};
+
+inline constexpr CircularCursorTableRow kCircularCursorTransitions[] = {
+#define DXCA_CIRCULAR_CURSOR_TRANSITION(FromSt, Evt, NextSt, ReqNoOv, Mutant) \
+  {FromSt, Evt, NextSt, ReqNoOv, Mutant},
+#define DXCA_CIRCULAR_CURSOR_GUARD(ForbidOv)
+#include "dxca/generated/circular_cursor_table.generated.inc"
+#undef DXCA_CIRCULAR_CURSOR_GUARD
+#undef DXCA_CIRCULAR_CURSOR_TRANSITION
+};
+
+inline bool stepCircularCursorLock(bool currentlyLocked,
+                                   const char* event,
+                                   bool overlapsActive) noexcept {
+  const char* cur = currentlyLocked ? "Locked" : "Unlocked";
+  for (const auto& r : kCircularCursorTransitions) {
+    if (!r.mutantOnly && std::strcmp(r.fromState, cur) == 0 && std::strcmp(r.event, event) == 0) {
+      if (r.reqNoOverlap && overlapsActive) {
+        return false;
+      }
+      return true;
+    }
+  }
+  return false;
+}
 
 inline constexpr int32_t kDsbVolumeMin = -10000;
 inline constexpr int32_t kDsbVolumeMax = 0;

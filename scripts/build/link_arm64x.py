@@ -63,7 +63,7 @@ def parse_ninja_dlls(ninja_path: Path) -> dict[str, dict[str, object]]:
                 continue
             if tok.endswith(".def"):
                 def_file = tok
-            elif tok.endswith(".dll.a"):
+            elif tok.endswith(".a") and not tok.startswith("-"):
                 internal_libs.append(tok)
             elif tok.startswith("-l"):
                 sys_libs.append(tok[2:])

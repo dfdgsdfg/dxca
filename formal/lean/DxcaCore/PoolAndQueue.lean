@@ -129,4 +129,43 @@ theorem queueFlush_inv (s : QueueState) (h : QueueInv s) :
 theorem queueSyncWatermark_inv (s : QueueState) (raw : Nat) (h : QueueInv s) :
     QueueInv (queueSyncWatermark s raw) := h
 
+/-- Flat POD projection of `queueAdvanceByCount` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure QueueAdvanceFlat where
+  nextQueued : Nat
+  nextWatermark : Nat
+  completed : Nat
+  deriving DecidableEq, Repr
+
+def queueAdvanceFlat (queued watermark rawBuffersProcessed : Nat) : QueueAdvanceFlat :=
+  let eligible := rawBuffersProcessed - watermark
+  let completed := if eligible ≤ queued then eligible else queued
+  { nextQueued := queued - completed
+    nextWatermark := watermark + completed
+    completed := completed }
+
+theorem queueAdvanceFlat_matches (s : QueueState) (raw : Nat) :
+    let f := queueAdvanceFlat s.queued s.watermark raw
+    let (s', c) := queueAdvanceByCount s raw
+    f.nextQueued = s'.queued ∧ f.nextWatermark = s'.watermark ∧ f.completed = c := by
+  dsimp [queueAdvanceFlat, queueAdvanceByCount]
+  split <;> exact ⟨rfl, rfl, rfl⟩
+
+/-- Flat POD projection of `queueFlush` for direct C++23 `dxca_cpp_fn%` extraction. -/
+structure QueueFlushFlat where
+  nextQueued : Nat
+  nextWatermark : Nat
+  flushed : Nat
+  deriving DecidableEq, Repr
+
+def queueFlushFlat (queued watermark : Nat) : QueueFlushFlat :=
+  { nextQueued := 0
+    nextWatermark := watermark + queued
+    flushed := queued }
+
+theorem queueFlushFlat_matches (s : QueueState) :
+    let f := queueFlushFlat s.queued s.watermark
+    let (s', fl) := queueFlush s
+    f.nextQueued = s'.queued ∧ f.nextWatermark = s'.watermark ∧ f.flushed = fl := by
+  exact ⟨rfl, rfl, rfl⟩
+
 end DxcaCore.PoolAndQueue

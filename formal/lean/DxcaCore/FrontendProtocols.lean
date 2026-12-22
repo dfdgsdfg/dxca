@@ -687,4 +687,267 @@ theorem validateWaveFormatEx_extensible_cbSize
     · simp only [↓reduceIte, decide_eq_true_eq] at h
       exact h
 
+/-! ## 5. Direct C++23 Flat-POD Extractions for WASAPI, ASIO Pump & MIDI In FIFO -/
+
+structure WasapiObserveFlat where
+  updated : Bool
+  nextLastPlayFrame : Nat
+  nextPlayedTotal : Nat
+  nextWrittenTotal : Nat
+  nextWriteFramePos : Nat
+  deriving DecidableEq, Repr
+
+/-- Direct C++23 extraction of `WasapiRingTracker::observeCursor`:
+    advances monotonic `playedTotal` with wraparound delta and catches up
+    `writtenTotal`/`writeFramePos` on underrun when not write-locked. -/
+def wasapiObserveCursorFlat (bufferFrames blockAlign writeFramePos lastPlayFrame : Nat)
+    (writtenTotal playedTotal rawPlayByteOffset : Nat)
+    (notifyEpoch startLifecycleSeq : Nat) (running writeLocked : Bool) : WasapiObserveFlat :=
+  if !running ∨ bufferFrames = 0 ∨ blockAlign = 0 ∨ notifyEpoch < startLifecycleSeq then
+    { updated := false
+      nextLastPlayFrame := lastPlayFrame
+      nextPlayedTotal := playedTotal
+      nextWrittenTotal := writtenTotal
+      nextWriteFramePos := writeFramePos }
+  else
+    let curPlayFrame := (rawPlayByteOffset / blockAlign) % bufferFrames
+    let delta :=
+      if curPlayFrame ≥ lastPlayFrame then curPlayFrame - lastPlayFrame
+      else (bufferFrames - lastPlayFrame) + curPlayFrame
+    let nextPlayed := playedTotal + delta
+    if !writeLocked ∧ nextPlayed > writtenTotal then
+      { updated := true
+        nextLastPlayFrame := curPlayFrame
+        nextPlayedTotal := nextPlayed
+        nextWrittenTotal := nextPlayed
+        nextWriteFramePos := curPlayFrame }
+    else
+      { updated := true
+        nextLastPlayFrame := curPlayFrame
+        nextPlayedTotal := nextPlayed
+        nextWrittenTotal := writtenTotal
+        nextWriteFramePos := writeFramePos }
+
+theorem wasapiObserveCursorFlat_frame_lt_buf
+    (buf align wPos lPos wTot pTot rawOff nEp sSeq : Nat) (run wLock : Bool)
+    (hbuf : buf > 0) (hw : wPos < buf) (hl : lPos < buf) :
+    let r := wasapiObserveCursorFlat buf align wPos lPos wTot pTot rawOff nEp sSeq run wLock
+    r.nextLastPlayFrame < buf ∧ r.nextWriteFramePos < buf := by
+  unfold wasapiObserveCursorFlat
+  split
+  · exact ⟨hl, hw⟩
+  · dsimp only
+    have hmod : (rawOff / align) % buf < buf := Nat.mod_lt _ hbuf
+    split <;> (split <;> simp [hmod, hw])
+
+theorem wasapiObserveCursorFlat_unlocked_no_underrun
+    (buf align wPos lPos wTot pTot rawOff nEp sSeq : Nat)
+    (hle : pTot ≤ wTot) :
+    let r := wasapiObserveCursorFlat buf align wPos lPos wTot pTot rawOff nEp sSeq true false
+    r.nextPlayedTotal ≤ r.nextWrittenTotal := by
+  unfold wasapiObserveCursorFlat
+  split
+  · exact hle
+  · dsimp only
+    split <;> (split <;> simp_all <;> omega)
+
+structure WasapiReleaseWriteFlat where
+  nextWriteFramePos : Nat
+  nextWrittenTotal : Nat
+  deriving DecidableEq, Repr
+
+/-- Direct C++23 extraction of `WasapiRingTracker::onReleaseWrite`:
+    re-anchors `writeFramePos` after lock-time underrun and clamps normal writes
+    to `bufferFrames - padding` so `WasapiInv` holds for all frame counts. -/
+def wasapiReleaseWriteFlat (bufferFrames writeFramePos lastPlayFrame framesWritten : Nat)
+    (writtenTotal playedTotal : Nat) : WasapiReleaseWriteFlat :=
+  if bufferFrames = 0 then
+    { nextWriteFramePos := writeFramePos, nextWrittenTotal := writtenTotal }
+  else if playedTotal > writtenTotal then
+    let eff := if framesWritten ≤ bufferFrames then framesWritten else bufferFrames
+    { nextWriteFramePos := (lastPlayFrame + eff) % bufferFrames
+      nextWrittenTotal := playedTotal + eff }
+  else if framesWritten = 0 then
+    { nextWriteFramePos := writeFramePos, nextWrittenTotal := writtenTotal }
+  else
+    let pad := computeWasapiPaddingFrames writtenTotal playedTotal bufferFrames
+    let avail := if bufferFrames > pad then bufferFrames - pad else 0
+    let eff := if framesWritten ≤ avail then framesWritten else avail
+    if eff = 0 then
+      { nextWriteFramePos := writeFramePos, nextWrittenTotal := writtenTotal }
+    else
+      { nextWriteFramePos := (writeFramePos + eff) % bufferFrames
+        nextWrittenTotal := writtenTotal + eff }
+
+theorem wasapiReleaseWriteFlat_inv
+    (buf wPos lPos fw wTot pTot : Nat) (hbuf : buf > 0)
+    (hinv : pTot ≤ wTot → wTot - pTot ≤ buf) :
+    let r := wasapiReleaseWriteFlat buf wPos lPos fw wTot pTot
+    pTot ≤ r.nextWrittenTotal ∧ r.nextWrittenTotal - pTot ≤ buf := by
+  unfold wasapiReleaseWriteFlat
+  have hne : ¬(buf = 0) := by omega
+  simp only [hne, ↓reduceIte]
+  split
+  · dsimp only
+    split <;> simp <;> omega
+  · rename_i hle
+    have hpw : pTot ≤ wTot := by omega
+    have hdiff := hinv hpw
+    have hpadEq : computeWasapiPaddingFrames wTot pTot buf = wTot - pTot := by
+      unfold computeWasapiPaddingFrames
+      by_cases hwe : wTot ≤ pTot
+      · have : buf = 0 ∨ wTot ≤ pTot := Or.inr hwe
+        simp only [this, ↓reduceIte]; omega
+      · have hcond : ¬(buf = 0 ∨ wTot ≤ pTot) := by omega
+        simp only [hcond, ↓reduceIte, hdiff]
+    split
+    · exact ⟨hpw, hdiff⟩
+    · rw [hpadEq]
+      split <;> (try split) <;> (try split) <;> simp <;> omega
+
+/-- Flat POD projection of `AsioDoubleBufferPump` FSM transitions:
+    state: 0=Idle, 1=Prepared, 2=Running, 3=Disposing;
+    op: 0=CreateBuffers, 1=Start, 2=BeginSwitch, 3=EndSwitch, 4=Stop, 5=DisposeBuffers, 6=FinishDispose. -/
+structure AsioPumpStepFlat where
+  ok : Bool
+  nextState : Nat
+  nextActiveBuf : Nat
+  nextHostInCb : Bool
+  nextHostBuf : Nat
+  deriving DecidableEq, Repr
+
+def asioPumpStepFlat (state activeBuf op : Nat) (hostInCb : Bool) (hostBuf : Nat) : AsioPumpStepFlat :=
+  if op = 0 then
+    if state ≠ 0 then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      { ok := true, nextState := 1, nextActiveBuf := 0, nextHostInCb := hostInCb, nextHostBuf := 0 }
+  else if op = 1 then
+    if state ≠ 1 ∨ hostInCb then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      { ok := true, nextState := 2, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+  else if op = 2 then
+    if state ≠ 2 ∨ hostInCb then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      let nextBuf := if activeBuf = 0 then 1 else 0
+      { ok := true, nextState := 2, nextActiveBuf := nextBuf, nextHostInCb := true, nextHostBuf := nextBuf }
+  else if op = 3 then
+    if !hostInCb then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      { ok := true, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := false, nextHostBuf := hostBuf }
+  else if op = 4 then
+    if state ≠ 2 ∨ hostInCb then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      { ok := true, nextState := 1, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+  else if op = 5 then
+    if state ≠ 1 ∨ hostInCb then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      { ok := true, nextState := 3, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+  else if op = 6 then
+    if state ≠ 3 ∨ hostInCb then
+      { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+    else
+      { ok := true, nextState := 0, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+  else
+    { ok := false, nextState := state, nextActiveBuf := activeBuf, nextHostInCb := hostInCb, nextHostBuf := hostBuf }
+
+theorem asioPumpStepFlat_inv (state activeBuf op : Nat) (hostInCb : Bool) (hostBuf : Nat)
+    (hbuf : activeBuf ≤ 1)
+    (hnodisp : ¬(state = 3 ∧ hostInCb = true))
+    (hcb : hostInCb = true → hostBuf = activeBuf) :
+    let r := asioPumpStepFlat state activeBuf op hostInCb hostBuf
+    r.nextActiveBuf ≤ 1 ∧
+    ¬(r.nextState = 3 ∧ r.nextHostInCb = true) ∧
+    (r.nextHostInCb = true → r.nextHostBuf = r.nextActiveBuf) := by
+  unfold asioPumpStepFlat
+  by_cases h0 : op = 0
+  · simp only [h0, ↓reduceIte]
+    split
+    · exact ⟨hbuf, hnodisp, hcb⟩
+    · exact ⟨by simp, by simp, fun _ => rfl⟩
+  · simp only [h0, ↓reduceIte]
+    by_cases h1 : op = 1
+    · simp only [h1, ↓reduceIte]
+      split
+      · exact ⟨hbuf, hnodisp, hcb⟩
+      · exact ⟨hbuf, by simp, hcb⟩
+    · simp only [h1, ↓reduceIte]
+      by_cases h2 : op = 2
+      · simp only [h2, ↓reduceIte]
+        split
+        · exact ⟨hbuf, hnodisp, hcb⟩
+        · dsimp only
+          split <;> exact ⟨by simp, by simp, fun _ => rfl⟩
+      · simp only [h2, ↓reduceIte]
+        by_cases h3 : op = 3
+        · simp only [h3, ↓reduceIte]
+          split
+          · exact ⟨hbuf, hnodisp, hcb⟩
+          · exact ⟨hbuf, by simp, by simp⟩
+        · simp only [h3, ↓reduceIte]
+          by_cases h4 : op = 4
+          · simp only [h4, ↓reduceIte]
+            split
+            · exact ⟨hbuf, hnodisp, hcb⟩
+            · exact ⟨hbuf, by simp, hcb⟩
+          · simp only [h4, ↓reduceIte]
+            by_cases h5 : op = 5
+            · simp only [h5, ↓reduceIte]
+              split
+              · exact ⟨hbuf, hnodisp, hcb⟩
+              · rename_i hcond
+                have hnh : hostInCb = false := by
+                  cases hostInCb with
+                  | false => rfl
+                  | true => exfalso; exact hcond (Or.inr rfl)
+                refine ⟨hbuf, ?_, ?_⟩
+                · intro ⟨_, hc⟩; rw [hnh] at hc; cases hc
+                · intro hc; rw [hnh] at hc; cases hc
+            · simp only [h5, ↓reduceIte]
+              by_cases h6 : op = 6
+              · simp only [h6, ↓reduceIte]
+                split
+                · exact ⟨hbuf, hnodisp, hcb⟩
+                · exact ⟨hbuf, by simp, hcb⟩
+              · simp only [h6, ↓reduceIte]
+                exact ⟨hbuf, hnodisp, hcb⟩
+
+/-- Flat POD projection for `CoreMidiInput::pushEventLocked` (bounded drop-oldest ring). -/
+structure MidiInPushFlat where
+  accept : Bool
+  dropOldest : Bool
+  nextQueueLen : Nat
+  deriving DecidableEq, Repr
+
+def midiInPushPlanFlat (started : Bool) (queueLen maxQueue : Nat) : MidiInPushFlat :=
+  if !started ∨ maxQueue = 0 then
+    { accept := false, dropOldest := false, nextQueueLen := queueLen }
+  else if queueLen ≥ maxQueue then
+    { accept := true, dropOldest := true, nextQueueLen := maxQueue }
+  else
+    { accept := true, dropOldest := false, nextQueueLen := queueLen + 1 }
+
+theorem midiInPushPlanFlat_bounded (started : Bool) (queueLen maxQueue : Nat)
+    (hle : queueLen ≤ maxQueue) :
+    (midiInPushPlanFlat started queueLen maxQueue).nextQueueLen ≤ maxQueue := by
+  unfold midiInPushPlanFlat
+  split
+  · exact hle
+  · split <;> (dsimp; omega)
+
+def midiInCanPoll (openFlag started : Bool) (queueLen : Nat) : Bool :=
+  openFlag && started && decide (queueLen > 0)
+
+theorem midiInCanPoll_requires_nonempty (openFlag started : Bool) (queueLen : Nat)
+    (h : midiInCanPoll openFlag started queueLen = true) :
+    openFlag = true ∧ started = true ∧ queueLen > 0 := by
+  unfold midiInCanPoll at h
+  cases openFlag <;> cases started <;> simp at h
+  exact ⟨rfl, rfl, h⟩
+
 end DxcaCore.FrontendProtocols

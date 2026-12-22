@@ -1,5 +1,5 @@
 ------------------------- MODULE AsioDoubleBufferPump --------------------------
-EXTENDS Naturals
+EXTENDS Naturals, AsioPumpTransitionTable
 
 CONSTANTS MaxSwitches, AllowUnsafeDispose
 
@@ -24,21 +24,19 @@ Init ==
   /\ switches = 0
 
 CreateBuffers ==
-  /\ pumpState = "Idle"
-  /\ pumpState' = "Prepared"
+  /\ AsioPumpTransitionAllowed(pumpState, "CreateBuffers", hostInCallback)
+  /\ pumpState' = AsioPumpNextState(pumpState, "CreateBuffers")
   /\ activeBuf' = 0
   /\ hostBuf' = 0
   /\ UNCHANGED <<hostInCallback, switches>>
 
 StartPump ==
-  /\ pumpState = "Prepared"
-  /\ ~hostInCallback
-  /\ pumpState' = "Running"
+  /\ AsioPumpTransitionAllowed(pumpState, "StartPump", hostInCallback)
+  /\ pumpState' = AsioPumpNextState(pumpState, "StartPump")
   /\ UNCHANGED <<activeBuf, hostInCallback, hostBuf, switches>>
 
 BeginBufferSwitch ==
-  /\ pumpState = "Running"
-  /\ ~hostInCallback
+  /\ AsioPumpTransitionAllowed(pumpState, "BeginBufferSwitch", hostInCallback)
   /\ switches < MaxSwitches
   /\ LET nextBuf == 1 - activeBuf
      IN /\ activeBuf' = nextBuf
@@ -53,21 +51,18 @@ EndBufferSwitch ==
   /\ UNCHANGED <<pumpState, activeBuf, hostBuf>>
 
 StopPump ==
-  /\ pumpState = "Running"
-  /\ ~hostInCallback
-  /\ pumpState' = "Prepared"
+  /\ AsioPumpTransitionAllowed(pumpState, "StopPump", hostInCallback)
+  /\ pumpState' = AsioPumpNextState(pumpState, "StopPump")
   /\ UNCHANGED <<activeBuf, hostInCallback, hostBuf, switches>>
 
 DisposeBuffers ==
-  /\ (AllowUnsafeDispose \/ (pumpState = "Prepared" /\ ~hostInCallback))
-  /\ pumpState \in {"Prepared", "Running"}
-  /\ pumpState' = "Disposing"
+  /\ AsioPumpDisposeAllowed(pumpState, hostInCallback, AllowUnsafeDispose)
+  /\ pumpState' = AsioPumpNextState(pumpState, "DisposeBuffers")
   /\ UNCHANGED <<activeBuf, hostInCallback, hostBuf, switches>>
 
 FinishDispose ==
-  /\ pumpState = "Disposing"
-  /\ ~hostInCallback
-  /\ pumpState' = "Idle"
+  /\ AsioPumpTransitionAllowed(pumpState, "FinishDispose", hostInCallback)
+  /\ pumpState' = AsioPumpNextState(pumpState, "FinishDispose")
   /\ UNCHANGED <<activeBuf, hostInCallback, hostBuf, switches>>
 
 Done ==

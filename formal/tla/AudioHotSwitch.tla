@@ -1,5 +1,5 @@
 ---------------------------- MODULE AudioHotSwitch -----------------------------
-EXTENDS Naturals
+EXTENDS Naturals, HotSwitchTransitionTable
 
 CONSTANTS Rates, MaxSwitches, AllowStaleMix
 
@@ -40,7 +40,7 @@ RequestSwitch(r) ==
   /\ r # configuredRate
   /\ reconfigCount < MaxSwitches
   /\ pendingRate' = r
-  /\ IF AllowStaleMix
+  /\ IF HotSwitchDirectUpdateOnRequest(AllowStaleMix)
      THEN /\ configuredRate' = r
           /\ reconfigCount' = reconfigCount + 1
           /\ UNCHANGED <<unitRunning, lastMixedRate, inCallback>>
@@ -48,8 +48,8 @@ RequestSwitch(r) ==
 
 CompleteSwitchBarrier ==
   /\ pendingRate # configuredRate
-  /\ ~inCallback
-  /\ unitRunning' = TRUE
+  /\ HotSwitchCanCompleteBarrier(inCallback)
+  /\ unitRunning' = HotSwitchNextRunning(unitRunning, "CompleteSwitchBarrier")
   /\ configuredRate' = pendingRate
   /\ lastMixedRate' = pendingRate
   /\ reconfigCount' = reconfigCount + 1
@@ -57,9 +57,8 @@ CompleteSwitchBarrier ==
 
 PauseForSwitch ==
   /\ pendingRate # configuredRate
-  /\ unitRunning
-  /\ ~inCallback
-  /\ unitRunning' = FALSE
+  /\ HotSwitchCanPause(unitRunning, inCallback)
+  /\ unitRunning' = HotSwitchNextRunning(unitRunning, "PauseForSwitch")
   /\ UNCHANGED <<configuredRate, pendingRate, reconfigCount, lastMixedRate, inCallback>>
 
 Done ==

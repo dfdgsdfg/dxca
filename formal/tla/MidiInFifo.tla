@@ -1,5 +1,5 @@
 ------------------------------ MODULE MidiInFifo -------------------------------
-EXTENDS Naturals
+EXTENDS Naturals, MidiInFifoTable
 
 CONSTANTS MaxQueue, MaxEvents, AllowUnsafeOverflow
 
@@ -22,16 +22,17 @@ Init ==
   /\ totalIngested = 0
 
 StartMidi ==
-  /\ ~started
-  /\ started' = TRUE
+  /\ MidiInTransitionAllowed(started, "StartMidi")
+  /\ started' = MidiInNextStarted(started, "StartMidi")
   /\ UNCHANGED <<queueLen, inSysEx, dropped, totalIngested>>
 
 StopMidi ==
-  /\ started
-  /\ started' = FALSE
+  /\ MidiInTransitionAllowed(started, "StopMidi")
+  /\ started' = MidiInNextStarted(started, "StopMidi")
   /\ UNCHANGED <<queueLen, inSysEx, dropped, totalIngested>>
 
 ResetMidi ==
+  /\ MidiInTransitionAllowed(started, "ResetMidi")
   /\ queueLen' = 0
   /\ inSysEx' = FALSE
   /\ UNCHANGED <<started, dropped, totalIngested>>
@@ -40,7 +41,7 @@ IngestShort ==
   /\ started
   /\ totalIngested < MaxEvents
   /\ totalIngested' = totalIngested + 1
-  /\ IF queueLen = MaxQueue /\ ~AllowUnsafeOverflow
+  /\ IF MidiInShouldDropOnPush(queueLen, MaxQueue, AllowUnsafeOverflow)
      THEN /\ queueLen' = MaxQueue
           /\ dropped' = dropped + 1
           /\ UNCHANGED <<started, inSysEx>>
@@ -59,7 +60,7 @@ IngestSysExEnd ==
   /\ totalIngested < MaxEvents
   /\ inSysEx' = FALSE
   /\ totalIngested' = totalIngested + 1
-  /\ IF queueLen = MaxQueue /\ ~AllowUnsafeOverflow
+  /\ IF MidiInShouldDropOnPush(queueLen, MaxQueue, AllowUnsafeOverflow)
      THEN /\ queueLen' = MaxQueue
           /\ dropped' = dropped + 1
           /\ UNCHANGED <<started>>

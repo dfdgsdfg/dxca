@@ -8,11 +8,46 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 
 namespace dxca::wasapi {
 
 inline constexpr uint64_t kHnsPerSecond = 10000000ULL;
+
+struct WasapiRingTableRow {
+  const char* fromState;
+  const char* event;
+  const char* nextState;
+  bool allowed;
+  bool resetsCursors;
+};
+
+inline constexpr WasapiRingTableRow kWasapiRingTransitions[] = {
+#define DXCA_WASAPI_RING_TRANSITION(FromSt, Evt, NextSt, Allow, Resets) \
+  {FromSt, Evt, NextSt, Allow, Resets},
+#define DXCA_WASAPI_RING_GUARD(ReqPad)
+#include "dxca/generated/wasapi_event_ring_table.generated.inc"
+#undef DXCA_WASAPI_RING_GUARD
+#undef DXCA_WASAPI_RING_TRANSITION
+};
+
+inline bool stepWasapiRingLifecycle(bool running,
+                                    const char* event,
+                                    bool& outNextRunning,
+                                    bool& outResetsCursors) noexcept {
+  const char* cur = running ? "Running" : "Stopped";
+  for (const auto& r : kWasapiRingTransitions) {
+    if (std::strcmp(r.fromState, cur) == 0 && std::strcmp(r.event, event) == 0) {
+      outNextRunning = (std::strcmp(r.nextState, "Running") == 0);
+      outResetsCursors = r.resetsCursors;
+      return r.allowed;
+    }
+  }
+  outNextRunning = running;
+  outResetsCursors = false;
+  return false;
+}
 
 inline uint32_t hnsToFrames(int64_t hns, uint32_t sampleRate) noexcept {
   if (hns <= 0 || sampleRate == 0u) {
@@ -62,19 +97,30 @@ struct WasapiRingTracker {
   }
 
   void rewind() noexcept {
-    writeFramePos = 0u;
-    writtenFramesTotal = 0u;
-    playedFramesTotal = 0u;
-    lastPlayFrame = 0u;
-    hasStartedSample = false;
+    bool nextRun = false;
+    bool resets = false;
+    (void)stepWasapiRingLifecycle(false, "RewindStream", nextRun, resets);
+    if (resets) {
+      writeFramePos = 0u;
+      writtenFramesTotal = 0u;
+      playedFramesTotal = 0u;
+      lastPlayFrame = 0u;
+      hasStartedSample = false;
+    }
   }
 
   void onStart(uint32_t inStartLifecycleSeq) noexcept {
+    bool nextRun = false;
+    bool resets = false;
+    (void)stepWasapiRingLifecycle(false, "StartStream", nextRun, resets);
     startLifecycleSeq = inStartLifecycleSeq;
     hasStartedSample = false;
   }
 
   void onStop() noexcept {
+    bool nextRun = false;
+    bool resets = false;
+    (void)stepWasapiRingLifecycle(true, "StopStream", nextRun, resets);
     hasStartedSample = false;
   }
 
@@ -82,27 +128,18 @@ struct WasapiRingTracker {
                      uint32_t notifyEpoch,
                      bool running,
                      bool writeLocked = false) noexcept {
-    if (!running || bufferFrames == 0u || blockAlign == 0u) {
+    const auto step = dxca::generated::frontend_math::wasapiObserveCursor(
+        bufferFrames, blockAlign, writeFramePos, lastPlayFrame,
+        writtenFramesTotal, playedFramesTotal, rawPlayByteOffset,
+        notifyEpoch, startLifecycleSeq, running, writeLocked);
+    if (!step.updated) {
       return;
     }
-    if (notifyEpoch < startLifecycleSeq) {
-      return;
-    }
-    const uint32_t curPlayFrame =
-        static_cast<uint32_t>((rawPlayByteOffset / blockAlign) % bufferFrames);
     hasStartedSample = true;
-    uint32_t delta = 0u;
-    if (curPlayFrame >= lastPlayFrame) {
-      delta = curPlayFrame - lastPlayFrame;
-    } else {
-      delta = (bufferFrames - lastPlayFrame) + curPlayFrame;
-    }
-    lastPlayFrame = curPlayFrame;
-    playedFramesTotal += delta;
-    if (!writeLocked && playedFramesTotal > writtenFramesTotal) {
-      writtenFramesTotal = playedFramesTotal;
-      writeFramePos = curPlayFrame;
-    }
+    lastPlayFrame = static_cast<uint32_t>(step.nextLastPlayFrame);
+    playedFramesTotal = step.nextPlayedTotal;
+    writtenFramesTotal = step.nextWrittenTotal;
+    writeFramePos = static_cast<uint32_t>(step.nextWriteFramePos);
   }
 
   uint32_t currentPaddingFrames() const noexcept {
@@ -115,26 +152,11 @@ struct WasapiRingTracker {
   }
 
   void onReleaseWrite(uint32_t framesWritten) noexcept {
-    if (bufferFrames == 0u) {
-      return;
-    }
-    if (playedFramesTotal > writtenFramesTotal) {
-      // Re-anchor writeFramePos to lastPlayFrame so writeFramePos == writtenFramesTotal % bufferFrames
-      // is preserved after a lock-time underrun.
-      const uint32_t eff = std::min<uint32_t>(framesWritten, bufferFrames);
-      writtenFramesTotal = playedFramesTotal + eff;
-      writeFramePos = (lastPlayFrame + eff) % bufferFrames;
-      return;
-    }
-    if (framesWritten == 0u) {
-      return;
-    }
-    const uint32_t eff = std::min<uint32_t>(framesWritten, availableWriteFrames());
-    if (eff == 0u) {
-      return;
-    }
-    writeFramePos = (writeFramePos + eff) % bufferFrames;
-    writtenFramesTotal += eff;
+    const auto step = dxca::generated::frontend_math::wasapiReleaseWrite(
+        bufferFrames, writeFramePos, lastPlayFrame, framesWritten,
+        writtenFramesTotal, playedFramesTotal);
+    writeFramePos = static_cast<uint32_t>(step.nextWriteFramePos);
+    writtenFramesTotal = step.nextWrittenTotal;
   }
 
   uint64_t clockFrequencyBytesPerSec() const noexcept {

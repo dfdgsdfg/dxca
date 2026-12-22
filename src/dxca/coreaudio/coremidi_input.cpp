@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-WINMM-1.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.RtPeripherals | tla: MidiInFifo.tla
 #include "dxca/coreaudio/coremidi_input.hpp"
+#include "dxca/generated/frontend_math.generated.hpp"
 #include "dxca/protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -17,6 +18,44 @@ namespace {
 constexpr size_t kMaxMidiInQueueEvents = 1024u;
 constexpr const char* kVirtualInName = "dxca Virtual In";
 constexpr const char* kVirtualOutName = "dxca Virtual Out";
+
+struct MidiInTableRow {
+  const char* fromState;
+  const char* event;
+  const char* nextState;
+  bool allowed;
+  bool clearsQueue;
+};
+
+constexpr bool kMidiInDropOnFull =
+#define DXCA_MIDI_IN_TRANSITION(FromSt, Evt, NextSt, Allow, Clr)
+#define DXCA_MIDI_IN_OVERFLOW_POLICY(DropOnFull) (DropOnFull)
+#include "dxca/generated/midi_in_fifo_table.generated.inc"
+#undef DXCA_MIDI_IN_OVERFLOW_POLICY
+#undef DXCA_MIDI_IN_TRANSITION
+    ;
+
+bool stepMidiInFifoTable(bool started, const char* event, bool& outNextStarted, bool& outClears) noexcept {
+  static constexpr MidiInTableRow kRows[] = {
+#define DXCA_MIDI_IN_TRANSITION(FromSt, Evt, NextSt, Allow, Clr) \
+  {FromSt, Evt, NextSt, Allow, Clr},
+#define DXCA_MIDI_IN_OVERFLOW_POLICY(DropOnFull)
+#include "dxca/generated/midi_in_fifo_table.generated.inc"
+#undef DXCA_MIDI_IN_OVERFLOW_POLICY
+#undef DXCA_MIDI_IN_TRANSITION
+  };
+  const char* cur = started ? "Started" : "Stopped";
+  for (const auto& r : kRows) {
+    if (std::strcmp(r.fromState, cur) == 0 && std::strcmp(r.event, event) == 0) {
+      outNextStarted = (std::strcmp(r.nextState, "Started") == 0);
+      outClears = r.clearsQueue;
+      return r.allowed;
+    }
+  }
+  outNextStarted = started;
+  outClears = false;
+  return false;
+}
 
 uint64_t monotonicNowNs() noexcept {
   return static_cast<uint64_t>(
@@ -226,8 +265,10 @@ bool CoreMidiInput::start() {
   if (!open_) {
     return false;
   }
-  if (!started_) {
-    started_ = true;
+  bool nextStarted = started_;
+  bool clears = false;
+  if (stepMidiInFifoTable(started_, "StartMidi", nextStarted, clears)) {
+    started_ = nextStarted;
     startNs_ = monotonicNowNs();
   }
   return true;
@@ -238,7 +279,11 @@ bool CoreMidiInput::stop() {
   if (!open_) {
     return false;
   }
-  started_ = false;
+  bool nextStarted = started_;
+  bool clears = false;
+  if (stepMidiInFifoTable(started_, "StopMidi", nextStarted, clears)) {
+    started_ = nextStarted;
+  }
   return true;
 }
 
@@ -247,10 +292,15 @@ bool CoreMidiInput::reset() {
   if (!open_) {
     return false;
   }
+  bool nextStarted = started_;
+  bool clears = false;
+  (void)stepMidiInFifoTable(started_, "ResetMidi", nextStarted, clears);
   started_ = false;
-  queue_.clear();
-  sysExAccum_.clear();
-  inSysEx_ = false;
+  if (clears) {
+    queue_.clear();
+    sysExAccum_.clear();
+    inSysEx_ = false;
+  }
   return true;
 }
 
@@ -259,7 +309,8 @@ bool CoreMidiInput::pollEvent(DxcaMidiInEvent* outEvent) {
     return false;
   }
   std::lock_guard<std::mutex> lock(mu_);
-  if (!open_ || !started_ || queue_.empty()) {
+  if (!dxca::generated::frontend_math::midiInCanPoll(
+          open_, started_, static_cast<uint32_t>(queue_.size()))) {
     return false;
   }
   *outEvent = queue_.front();
@@ -450,7 +501,12 @@ CoreMidiInput::DetachedMidiHandles CoreMidiInput::detachTeardownLocked(bool forc
 }
 
 void CoreMidiInput::pushEventLocked(const DxcaMidiInEvent& ev) {
-  if (queue_.size() >= kMaxMidiInQueueEvents) {
+  const auto plan = dxca::generated::frontend_math::midiInPushPlan(
+      started_, static_cast<uint32_t>(queue_.size()), static_cast<uint32_t>(kMaxMidiInQueueEvents));
+  if (!plan.accept) {
+    return;
+  }
+  if (kMidiInDropOnFull && plan.dropOldest && !queue_.empty()) {
     queue_.pop_front();
     ++droppedEvents_;
   }

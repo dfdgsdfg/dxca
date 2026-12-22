@@ -134,7 +134,7 @@ inline AsioSplit64 encodeSplit64(uint64_t value) noexcept {
 }
 
 inline uint64_t decodeSplit64(const AsioSplit64& v) noexcept {
-  return (static_cast<uint64_t>(v.hi) << 32u) | static_cast<uint64_t>(v.lo);
+  return dxca::generated::frontend_math::decodeSplit64(v.hi, v.lo);
 }
 
 inline constexpr std::array<long, 8> kPanelBufferOptions{64, 128, 192, 256, 384, 512, 1024, 2048};

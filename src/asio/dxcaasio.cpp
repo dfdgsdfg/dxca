@@ -24,6 +24,39 @@ namespace {
 
 using namespace dxca::asio;
 
+struct AsioPumpTableRow {
+  const char* fromState;
+  const char* event;
+  const char* nextState;
+  bool reqNotInCb;
+  bool mutantOnly;
+};
+
+constexpr const char* asioPumpStateName(uint32_t st) noexcept {
+  switch (st) {
+    case 0u: return "Idle";
+    case 1u: return "Prepared";
+    case 2u: return "Running";
+    default: return "Disposing";
+  }
+}
+
+bool asioPumpTableAllows(uint32_t curState, const char* event, bool hostInCb) noexcept {
+  static constexpr AsioPumpTableRow kRows[] = {
+#define DXCA_ASIO_PUMP_TRANSITION(FromSt, Evt, NextSt, ReqNotInCb, Mutant) \
+  {FromSt, Evt, NextSt, ReqNotInCb, Mutant},
+#include "dxca/generated/asio_pump_table.generated.inc"
+#undef DXCA_ASIO_PUMP_TRANSITION
+  };
+  const char* cur = asioPumpStateName(curState);
+  for (const auto& r : kRows) {
+    if (!r.mutantOnly && std::strcmp(r.fromState, cur) == 0 && std::strcmp(r.event, event) == 0) {
+      return !r.reqNotInCb || !hostInCb;
+    }
+  }
+  return false;
+}
+
 // Clean-room CLSID for dxca ASIO COM server: {D9CA4510-7A21-4E8B-9C31-445843410101}
 constexpr GUID kClsidDxcaAsio = {
     0xd9ca4510u, 0x7a21u, 0x4e8bu, {0x9cu, 0x31u, 0x44u, 0x58u, 0x43u, 0x41u, 0x01u, 0x01u}};
@@ -386,6 +419,14 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioHwm;
     }
 
+    const auto startStep = dxca::generated::frontend_math::asioPumpStep(
+        pumpState_, pumpActiveBuf_, 1u /*Start*/, pumpHostInCb_, pumpHostBuf_);
+    if (!startStep.ok || !asioPumpTableAllows(pumpState_, "StartPump", pumpHostInCb_)) {
+      copyAsciiTrunc(lastErr_, sizeof(lastErr_), "ASIO pump FSM rejected start");
+      LeaveCriticalSection(&cs_);
+      return kAsioInvalidMode;
+    }
+
     if (!allocAsioVoiceSlot(voiceSlot_)) {
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "no free ASIO voice slots");
       LeaveCriticalSection(&cs_);
@@ -431,10 +472,17 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     samplePos_.store(0ull, std::memory_order_release);
     stopReq_.store(false, std::memory_order_release);
     running_.store(true, std::memory_order_release);
+    pumpState_ = static_cast<uint32_t>(startStep.nextState);
+    pumpActiveBuf_ = static_cast<uint32_t>(startStep.nextActiveBuf);
+    pumpHostInCb_ = startStep.nextHostInCb;
+    pumpHostBuf_ = static_cast<uint32_t>(startStep.nextHostBuf);
 
     pumpThread_ = CreateThread(nullptr, 0u, &DxcaAsioDriver::pumpEntry, this, 0u, nullptr);
     if (!pumpThread_) {
       running_.store(false, std::memory_order_release);
+      const auto rollback = dxca::generated::frontend_math::asioPumpStep(
+          pumpState_, pumpActiveBuf_, 4u /*Stop*/, pumpHostInCb_, pumpHostBuf_);
+      pumpState_ = static_cast<uint32_t>(rollback.nextState);
       teardownSessionLocked();
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "CreateThread(ASIO pump) failed");
       LeaveCriticalSection(&cs_);
@@ -461,6 +509,11 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     }
 
     EnterCriticalSection(&cs_);
+    const auto stopStep = dxca::generated::frontend_math::asioPumpStep(
+        pumpState_, pumpActiveBuf_, 4u /*Stop*/, pumpHostInCb_, pumpHostBuf_);
+    if (stopStep.ok) {
+      pumpState_ = static_cast<uint32_t>(stopStep.nextState);
+    }
     teardownSessionLocked();
     LeaveCriticalSection(&cs_);
     return kAsioOk;
@@ -634,6 +687,14 @@ class DxcaAsioDriver final : public IAsioDriverCom {
 
     captureF32Scratch_.assign(static_cast<size_t>(effFrames) * 2u, 0.0f);
     buffersCreated_ = true;
+    const auto prepStep = dxca::generated::frontend_math::asioPumpStep(
+        pumpState_, pumpActiveBuf_, 0u /*CreateBuffers*/, pumpHostInCb_, pumpHostBuf_);
+    if (prepStep.ok) {
+      pumpState_ = static_cast<uint32_t>(prepStep.nextState);
+      pumpActiveBuf_ = static_cast<uint32_t>(prepStep.nextActiveBuf);
+      pumpHostInCb_ = prepStep.nextHostInCb;
+      pumpHostBuf_ = static_cast<uint32_t>(prepStep.nextHostBuf);
+    }
     LeaveCriticalSection(&cs_);
 
     if (callbacks_.asioMessage) {
@@ -727,6 +788,11 @@ class DxcaAsioDriver final : public IAsioDriverCom {
 
  private:
   void freeBuffersLocked() {
+    const auto dispStep = dxca::generated::frontend_math::asioPumpStep(
+        pumpState_, pumpActiveBuf_, 5u /*DisposeBuffers*/, pumpHostInCb_, pumpHostBuf_);
+    if (dispStep.ok) {
+      pumpState_ = static_cast<uint32_t>(dispStep.nextState);
+    }
     for (size_t ch = 0u; ch < kMaxInputChannels; ++ch) {
       inBufs_[ch][0].clear();
       inBufs_[ch][1].clear();
@@ -742,6 +808,11 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     supportsTimeInfo_ = false;
     buffersCreated_ = false;
     callbacks_ = {};
+    const auto finStep = dxca::generated::frontend_math::asioPumpStep(
+        pumpState_, pumpActiveBuf_, 6u /*FinishDispose*/, pumpHostInCb_, pumpHostBuf_);
+    if (finStep.ok) {
+      pumpState_ = static_cast<uint32_t>(finStep.nextState);
+    }
   }
 
   void teardownSessionLocked() {
@@ -883,7 +954,17 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     uint32_t halfIdx = 0u;
 
     while (!stopReq_.load(std::memory_order_acquire)) {
-      pullCaptureHalf(halfIdx, frames);
+      const auto swBegin = dxca::generated::frontend_math::asioPumpStep(
+          pumpState_, pumpActiveBuf_, 2u /*BeginSwitch*/, pumpHostInCb_, pumpHostBuf_);
+      const uint32_t activeHalf =
+          swBegin.ok ? static_cast<uint32_t>(swBegin.nextHostBuf) : halfIdx;
+      if (swBegin.ok) {
+        pumpActiveBuf_ = static_cast<uint32_t>(swBegin.nextActiveBuf);
+        pumpHostInCb_ = swBegin.nextHostInCb;
+        pumpHostBuf_ = static_cast<uint32_t>(swBegin.nextHostBuf);
+      }
+
+      pullCaptureHalf(activeHalf, frames);
 
       LARGE_INTEGER nowLi{};
       QueryPerformanceCounter(&nowLi);
@@ -897,13 +978,21 @@ class DxcaAsioDriver final : public IAsioDriverCom {
                              kAsioTimeSampleRateValid | kAsioTimeSpeedValid;
 
       if (callbacks_.bufferSwitchTimeInfo && (supportsTimeInfo_ || !callbacks_.bufferSwitch)) {
-        callbacks_.bufferSwitchTimeInfo(&tInfo, static_cast<long>(halfIdx), 1);
+        callbacks_.bufferSwitchTimeInfo(&tInfo, static_cast<long>(activeHalf), 1);
+        lastCallbackSysTimeNs_.store(decodeSplit64(tInfo.timeInfo.systemTime),
+                                     std::memory_order_relaxed);
       } else if (callbacks_.bufferSwitch) {
-        callbacks_.bufferSwitch(static_cast<long>(halfIdx), 1);
+        callbacks_.bufferSwitch(static_cast<long>(activeHalf), 1);
       }
 
-      const int32_t* out0 = outActive_[0] ? outBufs_[0][halfIdx].data() : nullptr;
-      const int32_t* out1 = outActive_[1] ? outBufs_[1][halfIdx].data() : nullptr;
+      const auto swEnd = dxca::generated::frontend_math::asioPumpStep(
+          pumpState_, pumpActiveBuf_, 3u /*EndSwitch*/, pumpHostInCb_, pumpHostBuf_);
+      if (swEnd.ok) {
+        pumpHostInCb_ = swEnd.nextHostInCb;
+      }
+
+      const int32_t* out0 = outActive_[0] ? outBufs_[0][activeHalf].data() : nullptr;
+      const int32_t* out1 = outActive_[1] ? outBufs_[1][activeHalf].data() : nullptr;
       if (out0 || out1) {
         interleaveOutputPlanarInt32ToFloat32(out0, out1, interleaved.data(), frames);
       } else {
@@ -946,6 +1035,10 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   CRITICAL_SECTION cs_{};
   bool initialized_ = false;
   bool buffersCreated_ = false;
+  uint32_t pumpState_ = 0u;
+  uint32_t pumpActiveBuf_ = 0u;
+  bool pumpHostInCb_ = false;
+  uint32_t pumpHostBuf_ = 0u;
   bool sessionOpen_ = false;
   bool captureStarted_ = false;
   bool voiceSlotOwned_ = false;
@@ -971,6 +1064,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   std::atomic<bool> running_{false};
   std::atomic<bool> stopReq_{false};
   std::atomic<uint64_t> samplePos_{0ull};
+  std::atomic<uint64_t> lastCallbackSysTimeNs_{0ull};
   std::atomic<uint32_t> outputReadyCount_{0u};
   HANDLE pumpThread_ = nullptr;
 };

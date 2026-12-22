@@ -1,5 +1,5 @@
 -------------------------- MODULE XAudio2VoiceGraph ----------------------------
-EXTENDS Naturals
+EXTENDS Naturals, Xa2VoiceGraphTable
 
 CONSTANTS MaxQueue, MaxProcessed, AllowUnsafeDestroy
 
@@ -57,14 +57,13 @@ ProcessTick ==
   /\ UNCHANGED <<sourceState, submixState, routesToSubmix>>
 
 DestroySubmix ==
-  /\ submixState = "Active"
-  /\ (AllowUnsafeDestroy \/ sourceState = "Destroyed" \/ ~routesToSubmix)
-  /\ submixState' = "Destroyed"
+  /\ Xa2CanDestroySubmix(submixState, sourceState, routesToSubmix, AllowUnsafeDestroy)
+  /\ submixState' = Xa2VoiceNextState(submixState, "DestroySubmix")
   /\ UNCHANGED <<sourceState, routesToSubmix, queued, processed>>
 
 DestroySource ==
   /\ sourceState = "Active"
-  /\ sourceState' = "Destroyed"
+  /\ sourceState' = Xa2VoiceNextState(sourceState, "DestroySource")
   /\ queued' = 0
   /\ routesToSubmix' = FALSE
   /\ UNCHANGED <<submixState, processed>>

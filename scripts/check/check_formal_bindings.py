@@ -36,13 +36,25 @@ WRAPPER_FACADE_FILES = {
     "src/dxca/protocol/efx_ir.hpp",
     "src/dxca/runtime/hrir_loader.hpp",
     "src/dsound/dsound_math.hpp",
+    "src/dsound/dsound_state.hpp",
+    "src/openal/openal_math.hpp",
     "src/wasapi/wasapi_math.hpp",
     "src/xaudio2/xaudio2_math.hpp",
+    "src/xaudio2/x3daudio_bridge.hpp",
+    "src/xaudio2/dxca_xapo.hpp",
     "src/asio/asio_core.hpp",
     "src/dmusic/dmusic_core.hpp",
     "src/xact/xact_core.hpp",
+    "src/xact/xact_objects.hpp",
     "src/sapi/sapi_core.hpp",
     "src/avrt/avrt_policy.hpp",
+}
+
+# Model-only reference translators used solely by offline TLA+/C++ replay tests.
+# A generated `.generated.inc` table included ONLY here does not satisfy direct
+# production runtime coupling (#5g).
+MODEL_ONLY_FILES = {
+    "src/dxca/protocol/control_ring_state.cpp",
 }
 
 C_COMMENT_RE = re.compile(r"//[^\n]*|/\*.*?\*/", re.DOTALL)
@@ -135,6 +147,7 @@ def main() -> int:
     runtime_src_chunks: list[str] = []
     wrapper_src_chunks: list[str] = []
     included_basenames: set[str] = set()
+    prod_included_basenames: set[str] = set()
 
     for root in scan_roots:
         for path in sorted(root.rglob("*")):
@@ -145,7 +158,10 @@ def main() -> int:
             is_generated = "generated" in path.parts
             if not is_generated:
                 for match in INCLUDE_RE.finditer(text):
-                    included_basenames.add(Path(match.group(1)).name)
+                    inc_name = Path(match.group(1)).name
+                    included_basenames.add(inc_name)
+                    if rel not in MODEL_ONLY_FILES:
+                        prod_included_basenames.add(inc_name)
                 if root.name == "src":
                     cleaned = strip_c_comments(text)
                     if rel in WRAPPER_FACADE_FILES:
@@ -316,6 +332,7 @@ def main() -> int:
         for p in sorted(LEAN_DIR.glob("*.lean"))
     }
     extracted_total = 0
+    extracted_modules: set[str] = set()
     for rel in sorted(registered_gen_headers):
         hdr_path = REPO_ROOT / rel
         if not hdr_path.is_file():
@@ -331,6 +348,7 @@ def main() -> int:
                     f"with unknown DxcaCore module"
                 )
                 continue
+            extracted_modules.add(parts[1])
             mod_text = lean_mod_texts[parts[1]]
             if not re.search(
                 rf"^\s*(?:private\s+|protected\s+)?def\s+{re.escape(short_name)}\b",
@@ -343,6 +361,14 @@ def main() -> int:
                 )
     if extracted_total == 0:
         errors.append("no @lean-extracted kernel-compiled functions found across generated headers")
+
+    # (#5h) Every Lean module registered in formal/MANIFEST.toml must have >= 1 @lean-extracted
+    # C++23 function (prevents "differential-test-only" Lean modules disconnected from runtime).
+    manifest_lean_modules = set(manifest.get("lean", {}).get("modules", []))
+    for unextracted_mod in sorted(manifest_lean_modules - extracted_modules):
+        errors.append(
+            f"Lean module DxcaCore.{unextracted_mod} has 0 @lean-extracted C++23 functions in src/dxca/generated/"
+        )
 
     # 7. (#5d) Per-API semantic lowering obligation coverage gate:
     # Every audio-lowering API domain must declare & bind at least one F-<PREFIX>-2.* obligation.
@@ -419,21 +445,47 @@ def main() -> int:
     for missing in sorted(reg_tla_incs - actual_tla_incs):
         errors.append(f"manifest-listed generated .inc table missing on disk: {missing}")
 
-    tla_model_corpus = "\n".join(
-        p.read_text(encoding="utf-8", errors="ignore")
+    tla_model_texts: dict[str, str] = {
+        p.stem: p.read_text(encoding="utf-8", errors="ignore")
         for p in sorted(TLA_DIR.glob("*.tla"))
-    )
+    }
+    tla_model_corpus = "\n".join(tla_model_texts.values())
+    gen_table_stems = {Path(rel_tbl).stem for rel_tbl in reg_tla_tables}
     for rel_tbl in sorted(reg_tla_tables):
         mod_name = Path(rel_tbl).stem
         if not re.search(rf"\bEXTENDS\b[^\n]*\b{re.escape(mod_name)}\b", tla_model_corpus):
             errors.append(
                 f"generated TLA+ table {rel_tbl} is not imported via EXTENDS by any model in formal/tla/"
             )
+    # (#5f-strict) 100% of TLA+ safety models must EXTENDS at least one generated table.
+    safety_models = list(tla_cfg.get("safety_models", []))
+    for sm in safety_models:
+        sm_text = tla_model_texts.get(sm, "")
+        if not any(
+            re.search(rf"\bEXTENDS\b[^\n]*\b{re.escape(tbl_mod)}\b", sm_text)
+            for tbl_mod in gen_table_stems
+        ):
+            errors.append(
+                f"TLA+ safety model formal/tla/{sm}.tla does not EXTENDS any generated table in formal/tla/generated/"
+            )
+    # (#5g) Every generated .inc table must be #include'd by a production runtime file
+    # (not solely by model-only replay code in MODEL_ONLY_FILES).
     for rel_inc in sorted(reg_tla_incs):
-        if Path(rel_inc).name not in included_basenames:
+        inc_name = Path(rel_inc).name
+        if inc_name not in included_basenames:
             errors.append(
                 f"generated .inc table {rel_inc} has 0 #include consumers in include/ or src/"
             )
+        elif inc_name not in prod_included_basenames:
+            errors.append(
+                f"generated .inc table {rel_inc} is only #include'd by model-only files, not production runtime src/"
+            )
+    # Verify comLifecycleNextState has non-static_assert runtime callers (not dead-table).
+    non_static_assert_corpus = re.sub(r"static_assert\s*\([^;]*\);", "", runtime_src_corpus)
+    if not re.search(r"\bcomLifecycleNextState\s*\(", non_static_assert_corpus):
+        errors.append(
+            "comLifecycleNextState (com_lifecycle_transition_table.generated.inc) has 0 non-static_assert runtime callers"
+        )
 
     if errors:
         for e in errors:
@@ -444,8 +496,9 @@ def main() -> int:
         f"check_formal_bindings: ok ({binding_count} @formal-binding directives across "
         f"{len(bound_files)} files, {len(declared_f)}/{len(declared_f)} F-* obligations bound, "
         f"{len(semantic_required_domains)}/{len(semantic_required_domains)} API semantic domains covered, "
-        f"{len(registered_gen_headers)} generated headers, {extracted_total} @lean-extracted functions, "
-        f"{len(reg_tla_tables)} bidirectional TLA+<->C++ tables)"
+        f"{len(registered_gen_headers)} generated headers, {len(extracted_modules)}/{len(manifest_lean_modules)} "
+        f"Lean modules extracted ({extracted_total} @lean-extracted functions), "
+        f"{len(reg_tla_tables)}/{len(safety_models)} TLA+<->C++ production-coupled tables)"
     )
     return 0
 

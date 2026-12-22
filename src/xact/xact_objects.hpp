@@ -135,6 +135,8 @@ class DxcaXactCue final : public IXact3CueCom {
 
   uint16_t cueIndex() const noexcept { return cueIndex_; }
   uint16_t category() const noexcept { return meta_.category; }
+  uint32_t instanceId() const noexcept { return instanceId_; }
+  void setInstanceId(uint32_t id) noexcept { instanceId_ = id; }
   DxcaXactSoundBank* soundBank() const noexcept { return soundBank_; }
 
   HRESULT STDMETHODCALLTYPE Play() override;
@@ -199,6 +201,7 @@ class DxcaXactCue final : public IXact3CueCom {
   DxcaXactSoundBank* soundBank_ = nullptr;
   uint16_t cueIndex_ = 0u;
   ParsedCue meta_{};
+  uint32_t instanceId_ = 0u;
   uint32_t voiceId_ = 0u;
   float matrixGain_ = 1.0f;
   float pan_ = 0.0f;
@@ -986,10 +989,64 @@ class DxcaXactEngine final : public IXact3EngineCom {
   }
   void trackCue(DxcaXactCue* c) {
     EnterCriticalSection(&cs_);
+    if (c && c->instanceId() == 0u) {
+      c->setInstanceId(nextCueInstanceId_.fetch_add(1u, std::memory_order_relaxed));
+    }
     cues_.push_back(c);
     LeaveCriticalSection(&cs_);
   }
+  bool acquireCueCategorySlot(uint16_t category,
+                              uint32_t cueInstanceId,
+                              float gainLinear,
+                              DxcaXactCue*& outVictim) {
+    outVictim = nullptr;
+    if (category >= kMaxCategories) {
+      return true;
+    }
+    EnterCriticalSection(&cs_);
+    uint8_t maxInstances = 255u;
+    StealPolicy policy = StealPolicy::ReplaceOldest;
+    if (category < xgs_.categories.size()) {
+      maxInstances = xgs_.categories[category].maxInstances;
+      policy = xgs_.categories[category].stealPolicy;
+    }
+    auto& slots = categorySlots_[category];
+    slots.erase(std::remove_if(slots.begin(), slots.end(),
+                               [cueInstanceId](const CategorySlotState& s) {
+                                 return s.cueInstanceId == cueInstanceId;
+                               }),
+                slots.end());
+    const uint64_t seq = nextCueStartSeq_.fetch_add(1u, std::memory_order_relaxed);
+    const CategoryAcquireResult res =
+        acquireCategorySlot(slots, maxInstances, policy, cueInstanceId, gainLinear, seq);
+    if (res.allowed && res.stolenCueId != 0u) {
+      for (auto* c : cues_) {
+        if (c && c->instanceId() == res.stolenCueId) {
+          outVictim = c;
+          break;
+        }
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    return res.allowed;
+  }
+  void releaseCueCategorySlot(uint16_t category, uint32_t cueInstanceId) {
+    if (category >= kMaxCategories || cueInstanceId == 0u) {
+      return;
+    }
+    EnterCriticalSection(&cs_);
+    auto& slots = categorySlots_[category];
+    slots.erase(std::remove_if(slots.begin(), slots.end(),
+                               [cueInstanceId](const CategorySlotState& s) {
+                                 return s.cueInstanceId == cueInstanceId;
+                               }),
+                slots.end());
+    LeaveCriticalSection(&cs_);
+  }
   void untrackAndDeleteCue(DxcaXactCue* c) {
+    if (c) {
+      releaseCueCategorySlot(c->category(), c->instanceId());
+    }
     EnterCriticalSection(&cs_);
     cues_.erase(std::remove(cues_.begin(), cues_.end(), c), cues_.end());
     LeaveCriticalSection(&cs_);
@@ -1092,9 +1149,12 @@ class DxcaXactEngine final : public IXact3EngineCom {
   XactNotificationCallback notifyCb_ = nullptr;
   ParsedGlobalSettings xgs_{};
   std::array<float, kMaxCategories> categoryVolumes_{};
+  std::array<std::vector<CategorySlotState>, kMaxCategories> categorySlots_{};
   std::array<float, kMaxVariables> globalVars_{};
   std::array<bool, kXactMaxVoices> voiceUsed_{};
   std::atomic<uint32_t> nextBufferSeq_{0u};
+  std::atomic<uint32_t> nextCueInstanceId_{1u};
+  std::atomic<uint64_t> nextCueStartSeq_{1u};
   std::vector<DxcaXactWaveBank*> waveBanks_{};
   std::vector<DxcaXactSoundBank*> soundBanks_{};
   std::vector<DxcaXactCue*> cues_{};
