@@ -4,6 +4,10 @@
 
 #include <atomic>
 #include <cstdint>
+#include <cstdlib>
+#include <mutex>
+#include <shared_mutex>
+#include <type_traits>
 
 #if defined(_WIN32)
 #include <windows.h>
@@ -73,10 +77,15 @@ constexpr ComObjState comLifecycleNextState(const char* fromState, const char* e
   return detail::parseComObjState(fromState);
 }
 
+static_assert(canAcquireLockLevel(1u << static_cast<uint8_t>(LockLevel::Callback),
+                                  LockLevel::Lifecycle));
+static_assert(!canAcquireLockLevel(1u << static_cast<uint8_t>(LockLevel::Lifecycle),
+                                   LockLevel::Callback));
 static_assert(canAcquireLockLevel(1u << static_cast<uint8_t>(LockLevel::Lifecycle),
                                   LockLevel::Voice));
 static_assert(!canAcquireLockLevel(1u << static_cast<uint8_t>(LockLevel::Voice),
                                    LockLevel::Lifecycle));
+static_assert(!canAcquireLockLevel(1u << static_cast<uint8_t>(LockLevel::Voice), LockLevel::Voice));
 static_assert(comLifecycleNextState("Alive", "ReleaseToZero", false, false) ==
               ComObjState::Destroying);
 static_assert(comLifecycleNextState("Destroying", "FinishDestroy", false, true) ==
@@ -94,6 +103,11 @@ inline std::atomic<uint64_t>& lockHierarchyViolationCounter() noexcept {
   return counter;
 }
 
+inline std::atomic<bool>& lockHierarchyFailFast() noexcept {
+  static std::atomic<bool> failFast{false};
+  return failFast;
+}
+
 inline uint32_t& threadHeldLockMask() noexcept {
   thread_local uint32_t mask = 0u;
   return mask;
@@ -101,21 +115,37 @@ inline uint32_t& threadHeldLockMask() noexcept {
 
 class ScopedLockRankTracker {
 public:
-  explicit ScopedLockRankTracker(LockLevel level, bool active = true) noexcept
-      : bit_(1u << static_cast<uint8_t>(level)), released_(!active) {
-    if (!active) return;
-    uint32_t& mask = threadHeldLockMask();
-    // Same-rank re-entry is allowed for recursive Win32 CRITICAL_SECTION; acquiring a strictly
-    // higher rank while holding any lower rank violates LockHierarchy.tla (`LockAcquireOrdered`).
-    const uint32_t otherMask = mask & ~bit_;
-    if (otherMask != 0u && !canAcquireLockLevel(otherMask, level)) {
-      lockHierarchyViolationCounter().fetch_add(1u, std::memory_order_relaxed);
+  ScopedLockRankTracker() noexcept = default;
+
+  explicit ScopedLockRankTracker(LockLevel level, bool active = true,
+                                 bool allowSameRank = true) noexcept {
+    if (active) {
+      acquire(level, allowSameRank);
     }
-    wasHeld_ = (mask & bit_) != 0u;
-    mask |= bit_;
   }
 
   ~ScopedLockRankTracker() noexcept { release(); }
+
+  void acquire(LockLevel level, bool allowSameRank = true) noexcept {
+    if (!released_) {
+      return;
+    }
+    bit_ = 1u << static_cast<uint8_t>(level);
+    uint32_t& mask = threadHeldLockMask();
+    // Recursive locks (CRITICAL_SECTION / std::recursive_mutex) allow same-rank re-entry;
+    // non-recursive locks (std::mutex / std::shared_mutex) enforce strict descending
+    // LockAcquireOrdered (`reqRank < r`) against all held ranks including same-rank self-reentry.
+    const uint32_t checkMask = allowSameRank ? (mask & ~bit_) : mask;
+    if (checkMask != 0u && !canAcquireLockLevel(checkMask, level)) {
+      lockHierarchyViolationCounter().fetch_add(1u, std::memory_order_relaxed);
+      if (lockHierarchyFailFast().load(std::memory_order_acquire)) {
+        std::abort();
+      }
+    }
+    wasHeld_ = (mask & bit_) != 0u;
+    mask |= bit_;
+    released_ = false;
+  }
 
   void release() noexcept {
     if (!released_) {
@@ -132,8 +162,89 @@ public:
 private:
   uint32_t bit_ = 0u;
   bool wasHeld_ = false;
-  bool released_ = false;
+  bool released_ = true;
 };
+
+// Formally modeled by LockHierarchy.tla (`LockAcquireOrdered`):
+// RAII template guard for std::mutex / std::recursive_mutex / std::shared_mutex (exclusive)
+// unified under the same LockLevel hierarchy as ScopedHierarchicalCs.
+template <typename Mutex>
+class ScopedHierarchicalLock {
+public:
+  static constexpr bool kAllowSameRank = std::is_same_v<Mutex, std::recursive_mutex>;
+
+  ScopedHierarchicalLock(Mutex& mu, LockLevel level)
+      : level_(level), tracker_(level, true, kAllowSameRank), lock_(mu) {}
+
+  ScopedHierarchicalLock(Mutex& mu, LockLevel level, std::defer_lock_t) noexcept
+      : level_(level), tracker_(), lock_(mu, std::defer_lock) {}
+
+  ~ScopedHierarchicalLock() { unlock(); }
+
+  void lock() {
+    if (!lock_.owns_lock()) {
+      tracker_.acquire(level_, kAllowSameRank);
+      lock_.lock();
+    }
+  }
+
+  void unlock() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  bool owns_lock() const noexcept { return lock_.owns_lock(); }
+
+  // Expose underlying std::unique_lock for std::condition_variable::wait / wait_for.
+  std::unique_lock<Mutex>& underlying() noexcept { return lock_; }
+
+  ScopedHierarchicalLock(const ScopedHierarchicalLock&) = delete;
+  ScopedHierarchicalLock& operator=(const ScopedHierarchicalLock&) = delete;
+
+private:
+  LockLevel level_ = LockLevel::None;
+  ScopedLockRankTracker tracker_;
+  std::unique_lock<Mutex> lock_;
+};
+
+template <typename Mutex>
+ScopedHierarchicalLock(Mutex&, LockLevel) -> ScopedHierarchicalLock<Mutex>;
+
+template <typename Mutex>
+ScopedHierarchicalLock(Mutex&, LockLevel, std::defer_lock_t) -> ScopedHierarchicalLock<Mutex>;
+
+// Formally modeled by LockHierarchy.tla (`LockAcquireOrdered`):
+// RAII shared-reader guard for std::shared_mutex under the unified LockLevel hierarchy.
+template <typename SharedMutex>
+class ScopedHierarchicalSharedLock {
+public:
+  ScopedHierarchicalSharedLock(SharedMutex& mu, LockLevel level)
+      : level_(level), tracker_(level, true, false), lock_(mu) {}
+
+  ~ScopedHierarchicalSharedLock() { unlock(); }
+
+  void unlock() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  bool owns_lock() const noexcept { return lock_.owns_lock(); }
+
+  ScopedHierarchicalSharedLock(const ScopedHierarchicalSharedLock&) = delete;
+  ScopedHierarchicalSharedLock& operator=(const ScopedHierarchicalSharedLock&) = delete;
+
+private:
+  LockLevel level_ = LockLevel::None;
+  ScopedLockRankTracker tracker_;
+  std::shared_lock<SharedMutex> lock_;
+};
+
+template <typename SharedMutex>
+ScopedHierarchicalSharedLock(SharedMutex&, LockLevel) -> ScopedHierarchicalSharedLock<SharedMutex>;
 
 // Formally modeled by ComLifecycleAndCallback.tla (NoResurrection invariant):
 // CAS-based COM reference counter where tryAddRef() fails whenever count == 0,

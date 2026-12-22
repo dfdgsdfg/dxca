@@ -962,5 +962,10 @@ int main() {
     std::filesystem::remove_all(hrirDir);
   }
 
+  if (!check(dxca::protocol::lockHierarchyViolationCounter().load() == 0u,
+             "AudioSession/AuhalOutput/HeadTracker recorded a LockHierarchy rank violation")) {
+    return 1;
+  }
+
   return 0;
 }

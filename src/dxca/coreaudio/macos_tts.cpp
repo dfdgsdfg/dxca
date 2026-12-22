@@ -3,6 +3,7 @@
 #include "config/env.hpp"
 #include "coreaudio/macos_tts.hpp"
 #include "generated/peripheral_sem.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
@@ -616,7 +617,7 @@ std::vector<TtsVoiceEntry> MacosTtsEngine::enumerateVoicesSay() {
   static bool cached = false;
   static std::vector<TtsVoiceEntry> cachedVoices;
 
-  std::lock_guard<std::mutex> lk(cacheMu);
+  protocol::ScopedHierarchicalLock lk(cacheMu, protocol::LockLevel::Xapo);
   if (cached) {
     return cachedVoices;
   }
@@ -780,7 +781,7 @@ TtsSynthResult MacosTtsEngine::synthesizeTone(const TtsSynthRequest& req) {
 }
 
 void MacosTtsEngine::setIpcSocketPath(std::string_view socketPath) {
-  std::lock_guard<std::mutex> lk(socketMu_);
+  protocol::ScopedHierarchicalLock lk(socketMu_, protocol::LockLevel::Xapo);
   if (!socketPath.empty()) {
     ipcSocketPath_ = std::string(socketPath);
   }
@@ -790,7 +791,7 @@ std::string MacosTtsEngine::ipcSocketPath() const {
   if (const char* envSock = dxca::config::getenvNonEmpty("DXCA_TTS_IPC_SOCKET")) {
     return std::string(envSock);
   }
-  std::lock_guard<std::mutex> lk(socketMu_);
+  protocol::ScopedHierarchicalLock lk(socketMu_, protocol::LockLevel::Xapo);
   return ipcSocketPath_;
 }
 

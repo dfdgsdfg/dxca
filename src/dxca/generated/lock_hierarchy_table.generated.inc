@@ -6,3 +6,4 @@
 DXCA_LOCK_LEVEL(Xapo, 1u)
 DXCA_LOCK_LEVEL(Voice, 2u)
 DXCA_LOCK_LEVEL(Lifecycle, 3u)
+DXCA_LOCK_LEVEL(Callback, 4u)

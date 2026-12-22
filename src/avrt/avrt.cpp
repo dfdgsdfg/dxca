@@ -7,6 +7,7 @@
 #include "avrt_policy.hpp"
 #include "generated/frontend_math.generated.hpp"
 #include "generated/system_guards.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "winedxca_pe.h"
 
 #include <algorithm>
@@ -95,7 +96,7 @@ HANDLE registerTaskProfile(const AvrtTaskProfile& profile, LPDWORD taskIndex) {
   reg->curPriority = AVRT_PRIORITY_NORMAL;
 
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     avrtRegs().push_back(reg);
   }
 
@@ -198,7 +199,7 @@ WINBOOL WINAPI AvRevertMmThreadCharacteristics(HANDLE AvrtHandle) {
   bool hasRemainingForThread = false;
   AvrtTaskProfile remainingProfile{};
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     auto& regs = avrtRegs();
     for (auto it = regs.begin(); it != regs.end(); ++it) {
       if (*it == reinterpret_cast<AvrtRegistration*>(AvrtHandle) &&
@@ -248,7 +249,7 @@ WINBOOL WINAPI AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY Priority) 
   bool hasEffective = false;
   DWORD ownerTid = 0u;
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     AvrtRegistration* reg = findRegistrationLocked(AvrtHandle);
     if (!reg) {
       SetLastError(ERROR_INVALID_HANDLE);
@@ -291,7 +292,7 @@ WINBOOL WINAPI AvQuerySystemResponsiveness(HANDLE AvrtHandle, PULONG SystemRespo
     return FALSE;
   }
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     if (!findRegistrationLocked(AvrtHandle)) {
       SetLastError(ERROR_INVALID_HANDLE);
       return FALSE;
@@ -359,7 +360,7 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(PHANDLE Context, PLARGE_INTEGER 
   g->groupGuid = *ThreadOrderingGuid;
   const HANDLE opaque = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(g->handleId));
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     avrtGroups().push_back(std::move(g));
   }
   *Context = opaque;
@@ -369,7 +370,7 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(PHANDLE Context, PLARGE_INTEGER 
 WINBOOL WINAPI AvRtDeleteThreadOrderingGroup(HANDLE Context) {
   std::shared_ptr<AvrtOrderGroup> removed;
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     const uint64_t targetId = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(Context));
     auto& groups = avrtGroups();
     for (auto it = groups.begin(); it != groups.end(); ++it) {
@@ -396,7 +397,7 @@ WINBOOL WINAPI AvRtJoinThreadOrderingGroup(PHANDLE Context, GUID* ThreadOrdering
     SetLastError(ERROR_INVALID_PARAMETER);
     return FALSE;
   }
-  std::lock_guard<std::mutex> lock(avrtMutex());
+  dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
   for (const auto& g : avrtGroups()) {
     if (g && std::memcmp(&g->groupGuid, ThreadOrderingGuid, sizeof(GUID)) == 0) {
       g->memberCount = dxca::generated::system_guards::stepAvrtGroupMembers(g->memberCount, true);
@@ -411,7 +412,7 @@ WINBOOL WINAPI AvRtJoinThreadOrderingGroup(PHANDLE Context, GUID* ThreadOrdering
 WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
   std::shared_ptr<AvrtOrderGroup> g;
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     g = findGroupLocked(Context);
     if (!g) {
       SetLastError(ERROR_INVALID_HANDLE);
@@ -420,7 +421,7 @@ WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
     g->memberCount = dxca::generated::system_guards::stepAvrtGroupMembers(g->memberCount, false);
   }
   const DWORD tid = GetCurrentThreadId();
-  std::lock_guard<std::mutex> tLock(g->targetMu);
+  dxca::protocol::ScopedHierarchicalLock tLock(g->targetMu, dxca::protocol::LockLevel::Xapo);
   g->threadTargets.erase(std::remove_if(g->threadTargets.begin(), g->threadTargets.end(),
                                         [tid](const auto& kv) { return kv.first == tid; }),
                          g->threadTargets.end());
@@ -430,7 +431,7 @@ WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
 WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
   std::shared_ptr<AvrtOrderGroup> g;
   {
-    std::lock_guard<std::mutex> lock(avrtMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     g = findGroupLocked(Context);
   }
   if (!g || g->deleted.load(std::memory_order_acquire)) {
@@ -445,7 +446,7 @@ WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
     const DWORD tid = GetCurrentThreadId();
     uint64_t targetTicks = 0ull;
     {
-      std::lock_guard<std::mutex> tLock(g->targetMu);
+      dxca::protocol::ScopedHierarchicalLock tLock(g->targetMu, dxca::protocol::LockLevel::Xapo);
       bool found = false;
       for (const auto& kv : g->threadTargets) {
         if (kv.first == tid) {
@@ -489,7 +490,7 @@ WINBOOL WINAPI AvRtWaitOnThreadOrderingGroup(HANDLE Context) {
       }
     }
     {
-      std::lock_guard<std::mutex> tLock(g->targetMu);
+      dxca::protocol::ScopedHierarchicalLock tLock(g->targetMu, dxca::protocol::LockLevel::Xapo);
       for (auto& kv : g->threadTargets) {
         if (kv.first == tid) {
           kv.second = targetTicks;

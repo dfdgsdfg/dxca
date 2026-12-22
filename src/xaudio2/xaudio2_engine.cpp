@@ -5,7 +5,7 @@
 namespace dxca::xaudio2 {
 
 bool EngineCore::init() {
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   if (initialized_) {
     return true;
   }
@@ -23,7 +23,7 @@ void EngineCore::shutdown() {
   HANDLE th = nullptr;
   HANDLE ev = nullptr;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (!initialized_) {
       return;
     }
@@ -54,7 +54,7 @@ void EngineCore::freeVoiceId(uint32_t voiceId, uint32_t filterId) {
 }
 
 bool EngineCore::isRegisteredVoice(const VoiceCore* v) const {
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   return std::find(allVoices_.begin(), allVoices_.end(), v) != allVoices_.end();
 }
 
@@ -67,7 +67,7 @@ void EngineCore::freeBufferId(uint32_t bufferId) {
 }
 
 void EngineCore::stageDeferredOp(Xa2DeferredOp op) {
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   const auto st = stepXa2OpSet(!deferredOps_.empty(), "StageOp");
   if (!st.publishesLive) {
     deferredOps_.push_back(std::move(op));
@@ -75,7 +75,7 @@ void EngineCore::stageDeferredOp(Xa2DeferredOp op) {
 }
 
 void EngineCore::pruneDeferredOpsForVoice(const VoiceCore* v) {
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   const auto st = stepXa2OpSet(!deferredOps_.empty(), "VoiceDestroy");
   if (st.clearsStaged) {
     deferredOps_.erase(std::remove_if(deferredOps_.begin(), deferredOps_.end(),
@@ -87,10 +87,10 @@ void EngineCore::pruneDeferredOpsForVoice(const VoiceCore* v) {
 }
 
 HRESULT EngineCore::commitChanges(uint32_t opSet) {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
   std::vector<Xa2DeferredOp> toRun;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     bool hasMatch = false;
     for (const auto& op : deferredOps_) {
       if (op.opSet == opSet) {
@@ -183,8 +183,8 @@ HRESULT EngineCore::commitChanges(uint32_t opSet) {
 }
 
 void EngineCore::registerSourceVoice(SourceVoiceCore* v) {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   sourceVoices_.push_back(v);
 }
 
@@ -192,25 +192,26 @@ void EngineCore::unregisterSourceVoice(SourceVoiceCore* v) {
   if (v) {
     v->markDead();
   }
-  std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock cbLock(callbackDispatchMu_,
+                                                dxca::protocol::LockLevel::Callback);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   sourceVoices_.erase(std::remove(sourceVoices_.begin(), sourceVoices_.end(), v),
                       sourceVoices_.end());
 }
 
 void EngineCore::registerVoice(VoiceCore* v) {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   allVoices_.push_back(v);
 }
 
 void EngineCore::unregisterVoice(VoiceCore* v) {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
   pruneDeferredOpsForVoice(v);
   std::vector<VoiceCore*> remaining;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     allVoices_.erase(std::remove(allVoices_.begin(), allVoices_.end(), v), allVoices_.end());
     if (masteringVoice_ == v) {
       masteringVoice_ = nullptr;
@@ -263,16 +264,16 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
 }
 
 void EngineCore::registerMasteringVoice(VoiceCore* v, uint32_t ch, uint32_t rate) {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   masteringVoice_ = v;
   masterChannels_.store(std::max(1u, ch), std::memory_order_relaxed);
   masterSampleRate_.store(std::max(1000u, rate), std::memory_order_relaxed);
 }
 
 void EngineCore::unregisterMasteringVoice(VoiceCore* v) {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
-  std::lock_guard<std::mutex> lock(mu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
   if (masteringVoice_ == v) {
     masteringVoice_ = nullptr;
     masterReverbActive_.store(false, std::memory_order_release);
@@ -282,10 +283,10 @@ void EngineCore::unregisterMasteringVoice(VoiceCore* v) {
 }
 
 void EngineCore::refreshAllVoiceRouting() {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
   std::vector<VoiceCore*> snapshot;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     snapshot = allVoices_;
   }
   // Propagate transitive reverb/FX flags and multi-hop Submix effectiveBusGain across
@@ -316,10 +317,10 @@ void EngineCore::refreshAllVoiceRouting() {
 
 void EngineCore::startEngine() {
   running_.store(true, std::memory_order_release);
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
   std::vector<SourceVoiceCore*> snapshot;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     snapshot = sourceVoices_;
   }
   for (SourceVoiceCore* v : snapshot) {
@@ -329,10 +330,10 @@ void EngineCore::startEngine() {
 
 void EngineCore::stopEngine() {
   running_.store(false, std::memory_order_release);
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
   std::vector<SourceVoiceCore*> snapshot;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     snapshot = sourceVoices_;
   }
   for (SourceVoiceCore* v : snapshot) {
@@ -342,11 +343,11 @@ void EngineCore::stopEngine() {
 
 void EngineCore::getPerformanceCounts(uint32_t& activeSrc, uint32_t& totalSrc,
                                       uint32_t& activeSubmix, uint32_t& latencySamples) const {
-  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
   std::vector<SourceVoiceCore*> srcs;
   std::vector<VoiceCore*> all;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     srcs = sourceVoices_;
     all = allVoices_;
   }
@@ -386,14 +387,16 @@ void EngineCore::runWatcherTick() {
   };
   // Hold callbackDispatchMu_ (rank 4, recursive for re-entrant DestroyVoice/Unregister)
   // so cross-thread teardown waits until callbacks finish without holding lifecycleMu_/mu_.
-  std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
+  dxca::protocol::ScopedHierarchicalLock cbLock(callbackDispatchMu_,
+                                                dxca::protocol::LockLevel::Callback);
   std::vector<EngineCallbackSink*> engCbs;
   std::vector<PendingBatch> batches;
   {
-    std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+    dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_,
+                                                 dxca::protocol::LockLevel::Lifecycle);
     std::vector<SourceVoiceCore*> voices;
     {
-      std::lock_guard<std::mutex> lock(mu_);
+      dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
       voices = sourceVoices_;
       engCbs = engineCallbacks_;
     }
@@ -409,7 +412,7 @@ void EngineCore::runWatcherTick() {
     }
   }
   auto isEngCbAlive = [this](EngineCallbackSink* cb) -> bool {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     return std::find(engineCallbacks_.begin(), engineCallbacks_.end(), cb) !=
            engineCallbacks_.end();
   };

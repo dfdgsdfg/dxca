@@ -17,6 +17,7 @@
 
 #include "generated/frontend_math.generated.hpp"
 #include "generated/xa2_guards.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "xaudio2_math.hpp"
 
 namespace dxca::xaudio2 {
@@ -117,15 +118,15 @@ public:
            kind_ == Kind::FxMasteringLimiter;
   }
   DxcaXAudio2FxReverbParams reverbParams() const {
-    std::lock_guard<std::recursive_mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     return reverbParams_;
   }
   bool reverbDisableLateField() const {
-    std::lock_guard<std::recursive_mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     return reverbDisableLateField_ != 0;
   }
   FxEffectEfxMapping fxToEfxMapping() const {
-    std::lock_guard<std::recursive_mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     switch (kind_) {
       case Kind::FxReverb:
         return fxReverbSimpleToEfx(fxReverbParams_);
@@ -145,7 +146,7 @@ public:
     }
   }
   void setOwnerEngine(std::shared_ptr<DxcaXapoHostSlot> slot, uint32_t busId) {
-    std::lock_guard<std::recursive_mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     ownerSlot_ = std::move(slot);
     ownerBusId_ = busId;
   }
@@ -241,7 +242,7 @@ public:
       if (kind_ == Kind::FxEcho && dataLen == sizeof(float)) {
         float maxDelay = 500.0f;
         std::memcpy(&maxDelay, data, sizeof(float));
-        std::lock_guard<std::recursive_mutex> lock(mu_);
+        dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
         const int64_t rawMilli =
             std::isfinite(maxDelay)
                 ? static_cast<int64_t>(std::llround(static_cast<double>(maxDelay) * 1000.0))
@@ -267,7 +268,7 @@ public:
       if (v > peak) peak = v;
       sumSq += static_cast<double>(v) * static_cast<double>(v);
     }
-    std::lock_guard<std::recursive_mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     lastPeak_ = peak;
     lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(sampleCount)));
   }
@@ -303,7 +304,7 @@ public:
         peak = std::max(peak, v);
         sumSq += static_cast<double>(v) * static_cast<double>(v);
       }
-      std::lock_guard<std::recursive_mutex> lock(mu_);
+      dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
       lastPeak_ = peak;
       lastRms_ = static_cast<float>(std::sqrt(sumSq / static_cast<double>(sampleCount)));
     }
@@ -325,7 +326,7 @@ public:
     }
     std::shared_ptr<DxcaXapoHostSlot> slot;
     {
-      std::lock_guard<std::recursive_mutex> lock(mu_);
+      dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
       if (kind_ == Kind::Reverb) {
         const uint32_t revVer = dxca::generated::xa2_guards::classifyXa2ReverbParamSize(
             paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams28)),
@@ -420,7 +421,8 @@ public:
   void STDMETHODCALLTYPE SetParameters(const void* params, UINT32 paramsLen) override {
     std::shared_ptr<DxcaXapoHostSlot> slot = setParametersNoNotify(params, paramsLen);
     if (slot) {
-      std::shared_lock<std::shared_mutex> hostLock(slot->mu);
+      dxca::protocol::ScopedHierarchicalSharedLock hostLock(slot->mu,
+                                                            dxca::protocol::LockLevel::Callback);
       if (slot->host) {
         slot->host->onXapoParametersChanged();
       }
@@ -431,7 +433,7 @@ public:
     if (!params || paramsLen == 0u) {
       return;
     }
-    std::lock_guard<std::recursive_mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (kind_ == Kind::Reverb) {
       const uint32_t revVer = dxca::generated::xa2_guards::classifyXa2ReverbParamSize(
           paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams28)),

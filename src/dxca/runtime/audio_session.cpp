@@ -170,8 +170,8 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc, void* controlRingPtr,
   controlThread_ = std::thread(&AudioSession::controlThreadLoop, this);
 
   {
-    std::unique_lock<std::mutex> lock(initMu_);
-    initCv_.wait(lock, [this]() { return initDone_; });
+    protocol::ScopedHierarchicalLock lock(initMu_, protocol::LockLevel::Voice);
+    initCv_.wait(lock.underlying(), [this]() { return initDone_; });
     if (!initOk_) {
       lock.unlock();
       stopRequested_.store(true, std::memory_order_release);
@@ -191,12 +191,12 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc, void* controlRingPtr,
 }
 
 void AudioSession::shutdown() noexcept {
-  std::lock_guard<std::mutex> shutLock(shutdownMu_);
+  protocol::ScopedHierarchicalLock shutLock(shutdownMu_, protocol::LockLevel::Lifecycle);
   if (shutdownDone_) {
     return;
   }
   {
-    std::lock_guard<std::mutex> wakeLock(wakeMu_);
+    protocol::ScopedHierarchicalLock wakeLock(wakeMu_, protocol::LockLevel::Xapo);
     stopRequested_.store(true, std::memory_order_release);
   }
   wakeCv_.notify_all();
@@ -205,7 +205,7 @@ void AudioSession::shutdown() noexcept {
     controlThread_.join();
   }
   {
-    std::lock_guard<std::mutex> lock(syncUploadMu_);
+    protocol::ScopedHierarchicalLock lock(syncUploadMu_, protocol::LockLevel::Voice);
     while (!syncUploads_.empty()) {
       auto req = std::move(syncUploads_.front());
       syncUploads_.pop();
@@ -266,7 +266,7 @@ void AudioSession::simulateHotSwitch(uint32_t newSampleRate) noexcept {
 void AudioSession::ringDoorbell(uint32_t wakeReason) noexcept {
   (void)wakeReason;
   {
-    std::lock_guard<std::mutex> lock(wakeMu_);
+    protocol::ScopedHierarchicalLock lock(wakeMu_, protocol::LockLevel::Xapo);
     if (ringHdr_) {
       __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
     }
@@ -289,7 +289,7 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t
   req->bufferId = bufferId;
   req->slab = std::move(slab);
   {
-    std::lock_guard<std::mutex> lock(syncUploadMu_);
+    protocol::ScopedHierarchicalLock lock(syncUploadMu_, protocol::LockLevel::Voice);
     if (stopRequested_.load(std::memory_order_acquire)) {
       return false;
     }
@@ -297,12 +297,12 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t
     syncUploadsPending_.store(true, std::memory_order_release);
   }
   {
-    std::lock_guard<std::mutex> wakeLock(wakeMu_);
+    protocol::ScopedHierarchicalLock wakeLock(wakeMu_, protocol::LockLevel::Xapo);
   }
   wakeCv_.notify_all();
 
-  std::unique_lock<std::mutex> lock(syncUploadMu_);
-  (void)syncUploadCv_.wait_for(lock, std::chrono::seconds(10), [&req, this]() {
+  protocol::ScopedHierarchicalLock lock(syncUploadMu_, protocol::LockLevel::Voice);
+  (void)syncUploadCv_.wait_for(lock.underlying(), std::chrono::seconds(10), [&req, this]() {
     return req->result.has_value() || stopRequested_.load(std::memory_order_acquire);
   });
   return req->result.has_value() && *req->result;
@@ -411,7 +411,7 @@ void AudioSession::controlThreadLoop() {
     publishLiveStatus(true);
   }
   {
-    std::lock_guard<std::mutex> lock(initMu_);
+    protocol::ScopedHierarchicalLock lock(initMu_, protocol::LockLevel::Voice);
     initOk_ = started;
     initDone_ = true;
   }
@@ -438,8 +438,8 @@ void AudioSession::controlThreadLoop() {
       continue;
     }
 
-    std::unique_lock<std::mutex> lock(wakeMu_);
-    wakeCv_.wait_for(lock, std::chrono::milliseconds(2), [this]() {
+    protocol::ScopedHierarchicalLock lock(wakeMu_, protocol::LockLevel::Xapo);
+    wakeCv_.wait_for(lock.underlying(), std::chrono::milliseconds(2), [this]() {
       if (stopRequested_.load(std::memory_order_acquire) ||
           syncUploadsPending_.load(std::memory_order_acquire) || auhal_.hasPendingReconfigure()) {
         return true;

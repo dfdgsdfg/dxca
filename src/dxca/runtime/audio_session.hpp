@@ -6,6 +6,7 @@
 #include "coreaudio/head_tracker.hpp"
 #include "dsp/mixer_rt.hpp"
 #include "dxca/live_status.h"
+#include "protocol/com_lifecycle.hpp"
 #include "runtime/hrir_loader.hpp"
 #include "dxca/tracing.hpp"
 
@@ -69,7 +70,7 @@ public:
   coreaudio::HeadTracker& headTracker() noexcept { return headTracker_; }
   const coreaudio::HeadTracker& headTracker() const noexcept { return headTracker_; }
   size_t pendingRetiredHrirCount() const noexcept {
-    std::lock_guard<std::mutex> lock(hrirMu_);
+    protocol::ScopedHierarchicalLock lock(hrirMu_, protocol::LockLevel::Xapo);
     return retiredHrirTables_.size();
   }
   uint64_t reclaimedHrirCount() const noexcept {

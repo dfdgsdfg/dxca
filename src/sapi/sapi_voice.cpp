@@ -2,6 +2,7 @@
 // Layer 2: SAPI SpVoice implementation and SpObjectToken::CreateInstance.
 #include "generated/peripheral_guards.generated.hpp"
 #include "generated/peripheral_sem.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "sapi_voice.hpp"
 #include "sapi_tokens.hpp"
 
@@ -18,7 +19,7 @@ public:
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
     {
       auto& pool = globalSapiVoicePool();
-      std::lock_guard<std::mutex> lock(pool.mu);
+      dxca::protocol::ScopedHierarchicalLock lock(pool.mu, dxca::protocol::LockLevel::Xapo);
       for (uint32_t i = 0u; i < kSapiVoiceCount; ++i) {
         if (!pool.inUse[i]) {
           pool.inUse[i] = true;
@@ -142,22 +143,23 @@ public:
 
   // ISpNotifySource (each setter clears prior mutually exclusive notify modes).
   HRESULT STDMETHODCALLTYPE SetNotifySink(void*) override {
-    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_, dxca::protocol::LockLevel::Callback,
+                                                  std::defer_lock);
     if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
       cbLock.lock();
     }
-    EnterCriticalSection(&cs_);
+    dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
     ++notifyRegGen_;
-    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(HWND hWnd, UINT Msg, WPARAM wParam,
                                                    LPARAM lParam) override {
-    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_, dxca::protocol::LockLevel::Callback,
+                                                  std::defer_lock);
     if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
       cbLock.lock();
     }
-    EnterCriticalSection(&cs_);
+    dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
     ++notifyRegGen_;
     notifyFn_ = nullptr;
     notifyIf_ = nullptr;
@@ -165,52 +167,51 @@ public:
     notifyMsg_ = Msg;
     notifyWParam_ = wParam;
     notifyLParam_ = lParam;
-    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyCallbackFunction(void* pfnCallback, WPARAM wParam,
                                                       LPARAM lParam) override {
-    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_, dxca::protocol::LockLevel::Callback,
+                                                  std::defer_lock);
     if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
       cbLock.lock();
     }
-    EnterCriticalSection(&cs_);
+    dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
     ++notifyRegGen_;
     notifyHwnd_ = nullptr;
     notifyIf_ = nullptr;
     notifyFn_ = reinterpret_cast<void(WINAPI*)(WPARAM, LPARAM)>(pfnCallback);
     notifyCbWParam_ = wParam;
     notifyCbLParam_ = lParam;
-    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(void* pSpCallback, WPARAM wParam,
                                                        LPARAM lParam) override {
-    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_, dxca::protocol::LockLevel::Callback,
+                                                  std::defer_lock);
     if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
       cbLock.lock();
     }
-    EnterCriticalSection(&cs_);
+    dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
     ++notifyRegGen_;
     notifyHwnd_ = nullptr;
     notifyFn_ = nullptr;
     notifyIf_ = pSpCallback;
     notifyIfWParam_ = wParam;
     notifyIfLParam_ = lParam;
-    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWin32Event() override {
-    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_, dxca::protocol::LockLevel::Callback,
+                                                  std::defer_lock);
     if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
       cbLock.lock();
     }
-    EnterCriticalSection(&cs_);
+    dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
     ++notifyRegGen_;
     notifyHwnd_ = nullptr;
     notifyFn_ = nullptr;
     notifyIf_ = nullptr;
-    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE WaitForNotifyEvent(DWORD dwMilliseconds) override {
@@ -713,13 +714,17 @@ private:
     }
     AddRef();
     {
-      std::lock_guard<std::mutex> cbLock(notifyCbMu_);
+      dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_,
+                                                    dxca::protocol::LockLevel::Callback);
       notifyDispatchTid_.store(GetCurrentThreadId(), std::memory_order_release);
-      EnterCriticalSection(&cs_);
-      const bool genMatch = (pn.regGen == notifyRegGen_);
-      const bool fnStillValid = genMatch && (pn.fn != nullptr && pn.fn == notifyFn_);
-      const bool ifStillValid = genMatch && (pn.iface != nullptr && pn.iface == notifyIf_);
-      LeaveCriticalSection(&cs_);
+      bool fnStillValid = false;
+      bool ifStillValid = false;
+      {
+        dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
+        const bool genMatch = (pn.regGen == notifyRegGen_);
+        fnStillValid = genMatch && (pn.fn != nullptr && pn.fn == notifyFn_);
+        ifStillValid = genMatch && (pn.iface != nullptr && pn.iface == notifyIf_);
+      }
       if (fnStillValid) {
         pn.fn(pn.fnW, pn.fnL);
       }

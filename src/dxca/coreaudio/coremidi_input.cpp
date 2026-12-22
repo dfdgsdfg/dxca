@@ -2,6 +2,7 @@
 // @formal-binding: F-WINMM-1.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.RtPeripherals | tla: MidiInFifo.tla
 #include "coreaudio/coremidi_input.hpp"
 #include "generated/frontend_math.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -92,7 +93,7 @@ bool isSelfVirtualOutSource(MIDIEndpointRef endpoint) {
 CoreMidiInput::~CoreMidiInput() {
   DetachedMidiHandles detached{};
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
     detached = detachTeardownLocked(true);
   }
   disposeDetachedHandles(detached);
@@ -145,7 +146,7 @@ std::vector<MIDIEndpointRef> CoreMidiInput::collectRealSourcesLocked() const {
 void CoreMidiInput::setVirtualPortEnabled(bool enabled) {
   MIDIEndpointRef disposeDest = 0u;
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
     virtualPortEnabled_ = enabled;
     if (enabled) {
       ensureVirtualDestLocked();
@@ -160,12 +161,12 @@ void CoreMidiInput::setVirtualPortEnabled(bool enabled) {
 }
 
 MIDIEndpointRef CoreMidiInput::virtualDestEndpointForTest() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return virtualDest_;
 }
 
 uint32_t CoreMidiInput::getNumDevices() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   const uint32_t realCount = static_cast<uint32_t>(collectRealSourcesLocked().size());
   if (virtualDest_ != 0u) {
     return realCount + 1u;
@@ -177,7 +178,7 @@ bool CoreMidiInput::getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) c
   if (!outUtf8 || cap == 0u) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   const auto realSources = collectRealSourcesLocked();
   if (index < realSources.size()) {
     if (!queryEndpointNameUtf8(realSources[index], outUtf8, cap)) {
@@ -199,12 +200,12 @@ bool CoreMidiInput::getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) c
 bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
   DetachedMidiHandles detached{};
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
     detached = detachTeardownLocked(false);
   }
   disposeDetachedHandles(detached);
 
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
 
   if (!virtualFallbackOnly) {
     ensureVirtualDestLocked();
@@ -249,19 +250,19 @@ bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
 void CoreMidiInput::close() {
   DetachedMidiHandles detached{};
   {
-    std::lock_guard<std::mutex> lock(mu_);
+    protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
     detached = detachTeardownLocked(false);
   }
   disposeDetachedHandles(detached);
 }
 
 bool CoreMidiInput::isOpen() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return open_;
 }
 
 bool CoreMidiInput::start() {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_) {
     return false;
   }
@@ -275,7 +276,7 @@ bool CoreMidiInput::start() {
 }
 
 bool CoreMidiInput::stop() {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_) {
     return false;
   }
@@ -288,7 +289,7 @@ bool CoreMidiInput::stop() {
 }
 
 bool CoreMidiInput::reset() {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_) {
     return false;
   }
@@ -308,7 +309,7 @@ bool CoreMidiInput::pollEvent(DxcaMidiInEvent* outEvent) {
   if (!outEvent) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!dxca::generated::frontend_math::midiInCanPoll(open_, started_,
                                                      static_cast<uint32_t>(queue_.size()))) {
     return false;
@@ -320,7 +321,7 @@ bool CoreMidiInput::pollEvent(DxcaMidiInEvent* outEvent) {
 
 bool CoreMidiInput::injectTestEvent(uint32_t shortMsg, const uint8_t* sysExData,
                                     uint32_t sysExBytes) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_ || !started_) {
     return false;
   }
@@ -339,7 +340,7 @@ bool CoreMidiInput::injectTestEvent(uint32_t shortMsg, const uint8_t* sysExData,
 }
 
 uint64_t CoreMidiInput::droppedEvents() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return droppedEvents_;
 }
 
@@ -347,7 +348,7 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
   if (!pktList) {
     return;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_ || !started_) {
     return;
   }

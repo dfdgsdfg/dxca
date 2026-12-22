@@ -4,8 +4,8 @@
 
 EXTENDS Naturals
 
-LockLevelSet == {1, 2, 3}
-LockWaitSet == {0, 1, 2, 3}
+LockLevelSet == {1, 2, 3, 4}
+LockWaitSet == {0, 1, 2, 3, 4}
 
 LockAcquireOrdered(held, reqLevel) ==
   \A h \in held : reqLevel < h

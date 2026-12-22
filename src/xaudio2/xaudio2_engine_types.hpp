@@ -96,7 +96,7 @@ public:
   static Xa2GlobalIdPool& instance();
 
   uint32_t allocVoiceId(uint32_t& outFilterId) {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     outFilterId = 0u;
     for (uint32_t i = 0u; i < kXaVoiceIdCount; ++i) {
       if (!usedVoices_[i]) {
@@ -116,7 +116,7 @@ public:
   }
 
   void freeVoiceId(uint32_t voiceId, uint32_t filterId) {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (voiceId >= kXaVoiceIdBase && voiceId < kXaVoiceIdBase + kXaVoiceIdCount) {
       usedVoices_[voiceId - kXaVoiceIdBase] = false;
     }
@@ -126,7 +126,7 @@ public:
   }
 
   uint32_t allocBufferId() {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     for (uint32_t k = 0u; k < kXaBufferIdCount; ++k) {
       const uint32_t idx = (nextBufSearch_ + k) % kXaBufferIdCount;
       if (!usedBuffers_[idx]) {
@@ -139,7 +139,7 @@ public:
   }
 
   void freeBufferId(uint32_t bufferId) {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (bufferId >= kXaBufferIdBase && bufferId < kXaBufferIdBase + kXaBufferIdCount) {
       usedBuffers_[bufferId - kXaBufferIdBase] = false;
     }
@@ -322,7 +322,7 @@ public:
 
   void setVolume(float vol, uint32_t opSet = kXaCommitNow);
   float getVolume() const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     return volume_;
   }
   void setChannelVolumes(uint32_t channels, const float* vols, uint32_t opSet = kXaCommitNow);
@@ -330,7 +330,7 @@ public:
     if (!vols) {
       return;
     }
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     for (uint32_t i = 0u; i < channels; ++i) {
       vols[i] = i < channelVolumes_.size() ? channelVolumes_[i] : 1.0f;
     }
@@ -344,7 +344,7 @@ public:
     if (!mat) {
       return;
     }
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     const std::vector<float>* srcVec = &matrix_;
     for (const auto& r : outputRoutes_) {
       if (r.dst == dst) {
@@ -363,13 +363,13 @@ public:
 
   void setFilter(uint32_t type, float freq, float oneOverQ, uint32_t opSet = kXaCommitNow);
   XaFilterState getFilter() const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     return filter_;
   }
   void setOutputFilter(const VoiceCore* dst, uint32_t type, float freq, float oneOverQ,
                        uint32_t opSet = kXaCommitNow);
   XaFilterState getOutputFilter(const VoiceCore* dst) const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     for (const auto& r : outputRoutes_) {
       if (r.dst == dst && r.hasFilter) {
         return r.filter;
@@ -382,7 +382,7 @@ public:
                       const uint32_t* outChs);
   HRESULT enableEffect(uint32_t idx, bool enable, uint32_t opSet = kXaCommitNow);
   bool getEffectState(uint32_t idx) const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     return idx < effects_.size() ? effects_[idx].enabled : false;
   }
   HRESULT setEffectParameters(uint32_t idx, const void* params, uint32_t bytes,
@@ -391,7 +391,7 @@ public:
   HRESULT getEffectParameters(uint32_t idx, void* params, uint32_t bytes) const {
     IXAPOParameters* customP = nullptr;
     {
-      std::lock_guard<std::mutex> lock(mu_);
+      dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
       if (idx >= effects_.size()) {
         return kXaErrInvalidCall;
       }
@@ -436,7 +436,7 @@ public:
   }
 
   bool hasSendTarget(const VoiceCore* target) const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     for (const auto& s : sends_) {
       if (s.targetCore == target) return true;
     }
@@ -447,7 +447,7 @@ public:
   }
 
   void detachSendTarget(const VoiceCore* dying) {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     const size_t before = sends_.size();
     sends_.erase(
         std::remove_if(sends_.begin(), sends_.end(),
@@ -596,7 +596,7 @@ public:
   void pauseForEngineStop();
   void resumeForEngineStart();
   bool isPlaying() const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     return playing_;
   }
 
@@ -642,7 +642,7 @@ public:
   ~EngineCore() override {
     shutdown();
     if (hostSlot_) {
-      std::unique_lock<std::shared_mutex> lk(hostSlot_->mu);
+      dxca::protocol::ScopedHierarchicalLock lk(hostSlot_->mu, dxca::protocol::LockLevel::Callback);
       hostSlot_->host = nullptr;
     }
   }
@@ -686,18 +686,20 @@ public:
   void getPerformanceCounts(uint32_t& activeSrc, uint32_t& totalSrc, uint32_t& activeSubmix,
                             uint32_t& latencySamples) const;
   VoiceCore* masteringVoice() const {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     return masteringVoice_;
   }
 
   void registerEngineCallback(EngineCallbackSink* cb) {
-    std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock cbLock(callbackDispatchMu_,
+                                                  dxca::protocol::LockLevel::Callback);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     engineCallbacks_.push_back(cb);
   }
   void unregisterEngineCallback(EngineCallbackSink* cb) {
-    std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock cbLock(callbackDispatchMu_,
+                                                  dxca::protocol::LockLevel::Callback);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     engineCallbacks_.erase(std::remove(engineCallbacks_.begin(), engineCallbacks_.end(), cb),
                            engineCallbacks_.end());
   }

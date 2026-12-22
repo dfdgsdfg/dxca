@@ -2,6 +2,7 @@
 #include "config/env.hpp"
 #include "coreaudio/dlssynth_midi.hpp"
 #include "generated/peripheral_sem.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -129,7 +130,7 @@ DlsSynthMidi::~DlsSynthMidi() {
 
 bool DlsSynthMidi::open(bool offlineGenericOutput, const char* soundFontPath, float gainDb,
                         bool autoDiscoverSoundFont) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return openLocked(offlineGenericOutput, soundFontPath, gainDb, autoDiscoverSoundFont);
 }
 
@@ -222,17 +223,17 @@ bool DlsSynthMidi::openLocked(bool offlineGenericOutput, const char* soundFontPa
 }
 
 void DlsSynthMidi::close() {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   teardownLocked();
 }
 
 bool DlsSynthMidi::isOpen() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return open_;
 }
 
 void DlsSynthMidi::setGainDb(float gainDb) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   const int32_t rawGainCenti =
       std::isfinite(gainDb)
           ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
@@ -246,17 +247,17 @@ void DlsSynthMidi::setGainDb(float gainDb) {
 }
 
 float DlsSynthMidi::gainDb() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return gainDb_;
 }
 
 std::string DlsSynthMidi::loadedSoundFontPath() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return loadedSoundFontPath_;
 }
 
 bool DlsSynthMidi::sendShortMsg(uint32_t msg) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_ || !synthUnit_) {
     return false;
   }
@@ -272,7 +273,7 @@ bool DlsSynthMidi::sendShortMsg(uint32_t msg) {
 
 bool DlsSynthMidi::sendSysEx(const uint8_t* data, uint32_t byteLength) {
   constexpr uint32_t kMaxSysExBytes = 65536u;
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_ || !synthUnit_ || !data || byteLength == 0u || byteLength > kMaxSysExBytes) {
     return false;
   }
@@ -289,7 +290,7 @@ bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength)
     return false;
   }
 
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_) {
     if (!openLocked(false, nullptr, gainDb_, false)) {
       return false;
@@ -348,7 +349,7 @@ bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength)
 }
 
 bool DlsSynthMidi::reset() {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_ || !synthUnit_) {
     return false;
   }
@@ -363,7 +364,7 @@ bool DlsSynthMidi::reset() {
 }
 
 bool DlsSynthMidi::setVolume(uint32_t winmmVolume) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   winmmVolume_ = winmmVolume;
   if (open_ && synthUnit_) {
     applyVolumeLocked();
@@ -372,12 +373,12 @@ bool DlsSynthMidi::setVolume(uint32_t winmmVolume) {
 }
 
 uint32_t DlsSynthMidi::getVolume() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return winmmVolume_;
 }
 
 bool DlsSynthMidi::renderOfflineFrames(float* outStereoInterleaved, uint32_t frames) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (!open_ || !offline_ || !outputUnit_ || !outStereoInterleaved || frames == 0u) {
     return false;
   }

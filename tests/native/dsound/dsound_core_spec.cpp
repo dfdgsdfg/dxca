@@ -588,6 +588,47 @@ int main() {
       return 1;
     }
 
+    // Unified ScopedHierarchicalLock / ScopedHierarchicalSharedLock across std::mutex,
+    // std::recursive_mutex, and std::shared_mutex (4-rank Callback->Lifecycle->Voice->Xapo).
+    std::shared_mutex cbSharedMu;
+    std::recursive_mutex lifeRecMu;
+    std::mutex voiceMuA;
+    std::mutex voiceMuB;
+    std::mutex xapoMu;
+    const uint64_t m0 = dxca::protocol::lockHierarchyViolationCounter().load();
+    {
+      dxca::protocol::ScopedHierarchicalSharedLock gCb(cbSharedMu,
+                                                       dxca::protocol::LockLevel::Callback);
+      dxca::protocol::ScopedHierarchicalLock gLife(lifeRecMu, dxca::protocol::LockLevel::Lifecycle);
+      dxca::protocol::ScopedHierarchicalLock gLifeRec(lifeRecMu,
+                                                      dxca::protocol::LockLevel::Lifecycle);
+      dxca::protocol::ScopedHierarchicalLock gVoice(voiceMuA, dxca::protocol::LockLevel::Voice,
+                                                    std::defer_lock);
+      gVoice.lock();
+      dxca::protocol::ScopedHierarchicalLock gXapo(xapoMu, dxca::protocol::LockLevel::Xapo);
+      gXapo.unlock();
+      gVoice.unlock();
+    }
+    const uint64_t m1 = dxca::protocol::lockHierarchyViolationCounter().load();
+    {
+      // Non-recursive std::mutex must flag same-rank nested acquisition (prevents self-deadlock).
+      dxca::protocol::ScopedHierarchicalLock gVoice1(voiceMuA, dxca::protocol::LockLevel::Voice);
+      dxca::protocol::ScopedHierarchicalLock gVoice2(voiceMuB, dxca::protocol::LockLevel::Voice);
+    }
+    const uint64_t m2 = dxca::protocol::lockHierarchyViolationCounter().load();
+    {
+      // Shared/exclusive std::shared_mutex inversion (Lifecycle -> Callback) must flag.
+      dxca::protocol::ScopedHierarchicalLock gLife(lifeRecMu, dxca::protocol::LockLevel::Lifecycle);
+      dxca::protocol::ScopedHierarchicalSharedLock badCb(cbSharedMu,
+                                                         dxca::protocol::LockLevel::Callback);
+    }
+    const uint64_t m3 = dxca::protocol::lockHierarchyViolationCounter().load();
+    if (!check(m1 == m0 && m2 == m0 + 1u && m3 == m0 + 2u &&
+                   dxca::protocol::threadHeldLockMask() == 0u,
+               "ScopedHierarchicalLock unified mutex/shared_mutex hierarchy invariant mismatch")) {
+      return 1;
+    }
+
     // Batch 5 final residual checks: session/pool FSM, cursor epoch, primary clock, DMO guards, EAX wire sizes.
     const auto s0Fail = dxca::dsound::stepDsSessionAcquire(0u, false);
     const auto s0Ok = dxca::dsound::stepDsSessionAcquire(0u, true);

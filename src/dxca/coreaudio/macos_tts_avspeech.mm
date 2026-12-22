@@ -3,6 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #include "coreaudio/macos_tts.hpp"
+#include "protocol/com_lifecycle.hpp"
 
 #include <pthread.h>
 
@@ -129,7 +130,7 @@ void appendPcmBuffer(AVAudioPCMBuffer* pcm, AvSynthState& st) {
   const uint32_t sr = static_cast<uint32_t>(std::lround(fmt.sampleRate));
   const AVAudioCommonFormat cf = fmt.commonFormat;
 
-  std::lock_guard<std::mutex> lk(st.mu);
+  protocol::ScopedHierarchicalLock lk(st.mu, protocol::LockLevel::Xapo);
   if (st.cancelled || st.monoSamples.size() + frames > kMaxSynthFloats) {
     return;
   }
@@ -265,7 +266,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
 
     auto startSynthesis = ^{
       {
-        std::lock_guard<std::mutex> lk(st->mu);
+        protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
         if (st->cancelled) {
           return;
         }
@@ -273,7 +274,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       [synth writeUtterance:utt
            toBufferCallback:^(AVAudioBuffer* buffer) {
              {
-               std::lock_guard<std::mutex> lk(st->mu);
+               protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
                if (st->cancelled) {
                  return;
                }
@@ -288,7 +289,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
              AVAudioPCMBuffer* pcm = static_cast<AVAudioPCMBuffer*>(buffer);
              if (pcm.frameLength == 0u) {
                {
-                 std::lock_guard<std::mutex> lk(st->mu);
+                 protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
                  st->done = true;
                }
                st->cv.notify_all();
@@ -305,7 +306,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:8.0];
       while ([[NSDate date] compare:deadline] == NSOrderedAscending) {
         {
-          std::lock_guard<std::mutex> lk(st->mu);
+          protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
           if (st->done) {
             finished = true;
             break;
@@ -315,7 +316,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       }
       if (!finished) {
         {
-          std::lock_guard<std::mutex> lk(st->mu);
+          protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
           st->cancelled = true;
         }
         [synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
@@ -324,8 +325,8 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       // Dispatch onto main queue: succeeds when winemac.drv / AppKit pumps main RunLoop,
       // and bails cleanly within 450ms in headless console Wine so fallback can run.
       dispatch_async(dispatch_get_main_queue(), startSynthesis);
-      std::unique_lock<std::mutex> lk(st->mu);
-      const bool startedOk = st->cv.wait_for(lk, std::chrono::milliseconds(450),
+      protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
+      const bool startedOk = st->cv.wait_for(lk.underlying(), std::chrono::milliseconds(450),
                                              [&]() { return st->started || st->done; });
       if (!startedOk && !st->started && !st->done) {
         st->cancelled = true;
@@ -335,7 +336,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
         });
         return res;
       }
-      st->cv.wait_for(lk, std::chrono::milliseconds(8000), [&]() { return st->done; });
+      st->cv.wait_for(lk.underlying(), std::chrono::milliseconds(8000), [&]() { return st->done; });
       finished = st->done;
       if (!finished) {
         st->cancelled = true;
@@ -349,7 +350,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
     std::vector<float> captured;
     uint32_t srcRate = 22050u;
     {
-      std::lock_guard<std::mutex> lk(st->mu);
+      protocol::ScopedHierarchicalLock lk(st->mu, protocol::LockLevel::Xapo);
       captured = std::move(st->monoSamples);
       srcRate = st->srcSampleRate;
     }

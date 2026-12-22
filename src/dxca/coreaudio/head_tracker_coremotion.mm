@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 
 #include "coreaudio/head_tracker.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "protocol/wire_validate.hpp"
 
 #include <fcntl.h>
@@ -105,7 +106,7 @@ void HeadTracker::publishQuaternion(float w, float x, float y, float z) noexcept
   // Serialize non-RT writers (CoreMotion queue, IPC thread, control thread recenter/stop)
   // to uphold RtPeripherals.lean::SeqLock's single-writer precondition.
   // IOProc reader getQuaternion() remains 100% lock-free.
-  std::lock_guard<std::mutex> lock(writeMu_);
+  protocol::ScopedHierarchicalLock lock(writeMu_, protocol::LockLevel::Xapo);
   const uint32_t s = seq_.load(std::memory_order_relaxed);
   seq_.store(s + 1u, std::memory_order_relaxed);
   std::atomic_thread_fence(std::memory_order_release);
@@ -148,7 +149,7 @@ void HeadTracker::setSyntheticQuaternionForTest(float w, float x, float y, float
 }
 
 void HeadTracker::recenter() {
-  std::lock_guard<std::mutex> lock(writeMu_);
+  protocol::ScopedHierarchicalLock lock(writeMu_, protocol::LockLevel::Xapo);
   if (impl_) {
     if (ipcActive_.load(std::memory_order_acquire)) {
       if (impl_->hasLastIpcRaw) {
@@ -266,7 +267,7 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
         double relY = ry;
         double relZ = rz;
         {
-          std::lock_guard<std::mutex> lock(writeMu_);
+          protocol::ScopedHierarchicalLock lock(writeMu_, protocol::LockLevel::Xapo);
           impl_->lastIpcW = rw;
           impl_->lastIpcX = rx;
           impl_->lastIpcY = ry;
@@ -335,7 +336,8 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
                                 double relW = 1.0, relX = 0.0, relY = 0.0, relZ = 0.0;
                                 bool initializedRef = false;
                                 {
-                                  std::lock_guard<std::mutex> lock(selfPtr->writeMu_);
+                                  protocol::ScopedHierarchicalLock lock(selfPtr->writeMu_,
+                                                                        protocol::LockLevel::Xapo);
                                   if (!selfPtr->impl_->hasRef) {
                                     selfPtr->impl_->refW = q.w;
                                     selfPtr->impl_->refX = q.x;

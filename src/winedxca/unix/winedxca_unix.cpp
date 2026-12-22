@@ -12,6 +12,7 @@
 #include "coreaudio/mach_thread_qos.hpp"
 #include "coreaudio/macos_tts.hpp"
 #include "generated/system_guards.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "runtime/audio_session.hpp"
 #include "dxca/wineunixlib.h"
 #include "dxca_bridge_ops.generated.h"
@@ -50,7 +51,8 @@ uint64_t& nextSessionId() {
 }
 
 std::shared_ptr<RegisteredSession> lookupSession(uint64_t handle) {
-  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+  dxca::protocol::ScopedHierarchicalLock lock(sessionRegistryMutex(),
+                                              dxca::protocol::LockLevel::Lifecycle);
   auto it = sessionRegistry().find(handle);
   if (it == sessionRegistry().end()) {
     return {};
@@ -122,7 +124,8 @@ NTSTATUS unixSessionCreate(void* rawArgs) {
 
   auto entry = std::make_shared<RegisteredSession>();
   entry->session = std::move(session);
-  std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+  dxca::protocol::ScopedHierarchicalLock lock(sessionRegistryMutex(),
+                                              dxca::protocol::LockLevel::Lifecycle);
   const uint64_t handle = nextSessionId()++;
   sessionRegistry().emplace(handle, std::move(entry));
   args->outSession = handle;
@@ -137,7 +140,8 @@ NTSTATUS unixSessionDestroy(void* rawArgs) {
   auto* args = static_cast<DxcaArgsSessionDestroy*>(rawArgs);
   std::shared_ptr<RegisteredSession> removed;
   {
-    std::lock_guard<std::mutex> lock(sessionRegistryMutex());
+    dxca::protocol::ScopedHierarchicalLock lock(sessionRegistryMutex(),
+                                                dxca::protocol::LockLevel::Lifecycle);
     auto it = sessionRegistry().find(args->session);
     if (it == sessionRegistry().end()) {
       args->result = -1;
@@ -150,7 +154,8 @@ NTSTATUS unixSessionDestroy(void* rawArgs) {
   // before returning so PE VirtualFree(sharedRegion) can never race with Unix memory accesses.
   if (removed && removed->session) {
     removed->session->shutdown();
-    std::unique_lock<std::shared_mutex> drainLock(removed->rpcMu);
+    dxca::protocol::ScopedHierarchicalLock drainLock(removed->rpcMu,
+                                                     dxca::protocol::LockLevel::Lifecycle);
     removed->closed = true;
   }
   removed.reset();
@@ -168,7 +173,8 @@ NTSTATUS unixRingDoorbell(void* rawArgs) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
-  std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  dxca::protocol::ScopedHierarchicalSharedLock rpcLock(entry->rpcMu,
+                                                       dxca::protocol::LockLevel::Lifecycle);
   if (entry->closed) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -224,7 +230,8 @@ NTSTATUS unixBufferUploadSync(void* rawArgs) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
-  std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  dxca::protocol::ScopedHierarchicalSharedLock rpcLock(entry->rpcMu,
+                                                       dxca::protocol::LockLevel::Lifecycle);
   if (entry->closed) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -246,7 +253,8 @@ NTSTATUS unixSessionGetMetrics(void* rawArgs) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
-  std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  dxca::protocol::ScopedHierarchicalSharedLock rpcLock(entry->rpcMu,
+                                                       dxca::protocol::LockLevel::Lifecycle);
   if (entry->closed) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -311,7 +319,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       const float gainDb = static_cast<float>(args->cmd.gainCentiDb) * 0.01f;
       const bool autoDiscover = (args->cmd.shortMsg == 0u) ? true : ((args->cmd.flags & 1u) != 0u);
       {
-        std::lock_guard<std::mutex> lk(gMidiOpenMu);
+        dxca::protocol::ScopedHierarchicalLock lk(gMidiOpenMu, dxca::protocol::LockLevel::Voice);
         if (midi.isOpen()) {
           midi.setGainDb(gainDb);
           ++gMidiOpenRefs;
@@ -326,7 +334,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       break;
     }
     case DXCA_MIDI_ACT_CLOSE: {
-      std::lock_guard<std::mutex> lk(gMidiOpenMu);
+      dxca::protocol::ScopedHierarchicalLock lk(gMidiOpenMu, dxca::protocol::LockLevel::Voice);
       if (gMidiOpenRefs > 1u) {
         --gMidiOpenRefs;
       } else {

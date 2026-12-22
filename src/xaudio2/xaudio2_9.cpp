@@ -29,11 +29,11 @@ using namespace dxca::xaudio2;
 class ComVoiceRegistry {
 public:
   void add(const void* comPtr, VoiceCore* core) {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     entries_.emplace_back(comPtr, core);
   }
   void remove(const void* comPtr) {
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
                                   [comPtr](const auto& p) { return p.first == comPtr; }),
                    entries_.end());
@@ -42,7 +42,7 @@ public:
     if (!comPtr) {
       return nullptr;
     }
-    std::lock_guard<std::mutex> lock(mu_);
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     for (const auto& p : entries_) {
       if (p.first == comPtr) {
         return p.second;
@@ -615,13 +615,14 @@ public:
     if (next == 0) {
       const auto st0 =
           dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
+      std::vector<EngineCallbackBridge*> toUnregister;
       {
-        std::lock_guard<std::mutex> lock(engCbMu_);
-        for (auto* b : engCallbacks_) {
-          engine_->unregisterEngineCallback(b);
-          delete b;
-        }
-        engCallbacks_.clear();
+        dxca::protocol::ScopedHierarchicalLock lock(engCbMu_, dxca::protocol::LockLevel::Voice);
+        toUnregister.swap(engCallbacks_);
+      }
+      for (auto* b : toUnregister) {
+        engine_->unregisterEngineCallback(b);
+        delete b;
       }
       if (st0 == dxca::protocol::ComObjState::Destroying &&
           dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true) ==
@@ -637,7 +638,7 @@ public:
     if (!pCallback) return E_INVALIDARG;
     auto* bridge = new EngineCallbackBridge(pCallback);
     {
-      std::lock_guard<std::mutex> lock(engCbMu_);
+      dxca::protocol::ScopedHierarchicalLock lock(engCbMu_, dxca::protocol::LockLevel::Voice);
       engCallbacks_.push_back(bridge);
     }
     engine_->registerEngineCallback(bridge);
@@ -647,7 +648,7 @@ public:
   void STDMETHODCALLTYPE UnregisterForCallbacks(IXAudio2EngineCallback* pCallback) override {
     EngineCallbackBridge* victim = nullptr;
     {
-      std::lock_guard<std::mutex> lock(engCbMu_);
+      dxca::protocol::ScopedHierarchicalLock lock(engCbMu_, dxca::protocol::LockLevel::Voice);
       for (auto it = engCallbacks_.begin(); it != engCallbacks_.end(); ++it) {
         if ((*it)->raw() == pCallback) {
           victim = *it;

@@ -2,6 +2,7 @@
 #include "coreaudio/auhal_output.hpp"
 #include "generated/spatial_ca.generated.hpp"
 #include "generated/wire_validate.generated.hpp"
+#include "protocol/com_lifecycle.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
@@ -179,7 +180,8 @@ OSStatus propertyListenerProc(AudioObjectID inObjectID, UInt32 inNumberAddresses
   (void)inAddresses;
   auto* self = static_cast<AuhalOutput*>(inClientData);
   if (self) {
-    std::shared_lock<std::shared_mutex> liveLock(auhalLiveMutex());
+    protocol::ScopedHierarchicalSharedLock liveLock(auhalLiveMutex(),
+                                                    protocol::LockLevel::Lifecycle);
     if (auhalLiveSet().contains(self)) {
       self->notifyPropertyChanged();
     }
@@ -200,7 +202,7 @@ void AuhalOutput::notifyPropertyChanged() noexcept {
   reconfigPending_.store(true, std::memory_order_release);
   // Hold deviceChangeMu_ across the lightweight doorbell notification so stop()
   // cannot return and tear down the owner AudioSession while fn(ud) is in flight.
-  std::lock_guard<std::mutex> lock(deviceChangeMu_);
+  protocol::ScopedHierarchicalLock lock(deviceChangeMu_, protocol::LockLevel::Voice);
   if (deviceChangeFn_) {
     deviceChangeFn_(deviceChangeUserData_);
   }
@@ -451,7 +453,7 @@ bool AuhalOutput::start(uint32_t requestedSampleRate, uint32_t requestedPeriodFr
   callback_ = callback;
   userData_ = userData;
   {
-    std::lock_guard<std::mutex> lock(deviceChangeMu_);
+    protocol::ScopedHierarchicalLock lock(deviceChangeMu_, protocol::LockLevel::Voice);
     deviceChangeFn_ = onDeviceChange;
     deviceChangeUserData_ = deviceChangeUserData;
   }
@@ -472,7 +474,7 @@ bool AuhalOutput::start(uint32_t requestedSampleRate, uint32_t requestedPeriodFr
 
   started_.store(true, std::memory_order_release);
   {
-    std::unique_lock<std::shared_mutex> liveLock(auhalLiveMutex());
+    protocol::ScopedHierarchicalLock liveLock(auhalLiveMutex(), protocol::LockLevel::Lifecycle);
     auhalLiveSet().insert(this);
   }
   if (!forceFallbackClock_) {
@@ -496,12 +498,12 @@ void AuhalOutput::stop() noexcept {
   closeHardwareUnit();
   // Drain any in-flight asynchronous CoreAudio HAL property listener before tearing down members.
   {
-    std::unique_lock<std::shared_mutex> liveLock(auhalLiveMutex());
+    protocol::ScopedHierarchicalLock liveLock(auhalLiveMutex(), protocol::LockLevel::Lifecycle);
     auhalLiveSet().erase(this);
   }
   stopFallbackClock();
   {
-    std::lock_guard<std::mutex> lock(deviceChangeMu_);
+    protocol::ScopedHierarchicalLock lock(deviceChangeMu_, protocol::LockLevel::Voice);
     deviceChangeFn_ = nullptr;
     deviceChangeUserData_ = nullptr;
   }

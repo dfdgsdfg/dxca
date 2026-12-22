@@ -24,7 +24,7 @@ void AudioSession::processPendingSyncUploads() {
   for (;;) {
     std::shared_ptr<PendingSyncUpload> req;
     {
-      std::lock_guard<std::mutex> lock(syncUploadMu_);
+      protocol::ScopedHierarchicalLock lock(syncUploadMu_, protocol::LockLevel::Voice);
       if (syncUploads_.empty()) {
         syncUploadsPending_.store(false, std::memory_order_release);
         break;
@@ -40,7 +40,7 @@ void AudioSession::processPendingSyncUploads() {
     }
     const bool bound = bindDecodedSlab(req->bufferId, std::move(req->slab));
     {
-      std::lock_guard<std::mutex> lock(syncUploadMu_);
+      protocol::ScopedHierarchicalLock lock(syncUploadMu_, protocol::LockLevel::Voice);
       req->result = bound;
     }
     syncUploadCv_.notify_all();
@@ -623,7 +623,7 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
   if (!loaded.has_value()) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(hrirMu_);
+  protocol::ScopedHierarchicalLock lock(hrirMu_, protocol::LockLevel::Xapo);
   auto previous = std::move(activeHrirTable_);
   activeHrirTable_ = std::move(*loaded);
   // Publish the new table pointer + seq_cst fence before sampling completedRenderEpoch so
@@ -644,7 +644,7 @@ void AudioSession::updateDefaultKemarForSampleRate(uint32_t sampleRate) {
   if (!mixer_ || sampleRate == 0u) {
     return;
   }
-  std::lock_guard<std::mutex> lock(hrirMu_);
+  protocol::ScopedHierarchicalLock lock(hrirMu_, protocol::LockLevel::Xapo);
   if (activeDefaultKemarSr_ == sampleRate && activeDefaultKemar_ != nullptr) {
     return;
   }
@@ -692,7 +692,7 @@ void AudioSession::reapRetiredSlabs() noexcept {
   retiredSlabs_.resize(writeIdx);
 
   {
-    std::lock_guard<std::mutex> lock(hrirMu_);
+    protocol::ScopedHierarchicalLock lock(hrirMu_, protocol::LockLevel::Xapo);
     size_t hrirWriteIdx = 0u;
     for (size_t i = 0u; i < retiredHrirTables_.size(); ++i) {
       if (safeStrictGuard &&

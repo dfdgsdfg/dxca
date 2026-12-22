@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // @formal-binding: F-WINMM-1.1 | lean: DxcaCore.RtPeripherals
 #include "coreaudio/coremidi_output.hpp"
+#include "protocol/com_lifecycle.hpp"
 #include "protocol/wire_validate.hpp"
 
 #include <CoreFoundation/CoreFoundation.h>
@@ -113,7 +114,7 @@ std::vector<MIDIEndpointRef> CoreMidiOutput::collectRealDestsLocked() const {
 }
 
 void CoreMidiOutput::setVirtualPortEnabled(bool enabled) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   virtualPortEnabled_ = enabled;
   if (enabled) {
     ensureVirtualSourceLocked();
@@ -129,12 +130,12 @@ void CoreMidiOutput::setVirtualPortEnabled(bool enabled) {
 }
 
 MIDIEndpointRef CoreMidiOutput::virtualSourceEndpointForTest() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   return virtualSource_;
 }
 
 uint32_t CoreMidiOutput::getNumDevices() const {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   const uint32_t realCount = static_cast<uint32_t>(collectRealDestsLocked().size());
   return realCount + (virtualSource_ != 0u ? 1u : 0u);
 }
@@ -143,7 +144,7 @@ bool CoreMidiOutput::getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) 
   if (!outUtf8 || cap == 0u) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   const auto realDests = collectRealDestsLocked();
   if (index < realDests.size()) {
     if (!queryDestNameUtf8(realDests[index], outUtf8, cap)) {
@@ -159,7 +160,7 @@ bool CoreMidiOutput::getDeviceName(uint32_t index, char* outUtf8, uint32_t cap) 
 }
 
 bool CoreMidiOutput::open(uint32_t destIndex, uint32_t* outSlot) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   ensureVirtualSourceLocked();
   const auto realDests = collectRealDestsLocked();
   const bool openVirtual = (virtualSource_ != 0u && destIndex == realDests.size());
@@ -192,7 +193,7 @@ bool CoreMidiOutput::open(uint32_t destIndex, uint32_t* outSlot) {
 }
 
 bool CoreMidiOutput::openEndpointForTest(MIDIEndpointRef endpoint, uint32_t* outSlot) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (endpoint != 0u && !ensurePortLocked()) {
     return false;
   }
@@ -211,20 +212,20 @@ bool CoreMidiOutput::openEndpointForTest(MIDIEndpointRef endpoint, uint32_t* out
 }
 
 void CoreMidiOutput::setPacketObserverForTest(PacketObserverFn fn, void* ctx) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   observerFn_ = fn;
   observerCtx_ = ctx;
 }
 
 void CoreMidiOutput::close(uint32_t slot) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (slot > 0u && slot < kMaxOutSlots) {
     slots_[slot] = OutSlot{};
   }
 }
 
 void CoreMidiOutput::closeAll() {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   for (auto& s : slots_) {
     s = OutSlot{};
   }
@@ -286,7 +287,7 @@ bool CoreMidiOutput::sendShortMsg(uint32_t slot, uint32_t shortMsg) {
   if (len == 0u) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (slot == 0u || slot >= kMaxOutSlots || !slots_[slot].open) {
     return false;
   }
@@ -298,7 +299,7 @@ bool CoreMidiOutput::sendSysEx(uint32_t slot, const uint8_t* data, uint32_t byte
       data[byteCount - 1u] != 0xF7u) {
     return false;
   }
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (slot == 0u || slot >= kMaxOutSlots || !slots_[slot].open) {
     return false;
   }
@@ -306,7 +307,7 @@ bool CoreMidiOutput::sendSysEx(uint32_t slot, const uint8_t* data, uint32_t byte
 }
 
 bool CoreMidiOutput::reset(uint32_t slot) {
-  std::lock_guard<std::mutex> lock(mu_);
+  protocol::ScopedHierarchicalLock lock(mu_, protocol::LockLevel::Xapo);
   if (slot == 0u || slot >= kMaxOutSlots || !slots_[slot].open) {
     return false;
   }

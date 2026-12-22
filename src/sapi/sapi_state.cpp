@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 0: SAPI shared voice pool, object counter, and string conversion helpers.
+#include "protocol/com_lifecycle.hpp"
 #include "sapi_state.hpp"
 
 namespace dxca::sapi::com {
@@ -14,7 +15,7 @@ void releaseSapiVoiceSlot(uint32_t slotIdx, bool owned) noexcept {
     return;
   }
   auto& pool = globalSapiVoicePool();
-  std::lock_guard<std::mutex> lock(pool.mu);
+  dxca::protocol::ScopedHierarchicalLock lock(pool.mu, dxca::protocol::LockLevel::Xapo);
   pool.inUse[slotIdx] = false;
 }
 
