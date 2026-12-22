@@ -9,7 +9,14 @@ endif
 
 dsound_dll = shared_library(
   'dsound',
-  files('dsound.cpp'),
+  files(
+    'dsound.cpp',
+    'dsound_buffer.cpp',
+    'dsound_3d.cpp',
+    'dsound_fx.cpp',
+    'dsound_eax.cpp',
+    'dsound_capture.cpp',
+  ),
   name_prefix: '',
   name_suffix: 'dll',
   vs_module_defs: files('dsound.def')[0],

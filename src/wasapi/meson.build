@@ -9,7 +9,13 @@ endif
 
 mmdevapi_dll = shared_library(
   'mmdevapi',
-  files('mmdevapi.cpp'),
+  files(
+    'mmdevapi.cpp',
+    'wasapi_client.cpp',
+    'wasapi_session_volume.cpp',
+    'wasapi_spatial.cpp',
+    'wasapi_winmm_midi.cpp',
+  ),
   name_prefix: '',
   name_suffix: 'dll',
   vs_module_defs: files('mmdevapi.def')[0],
