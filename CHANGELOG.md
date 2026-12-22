@@ -4,6 +4,24 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **Full-Surface Formal Verification & Direct Runtime Coupling:** Expanded `DxcaCore` from 15 to **32 Lean 4 proof modules** (**736** core-axiom theorems, 100% public coverage, zero `sorryAx`) and **12 Lean→C++23 generated headers** (**435** `@lean-extracted` functions with transitive runtime reachability), plus **14/14** bidirectional `protocol_tables.toml` TLA+↔C++ production-coupled transition tables across 37 TLC configs (`14 safety + 3 progress + 20 counterexamples`) and 60 `@formal-binding` files covering **34/34 `F-*`** obligations across all 10 API domains.
+- **SDK-Verified ABI Constants Generator:** Added `formal/specs/abi_constants.toml` + `formal/generator/gen_abi_constants.py` generating `AbiConstants.lean` and `abi_constants_check.generated.hpp` (**229** constants across 7 domains) verified directly against real `llvm-mingw` Windows SDK headers via `i686-w64-mingw32-clang++ -fsyntax-only`.
+- **RT DSP Stability Proofs & Property Suite:** Proved 2nd-order IIR Jury pole stability (`isBiquadJuryStableMicro`) and orthogonal FDN/delay feedback contraction (`validateDspFeedbackMilli`) in Lean 4, coupled them into `efx_dsp_rt.cpp`, and added an extreme/adversarial RT DSP stability suite in `dsp_differential_spec` alongside a 5-layer property/fuzz infrastructure.
+- **Zero `E_NOTIMPL` Across All 60 PE DLLs:** Completed remaining XACT (`PrepareInMemoryWave`, `PrepareStreamingWave` with formal Lean arg guards), DirectMusic (`DxcaReferenceClock`, `DxcaInstrument`, `DxcaDownloadedInstrument`, `DxcaMusicBuffer`, `DxcaMusicPort`, `GetSegmentState`, `AllocPMsg`/`ClonePMsg`/`FreePMsg`, `DownloadInstrument`, `MIDIToMusic`/`MusicToMIDI`, `TimeToRhythm`/`RhythmToTime`, `GetTrackGroup`, `Compose`), and SAPI 5 (`GetStorageFileName`, `RemoveStorageFileName`, `Remove`, `DisplayUI`) COM methods.
+- **EAX 1.0–5.0, DirectSound 8 + 9 DMOs, OpenAL 1.1/EFX, and XAudio2/X3DAudio Parity:** Unified EFX IR schema and formal lowering across EAX 1.0–5.0, all 9 DirectSound DMOs + I3DL2 presets, OpenAL 1.1/EFX/EAX/loopback/capture, XAudio2 2.0–2.9 (`OperationSet` atomic commits, 6 filter types, XAPOFX, multi-hop Submix), X3DAudio 1.0–1.7 curves/cones/ITD, WASAPI/WinMM, XACT, DirectMusic, SAPI, ASIO, AVRT, and PE↔Unix bridge codegen.
+- **Integration Quality Gates:** Added WAV-tap PCM auto-verification (`expected_wav_tap`) across 11 Wine playback harnesses, `conf-multiapi-x86` (5 suites / 153 checks including live load of all 44 versioned DLLs), and `stress-concurrency-x86` (multi-threaded DS8/OpenAL/XAudio2 stress).
+
+### Fixed
+- Fixed `ntdll!swprintf` 2-argument ABI crash in `dsound.dll` (`probe-dsound-x86`) and enforced a repository-wide static + PE binary import guard banning `swprintf`/`vswprintf` across all 300 PE DLL exports/imports.
+- Fixed Windows SDK ABI mask/limit mismatches caught by `gen_abi_constants.py` (`DSBCAPS_CTRLFX` `0x80→0x200`, `DSBCAPS_PRIMARY_ILLEGAL` `0x7C1A2→0x7C322`, `DSCBCAPS_CTRLFX` `0x80000000→0x200`, `DSBSIZE_MAX` `0x10000000→0x0FFFFFFF`) and `IDirectMusicPerformance8::{MIDIToMusic,MusicToMIDI}` `WORD` ABI signatures.
+- Resolved P0/P1 EAX filter aliasing, AuxSlot partitioning, DirectSound deferred/notify/capture/lock-hierarchy defects, XAudio2 queue-loop/filter-starvation/UAF bugs, and MS-ADPCM UB.
+
+### Changed
+- Modularized `openal32`, `dsound`, `mmdevapi`, `xaudio2`, `xact`, `dmusic`, `sapi`, `mixer_rt`, `audio_session`, and Lean `CodegenMain`/`OracleMain` into unidirectional domain DAGs with Safe C++23 ADTs, ObjC++ hardening, centralized `DXCA_*` environment knobs, and repo-wide `clang-format` enforcement (`.git-blame-ignore-revs`).
+
 ## [0.1.2] - 2026-12-20
 
 ### Fixed
@@ -47,7 +65,8 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/dfdgsdfg/dxca/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/dfdgsdfg/dxca/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/dfdgsdfg/dxca/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/dfdgsdfg/dxca/releases/tag/v0.1.0
