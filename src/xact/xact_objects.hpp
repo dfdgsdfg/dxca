@@ -956,7 +956,7 @@ public:
       winedxca_upload_buffer_sync(bufId, fmt, sampleRate, uploadSamples, byteSize);
     }
 
-    DxcaCmdVoiceBufferPayload vb{bufId, 0u};
+    DxcaCmdVoiceBufferPayload vb{bufId, 0u, 0u, 0u, 0u, 0u};
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId, &vb, sizeof(vb), 0, nullptr);
 
     DxcaCmdVoiceParamsPayload vp{};
@@ -994,7 +994,8 @@ public:
                                  : globalVars_[curve.variableIndex];
         const float val = evaluateRpcCurve(curve, varVal);
         if (curve.property == 0u) {
-          outVolDb += val;
+          // Real packed XACT3 XGSF RPC volume curves are expressed in 1/100 dB (millibels/10).
+          outVolDb += xgs_.isRealPacked ? (val * 0.01f) : val;
         } else if (curve.property == 1u) {
           outPitchCents += val;
         }

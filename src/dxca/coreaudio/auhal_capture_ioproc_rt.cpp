@@ -152,13 +152,28 @@ void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge, const float* inFlo
   }
 }
 
+// CoreAudio's AudioUnitRender on the HAL input bus is documented real-time safe when called
+// from the input IOProc, but Apple's AudioToolbox header does not carry [[clang::nonblocking]].
+inline OSStatus rtAudioUnitRender(AudioUnit unit, AudioUnitRenderActionFlags* ioActionFlags,
+                                  const AudioTimeStamp* inTimeStamp, UInt32 inBusNumber,
+                                  UInt32 inNumberFrames,
+                                  AudioBufferList* ioData) noexcept DXCA_RT_NONBLOCKING {
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wfunction-effects"
+#endif
+  return AudioUnitRender(unit, ioActionFlags, inTimeStamp, inBusNumber, inNumberFrames, ioData);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+}
+
 }  // namespace dxca::coreaudio
 
-extern "C" OSStatus dxcaAudioHalInputCallback(void* inRefCon,
-                                              AudioUnitRenderActionFlags* ioActionFlags,
-                                              const AudioTimeStamp* inTimeStamp, UInt32 inBusNumber,
-                                              UInt32 inNumberFrames,
-                                              AudioBufferList* ioData) noexcept {
+extern "C" OSStatus dxcaAudioHalInputCallback(
+    void* inRefCon, AudioUnitRenderActionFlags* ioActionFlags, const AudioTimeStamp* inTimeStamp,
+    UInt32 inBusNumber, UInt32 inNumberFrames,
+    AudioBufferList* ioData) noexcept DXCA_RT_NONBLOCKING {
   (void)ioData;
   auto* bridge = static_cast<dxca::coreaudio::AuhalCaptureRtBridge*>(inRefCon);
   if (!bridge || !bridge->audioUnit || !bridge->started || !bridge->ioFloatScratch) {
@@ -179,7 +194,8 @@ extern "C" OSStatus dxcaAudioHalInputCallback(void* inRefCon,
   abl.mBuffers[0].mDataByteSize = frames * bridge->hwChannels * sizeof(float);
   abl.mBuffers[0].mData = bridge->ioFloatScratch;
 
-  if (AudioUnitRender(unit, ioActionFlags, inTimeStamp, inBusNumber, frames, &abl) == noErr) {
+  if (dxca::coreaudio::rtAudioUnitRender(unit, ioActionFlags, inTimeStamp, inBusNumber, frames,
+                                         &abl) == noErr) {
     dxca::coreaudio::rtEncodeAndPushFloat(bridge, bridge->ioFloatScratch, frames,
                                           bridge->hwChannels);
   }

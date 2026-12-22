@@ -426,6 +426,8 @@ struct SourceMeta {
   bool optimisticStop = false;
   uint32_t optimisticStopSeq = 0u;
   bool unixQueueCleared = false;
+  bool pendingUnixSeek = false;
+  uint64_t pendingUnixSeekFrame = 0u;
   double loopbackFramePos = 0.0;
   uint32_t loopbackQueueIdx = 0u;
   bool loopbackSeekPending = false;

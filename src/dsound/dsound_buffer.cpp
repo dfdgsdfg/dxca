@@ -251,7 +251,7 @@ void DxcaDirectSoundBuffer::bindSlabToVoice() {
   if (!slab_ || voiceId_ == 0u) {
     return;
   }
-  DxcaCmdVoiceBufferPayload vb{slab_->bufferId, 0u};
+  DxcaCmdVoiceBufferPayload vb{slab_->bufferId, 0u, 0u, 0u, 0u, 0u};
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 1,
                          &lastLifecycleSeq_);
 }

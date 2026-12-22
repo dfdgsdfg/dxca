@@ -207,7 +207,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE PackUnstructured(int64_t, DWORD, DWORD cb, uint8_t* lpb) override {
     if (!lpb && cb > 0u) return E_POINTER;
-    if (usedBytes_ + cb > data_.size()) return E_FAIL;
+    if (cb > data_.size() - usedBytes_) return E_FAIL;
     if (cb > 0u) std::memcpy(data_.data() + usedBytes_, lpb, cb);
     usedBytes_ += cb;
     return S_OK;

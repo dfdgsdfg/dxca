@@ -965,7 +965,7 @@ private:
       winedxca_upload_buffer_sync(bufId, DXCA_FMT_STEREO_F32, sampleRate, interleavedStereo,
                                   byteSize);
     }
-    DxcaCmdVoiceBufferPayload vb{bufId, 0u};
+    DxcaCmdVoiceBufferPayload vb{bufId, 0u, 0u, 0u, 0u, 0u};
     winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
 
     if (ensurePlay) {

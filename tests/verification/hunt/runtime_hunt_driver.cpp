@@ -273,7 +273,7 @@ std::string evalEpochEfx(const std::vector<std::string>& sched, const std::vecto
       bp.byteLength = 4096u;
       push2k(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp));
       if (act == "upload_buf") {
-        DxcaCmdVoiceBufferPayload vb{1u, 1u};
+        DxcaCmdVoiceBufferPayload vb{1u, 1u, 0u, 0u, 0u, 0u};
         push2k(DXCA_CMD_VOICE_SET_BUFFER, 1u, &vb, sizeof(vb));
         DxcaCmdVoiceParamsPayload vp{};
         vp.gain = 0.5f;
@@ -410,7 +410,7 @@ std::string evalAsioPump(const std::vector<std::string>& sched, const std::vecto
       bp.poolOffset = poolOffset;
       bp.byteLength = byteLen;
       submitOk = submitOk && prod.submit(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp));
-      DxcaCmdVoiceBufferPayload qb{bufId, 0u};
+      DxcaCmdVoiceBufferPayload qb{bufId, 0u, 0u, 0u, 0u, 0u};
       submitOk = submitOk && prod.submit(DXCA_CMD_VOICE_QUEUE_BUFFER, 1u, &qb, sizeof(qb));
       submitOk = submitOk && prod.submit(DXCA_CMD_VOICE_PLAY, 1u, nullptr, 0u);
       ++slotIdx;
@@ -516,7 +516,7 @@ std::string evalWasapiXAudio2(const std::vector<std::string>& sched,
       bp.poolOffset = 0u;
       bp.byteLength = 4096u;
       submitOk = submitOk && prod.submit(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp));
-      DxcaCmdVoiceBufferPayload vb{1u, 1u};
+      DxcaCmdVoiceBufferPayload vb{1u, 1u, 0u, 0u, 0u, 0u};
       submitOk = submitOk && prod.submit(DXCA_CMD_VOICE_SET_BUFFER, 1u, &vb, sizeof(vb));
       submitOk = submitOk && prod.submit(DXCA_CMD_VOICE_PLAY, 1u, nullptr, 0u);
     } else if (act == "xa2_submit_buf") {
@@ -528,7 +528,7 @@ std::string evalWasapiXAudio2(const std::vector<std::string>& sched,
       bp.poolOffset = 4096u;
       bp.byteLength = 4096u;
       submitOk = submitOk && prod.submit(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp));
-      DxcaCmdVoiceBufferPayload qb{vid, 0u};
+      DxcaCmdVoiceBufferPayload qb{vid, 0u, 0u, 0u, 0u, 0u};
       submitOk = submitOk && prod.submit(DXCA_CMD_VOICE_QUEUE_BUFFER, vid, &qb, sizeof(qb));
       submitOk = submitOk && prod.submit(DXCA_CMD_VOICE_PLAY, vid, nullptr, 0u);
       ++xa2Idx;

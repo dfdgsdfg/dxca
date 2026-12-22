@@ -517,7 +517,7 @@ bool runSessionRingChurnLane(uint64_t seed, uint32_t cases, uint32_t steps,
         bp.poolOffset = (bufId - 1u) * 4096u;
         bp.byteLength = 4096u;
         pushPkt(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp));
-        DxcaCmdVoiceBufferPayload vb{bufId, 0u};
+        DxcaCmdVoiceBufferPayload vb{bufId, 0u, 0u, 0u, 0u, 0u};
         pushPkt(DXCA_CMD_VOICE_QUEUE_BUFFER, vid, &vb, sizeof(vb));
         pushPkt(DXCA_CMD_VOICE_PLAY, vid, nullptr, 0u);
       } else if (op == 1u) {

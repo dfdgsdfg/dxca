@@ -248,9 +248,15 @@ typedef struct DxcaCmdVoiceParamsPayload {
   uint32_t reserved2;
 } DxcaCmdVoiceParamsPayload;
 
+#define DXCA_VBUF_FLAG_LOOP_INFINITE (1u << 0)
+
 typedef struct DxcaCmdVoiceBufferPayload {
   uint32_t bufferId;
   uint32_t queueSeq;
+  uint32_t loopStartFrame;
+  uint32_t loopLengthFrames;
+  uint32_t entryFlags;
+  uint32_t reserved;
 } DxcaCmdVoiceBufferPayload;
 
 typedef struct DxcaCmdFlushSyncPayload {

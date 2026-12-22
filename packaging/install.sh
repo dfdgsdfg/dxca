@@ -86,7 +86,7 @@ ALL_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll m
 is_dxca_binary() {
   local f="$1"
   [[ -f "$f" && ! -L "$f" ]] || return 1
-  LC_ALL=C grep -q -a -E "winedxca\.dll|DXCA_WINEDXCA|dxcac_session_create" "$f" 2>/dev/null
+  LC_ALL=C grep -q -a -E "winedxca\.dll|DXCA_WINEDXCA|dxcac_session_create|DXCA_BINARY_V1" "$f" 2>/dev/null
 }
 
 rotate_backup_path() {
@@ -125,8 +125,9 @@ marker_matches_dst() {
   local recorded
   recorded=$(cat "$marker" 2>/dev/null || true)
   if [[ "$recorded" == "staged" || -z "$recorded" ]]; then
-    # Legacy marker without hash: assume still ours.
-    return 0
+    # Legacy marker without hash: verify dst is still a dxca binary before trusting it.
+    is_dxca_binary "$dst"
+    return $?
   fi
   local actual
   actual=$(file_sha256 "$dst")
@@ -138,14 +139,16 @@ uninstall_target() {
   local backup="${dst}.dxca_orig"
   local marker="${dst}.dxca_staged"
   if [[ -e "$backup" || -L "$backup" ]]; then
-    if [[ -e "$dst" || -L "$dst" ]] && [[ -f "$marker" ]] && ! marker_matches_dst "$dst" "$marker" && ! is_dxca_binary "$dst"; then
-      # Wine replaced dst after dxca was installed; preserve Wine's newer DLL without deleting backup.
-      local rotated
-      rotated=$(rotate_backup_path "$backup")
-      mv "$backup" "$rotated"
-      rm -f "$marker"
-      echo "[dxca-install] kept newer non-dxca $dst (preserved prior backup at $rotated)"
-      return 0
+    if [[ -e "$dst" || -L "$dst" ]] && ! is_dxca_binary "$dst"; then
+      if [[ ! -f "$marker" ]] || ! marker_matches_dst "$dst" "$marker"; then
+        # Wine replaced dst after dxca was installed (or after an interrupted install); preserve Wine's newer DLL.
+        local rotated
+        rotated=$(rotate_backup_path "$backup")
+        mv "$backup" "$rotated"
+        rm -f "$marker"
+        echo "[dxca-install] kept newer non-dxca $dst (preserved prior backup at $rotated)"
+        return 0
+      fi
     fi
     rm -f "$dst"
     mv "$backup" "$dst"
@@ -250,12 +253,20 @@ stage_file() {
       mv "$dst" "$backup"
       echo "[dxca-install] updated backup from newer Wine $dst"
     fi
+  elif [[ ( -e "$dst" || -L "$dst" ) && ( -e "$backup" || -L "$backup" ) && ! -e "$marker" ]] && ! is_dxca_binary "$dst"; then
+    # Interrupted install followed by Wine upgrade: rotate prior backup and back up newer Wine file.
+    local rotated
+    rotated=$(rotate_backup_path "$backup")
+    mv "$backup" "$rotated"
+    echo "[dxca-install] preserved prior backup at $rotated"
+    mv "$dst" "$backup"
+    echo "[dxca-install] updated backup from newer Wine $dst"
   elif [[ -L "$dst" ]]; then
     # Never write through a Wine symlink into $WINE_ROOT.
     rm -f "$dst"
   fi
-  write_marker_atomic "$marker" "$staged_hash"
   mv -f "$tmp" "$dst"
+  write_marker_atomic "$marker" "$staged_hash"
   echo "[dxca-install] staged $dst"
 }
 
@@ -328,22 +339,6 @@ if (( INCLUDE_SAPI )); then
   ENABLED_DLLS+=(sapi.dll)
 fi
 
-# Pre-flight validation: verify all required PE binaries exist before mutating any destination.
-for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
-  if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
-    for dll in "${ENABLED_DLLS[@]}"; do
-      if is_required_dll "$dll" && [[ ! -f "$SCRIPT_DIR/pe/$pe_sub/$dll" ]]; then
-        echo "install.sh: missing required staged binary $SCRIPT_DIR/pe/$pe_sub/$dll" >&2
-        exit 2
-      fi
-    done
-  fi
-done
-
-for uarch in "${UNIX_ARCHES[@]}"; do
-  stage_file "$SCRIPT_DIR/unix/${uarch}-unix/winedxca.so" "$WINE_ROOT/lib/wine/${uarch}-unix/winedxca.so" 1
-done
-
 detect_prefix_sys32_arch() {
   local sys32="$1"
   local probe=""
@@ -371,12 +366,55 @@ detect_prefix_sys32_arch() {
   fi
 }
 
+PREFIX_SYS32_PE_SUB=""
+if [[ -n "$PREFIX" ]]; then
+  if [[ -d "$PREFIX/drive_c/windows/syswow64" ]]; then
+    PREFIX_SYS32_PE_SUB=$(detect_prefix_sys32_arch "$PREFIX/drive_c/windows/system32")
+  else
+    PREFIX_SYS32_PE_SUB="i386-windows"
+  fi
+fi
+
+# Pre-flight validation: verify all required PE binaries exist across Wine root AND prefix targets before mutating anything.
+PREFLIGHT_PE_SUBS=()
+for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
+  if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
+    PREFLIGHT_PE_SUBS+=("$pe_sub")
+  fi
+done
+if [[ -n "$PREFIX" ]]; then
+  if [[ -d "$PREFIX/drive_c/windows/syswow64" && -d "$SCRIPT_DIR/pe/i386-windows" ]]; then
+    PREFLIGHT_PE_SUBS+=("i386-windows")
+  fi
+  if [[ -n "$PREFIX_SYS32_PE_SUB" && -d "$PREFIX/drive_c/windows/system32" && -d "$SCRIPT_DIR/pe/$PREFIX_SYS32_PE_SUB" ]]; then
+    PREFLIGHT_PE_SUBS+=("$PREFIX_SYS32_PE_SUB")
+  fi
+fi
+if (( ${#PREFLIGHT_PE_SUBS[@]} == 0 )); then
+  echo "install.sh: no matching PE architecture directories found between bundle and Wine root/prefix" >&2
+  exit 2
+fi
+for pe_sub in "${PREFLIGHT_PE_SUBS[@]}"; do
+  for dll in "${ENABLED_DLLS[@]}"; do
+    if is_required_dll "$dll" && [[ ! -f "$SCRIPT_DIR/pe/$pe_sub/$dll" ]]; then
+      echo "install.sh: missing required staged binary $SCRIPT_DIR/pe/$pe_sub/$dll" >&2
+      exit 2
+    fi
+  done
+done
+
+for uarch in "${UNIX_ARCHES[@]}"; do
+  stage_file "$SCRIPT_DIR/unix/${uarch}-unix/winedxca.so" "$WINE_ROOT/lib/wine/${uarch}-unix/winedxca.so" 1
+done
+
+STAGED_PE_DIRS=0
 # Stage $PREFIX BEFORE $WINE_ROOT so prefix symlinks into $WINE_ROOT are preserved
 # cleanly as .dxca_orig backups without dereferencing newly staged dxca DLLs.
 if [[ -n "$PREFIX" ]]; then
   if [[ -d "$PREFIX/drive_c/windows/syswow64" ]]; then
     # 64-bit WoW64 prefix: syswow64 -> i386-windows, system32 -> detected prefix arch.
     if [[ -d "$SCRIPT_DIR/pe/i386-windows" ]]; then
+      STAGED_PE_DIRS=$((STAGED_PE_DIRS + 1))
       for dll in "${ENABLED_DLLS[@]}"; do
         stage_dll_if_enabled "$SCRIPT_DIR/pe/i386-windows/$dll" "$PREFIX/drive_c/windows/syswow64/$dll" "$dll"
       done
@@ -387,18 +425,15 @@ if [[ -n "$PREFIX" ]]; then
         uninstall_target "$PREFIX/drive_c/windows/syswow64/Speech/Common/sapi.dll"
       fi
     fi
-    SYS32_PE_SUB=$(detect_prefix_sys32_arch "$PREFIX/drive_c/windows/system32")
-  else
-    # 32-bit WINEARCH=win32 prefix: system32 expects i386-windows.
-    SYS32_PE_SUB="i386-windows"
   fi
-  if [[ -d "$SCRIPT_DIR/pe/$SYS32_PE_SUB" && -d "$PREFIX/drive_c/windows/system32" ]]; then
+  if [[ -n "$PREFIX_SYS32_PE_SUB" && -d "$SCRIPT_DIR/pe/$PREFIX_SYS32_PE_SUB" && -d "$PREFIX/drive_c/windows/system32" ]]; then
+    STAGED_PE_DIRS=$((STAGED_PE_DIRS + 1))
     for dll in "${ENABLED_DLLS[@]}"; do
-      stage_dll_if_enabled "$SCRIPT_DIR/pe/$SYS32_PE_SUB/$dll" "$PREFIX/drive_c/windows/system32/$dll" "$dll"
+      stage_dll_if_enabled "$SCRIPT_DIR/pe/$PREFIX_SYS32_PE_SUB/$dll" "$PREFIX/drive_c/windows/system32/$dll" "$dll"
     done
     prune_disabled_dlls_in_dir "$PREFIX/drive_c/windows/system32"
     if (( INCLUDE_SAPI )) && [[ -d "$PREFIX/drive_c/windows/system32/Speech/Common" ]]; then
-      stage_file "$SCRIPT_DIR/pe/$SYS32_PE_SUB/sapi.dll" "$PREFIX/drive_c/windows/system32/Speech/Common/sapi.dll" 1
+      stage_file "$SCRIPT_DIR/pe/$PREFIX_SYS32_PE_SUB/sapi.dll" "$PREFIX/drive_c/windows/system32/Speech/Common/sapi.dll" 1
     elif [[ -f "$PREFIX/drive_c/windows/system32/Speech/Common/sapi.dll.dxca_staged" ]]; then
       uninstall_target "$PREFIX/drive_c/windows/system32/Speech/Common/sapi.dll"
     fi
@@ -407,11 +442,16 @@ fi
 
 for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
   if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
+    STAGED_PE_DIRS=$((STAGED_PE_DIRS + 1))
     for dll in "${ENABLED_DLLS[@]}"; do
       stage_dll_if_enabled "$SCRIPT_DIR/pe/$pe_sub/$dll" "$WINE_ROOT/lib/wine/$pe_sub/$dll" "$dll"
     done
     prune_disabled_dlls_in_dir "$WINE_ROOT/lib/wine/$pe_sub"
   fi
 done
+if (( STAGED_PE_DIRS == 0 )); then
+  echo "install.sh: staged 0 PE directories" >&2
+  exit 2
+fi
 
 echo "[dxca-install] install complete (unix=${UNIX_ARCHES[*]} mmdevapi=$INCLUDE_MMDEVAPI xaudio2=$INCLUDE_XAUDIO2 dmusic=$INCLUDE_DMUSIC xact=$INCLUDE_XACT sapi=$INCLUDE_SAPI)"

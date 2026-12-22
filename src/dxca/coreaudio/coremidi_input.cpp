@@ -124,10 +124,19 @@ void CoreMidiInput::ensureVirtualDestLocked() {
       return;
     }
   }
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wfunction-effects"
+#endif
+  // CoreMIDI dispatches MIDIReadProc on its own non-AUHAL input thread; ingestPacketList
+  // synchronizes with pollEvent via mu_ and is intentionally outside the AUHAL IOProc.
   if (MIDIDestinationCreate(client_, CFSTR("dxca Virtual In"), &CoreMidiInput::midiReadCallback,
                             this, &virtualDest_) != noErr) {
     virtualDest_ = 0u;
   }
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
 }
 
 std::vector<MIDIEndpointRef> CoreMidiInput::collectRealSourcesLocked() const {
@@ -224,10 +233,17 @@ bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
     if (client_ == 0u) {
       (void)MIDIClientCreate(CFSTR("dxca CoreMIDI Client"), nullptr, nullptr, &client_);
     }
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wfunction-effects"
+#endif
     if (client_ != 0u &&
         MIDIInputPortCreate(client_, CFSTR("dxca CoreMIDI Input"), &CoreMidiInput::midiReadCallback,
                             this, &inputPort_) == noErr &&
         inputPort_ != 0u && deviceIndex < realSources.size()) {
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
       connectedSource_ = realSources[deviceIndex];
       if (connectedSource_ != 0u) {
         if (MIDIPortConnectSource(inputPort_, connectedSource_, nullptr) != noErr) {

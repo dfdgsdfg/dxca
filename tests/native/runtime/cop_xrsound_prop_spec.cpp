@@ -249,7 +249,7 @@ int main() {
               const uint32_t tail = (tgt.fifoHead + tgt.fifoCount) % 16u;
               tgt.fifo[tail] = bid;
               ++tgt.fifoCount;
-              DxcaCmdVoiceBufferPayload q{bid, ++tgt.nextQueueSeq};
+              DxcaCmdVoiceBufferPayload q{bid, ++tgt.nextQueueSeq, 0u, 0u, 0u, 0u};
               prod.submit(DXCA_CMD_VOICE_QUEUE_BUFFER, tgt.voiceId, &q, sizeof(q));
             }
             prod.submit(DXCA_CMD_VOICE_PLAY, tgt.voiceId, nullptr, 0u, &tgt.lastLifecycleSeq);
@@ -300,7 +300,7 @@ int main() {
                   const uint32_t tail = (tgt.fifoHead + tgt.fifoCount) % 16u;
                   tgt.fifo[tail] = bid;
                   ++tgt.fifoCount;
-                  DxcaCmdVoiceBufferPayload q{bid, ++tgt.nextQueueSeq};
+                  DxcaCmdVoiceBufferPayload q{bid, ++tgt.nextQueueSeq, 0u, 0u, 0u, 0u};
                   prod.submit(DXCA_CMD_VOICE_QUEUE_BUFFER, tgt.voiceId, &q, sizeof(q));
                 }
                 hits.hit("target_update_refill");
@@ -322,7 +322,7 @@ int main() {
           auto& tgt = targets[ti];
           if (tgt.rendering) {
             prod.submit(DXCA_CMD_VOICE_STOP, tgt.voiceId, nullptr, 0u);
-            DxcaCmdVoiceBufferPayload detach{0u, 0u};
+            DxcaCmdVoiceBufferPayload detach{0u, 0u, 0u, 0u, 0u, 0u};
             prod.submit(DXCA_CMD_VOICE_SET_BUFFER, tgt.voiceId, &detach, sizeof(detach));
             tgt.unqueuedTotal = tgt.nextQueueSeq;
             tgt.fifoHead = 0u;
@@ -342,7 +342,7 @@ int main() {
               const uint32_t tail = (tgt.fifoHead + tgt.fifoCount) % 16u;
               tgt.fifo[tail] = bid;
               ++tgt.fifoCount;
-              DxcaCmdVoiceBufferPayload q{bid, ++tgt.nextQueueSeq};
+              DxcaCmdVoiceBufferPayload q{bid, ++tgt.nextQueueSeq, 0u, 0u, 0u, 0u};
               prod.submit(DXCA_CMD_VOICE_QUEUE_BUFFER, tgt.voiceId, &q, sizeof(q));
             }
             prod.submit(DXCA_CMD_VOICE_PLAY, tgt.voiceId, nullptr, 0u, &tgt.lastLifecycleSeq);
@@ -358,7 +358,7 @@ int main() {
           auto& tgt = targets[ti];
           if (tgt.rendering) {
             prod.submit(DXCA_CMD_VOICE_STOP, tgt.voiceId, nullptr, 0u);
-            DxcaCmdVoiceBufferPayload detach{0u, 0u};
+            DxcaCmdVoiceBufferPayload detach{0u, 0u, 0u, 0u, 0u, 0u};
             prod.submit(DXCA_CMD_VOICE_SET_BUFFER, tgt.voiceId, &detach, sizeof(detach),
                         &tgt.lastLifecycleSeq);
             DxcaCmdVoiceParamsPayload vp{};

@@ -421,7 +421,7 @@ int main() {
     emitPacket(hdr, ringData, DXCA_CMD_BUFFER_PATCH, 0u, pseq++, &patchCmd, sizeof(patchCmd));
 
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, pseq++, nullptr, 0u);
-    DxcaCmdVoiceBufferPayload setBuf{fullBuf.bufferId, 0u};
+    DxcaCmdVoiceBufferPayload setBuf{fullBuf.bufferId, 0u, 0u, 0u, 0u, 0u};
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_BUFFER, 1u, pseq++, &setBuf, sizeof(setBuf));
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, pseq++, nullptr, 0u);
     patched->stepControlOnce();
@@ -509,7 +509,7 @@ int main() {
     DxcaCmdBufferDataPayload bd{1u, DXCA_FMT_MONO16, 48000u, 0u, kToneFrames * 2u, 0u};
     emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DATA, 0u, seq++, &bd, sizeof(bd));
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, seq++, nullptr, 0u);
-    DxcaCmdVoiceBufferPayload vb{1u, 0u};
+    DxcaCmdVoiceBufferPayload vb{1u, 0u, 0u, 0u, 0u, 0u};
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_BUFFER, 1u, seq++, &vb, sizeof(vb));
     DxcaCmdVoiceParamsPayload vp{};
     vp.gain = 1.0f;
@@ -590,7 +590,7 @@ int main() {
     DxcaCmdBufferDataPayload bd{1u, DXCA_FMT_MONO16, 48000u, 0u, 2048u, 0u};
     emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DATA, 0u, seq++, &bd, sizeof(bd));
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, seq++, nullptr, 0u);
-    DxcaCmdVoiceBufferPayload vb{1u, 0u};
+    DxcaCmdVoiceBufferPayload vb{1u, 0u, 0u, 0u, 0u, 0u};
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_BUFFER, 1u, seq++, &vb, sizeof(vb));
     DxcaCmdVoiceParamsPayload vp{};
     vp.gain = 1.0f;
@@ -960,6 +960,72 @@ int main() {
 
     sess.reset();
     std::filesystem::remove_all(hrirDir);
+  }
+
+  // 14. Deferred BATCH_BEGIN -> BUFFER_DELETE cmdSeq reclamation guard regression (ASan UAF check).
+  {
+    std::memset(hdr, 0, sizeof(*hdr));
+    std::memset(cursorTable.data(), 0, cursorTable.size() * sizeof(DxcaSharedCursorSlot));
+    hdr->magic = DXCA_CONTROL_RING_MAGIC;
+    hdr->abiVersion = DXCA_ABI_VERSION;
+    hdr->capacityBytes = kRingCap;
+
+    auto batchSess = dxca::runtime::AudioSession::createSteppable(
+        desc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), nullptr);
+    if (!check(batchSess != nullptr, "batch delete AudioSession::createSteppable failed")) {
+      return 1;
+    }
+
+    constexpr uint32_t kBatchFrames = 1024u;
+    constexpr uint32_t kBatchBytes = kBatchFrames * sizeof(int16_t);
+    auto* src16 = reinterpret_cast<int16_t*>(pcmPool.data());
+    for (uint32_t i = 0u; i < kBatchFrames; ++i) {
+      src16[i] = 12000;
+    }
+
+    uint32_t bseq = 1u;
+    DxcaCmdBufferDataPayload bufCmd{77u, DXCA_FMT_MONO16, 48000u, 0u, kBatchBytes, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DATA, 0u, bseq++, &bufCmd, sizeof(bufCmd));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_CREATE, 1u, bseq++, nullptr, 0u);
+    DxcaCmdVoiceBufferPayload vbCmd{77u, 1u, 0u, 0u, 0u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_QUEUE_BUFFER, 1u, bseq++, &vbCmd, sizeof(vbCmd));
+    DxcaCmdVoiceParamsPayload vpCmd{};
+    vpCmd.gain = 1.0f;
+    vpCmd.looping = 1u;
+    vpCmd.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_LOOPING;
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_PARAMS, 1u, bseq++, &vpCmd, sizeof(vpCmd));
+    emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, bseq++, nullptr, 0u);
+    batchSess->stepControlOnce();
+
+    // Open deferred batch and delete buffer 77 while voice 1 is actively reading it.
+    emitPacket(hdr, ringData, DXCA_CMD_BATCH_BEGIN, 0u, bseq++, nullptr, 0u);
+    DxcaCmdBufferDeletePayload delCmd{77u, 0u};
+    emitPacket(hdr, ringData, DXCA_CMD_BUFFER_DELETE, 0u, bseq++, &delCmd, sizeof(delCmd));
+    batchSess->stepControlOnce();
+
+    // Advance 3 render blocks + control step while batch is STILL open:
+    // the slab MUST remain alive (not reclaimed early) and render non-zero audio without ASan UAF.
+    std::vector<float> batchOut(512u, 0.0f);
+    for (int r = 0; r < 3; ++r) {
+      batchSess->stepRenderBlock(batchOut.data(), 256u, 48000u);
+      batchSess->stepControlOnce();
+    }
+    float peakWhileOpen = 0.0f;
+    for (float s : batchOut) {
+      peakWhileOpen = std::max(peakWhileOpen, std::fabs(s));
+    }
+    if (!check(peakWhileOpen > 0.1f,
+               "expected live audio with zero premature slab free while deferred batch is open")) {
+      return 1;
+    }
+
+    // Close deferred batch, render across the retirement epoch, and verify clean reclamation.
+    emitPacket(hdr, ringData, DXCA_CMD_BATCH_END, 0u, bseq++, nullptr, 0u);
+    batchSess->stepControlOnce();
+    batchSess->stepRenderBlock(batchOut.data(), 256u, 48000u);
+    batchSess->stepRenderBlock(batchOut.data(), 256u, 48000u);
+    batchSess->stepControlOnce();
+    batchSess.reset();
   }
 
   if (!check(dxca::protocol::lockHierarchyViolationCounter().load() == 0u,

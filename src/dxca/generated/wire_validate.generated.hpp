@@ -507,7 +507,7 @@ struct VqStepFlat {
               return ((((payloadBytes) == (72u))) && (voiceOk_0));
             } else {
               if ((((opcode) == (7u))) || (((opcode) == (8u)))) {
-                return ((((payloadBytes) == (8u))) && (voiceOk_0));
+                return ((((payloadBytes) == (24u))) && (voiceOk_0));
               } else {
                 if ((opcode) == (13u)) {
                   return ((payloadBytes) == (8u));

@@ -179,24 +179,26 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
         return false;
       }
       const int probeFd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
-      bool liveOwner = false;
+      bool canUnlinkStale = false;
       if (probeFd >= 0) {
         (void)::fcntl(probeFd, F_SETFD, FD_CLOEXEC);
         struct sockaddr_un probeAddr{};
         probeAddr.sun_family = AF_UNIX;
         std::snprintf(probeAddr.sun_path, sizeof(probeAddr.sun_path), "%s", rawPath);
         if (::connect(probeFd, reinterpret_cast<const struct sockaddr*>(&probeAddr),
-                      sizeof(probeAddr)) == 0) {
-          liveOwner = true;
+                      sizeof(probeAddr)) != 0) {
+          // Only treat as a stale orphan socket when connect fails with ECONNREFUSED and we own it;
+          // live sockets (including SOCK_STREAM or other users' sockets) fall back to per-PID path.
+          canUnlinkStale = (errno == ECONNREFUSED) && (existingSt.st_uid == ::geteuid());
         }
         ::close(probeFd);
       }
-      if (liveOwner) {
+      if (!canUnlinkStale) {
         std::snprintf(defaultSockBuf, sizeof(defaultSockBuf), "/tmp/dxca-headtrack-%ld.sock",
                       static_cast<long>(getpid()));
         rawPath = defaultSockBuf;
         if (::lstat(rawPath, &existingSt) == 0) {
-          if (!S_ISSOCK(existingSt.st_mode)) {
+          if (!S_ISSOCK(existingSt.st_mode) || existingSt.st_uid != ::geteuid()) {
             return false;
           }
           ::unlink(rawPath);

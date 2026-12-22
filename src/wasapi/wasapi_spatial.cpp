@@ -167,7 +167,7 @@ public:
     if (sz > 0u && sz <= pcmStaging_.size() && stagePoolSlice(pcmStaging_.data(), sz, &poolOff)) {
       DxcaCmdBufferDataPayload bd{bid, DXCA_FMT_MONO_F32, sampleRate_, poolOff, sz, 0u};
       winedxca_submit_packet(DXCA_CMD_BUFFER_DATA, 0u, &bd, sizeof(bd), 0, nullptr);
-      DxcaCmdVoiceBufferPayload vb{bid, 0u};
+      DxcaCmdVoiceBufferPayload vb{bid, 0u, 0u, 0u, 0u, 0u};
       winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
       if (running) {
         bool needPlay = !started_;

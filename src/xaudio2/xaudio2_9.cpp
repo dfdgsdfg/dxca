@@ -624,6 +624,7 @@ public:
         engine_->unregisterEngineCallback(b);
         delete b;
       }
+      engine_->shutdown();
       if (st0 == dxca::protocol::ComObjState::Destroying &&
           dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true) ==
               dxca::protocol::ComObjState::Freed) {

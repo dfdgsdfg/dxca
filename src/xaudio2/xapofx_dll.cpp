@@ -7,6 +7,8 @@
 
 extern "C" {
 
+__attribute__((used)) const char kDxcaBinaryMarker[] = "DXCA_BINARY_V1";
+
 #if defined(DXCA_XAPOFX_MINOR_VER) && DXCA_XAPOFX_MINOR_VER >= 5
 HRESULT __cdecl CreateFX(REFCLSID clsid, IUnknown** pEffect, const void* pInitDat,
                          UINT32 initDataByteSize) {

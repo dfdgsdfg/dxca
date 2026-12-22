@@ -87,12 +87,92 @@ FORBIDDEN_PREFIXES = (
     "__ZNSt3__118condition_variable",
 )
 
+ALLOWED_EXTERNAL_RT_SYMBOLS = {
+    # Compiler runtime & memory primitives
+    "_memcpy",
+    "_memmove",
+    "_memset",
+    "_bzero",
+    "___bzero",
+    "___memcpy_chk",
+    "___memmove_chk",
+    "___memset_chk",
+    "___stack_chk_fail",
+    "___stack_chk_guard",
+    # Pure libm math primitives
+    "_acos",
+    "_acosf",
+    "_asin",
+    "_asinf",
+    "_atan",
+    "_atanf",
+    "_atan2",
+    "_atan2f",
+    "_ceil",
+    "_ceilf",
+    "_cos",
+    "_cosf",
+    "_cosh",
+    "_coshf",
+    "_exp",
+    "_expf",
+    "_exp2",
+    "_exp2f",
+    "___exp10",
+    "___exp10f",
+    "_fabs",
+    "_fabsf",
+    "_floor",
+    "_floorf",
+    "_fmod",
+    "_fmodf",
+    "_hypot",
+    "_hypotf",
+    "_ldexp",
+    "_ldexpf",
+    "_log",
+    "_logf",
+    "_log2",
+    "_log2f",
+    "_log10",
+    "_log10f",
+    "_lround",
+    "_lroundf",
+    "_llround",
+    "_llroundf",
+    "_nearbyint",
+    "_nearbyintf",
+    "_pow",
+    "_powf",
+    "_rint",
+    "_rintf",
+    "_round",
+    "_roundf",
+    "_sin",
+    "_sinf",
+    "_sinh",
+    "_sinhf",
+    "___sincos_stret",
+    "___sincosf_stret",
+    "_sqrt",
+    "_sqrtf",
+    "_tan",
+    "_tanf",
+    "_tanh",
+    "_tanhf",
+    "_trunc",
+    "_truncf",
+    # Narrowly audited Apple RT primitives (commpage timebase + HAL input pull)
+    "_clock_gettime_nsec_np",
+    "_AudioUnitRender",
+}
+
 SYMBOL_TOKEN_RE = re.compile(r"([_A-Za-z0-9.$]+)\s*$")
 
 
-def inspect_target(path: Path) -> list[str]:
+def collect_undefined_symbols(path: Path) -> tuple[list[str], str | None]:
     if not path.exists():
-        return [f"{path}: target does not exist"]
+        return [], f"{path}: target does not exist"
     proc = subprocess.run(
         ["nm", "-u", str(path)],
         text=True,
@@ -100,20 +180,17 @@ def inspect_target(path: Path) -> list[str]:
         check=False,
     )
     if proc.returncode != 0:
-        return [f"{path}: nm -u failed ({proc.stderr.strip()})"]
+        return [], f"{path}: nm -u failed ({proc.stderr.strip()})"
 
-    violations: list[str] = []
+    syms: list[str] = []
     for line in proc.stdout.splitlines():
         stripped = line.strip()
         if not stripped or stripped.endswith(":"):
             continue
         match = SYMBOL_TOKEN_RE.search(stripped)
-        if not match:
-            continue
-        sym = match.group(1)
-        if sym in FORBIDDEN_SYMBOLS or sym.startswith(FORBIDDEN_PREFIXES):
-            violations.append(f"{path.name}: forbidden RT symbol reference '{sym}'")
-    return violations
+        if match:
+            syms.append(match.group(1))
+    return syms, None
 
 
 def collect_defined_symbols(path: Path) -> tuple[set[str], str | None]:
@@ -158,14 +235,28 @@ def main(argv: list[str] | None = None) -> int:
 
     errors: list[str] = []
     defined_symbols: set[str] = set()
+    undefined_by_target: list[tuple[Path, list[str]]] = []
     for target in args.target:
-        errors.extend(inspect_target(target))
-        if args.require_symbol:
-            syms, err = collect_defined_symbols(target)
-            if err:
-                errors.append(err)
-            else:
-                defined_symbols.update(syms)
+        syms, err = collect_defined_symbols(target)
+        if err:
+            errors.append(err)
+        else:
+            defined_symbols.update(syms)
+        undefs, uerr = collect_undefined_symbols(target)
+        if uerr:
+            errors.append(uerr)
+        else:
+            undefined_by_target.append((target, undefs))
+
+    for target, undefs in undefined_by_target:
+        for sym in sorted(set(undefs)):
+            if sym in FORBIDDEN_SYMBOLS or sym.startswith(FORBIDDEN_PREFIXES):
+                errors.append(f"{target.name}: forbidden RT symbol reference '{sym}'")
+            elif sym not in defined_symbols and sym not in ALLOWED_EXTERNAL_RT_SYMBOLS:
+                errors.append(
+                    f"{target.name}: unallowlisted external RT symbol '{sym}' "
+                    "(not defined inside audited RT archives and not in RT allowlist)"
+                )
 
     for required in args.require_symbol:
         if required not in defined_symbols:
@@ -177,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     print(
-        f"RT symbol audit ok: {len(args.target)} target(s) clean"
+        f"RT symbol audit ok (strict allowlist): {len(args.target)} target(s) clean"
         + (f", {len(args.require_symbol)} required symbol(s) verified" if args.require_symbol else "")
     )
     return 0

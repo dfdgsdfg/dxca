@@ -35,6 +35,7 @@ def compile_snippet(src: str) -> subprocess.CompletedProcess[str]:
                 "-Wextra",
                 "-Werror",
                 "-Wthread-safety",
+                "-Wthread-safety-beta",
                 "-Wfunction-effects",
                 "-fno-exceptions",
                 "-fno-rtti",
@@ -136,6 +137,21 @@ struct BadDoubleLock {
         proc = compile_snippet(src)
         self.assertNotEqual(proc.returncode, 0, msg="double locking non-recursive Mutex must fail")
         self.assertIn("already held", proc.stderr)
+
+    def test_negative_acquired_before_inversion_rejected(self) -> None:
+        src = PREAMBLE + """
+struct BadLockOrder {
+  dxca::protocol::Mutex outerMu DXCA_ACQUIRED_BEFORE(innerMu);
+  dxca::protocol::Mutex innerMu;
+  void inverted() {
+    dxca::protocol::ScopedHierarchicalLock lkInner(innerMu, dxca::protocol::LockLevel::Voice);
+    dxca::protocol::ScopedHierarchicalLock lkOuter(outerMu, dxca::protocol::LockLevel::Lifecycle);
+  }
+};
+"""
+        proc = compile_snippet(src)
+        self.assertNotEqual(proc.returncode, 0, msg="lock-order inversion must fail -Wthread-safety-beta")
+        self.assertIn("must be acquired before", proc.stderr)
 
     def test_negative_rt_mutex_lock_rejected(self) -> None:
         src = PREAMBLE + """

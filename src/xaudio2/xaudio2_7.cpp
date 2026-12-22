@@ -823,6 +823,7 @@ public:
         engine_->unregisterEngineCallback(b);
         delete b;
       }
+      engine_->shutdown();
       gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
       if (st0 == dxca::protocol::ComObjState::Destroying &&
           dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true) ==

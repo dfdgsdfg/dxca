@@ -42,7 +42,7 @@ static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceParamsPayload>);
 static_assert(sizeof(DxcaCmdVoiceParamsPayload) == 72u);
 
 static_assert(std::is_trivially_copyable_v<DxcaCmdVoiceBufferPayload>);
-static_assert(sizeof(DxcaCmdVoiceBufferPayload) == 8u);
+static_assert(sizeof(DxcaCmdVoiceBufferPayload) == 24u);
 
 static_assert(std::is_trivially_copyable_v<DxcaCmdFlushSyncPayload>);
 static_assert(sizeof(DxcaCmdFlushSyncPayload) == 8u);

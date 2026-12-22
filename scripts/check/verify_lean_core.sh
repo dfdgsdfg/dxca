@@ -71,6 +71,7 @@ required_files=(
   "DxcaCore/X3dAudio.lean"
   "DxcaCore/PeripheralSemantics.lean"
   "DxcaCore/AxiomAudit.lean"
+  "DxcaCore/EnvAudit.lean"
   "DxcaCore/Oracle/Protocol.lean"
   "DxcaCore/Oracle/CoreDispatch.lean"
   "DxcaCore/Oracle/FrontendDispatch.lean"
@@ -167,7 +168,15 @@ pushd "$lean_dir" >/dev/null
 lake build
 lake build dxca-core-lean-oracle
 audit_output="$(lake env lean DxcaCore/AxiomAudit.lean 2>&1)"
+env_audit_output="$(lake env lean DxcaCore/EnvAudit.lean 2>&1)"
 popd >/dev/null
+
+if ! grep -q '^ENV_AUDIT_OK checked=' <<<"$env_audit_output"; then
+  echo "verify_lean_core: Lean Environment axiom audit failed:" >&2
+  echo "$env_audit_output" >&2
+  exit 1
+fi
+echo "verify_lean_core: $env_audit_output"
 
 "$repo_root/scripts/run_python.sh" - "$audit_output" "$lean_dir" "$repo_root/formal/MANIFEST.toml" <<'PY'
 import re

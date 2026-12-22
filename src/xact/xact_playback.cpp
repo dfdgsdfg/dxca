@@ -251,9 +251,24 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
   if (meta_.variations.empty()) {
     state_ = kXactStateStopped;
     engine_->endDeferNotifsAndUnlock();
-    return S_OK;
+    return E_FAIL;
   }
-  const SoundVariation& v = meta_.variations.front();
+  size_t pickIdx = 0u;
+  if (meta_.variations.size() > 1u) {
+    const uint8_t roll = static_cast<uint8_t>((instanceId_ * 73u + 19u) & 0xFFu);
+    bool matched = false;
+    for (size_t i = 0u; i < meta_.variations.size(); ++i) {
+      if (roll >= meta_.variations[i].weightMin && roll <= meta_.variations[i].weightMax) {
+        pickIdx = i;
+        matched = true;
+        break;
+      }
+    }
+    if (!matched) {
+      pickIdx = static_cast<size_t>(instanceId_) % meta_.variations.size();
+    }
+  }
+  const SoundVariation& v = meta_.variations[pickIdx];
   std::string preferredWb;
   if (soundBank_ && v.waveBankIndex < soundBank_->parsed().waveBankNames.size()) {
     preferredWb = soundBank_->parsed().waveBankNames[v.waveBankIndex];

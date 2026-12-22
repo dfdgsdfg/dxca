@@ -155,7 +155,7 @@ public:
       winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
       (void)winedxca_upload_buffer_sync(bid, fmt, data.waveSampleRate, data.wavePcmBytes.data(),
                                         static_cast<uint32_t>(data.wavePcmBytes.size()));
-      DxcaCmdVoiceBufferPayload vb{bid, 0u};
+      DxcaCmdVoiceBufferPayload vb{bid, 0u, 0u, 0u, 0u, 0u};
       winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, vid, &vb, sizeof(vb), 0, nullptr);
       DxcaCmdVoiceParamsPayload vp{};
       vp.gain = masterVolLinear_;

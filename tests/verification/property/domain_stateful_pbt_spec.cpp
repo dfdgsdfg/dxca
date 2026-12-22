@@ -170,7 +170,7 @@ bool huntLayer1TransportAndBridge(dxca::test::SplitMix64& rng, dxca::test::Scena
         break;
       }
       case 2u: {
-        DxcaCmdVoiceBufferPayload vb{bid, 0u};
+        DxcaCmdVoiceBufferPayload vb{bid, 0u, 0u, 0u, 0u, 0u};
         pushPkt(rng.coin(1u, 2u) ? DXCA_CMD_VOICE_SET_BUFFER : DXCA_CMD_VOICE_QUEUE_BUFFER, vid,
                 &vb, sizeof(vb));
         break;

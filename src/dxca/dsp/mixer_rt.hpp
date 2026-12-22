@@ -75,6 +75,9 @@ struct RtCommand {
   uint32_t sequenceId = 0u;
   uint32_t argU32 = 0u;
   uint32_t argSeq = 0u;
+  uint32_t loopStartFrame = 0u;
+  uint32_t loopLengthFrames = 0u;
+  uint32_t entryFlags = 0u;
   uint64_t argU64 = 0u;
   uint64_t cmdSeq = 0u;
   RtBufferView bufferView{};
@@ -237,6 +240,9 @@ private:
   struct QueueEntry {
     uint32_t bufferId = 0u;
     uint32_t queueSeq = 0u;
+    uint32_t loopStartFrame = 0u;
+    uint32_t loopLengthFrames = 0u;
+    uint32_t entryFlags = 0u;
   };
 
   struct VoiceSlot {

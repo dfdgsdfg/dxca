@@ -420,6 +420,9 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept D
       }
       if ((p.paramMask & DXCA_VPARAM_LOOPING) != 0u) {
         voice.looping = p.looping;
+        if (p.looping == 0u && voice.queueMode && voice.queueCount > 0u) {
+          voice.queue[voice.queueHead].entryFlags &= ~DXCA_VBUF_FLAG_LOOP_INFINITE;
+        }
       }
       if ((p.paramMask & DXCA_VPARAM_SOURCE_REL) != 0u) {
         voice.sourceRelative = p.sourceRelative;
@@ -520,7 +523,8 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept D
       const auto enq =
           dxca::generated::wire::vqEnqueue(kMaxVoiceQueue, voice.queueHead, voice.queueCount);
       if (enq.ok) {
-        voice.queue[enq.slotIdx] = QueueEntry{cmd.argU32, cmd.argSeq};
+        voice.queue[enq.slotIdx] = QueueEntry{cmd.argU32, cmd.argSeq, cmd.loopStartFrame,
+                                              cmd.loopLengthFrames, cmd.entryFlags};
         voice.queueHead = static_cast<uint32_t>(enq.nextHead);
         voice.queueCount = static_cast<uint32_t>(enq.nextCount);
       }
@@ -1049,8 +1053,12 @@ void MixerRt::mixVoiceChunk(
   uint32_t initBufId = voice.queueMode
                            ? (voice.queueCount > 0u ? voice.queue[initQueueSlot].bufferId : 0u)
                            : voice.staticBufferId;
+  const bool initEntryLoop =
+      voice.queueMode && voice.queueCount > 0u &&
+      ((voice.queue[initQueueSlot].entryFlags & DXCA_VBUF_FLAG_LOOP_INFINITE) != 0u);
   if (resamplerMode_ == DXCA_RESAMPLER_LINEAR && !directActive && !airAbsorbActive &&
-      !anyAuxActive && !applyHrtf && !useHrir && initBufId > 0u && initBufId < kMaxBuffers) {
+      !anyAuxActive && !applyHrtf && !useHrir && !initEntryLoop && initBufId > 0u &&
+      initBufId < kMaxBuffers) {
     const RtBufferView* buf = &buffers_[initBufId];
     if (buf->valid != 0u && buf->interleavedSamples != nullptr && buf->frameCount > 1u &&
         (buf->channels == 1u || buf->channels == 2u)) {
@@ -1126,6 +1134,26 @@ void MixerRt::mixVoiceChunk(
 
     if (!std::isfinite(voice.frameCursor) || voice.frameCursor < 0.0) {
       voice.frameCursor = 0.0;
+    }
+    const bool headEntryLoopInfinite =
+        voice.queueMode && voice.queueCount > 0u && voice.looping == 0u &&
+        ((voice.queue[voice.queueHead].entryFlags & DXCA_VBUF_FLAG_LOOP_INFINITE) != 0u);
+    if (headEntryLoopInfinite) {
+      const QueueEntry& headEnt = voice.queue[voice.queueHead];
+      const uint32_t ls = (headEnt.loopStartFrame < buf->frameCount) ? headEnt.loopStartFrame : 0u;
+      const uint32_t le = (headEnt.loopLengthFrames > 0u &&
+                           static_cast<uint64_t>(ls) + headEnt.loopLengthFrames <= buf->frameCount)
+                              ? (ls + headEnt.loopLengthFrames)
+                              : buf->frameCount;
+      const double loopStartD = static_cast<double>(ls);
+      const double loopEndD = static_cast<double>(le);
+      const double loopSpanD = loopEndD - loopStartD;
+      if (loopSpanD > 0.0 && voice.frameCursor >= loopEndD) {
+        voice.frameCursor = loopStartD + std::fmod(voice.frameCursor - loopStartD, loopSpanD);
+        if (!std::isfinite(voice.frameCursor) || voice.frameCursor < loopStartD) {
+          voice.frameCursor = loopStartD;
+        }
+      }
     }
     if (voice.frameCursor >= static_cast<double>(buf->frameCount)) {
       if (voice.queueMode && voice.looping != 0u && voice.queueCount > 0u) {

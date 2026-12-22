@@ -113,17 +113,27 @@ def cmd_sanitizer(build_dir: str = "build-asan") -> int:
             capture_output=True,
             check=False,
         )
-        if proc.returncode == 0:
+        if proc.returncode != 0:
+            print(
+                f"[verify] ERROR: meson introspect --buildoptions {build_dir} failed "
+                f"(rc={proc.returncode}): {proc.stderr.strip()}",
+                file=sys.stderr,
+            )
+            return 1
+        try:
             opts = {o.get("name"): o.get("value") for o in json.loads(proc.stdout)}
-            san_val = opts.get("b_sanitize")
-            san_set = set(san_val) if isinstance(san_val, list) else set(str(san_val or "").split(","))
-            if san_set != {"address", "undefined"}:
-                print(
-                    f"[verify] ERROR: {build_dir} has b_sanitize={san_val!r}, "
-                    "expected address+undefined",
-                    file=sys.stderr,
-                )
-                return 1
+        except (json.JSONDecodeError, TypeError, AttributeError) as exc:
+            print(f"[verify] ERROR: malformed meson introspect output for {build_dir}: {exc}", file=sys.stderr)
+            return 1
+        san_val = opts.get("b_sanitize")
+        san_set = set(san_val) if isinstance(san_val, list) else set(str(san_val or "").split(","))
+        if san_set != {"address", "undefined"}:
+            print(
+                f"[verify] ERROR: {build_dir} has b_sanitize={san_val!r}, "
+                "expected address+undefined",
+                file=sys.stderr,
+            )
+            return 1
     rc = run_cmd("asan-ubsan-compile", ["meson", "compile", "-C", build_dir])
     if rc != 0:
         return rc

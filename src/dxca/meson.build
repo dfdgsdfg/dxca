@@ -4,7 +4,7 @@ endif
 
 add_languages('objcpp', native: false, required: true)
 add_project_arguments(
-  meson.get_compiler('objcpp').get_supported_arguments(['-Wthread-safety']),
+  meson.get_compiler('objcpp').get_supported_arguments(['-Wthread-safety', '-Wthread-safety-beta']),
   language: 'objcpp',
 )
 if dxca_libcpp_hardening_args.length() > 0
@@ -105,6 +105,7 @@ dxca_runtime_lib = static_library(
     'runtime/audio_session.cpp',
   ),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
+  cpp_args: dxca_rt_effect_args,
   objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
   link_with: [dxca_dsp_rt_lib, dxca_trace_rt_lib, dxca_auhal_ioproc_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
   dependencies: [dxca_apple_audio_dep, dxca_apple_tts_dep],
@@ -117,6 +118,7 @@ dxca_tts_lib = static_library(
     'coreaudio/macos_tts_avspeech.mm',
   ),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
+  cpp_args: dxca_rt_effect_args,
   objcpp_args: ['-std=c++23', '-fobjc-arc', '-Werror'],
   dependencies: [dxca_apple_tts_dep],
 )

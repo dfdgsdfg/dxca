@@ -129,30 +129,44 @@ class TestPackaging(unittest.TestCase):
             self.assertEqual((prefix / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(), b"DXCA-dsound.dll")
             # Orthogonal dxmt9 coexistence check.
             self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "d3d9.dll").read_bytes(), b"DXMT9-D3D9")
+            self.assertEqual((wine_root / "lib" / "wine" / "aarch64-unix" / "winemetal_dxmt9.so").read_bytes(), b"DXMT9-SO")
+            self.assertEqual((prefix / "drive_c" / "windows" / "syswow64" / "d3d9.dll").read_bytes(), b"DXMT9-PFX-D3D9")
 
-    def test_arm64x_bundle_packaging_and_system32_install(self) -> None:
-        dlls = ("winedxca.dll", "openal32.dll", "dsound.dll", "mmdevapi.dll", "xaudio2_9redist.dll")
+            # Uninstall must restore all backed-up audio builtins while keeping dxmt9 intact.
+            p_un = subprocess.run(
+                ["bash", str(install_sh), "--wine-root", str(wine_root), "--prefix", str(prefix), "--uninstall"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_un.returncode, 0, msg=p_un.stderr)
+            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "dsound.dll").read_bytes(), b"ORIG-WINE-DSOUND")
+            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "mmdevapi.dll").read_bytes(), b"ORIG-WINE-MMDEV")
+            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "xaudio2_7.dll").read_bytes(), b"ORIG-WINE-XA7")
+            self.assertEqual((prefix / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(), b"ORIG-PFX-DSOUND")
+            self.assertFalse((wine_root / "lib" / "wine" / "i386-windows" / "winedxca.dll").exists())
+            self.assertFalse((wine_root / "lib" / "wine" / "aarch64-unix" / "winedxca.so").exists())
+            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "d3d9.dll").read_bytes(), b"DXMT9-D3D9")
+
+    def test_legacy_staged_marker_wine_upgrade_preserves_newer_dll(self) -> None:
+        dlls = ("winedxca.dll", "openal32.dll", "dsound.dll")
         rel_map = {
             "winedxca.dll": Path("src/winedxca/pe/winedxca.dll"),
             "openal32.dll": Path("src/openal/openal32.dll"),
             "dsound.dll": Path("src/dsound/dsound.dll"),
-            "mmdevapi.dll": Path("src/wasapi/mmdevapi.dll"),
-            "xaudio2_9redist.dll": Path("src/xaudio2/xaudio2_9redist.dll"),
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             u_arm64 = root / "u-arm64"
             p_x86 = root / "p-x86"
-            p_arm64x = root / "p-arm64x"
             (u_arm64 / "src" / "winedxca" / "unix").mkdir(parents=True)
-            (u_arm64 / "src" / "winedxca" / "unix" / "winedxca.so").write_bytes(b"FAKE-SO-ARM64")
-            for p_dir, tag in ((p_x86, "X86"), (p_arm64x, "ARM64X")):
-                for dll in dlls:
-                    src = p_dir / rel_map[dll]
-                    src.parent.mkdir(parents=True, exist_ok=True)
-                    src.write_bytes(f"{tag}-{dll}".encode("ascii"))
+            (u_arm64 / "src" / "winedxca" / "unix" / "winedxca.so").write_bytes(b"FAKE-SO-DXCA_BINARY_V1")
+            for dll in dlls:
+                src = p_x86 / rel_map[dll]
+                src.parent.mkdir(parents=True, exist_ok=True)
+                src.write_bytes(f"DXCA_BINARY_V1-{dll}".encode("ascii"))
 
-            bundle_dir = root / "release_bundle_arm64x"
+            bundle_dir = root / "bundle"
             p_pkg = subprocess.run(
                 [
                     sys.executable,
@@ -172,7 +186,7 @@ class TestPackaging(unittest.TestCase):
                     "--pe-arm64",
                     str(root / "missing-p-arm64"),
                     "--pe-arm64x",
-                    str(p_arm64x),
+                    str(root / "missing-p-arm64x"),
                     "--skip-install-name-audit",
                 ],
                 text=True,
@@ -180,85 +194,36 @@ class TestPackaging(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(p_pkg.returncode, 0, msg=p_pkg.stderr)
-            manifest = json.loads((bundle_dir / "manifest.json").read_text(encoding="utf-8"))
-            self.assertIn("aarch64-windows", manifest["arches"]["pe"])
 
             wine_root = root / "wine"
+            pe_dir = wine_root / "lib" / "wine" / "i386-windows"
             (wine_root / "lib" / "wine" / "aarch64-unix").mkdir(parents=True)
-            (wine_root / "lib" / "wine" / "i386-windows").mkdir(parents=True)
-            (wine_root / "lib" / "wine" / "aarch64-windows").mkdir(parents=True)
-            (wine_root / "lib" / "wine" / "aarch64-windows" / "dsound.dll").write_bytes(b"ORIG-A64X-DSOUND")
-
-            prefix = root / "pfx"
-            (prefix / "drive_c" / "windows" / "syswow64").mkdir(parents=True)
-            (prefix / "drive_c" / "windows" / "system32").mkdir(parents=True)
-            (prefix / "drive_c" / "windows" / "system32" / "dsound.dll").write_bytes(b"ORIG-SYS32-DSOUND")
+            pe_dir.mkdir(parents=True)
+            # Simulate legacy v0.2.0 install ("staged" marker) followed by an in-place Wine upgrade.
+            (pe_dir / "dsound.dll.dxca_orig").write_bytes(b"OLD-WINE-DSOUND")
+            (pe_dir / "dsound.dll.dxca_staged").write_text("staged\n", encoding="utf-8")
+            (pe_dir / "dsound.dll").write_bytes(b"NEW-WINE-DSOUND")
 
             install_sh = bundle_dir / "install.sh"
             p_inst = subprocess.run(
-                [
-                    "bash",
-                    str(install_sh),
-                    "--wine-root",
-                    str(wine_root),
-                    "--prefix",
-                    str(prefix),
-                    "--unix-arch",
-                    "aarch64",
-                    "--include-mmdevapi",
-                    "--include-xaudio2",
-                ],
+                ["bash", str(install_sh), "--wine-root", str(wine_root)],
                 text=True,
                 capture_output=True,
                 check=False,
             )
             self.assertEqual(p_inst.returncode, 0, msg=p_inst.stderr)
-            self.assertEqual(
-                (wine_root / "lib" / "wine" / "aarch64-windows" / "dsound.dll").read_bytes(),
-                b"ARM64X-dsound.dll",
-            )
-            self.assertEqual(
-                (prefix / "drive_c" / "windows" / "system32" / "dsound.dll").read_bytes(),
-                b"ARM64X-dsound.dll",
-            )
-            self.assertEqual(
-                (prefix / "drive_c" / "windows" / "system32" / "xaudio2_9redist.dll").read_bytes(),
-                b"ARM64X-xaudio2_9redist.dll",
-            )
+            self.assertEqual((pe_dir / "dsound.dll").read_bytes(), b"DXCA_BINARY_V1-dsound.dll")
+            self.assertEqual((pe_dir / "dsound.dll.dxca_orig").read_bytes(), b"NEW-WINE-DSOUND")
+            self.assertEqual((pe_dir / "dsound.dll.dxca_orig.1").read_bytes(), b"OLD-WINE-DSOUND")
 
             p_un = subprocess.run(
-                ["bash", str(install_sh), "--wine-root", str(wine_root), "--prefix", str(prefix), "--uninstall"],
+                ["bash", str(install_sh), "--wine-root", str(wine_root), "--uninstall"],
                 text=True,
                 capture_output=True,
                 check=False,
             )
             self.assertEqual(p_un.returncode, 0, msg=p_un.stderr)
-            self.assertEqual(
-                (wine_root / "lib" / "wine" / "aarch64-windows" / "dsound.dll").read_bytes(),
-                b"ORIG-A64X-DSOUND",
-            )
-            self.assertEqual(
-                (prefix / "drive_c" / "windows" / "system32" / "dsound.dll").read_bytes(),
-                b"ORIG-SYS32-DSOUND",
-            )
-            self.assertEqual((wine_root / "lib" / "wine" / "aarch64-unix" / "winemetal_dxmt9.so").read_bytes(), b"DXMT9-SO")
-            self.assertEqual((prefix / "drive_c" / "windows" / "syswow64" / "d3d9.dll").read_bytes(), b"DXMT9-PFX-D3D9")
-
-            # Uninstall must restore all backed-up audio builtins while keeping dxmt9 intact.
-            p_un = subprocess.run(
-                ["bash", str(install_sh), "--wine-root", str(wine_root), "--prefix", str(prefix), "--uninstall"],
-                text=True,
-                capture_output=True,
-                check=False,
-            )
-            self.assertEqual(p_un.returncode, 0, msg=p_un.stderr)
-            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "dsound.dll").read_bytes(), b"ORIG-WINE-DSOUND")
-            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "mmdevapi.dll").read_bytes(), b"ORIG-WINE-MMDEV")
-            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "xaudio2_7.dll").read_bytes(), b"ORIG-WINE-XA7")
-            self.assertEqual((prefix / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(), b"ORIG-PFX-DSOUND")
-            self.assertFalse((wine_root / "lib" / "wine" / "i386-windows" / "winedxca.dll").exists())
-            self.assertFalse((wine_root / "lib" / "wine" / "aarch64-unix" / "winedxca.so").exists())
-            self.assertEqual((wine_root / "lib" / "wine" / "i386-windows" / "d3d9.dll").read_bytes(), b"DXMT9-D3D9")
+            self.assertEqual((pe_dir / "dsound.dll").read_bytes(), b"NEW-WINE-DSOUND")
 
     def test_arm64x_bundle_packaging_and_system32_install(self) -> None:
         dlls = ("winedxca.dll", "openal32.dll", "dsound.dll", "mmdevapi.dll", "xaudio2_9redist.dll")

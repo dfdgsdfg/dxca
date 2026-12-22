@@ -266,7 +266,7 @@ int main() {
               voiceCreated[vid] = true;
             }
           }
-          DxcaCmdVoiceBufferPayload vb{bid, ++queueSeq[vid]};
+          DxcaCmdVoiceBufferPayload vb{bid, ++queueSeq[vid], 0u, 0u, 0u, 0u};
           const uint16_t cmdOp =
               rng.coin(1, 2) ? DXCA_CMD_VOICE_QUEUE_BUFFER : DXCA_CMD_VOICE_SET_BUFFER;
           if (trySubmitRealPacket(prod, cmdOp, vid, &vb, sizeof(vb), 0, true)) {

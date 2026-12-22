@@ -837,7 +837,7 @@ private:
             winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
             if (winedxca_upload_buffer_sync(bid, fmt, sr, rawWav.rawWavBytes.data(),
                                             static_cast<uint32_t>(rawWav.rawWavBytes.size()))) {
-              DxcaCmdVoiceBufferPayload vb{bid, 0u};
+              DxcaCmdVoiceBufferPayload vb{bid, 0u, 0u, 0u, 0u, 0u};
               winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0,
                                      nullptr);
               DxcaCmdVoiceParamsPayload vp{};
@@ -986,7 +986,7 @@ private:
             const uint32_t bid = allocBufferIdLocked();
             winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
             if (winedxca_upload_buffer_sync(bid, fmt, sr, pcmBuf.data(), cmd.outBytes)) {
-              DxcaCmdVoiceBufferPayload vb{bid, 0u};
+              DxcaCmdVoiceBufferPayload vb{bid, 0u, 0u, 0u, 0u, 0u};
               winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0,
                                      nullptr);
               DxcaCmdVoiceParamsPayload vp{};

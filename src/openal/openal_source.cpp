@@ -562,6 +562,8 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       s.loopbackFramePos = static_cast<double>(lbSeek.framePos);
       s.loopbackSeekPending = lbSeek.seekPending;
       if (!isCurrentContextLoopback()) {
+        s.pendingUnixSeek = true;
+        s.pendingUnixSeekFrame = targetFrame;
         DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
         uint32_t seq = 0u;
         winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, &seq);
@@ -670,7 +672,7 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
         attachBufferRefLocked(bid);
       }
       if (!isCurrentContextLoopback()) {
-        DxcaCmdVoiceBufferPayload p{bid, 0u};
+        DxcaCmdVoiceBufferPayload p{bid, 0u, 0u, 0u, 0u, 0u};
         uint32_t seq = 0u;
         winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, source, &p, sizeof(p), 1, &seq);
         s.lastLifecycleSeq = seq;
@@ -777,6 +779,8 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       s.loopbackFramePos = static_cast<double>(lbSeek.framePos);
       s.loopbackSeekPending = lbSeek.seekPending;
       if (!isCurrentContextLoopback()) {
+        s.pendingUnixSeek = true;
+        s.pendingUnixSeekFrame = targetFrame;
         DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
         uint32_t seq = 0u;
         winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, &seq);
@@ -1424,10 +1428,15 @@ void __cdecl alSourcePlay(ALuint source) {
       for (uint32_t i = 0u; i < s.fifoCount; ++i) {
         const uint32_t idx = (s.fifoHead + i) % kMaxSourceFifo;
         ++s.nextQueueSeq;
-        DxcaCmdVoiceBufferPayload q{s.fifo[idx], s.nextQueueSeq};
+        DxcaCmdVoiceBufferPayload q{s.fifo[idx], s.nextQueueSeq, 0u, 0u, 0u, 0u};
         winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, source, &q, sizeof(q), 1, nullptr);
       }
+      if (s.pendingUnixSeek && curState != AL_PLAYING) {
+        DxcaCmdVoiceSeekPayload seek{s.pendingUnixSeekFrame, 0u, 0u};
+        winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, nullptr);
+      }
     }
+    s.pendingUnixSeek = false;
     uint32_t seq = 0u;
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
@@ -1657,7 +1666,7 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
     attachBufferRefLocked(buffers[i]);
     if (!s.unixQueueCleared && !lb) {
       const uint32_t qSeq = ++s.nextQueueSeq;
-      DxcaCmdVoiceBufferPayload q{buffers[i], qSeq};
+      DxcaCmdVoiceBufferPayload q{buffers[i], qSeq, 0u, 0u, 0u, 0u};
       winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, source, &q, sizeof(q), 1, nullptr);
     }
   }

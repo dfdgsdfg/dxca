@@ -510,8 +510,8 @@ public:
                                           : (seg_->midiEvents.back().timeUs < UINT64_MAX
                                                  ? seg_->midiEvents.back().timeUs + 1ull
                                                  : 0ull));
-      if (loopDur > 0ull && repeatsMax_ == kDmusRepeatInfinite && cursorUs_ >= loopDur * 8ull) {
-        // Bound infinite-repeat catch-up on extreme delta jumps while emitting the final pass.
+      if (loopDur > 0ull && repeatsMax_ == kDmusRepeatInfinite && (cursorUs_ / loopDur) >= 8ull) {
+        // Bound infinite-repeat catch-up on extreme delta jumps without 64-bit multiplication wrap.
         const uint64_t skipLoops = (cursorUs_ / loopDur) - 1ull;
         completedRepeats_ += static_cast<uint32_t>(std::min<uint64_t>(skipLoops, UINT32_MAX));
         cursorUs_ -= skipLoops * loopDur;

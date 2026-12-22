@@ -201,17 +201,33 @@ WINBOOL WINAPI AvRevertMmThreadCharacteristics(HANDLE AvrtHandle) {
   {
     dxca::protocol::ScopedHierarchicalLock lock(avrtMutex(), dxca::protocol::LockLevel::Voice);
     auto& regs = avrtRegs();
+    bool removedWasOldestForThread = false;
     for (auto it = regs.begin(); it != regs.end(); ++it) {
       if (*it == reinterpret_cast<AvrtRegistration*>(AvrtHandle) &&
           (*it)->handleTag == 0x41565254u) {
         removed = *it;
+        removedWasOldestForThread = true;
+        for (auto prev = regs.begin(); prev != it; ++prev) {
+          if (*prev && (*prev)->threadId == removed->threadId) {
+            removedWasOldestForThread = false;
+            break;
+          }
+        }
         regs.erase(it);
         break;
       }
     }
     if (removed) {
-      for (AvrtRegistration* other : regs) {
+      bool propagatedPrevPrio = false;
+      for (auto it = regs.begin(); it != regs.end(); ++it) {
+        AvrtRegistration* other = *it;
         if (other && other->threadId == removed->threadId) {
+          // If the oldest registration on this thread is reverted while newer ones remain,
+          // hand off the true pre-MMCSS baseline priority to the oldest surviving handle.
+          if (removedWasOldestForThread && !propagatedPrevPrio) {
+            other->prevWinPriority = removed->prevWinPriority;
+            propagatedPrevPrio = true;
+          }
           AvrtTaskProfile eff{};
           (void)resolveAvrtPriority(other->baseProfile, static_cast<int32_t>(other->curPriority),
                                     eff);

@@ -112,7 +112,10 @@ public:
         sampleRate, defaultPer, requestedPer, requestedBuf, isExclusive);
     const uint32_t effPeriodFrames = static_cast<uint32_t>(plan.effPeriodFrames);
     const uint32_t bufFrames = static_cast<uint32_t>(plan.bufferFrames);
-    const uint32_t bufBytes = bufFrames * blockAlign;
+    // Exclusive event-driven render clients write one full client buffer per wake; back with a
+    // double-sized internal ring so the event fires with one full period free while audio plays.
+    const uint32_t ringFrames = (isExclusive && !reqLoopback) ? (bufFrames * 2u) : bufFrames;
+    const uint32_t bufBytes = ringFrames * blockAlign;
 
     fmt_ = parsedFmt;
     dxcaFmt_ = dxcaFmt;
@@ -121,7 +124,9 @@ public:
     loopback_ = reqLoopback;
     periodFrames_ = effPeriodFrames;
     bufferFrames_ = bufFrames;
+    ringFrames_ = ringFrames;
     bufferBytes_ = bufBytes;
+    ringSilencedOnUnderrun_ = false;
     eventCallback_ = (StreamFlags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) != 0u;
 
     if (!isCapturePathLocked()) {
@@ -152,7 +157,7 @@ public:
 
       winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
 
-      DxcaCmdVoiceBufferPayload setBuf{bufferId_, 0u};
+      DxcaCmdVoiceBufferPayload setBuf{bufferId_, 0u, 0u, 0u, 0u, 0u};
       winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &setBuf, sizeof(setBuf), 1,
                              nullptr);
 
@@ -177,7 +182,7 @@ public:
       winedxca_flush_sync();
     }
 
-    tracker_.reset(bufFrames, blockAlign, sampleRate);
+    tracker_.reset(ringFrames_, blockAlign, sampleRate);
     sessionGuid_ = AudioSessionGuid ? *AudioSessionGuid : GUID{};
     if (!sessionControl_) {
       sessionControl_ = new (std::nothrow) DxcaAudioSessionControl(sessionGuid_);
@@ -362,6 +367,7 @@ public:
       (void)uploadFullSilenceLocked();
       winedxca_flush_sync();
       tracker_.rewind();
+      ringSilencedOnUnderrun_ = false;
     } else {
       DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr();
       if (hdr) {
@@ -513,7 +519,7 @@ public:
     const uint32_t startFrame = tracker_.writeFramePos;
     const auto plan = dxca::generated::wasapi_guards::planWasapiRenderGetBuffer(
         initialized_, isCapturePathLocked(), renderLocked_, numFramesRequested, avail, startFrame,
-        bufferFrames_);
+        ringFrames_);
     if (plan.code != 0u) {
       cs_.leave();
       switch (plan.code) {
@@ -543,7 +549,7 @@ public:
     cs_.enter();
     const auto plan = dxca::generated::wasapi_guards::planWasapiRenderRelease(
         initialized_, renderLocked_, numFramesWritten, renderLockFrames_, renderLockStartFrame_,
-        tracker_.lastPlayFrame, bufferFrames_, tracker_.playedFramesTotal,
+        tracker_.lastPlayFrame, ringFrames_, tracker_.playedFramesTotal,
         tracker_.writtenFramesTotal);
     if (plan.code != 0u) {
       cs_.leave();
@@ -553,6 +559,7 @@ public:
     }
 
     if (numFramesWritten > 0u) {
+      ringSilencedOnUnderrun_ = false;
       const uint32_t blockAlign = fmt_.Format.nBlockAlign;
       const uint8_t silenceByte = (fmt_.Format.wBitsPerSample == 8u) ? 0x80u : 0x00u;
       const bool underranDuringLock = plan.underran;
@@ -979,18 +986,23 @@ private:
       }
 
       cs_.enter();
-      if (started_ && eventCallback_ && eventHandle_) {
+      if (started_) {
         bool shouldSignal = false;
         if (!isCapturePathLocked()) {
+          // Always refresh render cursor for both polling and event-driven clients so underruns
+          // silence stale ring PCM and clock laps never wrap silently.
           refreshCursorLocked();
-          const uint32_t avail = tracker_.availableWriteFrames();
-          // Exclusive event-driven callers request bufferFrames_ per wake (MSDN contract).
-          const uint32_t wakeThreshold = isExclusive_ ? bufferFrames_ : periodFrames_;
-          if (avail >= wakeThreshold && tracker_.playedFramesTotal != lastSignaledWriteMarker) {
-            lastSignaledWriteMarker = tracker_.playedFramesTotal;
-            shouldSignal = true;
+          if (eventCallback_ && eventHandle_) {
+            const uint32_t avail = tracker_.availableWriteFrames();
+            // Exclusive event-driven callers request bufferFrames_ per wake (MSDN contract);
+            // with ringFrames_ == 2 * bufferFrames_, this wakes while one full buffer still plays.
+            const uint32_t wakeThreshold = isExclusive_ ? bufferFrames_ : periodFrames_;
+            if (avail >= wakeThreshold && tracker_.playedFramesTotal != lastSignaledWriteMarker) {
+              lastSignaledWriteMarker = tracker_.playedFramesTotal;
+              shouldSignal = true;
+            }
           }
-        } else {
+        } else if (eventCallback_ && eventHandle_) {
           const DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr();
           const uint64_t wPos =
               hdr ? __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE) : 0ull;
@@ -1110,11 +1122,13 @@ private:
     const uint64_t prevWritten = tracker_.writtenFramesTotal;
     tracker_.observeCursor(snap.playByteOffset, snap.notifyEpoch, started_, renderLocked_);
     // On render underrun (writtenFramesTotal jumped forward by observeCursor), zero stale PCM
-    // in the ring so looping AUHAL playback does not repeat old frames in a stutter loop.
-    if (tracker_.writtenFramesTotal > prevWritten && !renderRing_.empty()) {
+    // in the ring once so looping AUHAL playback does not repeat old frames in a stutter loop.
+    if (tracker_.writtenFramesTotal > prevWritten && !renderRing_.empty() &&
+        !ringSilencedOnUnderrun_) {
       const uint8_t silenceByte = (fmt_.Format.wBitsPerSample == 8u) ? 0x80u : 0x00u;
       std::fill(renderRing_.begin(), renderRing_.end(), silenceByte);
       patchBufferRangeLocked(0u, bufferBytes_);
+      ringSilencedOnUnderrun_ = true;
     }
   }
 
@@ -1261,7 +1275,9 @@ private:
   uint32_t dxcaFmt_ = 0u;
   uint32_t periodFrames_ = 480u;
   uint32_t bufferFrames_ = 0u;
+  uint32_t ringFrames_ = 0u;
   uint32_t bufferBytes_ = 0u;
+  bool ringSilencedOnUnderrun_ DXCA_GUARDED_BY(cs_) = false;
   uint32_t voiceId_ = 0u;
   uint32_t bufferId_ = 0u;
   GUID sessionGuid_{};

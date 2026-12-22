@@ -137,6 +137,7 @@ struct RpcCurve {
 
 struct ParsedGlobalSettings {
   uint32_t version = 0u;
+  bool isRealPacked = false;
   std::vector<XgsCategory> categories{};
   std::vector<XgsVariable> variables{};
   std::vector<RpcCurve> rpcCurves{};
@@ -422,7 +423,8 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
         const size_t off = static_cast<size_t>(rWbNamesOff) + static_cast<size_t>(i) * 64u;
         out.waveBankNames.push_back(readFixedAscii(data, off, 64u));
       }
-      auto parseRealSoundEntry = [&](uint32_t soundOff, ParsedCue& cue) {
+      auto parseRealSoundEntry = [&](uint32_t soundOff, ParsedCue& cue, uint8_t wMin,
+                                     uint8_t wMax) {
         if (static_cast<uint64_t>(soundOff) + 9u > data.size()) {
           return;
         }
@@ -435,7 +437,116 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
             SoundVariation var{};
             var.waveIndex = readU16Le(data, soundOff + 9u);
             var.waveBankIndex = data[soundOff + 11u];
+            var.weightMin = wMin;
+            var.weightMax = wMax;
             cue.variations.push_back(var);
+          }
+          return;
+        }
+        // Complex sound: u8 numClips at +9, optional RPC/DSP sub-blocks, then 9-byte clip entries.
+        if (static_cast<uint64_t>(soundOff) + 10u > data.size()) {
+          return;
+        }
+        const uint8_t numClips = data[soundOff + 9u];
+        size_t cur = static_cast<size_t>(soundOff) + 10u;
+        if ((sFlags & 0x0Eu) != 0u) {
+          if (cur + 2u > data.size()) return;
+          const uint16_t rpcBlockLen = readU16Le(data, cur);
+          cur += std::max<size_t>(2u, rpcBlockLen);
+        }
+        if ((sFlags & 0x10u) != 0u) {
+          if (cur + 2u > data.size()) return;
+          const uint16_t dspBlockLen = readU16Le(data, cur);
+          cur += std::max<size_t>(2u, dspBlockLen);
+        }
+        for (uint8_t c = 0u; c < numClips && cur + 9u <= data.size(); ++c) {
+          const uint32_t eventsOff = readU32Le(data, cur + 1u);
+          cur += 9u;
+          if (static_cast<uint64_t>(eventsOff) + 1u > data.size()) continue;
+          const uint8_t numEvents = data[eventsOff];
+          size_t evCur = static_cast<size_t>(eventsOff) + 1u;
+          for (uint8_t e = 0u; e < numEvents && evCur + 6u <= data.size(); ++e) {
+            const uint32_t evInfo = readU32Le(data, evCur);
+            const uint8_t evType = static_cast<uint8_t>(evInfo & 0x1Fu);
+            evCur += 6u;  // u32 eventInfo + u16 randomOffset
+            if (evType == 1u) {
+              // PlayWave: u8 flags, u16 waveIndex, u8 waveBankIndex, u8 loopCount, u16 pos, u16 angle
+              if (evCur + 9u > data.size()) break;
+              SoundVariation var{};
+              var.waveIndex = readU16Le(data, evCur + 1u);
+              var.waveBankIndex = data[evCur + 3u];
+              var.weightMin = wMin;
+              var.weightMax = wMax;
+              cue.variations.push_back(var);
+              evCur += 9u;
+            } else if (evType == 4u || evType == 6u) {
+              // PlayWaveVariation: u8 flags, u8 loopCount, u16 pos, u16 angle, u16 numVars, u16 varFlags, entries...
+              if (evCur + 10u > data.size()) break;
+              const uint16_t nVars = readU16Le(data, evCur + 6u);
+              const uint16_t vFlags = readU16Le(data, evCur + 8u);
+              const uint8_t vType = static_cast<uint8_t>((vFlags >> 3u) & 0x07u);
+              evCur += 10u;
+              const size_t stride = (vType == 2u) ? 3u : 5u;
+              for (uint16_t vi = 0u; vi < nVars && vi < 256u && evCur + stride <= data.size();
+                   ++vi) {
+                SoundVariation var{};
+                var.waveIndex = readU16Le(data, evCur + 0u);
+                var.waveBankIndex = data[evCur + 2u];
+                if (stride >= 5u) {
+                  var.weightMin = data[evCur + 3u];
+                  var.weightMax = data[evCur + 4u];
+                }
+                cue.variations.push_back(var);
+                evCur += stride;
+              }
+            } else {
+              break;
+            }
+          }
+        }
+      };
+      auto parseRealVariationTable = [&](uint32_t varOff, ParsedCue& cue) {
+        if (static_cast<uint64_t>(varOff) + 8u > data.size()) {
+          return;
+        }
+        const uint16_t nEntries = readU16Le(data, varOff + 0u);
+        const uint16_t vFlags = readU16Le(data, varOff + 2u);
+        const uint8_t tableType = static_cast<uint8_t>((vFlags >> 3u) & 0x07u);
+        size_t cur = static_cast<size_t>(varOff) + 8u;
+        for (uint16_t vi = 0u; vi < nEntries && vi < 256u; ++vi) {
+          if (tableType == 0u) {
+            if (cur + 5u > data.size()) break;
+            SoundVariation var{};
+            var.waveIndex = readU16Le(data, cur + 0u);
+            var.waveBankIndex = data[cur + 2u];
+            var.weightMin = data[cur + 3u];
+            var.weightMax = data[cur + 4u];
+            cue.variations.push_back(var);
+            cur += 5u;
+          } else if (tableType == 1u) {
+            if (cur + 6u > data.size()) break;
+            const uint32_t sndOff = readU32Le(data, cur + 0u);
+            parseRealSoundEntry(sndOff, cue, data[cur + 4u], data[cur + 5u]);
+            cur += 6u;
+          } else if (tableType == 2u) {
+            if (cur + 3u > data.size()) break;
+            SoundVariation var{};
+            var.waveIndex = readU16Le(data, cur + 0u);
+            var.waveBankIndex = data[cur + 2u];
+            cue.variations.push_back(var);
+            cur += 3u;
+          } else if (tableType == 3u) {
+            if (cur + 12u > data.size()) break;
+            const uint32_t sndOff = readU32Le(data, cur + 0u);
+            parseRealSoundEntry(sndOff, cue, 0u, 255u);
+            cur += 12u;
+          } else if (tableType == 4u) {
+            if (cur + 4u > data.size()) break;
+            const uint32_t sndOff = readU32Le(data, cur + 0u);
+            parseRealSoundEntry(sndOff, cue, 0u, 255u);
+            cur += 4u;
+          } else {
+            break;
           }
         }
       };
@@ -445,7 +556,7 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
         const uint32_t soundOff = readU32Le(data, off + 1u);
         ParsedCue cue{};
         cue.isComplex = false;
-        parseRealSoundEntry(soundOff, cue);
+        parseRealSoundEntry(soundOff, cue, 0u, 255u);
         out.cues.push_back(std::move(cue));
       }
       for (uint16_t i = 0u; i < rComplex; ++i) {
@@ -455,8 +566,11 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
         const uint32_t targetOff = readU32Le(data, off + 1u);
         ParsedCue cue{};
         cue.isComplex = true;
+        cue.maxInstances = data[off + 9u];
         if ((cFlags & 0x04u) != 0u) {
-          parseRealSoundEntry(targetOff, cue);
+          parseRealSoundEntry(targetOff, cue, 0u, 255u);
+        } else {
+          parseRealVariationTable(targetOff, cue);
         }
         out.cues.push_back(std::move(cue));
       }
@@ -557,11 +671,11 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
   }
   const uint32_t magic = readU32Le(data, 0u);
   out.version = readU16Le(data, 6u);
-  // Real Microsoft XACT3 packed XGSF header (version >= 43, >= 69 bytes):
+  // Real Microsoft XACT3 packed XGSF header (tool version >= 42, >= 69 bytes):
   //   crc@8(u16), lastModified@10(u64), platform@18(u8), catCount@19(u16), varCount@21(u16),
   //   rpcCount@27(u16), catsOff@33(u32), varsOff@37(u32), catNamesOff@57(u32),
   //   varNamesOff@61(u32), rpcsOff@65(u32). Category entry stride = 10B, steal = flags >> 3.
-  if (magic == dxca::protocol::kXgsfMagic && out.version >= 43u && data.size() >= 69u) {
+  if (magic == dxca::protocol::kXgsfMagic && out.version >= 42u && data.size() >= 69u) {
     const uint16_t rCats = readU16Le(data, 19u);
     const uint16_t rVars = readU16Le(data, 21u);
     const uint16_t rRpcs = readU16Le(data, 27u);
@@ -579,6 +693,7 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
         (rVars == 0u || (rVarsOff >= 69u && dxca::protocol::validateTableEntrySlice(
                                                 data.size(), rVarsOff, rVars - 1u, 13u)));
     if (looksRealPacked) {
+      out.isRealPacked = true;
       for (uint16_t i = 0u; i < rCats; ++i) {
         if (!dxca::protocol::validateTableEntrySlice(data.size(), rCatsOff, i, 10u)) break;
         const size_t off = static_cast<size_t>(rCatsOff) + static_cast<size_t>(i) * 10u;
@@ -603,12 +718,13 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
       }
       if (rRpcs > 0u && rRpcsOff >= 69u && rRpcsOff < data.size()) {
         size_t rpcCur = rRpcsOff;
-        for (uint16_t i = 0u; i < rRpcs && rpcCur + 4u <= data.size(); ++i) {
+        for (uint16_t i = 0u; i < rRpcs && rpcCur + 5u <= data.size(); ++i) {
           RpcCurve curve{};
           curve.variableIndex = readU16Le(data, rpcCur + 0u);
           const uint8_t ptCount = data[rpcCur + 2u];
-          curve.property = std::min<uint8_t>(data[rpcCur + 3u], 3u);
-          rpcCur += 4u;
+          curve.property =
+              static_cast<uint8_t>(std::min<uint16_t>(readU16Le(data, rpcCur + 3u), 3u));
+          rpcCur += 5u;
           for (uint8_t p = 0u; p < ptCount && rpcCur + 9u <= data.size(); ++p) {
             RpcPoint pt{};
             pt.x = readF32Le(data, rpcCur + 0u);

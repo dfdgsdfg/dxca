@@ -390,9 +390,9 @@ def replay_and_verify(lib: ct.CDLL, traces: dict[str, list[str]]) -> None:
     cap_args = (ct.c_uint32 * len(cap_pairs))(*[arg if arg is not None else 4 for _, arg in cap_pairs])
     assert lib.dxca_ephyra_capture_run_trace(4, 8, 0, cap_ops, cap_args, len(cap_pairs), ct.byref(safe_res)) == 0
     assert safe_res.ok == 1, f"safe CaptureRingModel failed on trace: {cap_pairs}"
-    assert safe_res.captureWriteOffset <= 4 and safe_res.captureReadOffset == 0 and safe_res.captureOverruns >= 1, (
-        f"safe CaptureRingModel did not enforce drop-newest end state "
-        f"(w={safe_res.captureWriteOffset}, r={safe_res.captureReadOffset}, ov={safe_res.captureOverruns})"
+    assert safe_res.captureWriteOffset == 4 and safe_res.captureReadOffset == 0 and safe_res.captureOverruns == 1, (
+        f"safe CaptureRingModel did not enforce exact drop-newest end state w=4,r=0,ov=1 "
+        f"(got w={safe_res.captureWriteOffset}, r={safe_res.captureReadOffset}, ov={safe_res.captureOverruns})"
     )
     assert lib.dxca_ephyra_capture_run_trace(4, 8, 1, cap_ops, cap_args, len(cap_pairs), ct.byref(mut_res)) == 0
     assert mut_res.ok == 0 and mut_res.violationCode == 5, (
@@ -547,8 +547,8 @@ def replay_and_verify_lean(oracle_path: Path, traces: dict[str, list[str]]) -> N
         # fmtCap: tag writeOffset readOffset overrunCount producedBytes
         c_toks = last.split()
         w_off, r_off, overruns = int(c_toks[1]), int(c_toks[2]), int(c_toks[3])
-        assert w_off >= r_off and w_off <= 4 and r_off == 0 and overruns >= 1, (
-            f"Lean CaptureRing did not enforce drop-newest cap bound + unread preservation: {last}"
+        assert w_off == 4 and r_off == 0 and overruns == 1, (
+            f"Lean CaptureRing did not enforce exact drop-newest end state w=4,r=0,ov=1: {last}"
         )
 
         # 5. AudioHotSwitch: safe Lean model keeps configuredRate unchanged while inCallback == 1.

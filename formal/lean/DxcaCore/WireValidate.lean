@@ -240,7 +240,7 @@ theorem wbnd_entry_name_slice_in_bounds
 
 /-- Exact control-ring command payload & voiceId validator mirroring `shared_planes.h`.
     Opcodes: 0=NOP, 1=SET_LISTENER(56), 2=BUFFER_DATA(24), 3=BUFFER_DELETE(8),
-    4..5,9..12=VOICE_LIFECYCLE(0), 6=VOICE_SET_PARAMS(72), 7..8=VOICE_BUF(8),
+    4..5,9..12=VOICE_LIFECYCLE(0), 6=VOICE_SET_PARAMS(72), 7..8=VOICE_BUF(24),
     13=FLUSH_SYNC(8), 14=SET_GLOBAL_MODEL(24), 15=VOICE_SEEK(16),
     16=EFX_EFFECT_SET(64), 17=EFX_FILTER_SET(24), 18=EFX_SLOT_SET(16),
     19=VOICE_SET_EFX(128), 20=CAPTURE_CONTROL(16), 21=BUFFER_PATCH(24),
@@ -254,7 +254,7 @@ def validateControlPacketPayload (opcode payloadBytes voiceId : Nat) : Bool :=
   else if opcode = 4 ∨ opcode = 5 ∨ opcode = 9 ∨ opcode = 10 ∨ opcode = 11 ∨ opcode = 12 then
     decide (payloadBytes = 0) && voiceOk
   else if opcode = 6 then decide (payloadBytes = 72) && voiceOk
-  else if opcode = 7 ∨ opcode = 8 then decide (payloadBytes = 8) && voiceOk
+  else if opcode = 7 ∨ opcode = 8 then decide (payloadBytes = 24) && voiceOk
   else if opcode = 13 then decide (payloadBytes = 8)
   else if opcode = 14 then decide (payloadBytes = 24)
   else if opcode = 15 then decide (payloadBytes = 16) && voiceOk

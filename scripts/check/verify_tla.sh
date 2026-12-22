@@ -120,12 +120,20 @@ actual_cfgs="$inventory_dir/actual.cfgs"
       echo "missing safety TLA model/cfg pair: $model" >&2
       exit 1
     fi
+    if ! grep -Eq '^\s*INVARIANTS?(\s|$)' "$tla_dir/$model.cfg"; then
+      echo "safety TLA config $model.cfg has no INVARIANT clause" >&2
+      exit 1
+    fi
   done
   for prog in "${progress_configs[@]}"; do
     prog_model="${prog%.progress}"
     printf '%s\n' "$prog.cfg"
     if [[ ! -f "$tla_dir/$prog_model.tla" || ! -f "$tla_dir/$prog.cfg" ]]; then
       echo "missing progress TLA model/cfg pair: $prog" >&2
+      exit 1
+    fi
+    if ! grep -Eq '^\s*PROPERT(Y|IES)(\s|$)' "$tla_dir/$prog.cfg"; then
+      echo "progress TLA config $prog.cfg has no PROPERTY clause" >&2
       exit 1
     fi
   done

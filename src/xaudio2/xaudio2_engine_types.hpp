@@ -354,7 +354,15 @@ public:
     }
     const size_t total = static_cast<size_t>(srcCh) * dstCh;
     for (size_t i = 0u; i < total; ++i) {
-      mat[i] = i < srcVec->size() ? (*srcVec)[i] : ((i / dstCh) == (i % dstCh) ? 1.0f : 0.0f);
+      if (i < srcVec->size()) {
+        mat[i] = (*srcVec)[i];
+      } else if (srcCh == 1u) {
+        mat[i] = 1.0f;
+      } else {
+        const size_t d = i / srcCh;
+        const size_t s = i % srcCh;
+        mat[i] = (d == s) ? 1.0f : 0.0f;
+      }
     }
   }
   void getOutputMatrix(uint32_t srcCh, uint32_t dstCh, float* mat) const {
@@ -509,10 +517,15 @@ protected:
   virtual void pushParamsLocked() DXCA_REQUIRES(mu_) {}
   virtual void pushFilterLocked() DXCA_REQUIRES(mu_) {}
   void pushEffectsChangedLocked() DXCA_REQUIRES(mu_);
-  static void releaseEffectSlots(std::vector<XaEffectSlot>& oldEffects) {
+  static void releaseEffectSlots(std::vector<XaEffectSlot>& oldEffects,
+                                 const std::vector<DxcaXapoObject*>* keepOwners = nullptr) {
     for (auto& ef : oldEffects) {
       if (ef.xapo) {
-        ef.xapo->setOwnerEngine(nullptr, 0u);
+        const bool keep = keepOwners != nullptr && std::find(keepOwners->begin(), keepOwners->end(),
+                                                             ef.xapo) != keepOwners->end();
+        if (!keep) {
+          ef.xapo->setOwnerEngine(nullptr, 0u);
+        }
         ef.xapo->Release();
       }
       if (ef.customParams) {
@@ -595,6 +608,7 @@ public:
   }
   void pauseForEngineStop();
   void resumeForEngineStart();
+  void stopForEngineRelease();
   bool isPlaying() const {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     return playing_;
@@ -626,6 +640,7 @@ private:
   float freqRatio_ = 1.0f;
   CallbackSink* callback_ = nullptr;
   const DxcaSharedCursorSlot* cursorSlot_ = nullptr;
+  uint32_t createSeqId_ = 0u;
   bool playing_ DXCA_GUARDED_BY(mu_) = false;
   bool tailMuteAux_ DXCA_GUARDED_BY(mu_) = false;
   bool discontinuity_ DXCA_GUARDED_BY(mu_) = false;
@@ -736,6 +751,7 @@ private:
   std::vector<EngineCallbackSink*> engineCallbacks_ DXCA_GUARDED_BY(mu_);
   std::atomic<HANDLE> stopEvent_{nullptr};
   HANDLE watcherThread_ = nullptr;
+  std::atomic<DWORD> watcherThreadId_{0u};
 };
 
 }  // namespace dxca::xaudio2

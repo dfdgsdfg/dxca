@@ -44,4 +44,4 @@ extern "C" OSStatus dxcaAudioHalInputCallback(void* inRefCon,
                                               AudioUnitRenderActionFlags* ioActionFlags,
                                               const AudioTimeStamp* inTimeStamp, UInt32 inBusNumber,
                                               UInt32 inNumberFrames,
-                                              AudioBufferList* ioData) noexcept;
+                                              AudioBufferList* ioData) noexcept DXCA_RT_NONBLOCKING;

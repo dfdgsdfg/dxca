@@ -538,6 +538,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt, const
       cmd.sequenceId = pkt.sequenceId;
       cmd.argU32 = bufCmd.bufferId;
       cmd.argSeq = bufCmd.queueSeq;
+      cmd.loopStartFrame = bufCmd.loopStartFrame;
+      cmd.loopLengthFrames = bufCmd.loopLengthFrames;
+      cmd.entryFlags = bufCmd.entryFlags;
       if (!pushRtCommandWithWait(cmd)) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
       }

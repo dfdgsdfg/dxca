@@ -135,10 +135,11 @@ def verify_arm64x_dll(dll_path: Path, llvm_mingw: Path, expect_builtin: bool) ->
     if expect_builtin and b"Wine builtin DLL" not in data[:0x200]:
         raise RuntimeError(f"{dll_path}: missing 'Wine builtin DLL' DOS stub marker")
     readobj = llvm_mingw / "bin" / "llvm-readobj"
-    if readobj.is_file():
-        hdr = subprocess.run([str(readobj), "--file-headers", str(dll_path)], capture_output=True, text=True)
-        if hdr.returncode != 0 or "IMAGE_FILE_MACHINE_ARM64X" not in hdr.stdout or "IMAGE_FILE_MACHINE_ARM64EC" not in hdr.stdout:
-            raise RuntimeError(f"{dll_path}: missing hybrid ARM64X/ARM64EC header view:\n{hdr.stdout}\n{hdr.stderr}")
+    if not readobj.is_file():
+        raise RuntimeError(f"{dll_path}: required verification tool not found: {readobj}")
+    hdr = subprocess.run([str(readobj), "--file-headers", str(dll_path)], capture_output=True, text=True)
+    if hdr.returncode != 0 or "IMAGE_FILE_MACHINE_ARM64X" not in hdr.stdout or "IMAGE_FILE_MACHINE_ARM64EC" not in hdr.stdout:
+        raise RuntimeError(f"{dll_path}: missing hybrid ARM64X/ARM64EC header view:\n{hdr.stdout}\n{hdr.stderr}")
 
 
 def link_one(

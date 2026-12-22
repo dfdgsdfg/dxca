@@ -15,32 +15,49 @@ bool EngineCore::init() {
   initialized_ = true;
   running_.store(true, std::memory_order_release);
   stopEvent_.store(CreateEventW(nullptr, TRUE, FALSE, nullptr), std::memory_order_release);
-  watcherThread_ = CreateThread(nullptr, 0, watcherThreadProc, this, 0, nullptr);
+  DWORD watcherTid = 0u;
+  watcherThread_ = CreateThread(nullptr, 0, watcherThreadProc, this, 0, &watcherTid);
+  watcherThreadId_.store(watcherTid, std::memory_order_release);
   return true;
 }
 
 void EngineCore::shutdown() {
   HANDLE th = nullptr;
   HANDLE ev = nullptr;
+  std::vector<SourceVoiceCore*> voicesToStop;
   {
+    dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_,
+                                                 dxca::protocol::LockLevel::Lifecycle);
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (!initialized_) {
       return;
     }
     initialized_ = false;
+    running_.store(false, std::memory_order_release);
     th = watcherThread_;
     ev = stopEvent_.exchange(nullptr, std::memory_order_acq_rel);
     watcherThread_ = nullptr;
+    voicesToStop = sourceVoices_;
   }
   if (ev) {
     SetEvent(ev);
   }
   if (th) {
-    WaitForSingleObject(th, INFINITE);
+    const DWORD selfTid = GetCurrentThreadId();
+    const DWORD wTid = watcherThreadId_.load(std::memory_order_acquire);
+    if (wTid == 0u || selfTid != wTid) {
+      WaitForSingleObject(th, INFINITE);
+    }
     CloseHandle(th);
   }
+  watcherThreadId_.store(0u, std::memory_order_release);
   if (ev) {
     CloseHandle(ev);
+  }
+  for (SourceVoiceCore* sv : voicesToStop) {
+    if (sv) {
+      sv->stopForEngineRelease();
+    }
   }
   winedxca_session_close();
 }

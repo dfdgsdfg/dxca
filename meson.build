@@ -17,7 +17,7 @@ add_project_arguments(
   language: 'c',
 )
 add_project_arguments(
-  meson.get_compiler('cpp').get_supported_arguments(['-Wthread-safety']),
+  meson.get_compiler('cpp').get_supported_arguments(['-Wthread-safety', '-Wthread-safety-beta']),
   language: 'cpp',
 )
 if get_option('dxca_werror')

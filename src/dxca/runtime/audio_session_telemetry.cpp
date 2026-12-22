@@ -215,22 +215,33 @@ void AudioSession::drainWavTap() {
           break;
         }
       }
-      if (outBytes > 0u) {
-        const uint64_t writeCursor = __atomic_load_n(&capHdr_->writeByteOffset, __ATOMIC_RELAXED);
-        const uint64_t readCursor = __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
-        const auto plan =
-            protocol::planCaptureRingPush(writeCursor, readCursor, capDataBytes_, outBytes);
-        if (plan.valid) {
+      if (outBytes > 0u && capDataBytes_ > 0u) {
+        // Push in frame-aligned slices <= 1/4 ring capacity so high upsample ratios (e.g. 44.1 ->
+        // 192 kHz stereo F32) never exceed capDataBytes_ and trigger spurious drop-newest overruns.
+        const uint32_t lbBpf = (lbFrames > 0u) ? (outBytes / lbFrames) : 4u;
+        const uint32_t rawSliceCap = std::max<uint32_t>(lbBpf, capDataBytes_ / 4u);
+        const uint32_t maxSliceBytes = (lbBpf > 0u) ? ((rawSliceCap / lbBpf) * lbBpf) : rawSliceCap;
+        uint32_t off = 0u;
+        while (off < outBytes) {
+          const uint32_t chunk = std::min<uint32_t>(outBytes - off, maxSliceBytes);
+          const uint64_t writeCursor = __atomic_load_n(&capHdr_->writeByteOffset, __ATOMIC_RELAXED);
+          const uint64_t readCursor = __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
+          const auto plan =
+              protocol::planCaptureRingPush(writeCursor, readCursor, capDataBytes_, chunk);
+          if (!plan.valid) {
+            break;
+          }
           if (plan.overrunDelta > 0u) {
             __atomic_fetch_add(&capHdr_->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
-          } else {
-            const uint8_t* src = loopbackBytesScratch_.data() + plan.srcSkip;
-            std::memcpy(capData_ + plan.pos, src, plan.firstLen);
-            if (plan.secondLen > 0u) {
-              std::memcpy(capData_, src + plan.firstLen, plan.secondLen);
-            }
-            __atomic_store_n(&capHdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
+            break;
           }
+          const uint8_t* src = loopbackBytesScratch_.data() + off + plan.srcSkip;
+          std::memcpy(capData_ + plan.pos, src, plan.firstLen);
+          if (plan.secondLen > 0u) {
+            std::memcpy(capData_, src + plan.firstLen, plan.secondLen);
+          }
+          __atomic_store_n(&capHdr_->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
+          off += chunk;
         }
       }
     }

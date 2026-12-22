@@ -12,6 +12,8 @@ extern "C" {
 
 extern "C" {
 
+__attribute__((used)) const char kDxcaBinaryMarker[] = "DXCA_BINARY_V1";
+
 HRESULT CDECL X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedOfSound,
                                  X3DAUDIO_HANDLE Instance) {
   return dxca::xaudio2::x3dAudioInitializeImpl(SpeakerChannelMask, SpeedOfSound, Instance);

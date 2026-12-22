@@ -110,13 +110,14 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     out_dir = args.out.resolve()
-    if out_dir.exists():
-        shutil.rmtree(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    if out_dir.exists() and any(out_dir.iterdir()) and not (out_dir / "manifest.json").is_file():
+        print(
+            f"package_release.py: refusing to overwrite non-empty directory without manifest.json: {out_dir}",
+            file=sys.stderr,
+        )
+        return 1
 
-    staged_files: list[Path] = []
-    arches_found: dict[str, list[str]] = {"unix": [], "pe": []}
-
+    unix_sources: list[tuple[str, Path]] = []
     for arch_label, build_dir in (("aarch64-unix", args.unix_arm64), ("x86_64-unix", args.unix_x64)):
         so_src = build_dir / "src" / "winedxca" / "unix" / "winedxca.so"
         if not so_src.is_file():
@@ -131,12 +132,9 @@ def main(argv: list[str] | None = None) -> int:
             if proc.returncode != 0:
                 print(proc.stderr or proc.stdout, file=sys.stderr)
                 return 1
-        dst = out_dir / "unix" / arch_label / "winedxca.so"
-        if copy_if_present(so_src, dst):
-            staged_files.append(dst)
-            arches_found["unix"].append(arch_label)
+        unix_sources.append((arch_label, so_src))
 
-    if not arches_found["unix"]:
+    if not unix_sources:
         print("package_release.py: no built winedxca.so found in unix build dirs", file=sys.stderr)
         return 1
 
@@ -147,20 +145,45 @@ def main(argv: list[str] | None = None) -> int:
         ("arm64ec-windows", args.pe_arm64ec),
         ("aarch64-windows", aarch64_pe_src),
     )
+    required_pe_dlls = ("winedxca.dll", "openal32.dll", "dsound.dll")
+    validated_pe: list[tuple[str, Path]] = []
     for arch_label, build_dir in pe_sources:
-        any_copied = False
+        present = [dll for dll, rel in DLL_REL_PATHS.items() if (build_dir / rel).is_file()]
+        if not present:
+            continue
+        missing_req = [dll for dll in required_pe_dlls if dll not in present]
+        if missing_req:
+            print(
+                f"package_release.py: {arch_label} ({build_dir}) missing required DLLs: {', '.join(missing_req)}",
+                file=sys.stderr,
+            )
+            return 1
+        validated_pe.append((arch_label, build_dir))
+
+    if not validated_pe:
+        print("package_release.py: no built PE DLLs found in pe build dirs", file=sys.stderr)
+        return 1
+
+    if out_dir.exists():
+        shutil.rmtree(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    staged_files: list[Path] = []
+    arches_found: dict[str, list[str]] = {"unix": [], "pe": []}
+
+    for arch_label, so_src in unix_sources:
+        dst = out_dir / "unix" / arch_label / "winedxca.so"
+        if copy_if_present(so_src, dst):
+            staged_files.append(dst)
+            arches_found["unix"].append(arch_label)
+
+    for arch_label, build_dir in validated_pe:
         for dll_name, rel_path in DLL_REL_PATHS.items():
             src = build_dir / rel_path
             dst = out_dir / "pe" / arch_label / dll_name
             if copy_if_present(src, dst):
                 staged_files.append(dst)
-                any_copied = True
-        if any_copied:
-            arches_found["pe"].append(arch_label)
-
-    if not arches_found["pe"]:
-        print("package_release.py: no built PE DLLs found in pe build dirs", file=sys.stderr)
-        return 1
+        arches_found["pe"].append(arch_label)
 
     packaging_dir = REPO_ROOT / "packaging"
     for fname in ("dxca.conf", "README.txt", "install.sh"):

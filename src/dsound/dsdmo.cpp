@@ -25,6 +25,8 @@
 
 namespace {
 
+__attribute__((used)) const char kDxcaBinaryMarker[] = "DXCA_BINARY_V1";
+
 inline constexpr GUID kMediaTypeAudio = {
     0x73647561u, 0x0000u, 0x0010u, {0x80u, 0x00u, 0x00u, 0xAAu, 0x00u, 0x38u, 0x9Bu, 0x71u}};
 inline constexpr GUID kMediaSubtypePcm = {

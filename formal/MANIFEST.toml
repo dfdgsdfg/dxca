@@ -89,6 +89,7 @@ support_files = [
   "Oracle/ResidualDispatch.lean",
   "OracleMain.lean",
   "AxiomAudit.lean",
+  "EnvAudit.lean",
 ]
 
 [tla]

@@ -779,9 +779,18 @@ public:
 
   // Watermark-based FIFO advance used by live SourceVoiceCore (where SharedCursorSlot::playByteOffset
   // is per-buffer rather than cumulative across queued buffers).
+  void syncBaseCompletedSamples(uint64_t samples) noexcept {
+    baseCompletedSamples_ = samples;
+    eosResetPending_ = false;
+  }
+
   uint32_t advanceByProcessed(uint32_t rawBuffersProcessed, bool voicePlaying,
                               std::vector<XaCallbackEvent>& outEvents,
-                              std::vector<uint32_t>& outCompletedBufferIds) {
+                              std::vector<uint32_t>& outCompletedBufferIds,
+                              bool* outResetHighWater = nullptr) {
+    if (outResetHighWater) {
+      *outResetHighWater = false;
+    }
     if (entries_.empty()) {
       return 0u;
     }
@@ -818,6 +827,15 @@ public:
     if (completedCount > 0u) {
       processedBeforeQueueReset_ = static_cast<uint32_t>(plan.nextWatermark);
       entries_.erase(entries_.begin(), entries_.begin() + static_cast<ptrdiff_t>(completedCount));
+      // XAudio2 spec: once an END_OF_STREAM buffer completes and a subsequent buffer is already
+      // queued behind it, the new stream starts SamplesPlayed from 0 immediately.
+      if (eosResetPending_ && !entries_.empty()) {
+        baseCompletedSamples_ = 0u;
+        eosResetPending_ = false;
+        if (outResetHighWater) {
+          *outResetHighWater = true;
+        }
+      }
     }
     return static_cast<uint32_t>(entries_.size());
   }

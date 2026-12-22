@@ -358,6 +358,7 @@ void VoiceCore::pushReverbToUnixLocked() {
 void VoiceCore::setEffectChain(uint32_t count, IUnknown* const* effects, const BOOL* initialStates,
                                const uint32_t* outChs) {
   std::vector<XaEffectSlot> oldEffects;
+  std::vector<DxcaXapoObject*> keptXapos;
   {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
     oldEffects.swap(effects_);
@@ -370,6 +371,7 @@ void VoiceCore::setEffectChain(uint32_t count, IUnknown* const* effects, const B
         if (SUCCEEDED(effects[i]->QueryInterface(kIidDxcaXapoMarker, &markerPtr)) && markerPtr) {
           obj = static_cast<DxcaXapoObject*>(markerPtr);
           obj->setOwnerEngine(engine_.hostSlot(), voiceId_);
+          keptXapos.push_back(obj);
         } else {
           if (FAILED(
                   effects[i]->QueryInterface(kIidIXAPO, reinterpret_cast<void**>(&customXapo)))) {
@@ -397,7 +399,7 @@ void VoiceCore::setEffectChain(uint32_t count, IUnknown* const* effects, const B
     }
     pushEffectsChangedLocked();
   }
-  releaseEffectSlots(oldEffects);
+  releaseEffectSlots(oldEffects, &keptXapos);
   engine_.refreshAllVoiceRouting();
 }
 
@@ -590,6 +592,9 @@ SourceVoiceCore::SourceVoiceCore(EngineCore& engine, const WAVEFORMATEX& wfx, ui
       return;
     }
     if (isFloat) {
+      if (bits != 32u) {
+        return;
+      }
       decodedDxcaFormat_ = (ch == 1u) ? DXCA_FMT_MONO_F32 : DXCA_FMT_STEREO_F32;
       decodedBytesPerFrame_ = static_cast<uint32_t>(std::min<uint32_t>(ch, 2u)) * 4u;
     } else if (bits == 8u) {
@@ -606,7 +611,7 @@ SourceVoiceCore::SourceVoiceCore(EngineCore& engine, const WAVEFORMATEX& wfx, ui
 
   voiceId_ = engine_.allocVoiceId(filterId_);
   if (voiceId_ != 0u) {
-    winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
+    winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, &createSeqId_);
     cursorSlot_ = winedxca_get_cursor_slot(voiceId_);
     engine_.registerVoice(this);
     engine_.registerSourceVoice(this);
@@ -618,8 +623,13 @@ SourceVoiceCore::SourceVoiceCore(EngineCore& engine, const WAVEFORMATEX& wfx, ui
 
 SourceVoiceCore::~SourceVoiceCore() {
   engine_.unregisterSourceVoice(this);
+  std::vector<XaCallbackEvent> finalEvents;
+  CallbackSink* cbSink = nullptr;
   if (voiceId_ != 0u) {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
+    cbSink = callback_;
+    callback_ = nullptr;
+    finalEvents.swap(pendingCallbackEvents_);
     winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
     drainPendingDeletesLocked();
     std::vector<XaCallbackEvent> dropEvents;
@@ -632,6 +642,25 @@ SourceVoiceCore::~SourceVoiceCore() {
     engine_.freeVoiceId(voiceId_, filterId_);
     voiceId_ = 0u;
     filterId_ = 0u;
+  }
+  if (cbSink && !finalEvents.empty()) {
+    for (const auto& ev : finalEvents) {
+      if (ev.kind == XaCallbackEvent::Kind::BufferEnd) {
+        cbSink->onBufferEnd(reinterpret_cast<void*>(ev.context));
+      } else if (ev.kind == XaCallbackEvent::Kind::StreamEnd) {
+        cbSink->onStreamEnd();
+      }
+    }
+  }
+}
+
+void SourceVoiceCore::stopForEngineRelease() {
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
+  callback_ = nullptr;
+  playing_ = false;
+  pendingCallbackEvents_.clear();
+  if (voiceId_ != 0u) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
   }
 }
 
@@ -1321,14 +1350,13 @@ HRESULT SourceVoiceCore::submitBuffer(uint32_t xaFlags, uint32_t audioBytes,
   }
 
   Xa2BatchGuard batch;
-  DxcaCmdVoiceBufferPayload q{bufferId, qSeq};
-  winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &q, sizeof(q), 1, nullptr);
+  DxcaCmdVoiceBufferPayload q{bufferId, qSeq, 0u, 0u, 0u, 0u};
   if (infiniteLoop) {
-    DxcaCmdVoiceParamsPayload vp{};
-    vp.looping = 1u;
-    vp.paramMask = DXCA_VPARAM_LOOPING;
-    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+    q.loopStartFrame = static_cast<uint32_t>(loopPlan.loopStart);
+    q.loopLengthFrames = static_cast<uint32_t>(loopPlan.loopFrames);
+    q.entryFlags = DXCA_VBUF_FLAG_LOOP_INFINITE;
   }
+  winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, voiceId_, &q, sizeof(q), 1, nullptr);
   if (playing_ && engine_.isRunning()) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
   }
@@ -1341,7 +1369,8 @@ HRESULT SourceVoiceCore::flushBuffers() {
     return kXaErrInvalidCall;
   }
   Xa2BatchGuard batch;
-  (void)readCursorSamplesLocked();
+  advanceQueueLocked(pendingCallbackEvents_);
+  const uint64_t playedNow = readCursorSamplesLocked();
   winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
   DxcaCmdVoiceParamsPayload vp{};
   vp.looping = 0u;
@@ -1355,6 +1384,8 @@ HRESULT SourceVoiceCore::flushBuffers() {
   std::vector<uint32_t> flushedIds;
   queueShadow_.flushWithBufferIds(events, flushedIds);
   queueShadow_.syncProcessedWatermark(nextQueueSeq_);
+  queueShadow_.syncBaseCompletedSamples(playedNow);
+  highWaterSamplesPlayed_ = playedNow;
   for (const uint32_t bufId : flushedIds) {
     releaseBufferLocked(bufId);
   }
@@ -1375,6 +1406,9 @@ bool SourceVoiceCore::readCursorSnapshotLocked(uint32_t& outProc, uint64_t& outP
   }
   DxcaSharedCursorSlot snap{};
   (void)dxcaReadCursorSlotConsistent(cursorSlot_, &snap);
+  if (createSeqId_ != 0u && snap.notifyEpoch < createSeqId_) {
+    return false;
+  }
   outProc = snap.buffersProcessed;
   outPlayBytes = snap.playByteOffset;
   outState = snap.voiceState;
@@ -1391,8 +1425,15 @@ void SourceVoiceCore::advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents
   if (!readCursorSnapshotLocked(rawProc, playBytes, state)) {
     return;
   }
-  queueShadow_.advanceByProcessed(rawProc, state == DXCA_VOICE_PLAYING, outEvents, pendingDeletes_);
-  highWaterSamplesPlayed_ = std::max(highWaterSamplesPlayed_, queueShadow_.baseCompletedSamples());
+  bool resetHighWater = false;
+  queueShadow_.advanceByProcessed(rawProc, state == DXCA_VOICE_PLAYING, outEvents, pendingDeletes_,
+                                  &resetHighWater);
+  if (resetHighWater) {
+    highWaterSamplesPlayed_ = 0u;
+  } else {
+    highWaterSamplesPlayed_ =
+        std::max(highWaterSamplesPlayed_, queueShadow_.baseCompletedSamples());
+  }
 }
 
 uint64_t SourceVoiceCore::readCursorSamplesLocked() const {
