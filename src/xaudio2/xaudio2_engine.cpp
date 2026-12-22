@@ -1,0 +1,408 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Layer 2: XAudio2 EngineCore lifecycle, OperationSet commit, and callback watcher.
+#include "xaudio2/xaudio2_engine_types.hpp"
+
+namespace dxca::xaudio2 {
+
+bool EngineCore::init() {
+  std::lock_guard<std::mutex> lock(mu_);
+  if (initialized_) {
+    return true;
+  }
+  if (!winedxca_session_open()) {
+    return false;
+  }
+  initialized_ = true;
+  running_.store(true, std::memory_order_release);
+  stopEvent_.store(CreateEventW(nullptr, TRUE, FALSE, nullptr), std::memory_order_release);
+  watcherThread_ = CreateThread(nullptr, 0, watcherThreadProc, this, 0, nullptr);
+  return true;
+}
+
+void EngineCore::shutdown() {
+  HANDLE th = nullptr;
+  HANDLE ev = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    if (!initialized_) {
+      return;
+    }
+    initialized_ = false;
+    th = watcherThread_;
+    ev = stopEvent_.exchange(nullptr, std::memory_order_acq_rel);
+    watcherThread_ = nullptr;
+  }
+  if (ev) {
+    SetEvent(ev);
+  }
+  if (th) {
+    WaitForSingleObject(th, INFINITE);
+    CloseHandle(th);
+  }
+  if (ev) {
+    CloseHandle(ev);
+  }
+  winedxca_session_close();
+}
+
+uint32_t EngineCore::allocVoiceId(uint32_t& outFilterId) {
+  return Xa2GlobalIdPool::instance().allocVoiceId(outFilterId);
+}
+
+void EngineCore::freeVoiceId(uint32_t voiceId, uint32_t filterId) {
+  Xa2GlobalIdPool::instance().freeVoiceId(voiceId, filterId);
+}
+
+bool EngineCore::isRegisteredVoice(const VoiceCore* v) const {
+  std::lock_guard<std::mutex> lock(mu_);
+  return std::find(allVoices_.begin(), allVoices_.end(), v) != allVoices_.end();
+}
+
+uint32_t EngineCore::allocBufferId() {
+  return Xa2GlobalIdPool::instance().allocBufferId();
+}
+
+void EngineCore::freeBufferId(uint32_t bufferId) {
+  Xa2GlobalIdPool::instance().freeBufferId(bufferId);
+}
+
+void EngineCore::stageDeferredOp(Xa2DeferredOp op) {
+  std::lock_guard<std::mutex> lock(mu_);
+  const auto st = stepXa2OpSet(!deferredOps_.empty(), "StageOp");
+  if (!st.publishesLive) {
+    deferredOps_.push_back(std::move(op));
+  }
+}
+
+void EngineCore::pruneDeferredOpsForVoice(const VoiceCore* v) {
+  std::lock_guard<std::mutex> lock(mu_);
+  const auto st = stepXa2OpSet(!deferredOps_.empty(), "VoiceDestroy");
+  if (st.clearsStaged) {
+    deferredOps_.erase(
+        std::remove_if(deferredOps_.begin(), deferredOps_.end(),
+                       [v](const Xa2DeferredOp& op) {
+                         return op.voice == v || op.dstVoice == v;
+                       }),
+        deferredOps_.end());
+  }
+}
+
+HRESULT EngineCore::commitChanges(uint32_t opSet) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<Xa2DeferredOp> toRun;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    const char* evt = (opSet == kXaCommitAll) ? "CommitAll" : "CommitMatch";
+    const auto st = stepXa2OpSet(!deferredOps_.empty(), evt);
+    if (!st.publishesLive) {
+      return S_OK;
+    }
+    std::vector<Xa2DeferredOp> keep;
+    keep.reserve(deferredOps_.size());
+    for (auto& op : deferredOps_) {
+      if (opSet == kXaCommitAll || op.opSet == opSet) {
+        toRun.push_back(std::move(op));
+      } else {
+        keep.push_back(std::move(op));
+      }
+    }
+    deferredOps_.swap(keep);
+  }
+  if (toRun.empty()) {
+    return S_OK;
+  }
+  // Wrap the entire OperationSet commit in a single atomic DXCA_CMD_BATCH_BEGIN..END
+  // transaction so AUHAL IOProc renders all committed changes on the same audio quantum.
+  Xa2BatchGuard batch;
+  for (const auto& op : toRun) {
+    if (!op.voice || !isRegisteredVoice(op.voice)) {
+      continue;
+    }
+    if (op.dstVoice && !isRegisteredVoice(op.dstVoice)) {
+      continue;
+    }
+    switch (op.kind) {
+      case Xa2DeferredOp::Kind::Start:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->start(kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::Stop:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->stop(op.u32Arg0, kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::ExitLoop:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->exitLoop(kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::SetVolume:
+        op.voice->setVolume(op.fArg0, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetChannelVolumes:
+        op.voice->setChannelVolumes(op.u32Arg0, op.floats.empty() ? nullptr : op.floats.data(),
+                                    kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetOutputMatrix:
+        op.voice->setOutputMatrix(op.dstVoice, op.u32Arg0, op.u32Arg1,
+                                  op.floats.empty() ? nullptr : op.floats.data(), kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetFilter:
+        op.voice->setFilter(op.u32Arg0, op.fArg0, op.fArg1, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetOutputFilter:
+        op.voice->setOutputFilter(op.dstVoice, op.u32Arg0, op.fArg0, op.fArg1, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetFrequencyRatio:
+        if (op.voice->kind() == VoiceCore::Kind::Source) {
+          static_cast<SourceVoiceCore*>(op.voice)->setFrequencyRatio(op.fArg0, kXaCommitNow);
+        }
+        break;
+      case Xa2DeferredOp::Kind::EnableEffect:
+        op.voice->enableEffect(op.u32Arg0, true, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::DisableEffect:
+        op.voice->enableEffect(op.u32Arg0, false, kXaCommitNow);
+        break;
+      case Xa2DeferredOp::Kind::SetEffectParameters:
+        op.voice->setEffectParameters(op.u32Arg0, op.bytes.empty() ? nullptr : op.bytes.data(),
+                                      static_cast<uint32_t>(op.bytes.size()), kXaCommitNow);
+        break;
+    }
+  }
+  return S_OK;
+}
+
+void EngineCore::registerSourceVoice(SourceVoiceCore* v) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::lock_guard<std::mutex> lock(mu_);
+  sourceVoices_.push_back(v);
+}
+
+void EngineCore::unregisterSourceVoice(SourceVoiceCore* v) {
+  if (v) {
+    v->markDead();
+  }
+  std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::lock_guard<std::mutex> lock(mu_);
+  sourceVoices_.erase(std::remove(sourceVoices_.begin(), sourceVoices_.end(), v), sourceVoices_.end());
+}
+
+void EngineCore::registerVoice(VoiceCore* v) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::lock_guard<std::mutex> lock(mu_);
+  allVoices_.push_back(v);
+}
+
+void EngineCore::unregisterVoice(VoiceCore* v) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  pruneDeferredOpsForVoice(v);
+  std::vector<VoiceCore*> remaining;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    allVoices_.erase(std::remove(allVoices_.begin(), allVoices_.end(), v), allVoices_.end());
+    if (masteringVoice_ == v) {
+      masteringVoice_ = nullptr;
+    }
+    remaining = allVoices_;
+  }
+  for (VoiceCore* other : remaining) {
+    if (other) {
+      other->detachSendTarget(v);
+    }
+  }
+  if (!remaining.empty()) {
+    refreshAllVoiceRouting();
+  }
+}
+
+void EngineCore::registerMasteringVoice(VoiceCore* v, uint32_t ch, uint32_t rate) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::lock_guard<std::mutex> lock(mu_);
+  masteringVoice_ = v;
+  masterChannels_.store(std::max(1u, ch), std::memory_order_relaxed);
+  masterSampleRate_.store(std::max(1000u, rate), std::memory_order_relaxed);
+}
+
+void EngineCore::unregisterMasteringVoice(VoiceCore* v) {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::lock_guard<std::mutex> lock(mu_);
+  if (masteringVoice_ == v) {
+    masteringVoice_ = nullptr;
+    masterReverbActive_.store(false, std::memory_order_release);
+    masterFxActive_.store(false, std::memory_order_release);
+    masterBusGain_.store(1.0f, std::memory_order_release);
+  }
+}
+
+void EngineCore::refreshAllVoiceRouting() {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<VoiceCore*> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    snapshot = allVoices_;
+  }
+  // Propagate transitive reverb/FX flags and multi-hop Submix effectiveBusGain across
+  // arbitrary DAG depth (bounded by |V| passes since XAudio2VoiceGraph enforces strict stage DAG)
+  // in strict LockHierarchy order (lifecycleMu_ -> VoiceCore::mu_).
+  const size_t maxPasses = std::max<size_t>(1u, std::min<size_t>(snapshot.size(), 64u));
+  std::vector<float> prevGains(snapshot.size(), -1.0f);
+  std::vector<uint8_t> prevFlags(snapshot.size(), 0xFFu);
+  for (size_t pass = 0u; pass < maxPasses; ++pass) {
+    bool changed = false;
+    for (size_t i = 0u; i < snapshot.size(); ++i) {
+      VoiceCore* v = snapshot[i];
+      if (!v) continue;
+      v->notifyMasterChanged();
+      const float g = v->effectiveBusGain();
+      const uint8_t fl = (v->hasReverb() ? 1u : 0u) | (v->hasFx() ? 2u : 0u);
+      if (std::fabs(g - prevGains[i]) > 1e-6f || fl != prevFlags[i]) {
+        prevGains[i] = g;
+        prevFlags[i] = fl;
+        changed = true;
+      }
+    }
+    if (!changed && pass > 0u) {
+      break;
+    }
+  }
+}
+
+void EngineCore::startEngine() {
+  running_.store(true, std::memory_order_release);
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<SourceVoiceCore*> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    snapshot = sourceVoices_;
+  }
+  for (SourceVoiceCore* v : snapshot) {
+    if (v) v->resumeForEngineStart();
+  }
+}
+
+void EngineCore::stopEngine() {
+  running_.store(false, std::memory_order_release);
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<SourceVoiceCore*> snapshot;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    snapshot = sourceVoices_;
+  }
+  for (SourceVoiceCore* v : snapshot) {
+    if (v) v->pauseForEngineStop();
+  }
+}
+
+void EngineCore::getPerformanceCounts(uint32_t& activeSrc,
+                                             uint32_t& totalSrc,
+                                             uint32_t& activeSubmix,
+                                             uint32_t& latencySamples) const {
+  std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+  std::vector<SourceVoiceCore*> srcs;
+  std::vector<VoiceCore*> all;
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    srcs = sourceVoices_;
+    all = allVoices_;
+  }
+  totalSrc = static_cast<uint32_t>(srcs.size());
+  activeSrc = 0u;
+  for (SourceVoiceCore* v : srcs) {
+    if (v && v->isPlaying()) ++activeSrc;
+  }
+  activeSubmix = 0u;
+  for (VoiceCore* v : all) {
+    if (v && v->kind() == VoiceCore::Kind::Submix) ++activeSubmix;
+  }
+  const uint32_t sr = masterSampleRate_.load(std::memory_order_relaxed);
+  latencySamples = std::max<uint32_t>(sr / 100u, 64u);
+}
+
+DWORD WINAPI EngineCore::watcherThreadProc(LPVOID param) {
+  auto* self = static_cast<EngineCore*>(param);
+  for (;;) {
+    HANDLE ev = self->stopEvent_.load(std::memory_order_acquire);
+    if (!ev || WaitForSingleObject(ev, 5) != WAIT_TIMEOUT) {
+      break;
+    }
+    if (self->running_.load(std::memory_order_acquire)) {
+      self->runWatcherTick();
+    }
+  }
+  return 0;
+}
+
+void EngineCore::runWatcherTick() {
+  struct PendingBatch {
+    SourceVoiceCore::CallbackSink* sink = nullptr;
+    std::shared_ptr<std::atomic<bool>> alive;
+    uint32_t bytesRequired = 0u;
+    std::vector<XaCallbackEvent> events;
+  };
+  // Hold callbackDispatchMu_ (rank 4, recursive for re-entrant DestroyVoice/Unregister)
+  // so cross-thread teardown waits until callbacks finish without holding lifecycleMu_/mu_.
+  std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
+  std::vector<EngineCallbackSink*> engCbs;
+  std::vector<PendingBatch> batches;
+  {
+    std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
+    std::vector<SourceVoiceCore*> voices;
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      voices = sourceVoices_;
+      engCbs = engineCallbacks_;
+    }
+    for (SourceVoiceCore* v : voices) {
+      if (!v) {
+        continue;
+      }
+      PendingBatch batch{};
+      v->pollCallbacks(batch.events, batch.sink, batch.bytesRequired, batch.alive);
+      if (batch.sink && batch.alive && batch.alive->load(std::memory_order_acquire)) {
+        batches.push_back(std::move(batch));
+      }
+    }
+  }
+  auto isEngCbAlive = [this](EngineCallbackSink* cb) -> bool {
+    std::lock_guard<std::mutex> lock(mu_);
+    return std::find(engineCallbacks_.begin(), engineCallbacks_.end(), cb) != engineCallbacks_.end();
+  };
+  for (EngineCallbackSink* ecb : engCbs) {
+    if (ecb && isEngCbAlive(ecb)) {
+      ecb->onProcessingPassStart();
+    }
+  }
+  for (const auto& batch : batches) {
+    if (!batch.sink || !batch.alive || !batch.alive->load(std::memory_order_acquire)) {
+      continue;
+    }
+    batch.sink->onVoiceProcessingPassStart(batch.bytesRequired);
+    for (const auto& ev : batch.events) {
+      if (!batch.alive->load(std::memory_order_acquire)) {
+        break;
+      }
+      if (ev.kind == XaCallbackEvent::Kind::BufferStart) {
+        batch.sink->onBufferStart(reinterpret_cast<void*>(ev.context));
+      } else if (ev.kind == XaCallbackEvent::Kind::LoopEnd) {
+        batch.sink->onLoopEnd(reinterpret_cast<void*>(ev.context));
+      } else if (ev.kind == XaCallbackEvent::Kind::BufferEnd) {
+        batch.sink->onBufferEnd(reinterpret_cast<void*>(ev.context));
+      } else if (ev.kind == XaCallbackEvent::Kind::StreamEnd) {
+        batch.sink->onStreamEnd();
+      }
+    }
+    if (batch.alive->load(std::memory_order_acquire)) {
+      batch.sink->onVoiceProcessingPassEnd();
+    }
+  }
+  for (EngineCallbackSink* ecb : engCbs) {
+    if (ecb && isEngCbAlive(ecb)) {
+      ecb->onProcessingPassEnd();
+    }
+  }
+}
+
+}  // namespace dxca::xaudio2

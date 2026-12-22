@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Layer 1: XACT Wave, WaveBank, Cue, and SoundBank implementations.
+#include "xact_objects.hpp"
+
+namespace dxca::xact::com {
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::Destroy() {
+  if (voiceId_ != 0u) {
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
+  }
+  engine_->untrackAndDeleteWave(this);
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::Play() {
+  if (pcm16_.empty()) {
+    state_ = kXactStateStopped;
+    return S_OK;
+  }
+  if (voiceId_ == 0u) {
+    voiceId_ = engine_->allocateVoice();
+  }
+  if (voiceId_ == 0u) {
+    return E_FAIL;
+  }
+  if (!engine_->submitPcmToVoice(voiceId_, pcm16_.data(), pcm16_.size(), channels_, sampleRate_,
+                                 std::clamp(volume_ * matrixGain_, 0.0f, 4.0f),
+                                 xactPitchCentsToRatio(pitchCents_), loopCount_ == 255u)) {
+    return E_FAIL;
+  }
+  if (pan_ != 0.0f) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_PAN;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+  state_ = kXactStatePlaying;
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::Stop(DWORD) {
+  if (voiceId_ != 0u) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+  }
+  state_ = kXactStateStopped;
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::Pause(BOOL fPause) {
+  if (fPause) {
+    if (state_ != kXactStatePlaying) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePaused;
+  } else {
+    if (state_ != kXactStatePaused) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePlaying;
+  }
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::SetPitch(int16_t pitch) {
+  pitchCents_ = static_cast<float>(pitch);
+  if (voiceId_ != 0u) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.pitch = xactPitchCentsToRatio(pitchCents_);
+    vp.paramMask = DXCA_VPARAM_PITCH;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::SetVolume(float volume) {
+  volume_ = dxca::xact::clampXactLinearGain(volume);
+  if (voiceId_ != 0u) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.gain = dxca::xact::clampXactLinearGain(volume_ * matrixGain_);
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+  return S_OK;
+}
+
+static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat,
+                                float& outGain, float& outPan) noexcept {
+  outGain = 1.0f;
+  outPan = 0.0f;
+  if (!mat || srcCh == 0u || dstCh == 0u) return;
+  auto safeMag = [](float v) noexcept -> float { return std::isfinite(v) ? std::fabs(v) : 0.0f; };
+  float sumL = 0.0f;
+  float sumR = 0.0f;
+  for (uint32_t s = 0u; s < srcCh; ++s) {
+    const float* row = mat + static_cast<size_t>(s) * dstCh;
+    sumL += safeMag(row[0]);
+    sumR += safeMag(dstCh >= 2u ? row[1] : row[0]);
+  }
+  const uint64_t lM = static_cast<uint64_t>(
+      std::llround(std::clamp(static_cast<double>(sumL) * 1000.0, 0.0, 1.0e8)));
+  const uint64_t rM = static_cast<uint64_t>(
+      std::llround(std::clamp(static_cast<double>(sumR) * 1000.0, 0.0, 1.0e8)));
+  const auto gp = dxca::generated::spatial_ca::computeMatrixGainPanMilli(lM, rM, 4000u);
+  outGain = static_cast<float>(gp.gainMilli) * 0.001f;
+  outPan = static_cast<float>(gp.panMilli) * 0.001f;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::SetMatrixCoefficients(
+    uint32_t srcCh, uint32_t dstCh, float* mat) {
+  if (!mat || srcCh == 0u || dstCh == 0u) return E_INVALIDARG;
+  xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
+  if (voiceId_ != 0u) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.gain = dxca::xact::clampXactLinearGain(volume_ * matrixGain_);
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PAN;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+  return S_OK;
+}
+
+#pragma pack(push, 1)
+struct XactWavePropertiesWire {
+  char friendlyName[64];
+  uint32_t formatMiniHeader;
+  uint32_t durationInSamples;
+  uint32_t loopStartSample;
+  uint32_t loopTotalSamples;
+  BOOL streaming;
+};
+struct XactWaveInstancePropertiesWire {
+  XactWavePropertiesWire properties;
+  BOOL backgroundMusic;
+};
+#pragma pack(pop)
+static_assert(sizeof(XactWavePropertiesWire) == 84u);
+static_assert(sizeof(XactWaveInstancePropertiesWire) == 88u);
+
+HRESULT STDMETHODCALLTYPE DxcaXactWave::GetProperties(void* pProperties) {
+  if (!pProperties) return E_POINTER;
+  XactWaveInstancePropertiesWire wire{};
+  std::snprintf(wire.properties.friendlyName, sizeof(wire.properties.friendlyName), "%s",
+                waveName_.c_str());
+  wire.properties.formatMiniHeader = encodePackedWaveFormat(
+      fmtInfo_.codec, fmtInfo_.channels, fmtInfo_.sampleRate, fmtInfo_.blockAlign,
+      fmtInfo_.bitsPerSample >= 16u);
+  wire.properties.durationInSamples =
+      fmtInfo_.durationSamples != 0u
+          ? fmtInfo_.durationSamples
+          : static_cast<uint32_t>(pcm16_.size() / std::max<uint16_t>(1u, channels_));
+  wire.properties.loopStartSample = loopStart_;
+  wire.properties.loopTotalSamples = loopLength_;
+  wire.backgroundMusic = FALSE;
+  std::memcpy(pProperties, &wire, sizeof(wire));
+  return S_OK;
+}
+
+void DxcaXactWave::pollState() {
+  if (state_ != kXactStatePlaying || voiceId_ == 0u) return;
+  if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
+    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+      engine_->releaseVoice(voiceId_);
+      voiceId_ = 0u;
+      state_ = kXactStateStopped;
+    }
+  }
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Destroy() {
+  engine_->untrackAndDeleteWaveBank(this);
+  return S_OK;
+}
+
+#if !DXCA_XACT_LEGACY20
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::GetWaveProperties(uint16_t nWaveIndex,
+                                                              void* pWaveProperties) {
+  if (!pWaveProperties) return E_POINTER;
+  if (nWaveIndex >= parsed_.entries.size()) return E_INVALIDARG;
+  const WaveEntry& e = parsed_.entries[nWaveIndex];
+  XactWavePropertiesWire wire{};
+  std::snprintf(wire.friendlyName, sizeof(wire.friendlyName), "%s", e.name.c_str());
+  wire.formatMiniHeader = encodePackedWaveFormat(
+      e.format.codec, e.format.channels, e.format.sampleRate, e.format.blockAlign,
+      e.format.bitsPerSample >= 16u);
+  wire.durationInSamples = e.format.durationSamples;
+  wire.loopStartSample = e.loopStart;
+  wire.loopTotalSamples = e.loopLength;
+  std::memcpy(pWaveProperties, &wire, sizeof(wire));
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Stop(uint16_t nWaveIndex, DWORD dwFlags) {
+  engine_->stopWavesForBank(this, nWaveIndex, dwFlags);
+  return S_OK;
+}
+#endif
+
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Prepare(
+    uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) {
+  if (!ppWave) return E_POINTER;
+  if (nWaveIndex >= parsed_.entries.size()) return E_INVALIDARG;
+  std::vector<int16_t> pcm;
+  (void)decodeWaveEntryPcm16(raw_, parsed_, nWaveIndex, pcm);
+  const WaveEntry& entry = parsed_.entries[nWaveIndex];
+  auto* w = new (std::nothrow) DxcaXactWave(
+      engine_, this, nWaveIndex, entry.name, entry.format, entry.loopStart, entry.loopLength,
+      std::move(pcm), nLoopCount);
+  if (!w) return E_OUTOFMEMORY;
+  engine_->trackWave(w);
+  *ppWave = w;
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Play(
+    uint16_t nWaveIndex, DWORD flags, DWORD playOff, uint8_t loopCount, IXact3WaveCom** ppWave) {
+  IXact3WaveCom* w = nullptr;
+  const HRESULT hr = Prepare(nWaveIndex, flags, playOff, loopCount, &w);
+  if (FAILED(hr)) return hr;
+  if (!ppWave) {
+    static_cast<DxcaXactWave*>(w)->setAutoReclaim(true);
+  }
+  (void)w->Play();
+  if (ppWave) *ppWave = w;
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
+  if (meta_.variations.empty()) {
+    state_ = kXactStateStopped;
+    return S_OK;
+  }
+  const SoundVariation& v = meta_.variations.front();
+  std::string preferredWb;
+  if (soundBank_ && v.waveBankIndex < soundBank_->parsed().waveBankNames.size()) {
+    preferredWb = soundBank_->parsed().waveBankNames[v.waveBankIndex];
+  }
+  std::vector<int16_t> pcm;
+  uint16_t ch = 1u;
+  uint32_t rate = 48000u;
+  bool hasLoop = false;
+  if (!engine_->decodeWaveFromBanks(preferredWb, v.waveBankIndex, v.waveIndex, pcm, &ch, &rate,
+                                    &hasLoop) ||
+      pcm.empty()) {
+    state_ = kXactStateStopped;
+    return S_OK;
+  }
+  if (voiceId_ == 0u) {
+    voiceId_ = engine_->allocateVoice();
+  }
+  if (voiceId_ == 0u) {
+    return E_FAIL;
+  }
+  float rpcVolDb = 0.0f;
+  float rpcPitchCents = 0.0f;
+  engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents, &localVars_, &localVarSet_);
+  const float gain = xactDbToLinear(meta_.volumeDb + rpcVolDb) *
+                     engine_->categoryVolume(meta_.category) * matrixGain_;
+  const float pitchRatio = xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents);
+  if (!engine_->submitPcmToVoice(voiceId_, pcm.data(), pcm.size(), ch, rate, gain, pitchRatio,
+                                 hasLoop)) {
+    return E_FAIL;
+  }
+  if (pan_ != 0.0f) {
+    DxcaCmdVoiceParamsPayload vp{};
+    vp.pan = pan_;
+    vp.paramMask = DXCA_VPARAM_PAN;
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  }
+  state_ = kXactStatePlaying;
+  return S_OK;
+}
+
+void DxcaXactCue::refreshVoiceParams() {
+  if (voiceId_ == 0u || (state_ != kXactStatePlaying && state_ != kXactStatePaused)) {
+    return;
+  }
+  float rpcVolDb = 0.0f;
+  float rpcPitchCents = 0.0f;
+  engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents, &localVars_, &localVarSet_);
+  DxcaCmdVoiceParamsPayload vp{};
+  vp.gain = dxca::xact::clampXactLinearGain(
+      xactDbToLinear(meta_.volumeDb + rpcVolDb) * engine_->categoryVolume(meta_.category) * matrixGain_);
+  vp.pitch = std::clamp(xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents), 0.25f, 4.0f);
+  vp.pan = pan_;
+  vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_PAN;
+  winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::SetMatrixCoefficients(
+    uint32_t srcCh, uint32_t dstCh, float* mat) {
+  if (!mat || srcCh == 0u || dstCh == 0u) return E_INVALIDARG;
+  xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
+  refreshVoiceParams();
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::Stop(DWORD) {
+  if (voiceId_ != 0u) {
+    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+  }
+  if (state_ != kXactStateStopped) {
+    state_ = kXactStateStopped;
+    engine_->emitNotification(kNotifyCueStop, cueIndex_, soundBank_, nullptr, this, nullptr);
+  }
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::Destroy() {
+  if (voiceId_ != 0u) {
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
+  }
+  engine_->untrackAndDeleteCue(this);
+  return S_OK;
+}
+
+uint16_t STDMETHODCALLTYPE DxcaXactCue::GetVariableIndex(const char* szFriendlyName) {
+  return engine_ ? engine_->GetGlobalVariableIndex(szFriendlyName) : 0xFFFFu;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::SetVariable(uint16_t nIndex, float nValue) {
+  if (nIndex >= kMaxVariables) return E_INVALIDARG;
+  localVars_[nIndex] = nValue;
+  localVarSet_[nIndex] = true;
+  refreshVoiceParams();
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::GetVariable(uint16_t nIndex, float* nValue) {
+  if (!nValue) return E_POINTER;
+  if (nIndex >= kMaxVariables) return E_INVALIDARG;
+  *nValue = localVars_[nIndex];
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactCue::Pause(BOOL fPause) {
+  if (fPause) {
+    if (state_ != kXactStatePlaying) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePaused;
+  } else {
+    if (state_ != kXactStatePaused) return S_OK;
+    if (voiceId_ != 0u) {
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+    }
+    state_ = kXactStatePlaying;
+  }
+  return S_OK;
+}
+
+void DxcaXactCue::pollState() {
+  if (state_ != kXactStatePlaying || voiceId_ == 0u) return;
+  if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
+    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+    if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+      engine_->releaseVoice(voiceId_);
+      voiceId_ = 0u;
+      state_ = kXactStateStopped;
+      engine_->emitNotification(kNotifyCueStop, cueIndex_, soundBank_, nullptr, this, nullptr);
+    }
+  }
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Prepare(
+    uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) {
+  if (!ppCue) return E_POINTER;
+  if (nCueIndex >= parsed_.cues.size()) return E_INVALIDARG;
+  auto* cue = new (std::nothrow) DxcaXactCue(engine_, this, nCueIndex, parsed_.cues[nCueIndex]);
+  if (!cue) return E_OUTOFMEMORY;
+  engine_->trackCue(cue);
+  *ppCue = cue;
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Play(
+    uint16_t nCueIndex, DWORD flags, LONG timeOff, IXact3CueCom** ppCue) {
+  IXact3CueCom* cue = nullptr;
+  const HRESULT hr = Prepare(nCueIndex, flags, timeOff, &cue);
+  if (FAILED(hr)) return hr;
+  if (!ppCue) {
+    static_cast<DxcaXactCue*>(cue)->setAutoReclaim(true);
+  }
+  (void)cue->Play();
+  if (ppCue) *ppCue = cue;
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Stop(uint16_t nCueIndex, DWORD dwFlags) {
+  engine_->stopCuesForSoundBank(this, nCueIndex, dwFlags);
+  return S_OK;
+}
+
+HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Destroy() {
+  engine_->untrackAndDeleteSoundBank(this);
+  return S_OK;
+}
+
+}  // namespace dxca::xact::com

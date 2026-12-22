@@ -76,6 +76,18 @@ if host_machine.cpu_family() == 'x86'
   xaudio2_link_args += ['-Wl,--kill-at']
 endif
 
+dxca_xaudio2_engine_lib = static_library(
+  'dxca_xaudio2_engine',
+  files('xaudio2_voice.cpp', 'xaudio2_engine.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('..'),
+    include_directories('../winedxca/pe'),
+  ],
+  dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+)
+
 xaudio2_9_dll = shared_library(
   'xaudio2_9',
   files('xaudio2_9.cpp'),
@@ -87,6 +99,7 @@ xaudio2_9_dll = shared_library(
     include_directories('..'),
     include_directories('../winedxca/pe'),
   ],
+  link_with: [dxca_xaudio2_engine_lib],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: xaudio2_link_args,
@@ -106,6 +119,7 @@ xaudio2_9redist_dll = shared_library(
     include_directories('..'),
     include_directories('../winedxca/pe'),
   ],
+  link_with: [dxca_xaudio2_engine_lib],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
   cpp_args: dxca_pe_builtin_cpp_args,
   link_args: xaudio2_link_args,
@@ -125,6 +139,7 @@ xaudio2_8_dll = shared_library(
     include_directories('..'),
     include_directories('../winedxca/pe'),
   ],
+  link_with: [dxca_xaudio2_engine_lib],
   dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
   cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XAUDIO2_IS_28=1'],
   link_args: xaudio2_link_args,
@@ -147,6 +162,7 @@ foreach xa_minor : ['0', '1', '2', '3', '4', '5', '6', '7']
       include_directories('..'),
       include_directories('../winedxca/pe'),
     ],
+    link_with: [dxca_xaudio2_engine_lib],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
     cpp_args: dxca_pe_builtin_cpp_args + ['-DDXCA_XAUDIO2_MINOR_VER=' + xa_minor],
     link_args: xaudio2_link_args,

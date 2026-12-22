@@ -18,6 +18,23 @@ dmusic_modules = [
   ['dmscript', 'DXCA_DMUS_MOD_DMSCRIPT'],
 ]
 
+dxca_dmusic_core_lib = static_library(
+  'dxca_dmusic_core',
+  files(
+    'dmusic_state.cpp',
+    'dmusic_content.cpp',
+    'dmusic_stubs.cpp',
+    'dmusic_performance.cpp',
+  ),
+  include_directories: [
+    dxca_inc,
+    include_directories('..'),
+    include_directories('../winedxca/pe'),
+  ],
+  dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+)
+
 dmusic_targets = []
 foreach entry : dmusic_modules
   dll_base = entry[0]
@@ -38,6 +55,7 @@ foreach entry : dmusic_modules
       include_directories('..'),
       include_directories('../winedxca/pe'),
     ],
+    link_with: [dxca_dmusic_core_lib],
     dependencies: dxca_pe_builtin_deps + [dxca_winedxca_pe_dep],
     cpp_args: dxca_pe_builtin_cpp_args + ['-D' + mod_macro + '=1'],
     link_args: dmusic_link_args,

@@ -9,7 +9,12 @@ endif
 
 sapi_dll = shared_library(
   'sapi',
-  files('sapi_com.cpp'),
+  files(
+    'sapi_state.cpp',
+    'sapi_tokens.cpp',
+    'sapi_voice.cpp',
+    'sapi_com.cpp',
+  ),
   name_prefix: '',
   name_suffix: 'dll',
   vs_module_defs: 'sapi.def',

@@ -1,0 +1,590 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+// Layer 2: DirectMusic Performance8 implementation.
+#include "dmusic_performance.hpp"
+#include "dmusic_content.hpp"
+
+namespace dxca::dmusic::com {
+
+class DxcaPerformance final : public IDirectMusicPerformance8Com {
+ public:
+  DxcaPerformance() {
+    InitializeCriticalSection(&cs_);
+    defaultPath_ = new (std::nothrow) DxcaAudioPath();
+    gActiveObjects.fetch_add(1, std::memory_order_relaxed);
+  }
+  ~DxcaPerformance() {
+    CloseDown();
+    if (defaultPath_) defaultPath_->Release();
+    DeleteCriticalSection(&cs_);
+    gActiveObjects.fetch_sub(1, std::memory_order_relaxed);
+  }
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
+    if (!ppv) return E_POINTER;
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIDirectMusicPerformance) ||
+        IsEqualGUID(riid, kIidIDirectMusicPerformance2) ||
+        IsEqualGUID(riid, kIidIDirectMusicPerformance8)) {
+      *ppv = static_cast<IDirectMusicPerformance8Com*>(this);
+      AddRef();
+      return S_OK;
+    }
+    *ppv = nullptr;
+    return E_NOINTERFACE;
+  }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG next = InterlockedDecrement(&refCount_);
+    if (next == 0) delete this;
+    return static_cast<ULONG>(next);
+  }
+
+  HRESULT STDMETHODCALLTYPE Init(void** ppDirectMusic, void*, HWND) override {
+    EnterCriticalSection(&cs_);
+    if (!initialized_) {
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_OPEN, 0u, nullptr, 0u, nullptr);
+      sessionOpen_ = (winedxca_session_open() != 0);
+      initialized_ = true;
+    }
+    LeaveCriticalSection(&cs_);
+    if (ppDirectMusic && *ppDirectMusic == nullptr) {
+      auto* dm = newDmusDirectMusic8();
+      *ppDirectMusic = dm;
+    }
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE InitAudio(
+      void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD, DWORD, DWORD, void*) override {
+    if (ppDirectSound && *ppDirectSound == nullptr) {
+      static std::atomic<HMODULE> sDsoundMod{nullptr};
+      HMODULE dsMod = dxca::protocol::loadCachedSystemModule(sDsoundMod, L"dsound.dll");
+      if (dsMod) {
+        using FnDsCreate8 = HRESULT(WINAPI*)(LPCGUID, void**, IUnknown*);
+        auto fn = reinterpret_cast<FnDsCreate8>(GetProcAddress(dsMod, "DirectSoundCreate8"));
+        if (fn) {
+          void* dsObj = nullptr;
+          if (SUCCEEDED(fn(nullptr, &dsObj, nullptr)) && dsObj) {
+            struct MinDsCoop : public IUnknown {
+              virtual HRESULT STDMETHODCALLTYPE CreateSoundBuffer(const void*, IUnknown**, IUnknown*) = 0;
+              virtual HRESULT STDMETHODCALLTYPE GetCaps(void*) = 0;
+              virtual HRESULT STDMETHODCALLTYPE DuplicateSoundBuffer(IUnknown*, IUnknown**) = 0;
+              virtual HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD) = 0;
+            };
+            (void)static_cast<MinDsCoop*>(dsObj)->SetCooperativeLevel(
+                hWnd ? hWnd : GetDesktopWindow(), 2u /*DSSCL_PRIORITY*/);
+            *ppDirectSound = dsObj;
+          }
+        }
+      }
+    }
+    return Init(ppDirectMusic, nullptr, hWnd);
+  }
+
+  HRESULT STDMETHODCALLTYPE PlaySegment(IDirectMusicSegment8Com* pSegment,
+                                        DWORD dwFlags,
+                                        int64_t,
+                                        IDirectMusicSegmentState8Com** ppSegmentState) override {
+    if (!pSegment) return E_INVALIDARG;
+    auto* seg = static_cast<DxcaSegment*>(pSegment);
+    (void)Init(nullptr, nullptr, nullptr);
+    const bool isSecondary = (dwFlags & kDmusSegfSecondary) != 0u;
+    const DmusSegmentData& data = seg->data();
+    auto* state = new (std::nothrow) DxcaSegmentState(seg);
+    if (!state) return E_OUTOFMEMORY;
+
+    if (data.kind == SegmentKind::RiffWave && !data.wavePcmBytes.empty() && sessionOpen_) {
+      uint32_t fmt = (data.waveChannels >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
+      if (data.waveBitsPerSample == 8u) {
+        fmt = (data.waveChannels >= 2u) ? DXCA_FMT_STEREO8 : DXCA_FMT_MONO8;
+      }
+      uint32_t slot = 0u;
+      if (isSecondary && DXCA_DMUS_VOICE_COUNT > 1u) {
+        EnterCriticalSection(&cs_);
+        reapFinishedSecondaryLocked();
+        slot = 1u + (nextSecondarySlot_++ % (DXCA_DMUS_VOICE_COUNT - 1u));
+        LeaveCriticalSection(&cs_);
+      } else {
+        stopSequencerThread();
+      }
+      const uint32_t vid = kDmusVoiceBase + slot;
+      const uint32_t bid = kDmusBufferBase + slot;
+      state->setVoiceSlot(vid, bid);
+      winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
+      (void)winedxca_upload_buffer_sync(bid, fmt, data.waveSampleRate, data.wavePcmBytes.data(),
+                                        static_cast<uint32_t>(data.wavePcmBytes.size()));
+      DxcaCmdVoiceBufferPayload vb{bid, 0u};
+      winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, vid, &vb, sizeof(vb), 0, nullptr);
+      DxcaCmdVoiceParamsPayload vp{};
+      vp.gain = masterVolLinear_;
+      vp.pitch = 1.0f;
+      vp.looping = (data.repeats == kDmusRepeatInfinite) ? 1u : 0u;
+      vp.sourceRelative = 1u;
+      vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
+                     DXCA_VPARAM_SOURCE_REL;
+      winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, vid, &vp, sizeof(vp), 0, nullptr);
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, vid, nullptr, 0u, 1, nullptr);
+      EnterCriticalSection(&cs_);
+      if (isSecondary) {
+        state->AddRef();
+        secondaryStates_.push_back(state);
+      } else {
+        waveVoiceActive_ = true;
+        if (activeState_) activeState_->Release();
+        activeState_ = state;
+        activeState_->AddRef();
+      }
+      LeaveCriticalSection(&cs_);
+    } else if (!data.midiEvents.empty()) {
+      // Always stop the previous sequencer thread before overwriting activeSegData_/seqThread_.
+      stopSequencerThread();
+      EnterCriticalSection(&cs_);
+      if (activeState_) activeState_->Release();
+      activeState_ = state;
+      activeState_->AddRef();
+      activeSegData_ = data;
+      stopSeq_.store(false, std::memory_order_release);
+      LeaveCriticalSection(&cs_);
+      seqThread_ = CreateThread(nullptr, 0u, &DxcaPerformance::sequencerEntry, this, 0u, nullptr);
+    } else {
+      state->setPlaying(false);
+    }
+
+    if (ppSegmentState) {
+      *ppSegmentState = state;
+    } else {
+      state->Release();
+    }
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE PlaySegmentEx(IUnknown* pSource,
+                                          const wchar_t*,
+                                          IUnknown*,
+                                          DWORD dwFlags,
+                                          int64_t i64StartTime,
+                                          IDirectMusicSegmentState8Com** ppSegmentState,
+                                          IUnknown*,
+                                          IUnknown*) override {
+    IDirectMusicSegment8Com* seg = nullptr;
+    if (!pSource || FAILED(pSource->QueryInterface(kIidIDirectMusicSegment8,
+                                                   reinterpret_cast<void**>(&seg)))) {
+      return E_INVALIDARG;
+    }
+    const HRESULT hr = PlaySegment(seg, dwFlags, i64StartTime, ppSegmentState);
+    seg->Release();
+    return hr;
+  }
+
+  HRESULT STDMETHODCALLTYPE Stop(
+      IDirectMusicSegment8Com* pSegment,
+      IDirectMusicSegmentState8Com* pSegState,
+      int32_t,
+      DWORD) override {
+    const bool stopAll = (pSegment == nullptr && pSegState == nullptr);
+    bool shouldStopPrimary = stopAll;
+    EnterCriticalSection(&cs_);
+    if (!stopAll && activeState_) {
+      if ((pSegState && activeState_ == pSegState) ||
+          (pSegment && activeState_->segment() == pSegment)) {
+        shouldStopPrimary = true;
+      }
+    }
+    for (auto it = secondaryStates_.begin(); it != secondaryStates_.end();) {
+      DxcaSegmentState* st = *it;
+      const bool match = stopAll || (pSegState && st == pSegState) ||
+                         (pSegment && st && st->segment() == pSegment);
+      if (match) {
+        if (st) {
+          if (st->voiceId() != 0u) {
+            winedxca_submit_packet(DXCA_CMD_VOICE_STOP, st->voiceId(), nullptr, 0u, 1, nullptr);
+            winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, st->voiceId(), nullptr, 0u, 1, nullptr);
+            DxcaCmdBufferDeletePayload delBuf{st->bufferId(), 0u};
+            winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &delBuf, sizeof(delBuf), 1, nullptr);
+          }
+          st->setPlaying(false);
+          st->Release();
+        }
+        it = secondaryStates_.erase(it);
+      } else {
+        ++it;
+      }
+    }
+    LeaveCriticalSection(&cs_);
+
+    if (shouldStopPrimary) {
+      stopSequencerThread();
+      EnterCriticalSection(&cs_);
+      if (waveVoiceActive_) {
+        winedxca_submit_packet(DXCA_CMD_VOICE_STOP, kDmusVoiceBase, nullptr, 0u, 1, nullptr);
+        winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, kDmusVoiceBase, nullptr, 0u, 1, nullptr);
+        DxcaCmdBufferDeletePayload delBuf{kDmusBufferBase, 0u};
+        winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &delBuf, sizeof(delBuf), 1, nullptr);
+        waveVoiceActive_ = false;
+      }
+      if (activeState_) {
+        activeState_->setPlaying(false);
+      }
+      LeaveCriticalSection(&cs_);
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_RESET, 0u, nullptr, 0u, nullptr);
+    }
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE StopEx(IUnknown* pObjToStop, int64_t, DWORD dwFlags) override {
+    if (!pObjToStop) {
+      return Stop(nullptr, nullptr, 0, dwFlags);
+    }
+    IDirectMusicSegment8Com* seg = nullptr;
+    if (SUCCEEDED(pObjToStop->QueryInterface(kIidIDirectMusicSegment8,
+                                             reinterpret_cast<void**>(&seg))) &&
+        seg) {
+      const HRESULT hr = Stop(seg, nullptr, 0, dwFlags);
+      seg->Release();
+      return hr;
+    }
+    IDirectMusicSegmentState8Com* st = nullptr;
+    if (SUCCEEDED(pObjToStop->QueryInterface(kIidIDirectMusicSegmentState8,
+                                             reinterpret_cast<void**>(&st))) &&
+        st) {
+      const HRESULT hr = Stop(nullptr, st, 0, dwFlags);
+      st->Release();
+      return hr;
+    }
+    return Stop(nullptr, nullptr, 0, dwFlags);
+  }
+
+  HRESULT STDMETHODCALLTYPE IsPlaying(IDirectMusicSegment8Com* pSeg,
+                                      IDirectMusicSegmentState8Com* pState) override {
+    if (pState) {
+      EnterCriticalSection(&cs_);
+      reapFinishedSecondaryLocked();
+      LeaveCriticalSection(&cs_);
+      return static_cast<DxcaSegmentState*>(pState)->isPlaying() ? S_OK : S_FALSE;
+    }
+    EnterCriticalSection(&cs_);
+    reapFinishedSecondaryLocked();
+    bool playing =
+        activeState_ && activeState_->isPlaying() && (!pSeg || activeState_->segment() == pSeg);
+    if (!playing) {
+      for (DxcaSegmentState* st : secondaryStates_) {
+        if (st && st->isPlaying() && (!pSeg || st->segment() == pSeg)) {
+          playing = true;
+          break;
+        }
+      }
+    }
+    LeaveCriticalSection(&cs_);
+    return playing ? S_OK : S_FALSE;
+  }
+
+  HRESULT STDMETHODCALLTYPE MusicToReferenceTime(int32_t mtTime, int64_t* prtTime) override {
+    if (!prtTime) return E_POINTER;
+    const float scale = masterTempoScale_.load(std::memory_order_acquire);
+    *prtTime = static_cast<int64_t>(musicTimeToMicros(mtTime, 120.0 * scale) * 10ull);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE ReferenceToMusicTime(int64_t rtTime, int32_t* pmtTime) override {
+    if (!pmtTime) return E_POINTER;
+    const float scale = masterTempoScale_.load(std::memory_order_acquire);
+    *pmtTime = static_cast<int32_t>(microsToMusicTime(rtTime / 10, 120.0 * scale));
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetTime(int64_t* prtNow, int32_t* pmtNow) override {
+    LARGE_INTEGER freq{};
+    LARGE_INTEGER now{};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    const int64_t rt =
+        (freq.QuadPart > 0 && now.QuadPart >= 0)
+            ? static_cast<int64_t>(dxca::generated::frontend_math::framesToHns(
+                  static_cast<uint64_t>(now.QuadPart), static_cast<uint32_t>(
+                      std::min<int64_t>(freq.QuadPart, 0xFFFFFFFFLL))))
+            : 0LL;
+    if (prtNow) *prtNow = rt;
+    if (pmtNow) (void)ReferenceToMusicTime(rt, pmtNow);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID rguidType, const void* pParam, DWORD dwSize) override {
+    if (!pParam) return E_POINTER;
+    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo)) {
+      if (dwSize < sizeof(float)) return E_INVALIDARG;
+      float scale = 1.0f;
+      std::memcpy(&scale, pParam, sizeof(scale));
+      const int64_t scaleMilli = std::isfinite(scale)
+                                     ? static_cast<int64_t>(std::llround(std::clamp(scale, -1000.0f, 1000.0f) * 1000.0f))
+                                     : 1000;
+      const uint32_t clampedMilli = dxca::generated::peripheral_sem::clampDmusTempoMilli(scaleMilli);
+      masterTempoScale_.store(static_cast<float>(clampedMilli) * 0.001f, std::memory_order_release);
+      return S_OK;
+    }
+    if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
+      if (dwSize < sizeof(int32_t)) return E_INVALIDARG;
+      int32_t mb = 0;
+      std::memcpy(&mb, pParam, sizeof(mb));
+      masterVolMb_ = mb;
+      masterVolLinear_ = dmusAttenuationMbToLinear(mb);
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_SET_VOLUME, dmusAttenuationMbToWinmmVol(mb),
+                                  nullptr, 0u, nullptr);
+      return S_OK;
+    }
+    if (IsEqualGUID(rguidType, kGuidPerfAutoDownload)) {
+      return (dwSize >= sizeof(BOOL)) ? S_OK : E_INVALIDARG;
+    }
+    return kDmusErrTypeUnsupported;
+  }
+  HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID rguidType, void* pParam, DWORD dwSize) override {
+    if (!pParam) return E_POINTER;
+    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo)) {
+      if (dwSize < sizeof(float)) return E_INVALIDARG;
+      const float scale = masterTempoScale_.load(std::memory_order_acquire);
+      std::memcpy(pParam, &scale, sizeof(float));
+      return S_OK;
+    }
+    if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
+      if (dwSize < sizeof(int32_t)) return E_INVALIDARG;
+      std::memcpy(pParam, &masterVolMb_, sizeof(int32_t));
+      return S_OK;
+    }
+    if (IsEqualGUID(rguidType, kGuidPerfAutoDownload)) {
+      if (dwSize < sizeof(BOOL)) return E_INVALIDARG;
+      const BOOL v = TRUE;
+      std::memcpy(pParam, &v, sizeof(v));
+      return S_OK;
+    }
+    return kDmusErrTypeUnsupported;
+  }
+  HRESULT STDMETHODCALLTYPE CloseDown() override {
+    (void)Stop(nullptr, nullptr, 0, 0u);
+    EnterCriticalSection(&cs_);
+    if (activeState_) {
+      activeState_->Release();
+      activeState_ = nullptr;
+    }
+    if (initialized_) {
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_CLOSE, 0u, nullptr, 0u, nullptr);
+      if (sessionOpen_) {
+        winedxca_session_close();
+        sessionOpen_ = false;
+      }
+      initialized_ = false;
+    }
+    LeaveCriticalSection(&cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE CreateAudioPath(
+      IUnknown*, BOOL fActivate, IDirectMusicAudioPath8Com** ppNewPath) override {
+    return CreateStandardAudioPath(0u, 16u, fActivate, ppNewPath);
+  }
+  HRESULT STDMETHODCALLTYPE CreateStandardAudioPath(
+      DWORD, DWORD, BOOL fActivate, IDirectMusicAudioPath8Com** ppNewPath) override {
+    if (!ppNewPath) return E_POINTER;
+    auto* ap = new (std::nothrow) DxcaAudioPath();
+    if (!ap) return E_OUTOFMEMORY;
+    ap->Activate(fActivate);
+    *ppNewPath = ap;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetDefaultAudioPath(IDirectMusicAudioPath8Com* pPath) override {
+    EnterCriticalSection(&cs_);
+    if (defaultPath_) defaultPath_->Release();
+    defaultPath_ = static_cast<DxcaAudioPath*>(pPath);
+    if (defaultPath_) defaultPath_->AddRef();
+    LeaveCriticalSection(&cs_);
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetDefaultAudioPath(IDirectMusicAudioPath8Com** ppPath) override {
+    if (!ppPath) return E_POINTER;
+    EnterCriticalSection(&cs_);
+    *ppPath = defaultPath_;
+    if (defaultPath_) defaultPath_->AddRef();
+    LeaveCriticalSection(&cs_);
+    return *ppPath ? S_OK : E_FAIL;
+  }
+
+  HRESULT STDMETHODCALLTYPE GetSegmentState(IDirectMusicSegmentState8Com**, int32_t) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE SetPrepareTime(DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetPrepareTime(DWORD* p) override {
+    if (p) *p = 0u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetBumperLength(DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetBumperLength(DWORD* p) override {
+    if (p) *p = 50u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SendPMsg(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE AllocPMsg(ULONG, void**) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE FreePMsg(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetGraph(IUnknown** pp) override {
+    if (pp) *pp = nullptr;
+    return E_NOINTERFACE;
+  }
+  HRESULT STDMETHODCALLTYPE SetGraph(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetNotificationHandle(HANDLE, int64_t) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetNotificationPMsg(void**) override { return S_FALSE; }
+  HRESULT STDMETHODCALLTYPE AddNotificationType(REFGUID) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE RemoveNotificationType(REFGUID) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE AddPort(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE RemovePort(IUnknown*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE AssignPChannelBlock(DWORD, IUnknown*, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE PChannelInfo(
+      DWORD dwPChannel, IUnknown** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel) override {
+    if (ppPort) *ppPort = nullptr;
+    if (pdwGroup) *pdwGroup = dwPChannel / 16u;
+    if (pdwMChannel) *pdwMChannel = dwPChannel % 16u;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE DownloadInstrument(
+      IUnknown*, DWORD, IUnknown** ppDownInst, void*, DWORD, IUnknown** ppPort, DWORD*,
+      DWORD*) override {
+    if (ppDownInst) *ppDownInst = nullptr;
+    if (ppPort) *ppPort = nullptr;
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) override {
+    return kDmusErrNotFound;
+  }
+  HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) override {
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetLatencyTime(int64_t* p) override { return GetTime(p, nullptr); }
+  HRESULT STDMETHODCALLTYPE GetQueueTime(int64_t* p) override { return GetTime(p, nullptr); }
+  HRESULT STDMETHODCALLTYPE AdjustTime(int64_t) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE GetResolvedTime(int64_t rtTime, int64_t* prtResolved, DWORD) override {
+    if (prtResolved) *prtResolved = rtTime;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE MIDIToMusic(BYTE, void*, BYTE, WORD, int32_t*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE MusicToMIDI(int32_t, void*, BYTE, BYTE, BYTE*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE TimeToRhythm(
+      int32_t, void*, WORD*, BYTE*, BYTE*, short*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE RhythmToTime(
+      WORD, BYTE, BYTE, short, void*, int32_t*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE ClonePMsg(void*, void**) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE GetParamEx(
+      REFGUID, DWORD, DWORD, DWORD, void*, int32_t*, void*) override {
+    return kDmusErrNotFound;
+  }
+
+ private:
+  static DWORD WINAPI sequencerEntry(LPVOID param) {
+    static_cast<DxcaPerformance*>(param)->sequencerLoop();
+    return 0u;
+  }
+
+  void reapFinishedSecondaryLocked() {
+    for (auto it = secondaryStates_.begin(); it != secondaryStates_.end();) {
+      DxcaSegmentState* st = *it;
+      if (!st || !st->isPlaying()) {
+        if (st) st->Release();
+        it = secondaryStates_.erase(it);
+        continue;
+      }
+      if (st->voiceId() != 0u) {
+        if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(st->voiceId())) {
+          (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
+          if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+            st->setPlaying(false);
+            st->Release();
+            it = secondaryStates_.erase(it);
+            continue;
+          }
+        }
+      }
+      ++it;
+    }
+  }
+
+  void stopSequencerThread() {
+    HANDLE th = nullptr;
+    EnterCriticalSection(&cs_);
+    th = seqThread_;
+    seqThread_ = nullptr;
+    if (th) {
+      stopSeq_.store(true, std::memory_order_release);
+    }
+    LeaveCriticalSection(&cs_);
+    if (th) {
+      WaitForSingleObject(th, INFINITE);
+      CloseHandle(th);
+    }
+  }
+
+  void sequencerLoop() {
+    (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 2000u);
+    DmusTimelinePlayer player;
+    player.load(&activeSegData_, activeSegData_.repeats);
+
+    LARGE_INTEGER freq{}, prev{};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&prev);
+    double accumUs = 0.0;
+
+    while (!stopSeq_.load(std::memory_order_acquire) && !player.isFinished()) {
+      LARGE_INTEGER now{};
+      QueryPerformanceCounter(&now);
+      if (freq.QuadPart > 0 && now.QuadPart > prev.QuadPart) {
+        const double deltaWallUs =
+            (static_cast<double>(now.QuadPart - prev.QuadPart) * 1000000.0) /
+            static_cast<double>(freq.QuadPart);
+        const float scale = masterTempoScale_.load(std::memory_order_acquire);
+        accumUs += deltaWallUs * static_cast<double>(scale);
+      }
+      prev = now;
+      const uint64_t elapsedUs = static_cast<uint64_t>(accumUs);
+      player.advanceTo(elapsedUs, [](const DmusMidiEvent& ev) {
+        if (!ev.sysEx.empty()) {
+          (void)winedxca_midi_command(DXCA_MIDI_ACT_SYSEX, 0u, ev.sysEx.data(),
+                                      static_cast<uint32_t>(ev.sysEx.size()), nullptr);
+        } else if (ev.shortMsg != 0u) {
+          (void)winedxca_midi_command(DXCA_MIDI_ACT_SHORT_MSG, ev.shortMsg, nullptr, 0u, nullptr);
+        }
+      });
+      if (!player.isFinished()) {
+        Sleep(2u);
+      }
+    }
+    EnterCriticalSection(&cs_);
+    if (activeState_) {
+      activeState_->setPlaying(false);
+    }
+    LeaveCriticalSection(&cs_);
+    (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_DEFAULT, 0, 0u);
+  }
+
+  LONG refCount_ = 1;
+  CRITICAL_SECTION cs_{};
+  bool initialized_ = false;
+  bool sessionOpen_ = false;
+  bool waveVoiceActive_ = false;
+  int32_t masterVolMb_ = 0;
+  float masterVolLinear_ = 1.0f;
+  std::atomic<float> masterTempoScale_{1.0f};
+  DxcaAudioPath* defaultPath_ = nullptr;
+  DxcaSegmentState* activeState_ = nullptr;
+  std::vector<DxcaSegmentState*> secondaryStates_{};
+  uint32_t nextSecondarySlot_ = 0u;
+  DmusSegmentData activeSegData_{};
+  std::atomic<bool> stopSeq_{false};
+  HANDLE seqThread_ = nullptr;
+};
+
+HRESULT createDmusPerformanceObject(IUnknown** out) {
+  *out = new (std::nothrow) DxcaPerformance();
+  return *out ? S_OK : E_OUTOFMEMORY;
+}
+
+}  // namespace dxca::dmusic::com

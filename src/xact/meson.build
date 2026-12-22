@@ -9,6 +9,12 @@ endif
 
 xact_targets = []
 
+xact_sources = files(
+  'xact_playback.cpp',
+  'xact_engine.cpp',
+  'xactengine.cpp',
+)
+
 foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
   dll_base = 'xactengine2_' + minor
   def_cfg = configure_file(
@@ -18,7 +24,7 @@ foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
   )
   dll = shared_library(
     dll_base,
-    files('xactengine.cpp'),
+    xact_sources,
     name_prefix: '',
     name_suffix: 'dll',
     vs_module_defs: def_cfg,
@@ -46,7 +52,7 @@ foreach minor : ['0', '1', '2', '3', '4', '5', '6', '7']
   )
   dll = shared_library(
     dll_base,
-    files('xactengine.cpp'),
+    xact_sources,
     name_prefix: '',
     name_suffix: 'dll',
     vs_module_defs: def_cfg,
