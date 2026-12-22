@@ -186,7 +186,7 @@ theorem canReclaimAtEpoch_refines_noUseAfterFree
   · omega
   · simp at hReady
 
-/-! ## 2. SharedCaptureRing Drop-Oldest Overrun Protocol -/
+/-! ## 2. SharedCaptureRing Strict SPSC Drop-Newest Overrun Protocol -/
 
 structure CaptureState where
   capacity : Nat
@@ -219,11 +219,9 @@ def produceChunk (s : CaptureState) (n : Nat) : Option CaptureState :=
     let nextW := s.writeOffset + n
     let usedNext := nextW - s.readOffset
     if usedNext > s.capacity then
+      -- Strict SPSC drop-newest: never mutate consumer-owned readOffset or overwrite unread data.
       some { s with
-        writeOffset := nextW
-        readOffset := nextW - s.capacity
-        overrunCount := s.overrunCount + 1
-        producedBytes := s.producedBytes + n }
+        overrunCount := s.overrunCount + 1 }
     else
       some { s with
         writeOffset := nextW
@@ -249,23 +247,23 @@ theorem produceChunk_inv (s s' : CaptureState) (n : Nat) (h : captureInv s)
     · injection hstep with hstep
       subst hstep
       rcases h with ⟨hcap, hle, hdiff⟩
-      exact ⟨hcap, by dsimp; omega, by dsimp; omega⟩
+      exact ⟨hcap, hle, hdiff⟩
     · injection hstep with hstep
       subst hstep
       rcases h with ⟨hcap, hle, hdiff⟩
       exact ⟨hcap, by dsimp; omega, by dsimp; omega⟩
 
-theorem produceChunk_overrun_exact (s s' : CaptureState) (n : Nat) (h : captureInv s)
+theorem produceChunk_overrun_exact (s s' : CaptureState) (n : Nat) (_h : captureInv s)
     (hstep : produceChunk s n = some s') (hover : s.writeOffset + n - s.readOffset > s.capacity) :
-    s'.writeOffset - s'.readOffset = s.capacity ∧ s'.overrunCount = s.overrunCount + 1 := by
+    s'.writeOffset = s.writeOffset ∧ s'.readOffset = s.readOffset ∧
+      s'.overrunCount = s.overrunCount + 1 := by
   unfold produceChunk at hstep
   split at hstep
   · cases hstep
   · simp only [hover, ↓reduceIte] at hstep
     injection hstep with hstep
     subst hstep
-    rcases h with ⟨_, _, _⟩
-    exact ⟨by dsimp; omega, rfl⟩
+    exact ⟨rfl, rfl, rfl⟩
 
 theorem consumeChunk_inv (s s' : CaptureState) (n : Nat) (h : captureInv s)
     (hstep : consumeChunk s n = some s') : captureInv s' := by

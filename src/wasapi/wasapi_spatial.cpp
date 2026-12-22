@@ -373,9 +373,37 @@ public:
   }
   static DWORD WINAPI spatialPumpProc(LPVOID param) {
     auto* self = static_cast<DxcaSpatialAudioObjectRenderStream*>(param);
-    const DWORD periodMs = dxca::generated::wasapi_guards::computeWasapiSpatialPeriodMs(
+    const DWORD fallbackPeriodMs = dxca::generated::wasapi_guards::computeWasapiSpatialPeriodMs(
         self->sampleRate_, self->periodFrames_);
-    while (WaitForSingleObject(self->pumpStopEvent_, periodMs) == WAIT_TIMEOUT) {
+    LARGE_INTEGER freq{}, nextDeadline{};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&nextDeadline);
+    const double periodTicks =
+        (static_cast<double>(self->periodFrames_) * static_cast<double>(freq.QuadPart)) /
+        static_cast<double>(std::max<uint32_t>(self->sampleRate_, 8000u));
+    uint64_t tickIndex = 1u;
+    const int64_t baseQpc = nextDeadline.QuadPart;
+    const double maxWaitMs = static_cast<double>(std::max<DWORD>(50u, fallbackPeriodMs * 2u));
+    for (;;) {
+      const int64_t targetQpc =
+          baseQpc +
+          static_cast<int64_t>(std::llround(static_cast<double>(tickIndex) * periodTicks));
+      LARGE_INTEGER now{};
+      QueryPerformanceCounter(&now);
+      DWORD waitMs = fallbackPeriodMs;
+      if (freq.QuadPart > 0) {
+        if (targetQpc > now.QuadPart) {
+          const double remMs = (static_cast<double>(targetQpc - now.QuadPart) * 1000.0) /
+                               static_cast<double>(freq.QuadPart);
+          waitMs = static_cast<DWORD>(std::clamp(std::ceil(remMs), 1.0, maxWaitMs));
+        } else {
+          waitMs = 0u;
+        }
+      }
+      if (WaitForSingleObject(self->pumpStopEvent_, waitMs) != WAIT_TIMEOUT) {
+        break;
+      }
+      ++tickIndex;
       if (self->eventHandle_) {
         SetEvent(self->eventHandle_);
       }

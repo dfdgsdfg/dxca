@@ -101,6 +101,51 @@ void testRiffDmsgWaveDlsAndConversions() {
   DXCA_REQUIRE(dmsgSeg.midiEvents.size() == 1u && dmsgSeg.midiEvents[0].timeUs == 500000ull);
   DXCA_REQUIRE(dmsgSeg.durationUs == 1000000ull);
 
+  // 1b. Real DirectMusic .sgt layout: LIST 'trkl' -> RIFF 'DMTK' -> LIST 'seqt' -> 'evtl' (20B DMUS_IO_SEQ_ITEM).
+  std::vector<uint8_t> evtl;
+  evtl.insert(evtl.end(), {'e', 'v', 't', 'l'});
+  appendU32Le(evtl, 24u);  // itemSize(4) + 20B DMUS_IO_SEQ_ITEM
+  appendU32Le(evtl, 20u);
+  appendU32Le(evtl, 768u);  // mtTime = 768 (0.5s at 120 BPM)
+  appendU32Le(evtl, 384u);  // mtDuration = 384 (0.25s)
+  appendU32Le(evtl, 3u);    // dwPChannel = 3
+  appendU16Le(evtl, 0u);    // nOffset
+  evtl.push_back(0x90u);    // bStatus (Note On)
+  evtl.push_back(64u);      // bByte1 (pitch)
+  evtl.push_back(110u);     // bByte2 (velocity)
+  evtl.insert(evtl.end(), {0u, 0u, 0u});
+
+  std::vector<uint8_t> seqtList;
+  seqtList.insert(seqtList.end(), {'L', 'I', 'S', 'T'});
+  appendU32Le(seqtList, static_cast<uint32_t>(4u + evtl.size()));
+  seqtList.insert(seqtList.end(), {'s', 'e', 'q', 't'});
+  seqtList.insert(seqtList.end(), evtl.begin(), evtl.end());
+
+  std::vector<uint8_t> dmtk;
+  dmtk.insert(dmtk.end(), {'R', 'I', 'F', 'F'});
+  appendU32Le(dmtk, static_cast<uint32_t>(4u + seqtList.size()));
+  dmtk.insert(dmtk.end(), {'D', 'M', 'T', 'K'});
+  dmtk.insert(dmtk.end(), seqtList.begin(), seqtList.end());
+
+  std::vector<uint8_t> trkl;
+  trkl.insert(trkl.end(), {'L', 'I', 'S', 'T'});
+  appendU32Le(trkl, static_cast<uint32_t>(4u + dmtk.size()));
+  trkl.insert(trkl.end(), {'t', 'r', 'k', 'l'});
+  trkl.insert(trkl.end(), dmtk.begin(), dmtk.end());
+
+  std::vector<uint8_t> realSgt;
+  realSgt.insert(realSgt.end(), {'R', 'I', 'F', 'F'});
+  appendU32Le(realSgt, static_cast<uint32_t>(4u + trkl.size()));
+  realSgt.insert(realSgt.end(), {'D', 'M', 'S', 'G'});
+  realSgt.insert(realSgt.end(), trkl.begin(), trkl.end());
+
+  DmusSegmentData realSgtOut{};
+  DXCA_REQUIRE(parseSegmentContent(realSgt, realSgtOut));
+  DXCA_REQUIRE(realSgtOut.midiEvents.size() == 2u);
+  DXCA_REQUIRE((realSgtOut.midiEvents[0].shortMsg & 0xFFu) == 0x93u);
+  DXCA_REQUIRE((realSgtOut.midiEvents[1].shortMsg & 0xFFu) == 0x83u);
+  DXCA_REQUIRE(realSgtOut.midiEvents[1].musicTime == 768 + 384);
+
   // 2. RIFF WAVE.
   std::vector<uint8_t> wav;
   wav.insert(wav.end(), {'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E'});

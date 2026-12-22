@@ -10,10 +10,16 @@ namespace dxca::sapi::com {
 // ============================================================================
 
 struct DataKeyNode {
+  CRITICAL_SECTION cs{};
   std::map<std::wstring, std::wstring> strings;
   std::map<std::wstring, DWORD> dwords;
   std::map<std::wstring, std::vector<BYTE>> blobs;
   std::map<std::wstring, std::shared_ptr<DataKeyNode>> subkeys;
+
+  DataKeyNode() { InitializeCriticalSection(&cs); }
+  ~DataKeyNode() { DeleteCriticalSection(&cs); }
+  DataKeyNode(const DataKeyNode&) = delete;
+  DataKeyNode& operator=(const DataKeyNode&) = delete;
 
   std::shared_ptr<DataKeyNode> findSubkey(const wchar_t* name, bool create) {
     if (!name || !*name) {
@@ -76,27 +82,27 @@ public:
   HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
                                     const BYTE* pData) override {
     if (cbData > 0u && !pData) return E_INVALIDARG;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     node_->blobs[key] =
         (cbData > 0u) ? std::vector<BYTE>(pData, pData + cbData) : std::vector<BYTE>{};
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
                                     BYTE* pData) override {
     if (!pcbData) return E_POINTER;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     auto it = node_->blobs.find(key);
     if (it == node_->blobs.end()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return SPERR_NOT_FOUND_FALLBACK;
     }
     const ULONG need = static_cast<ULONG>(it->second.size());
     if (!pData) {
       *pcbData = need;
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return S_OK;
     }
     const ULONG n = std::min(*pcbData, need);
@@ -104,64 +110,64 @@ public:
       std::memcpy(pData, it->second.data(), n);
     }
     *pcbData = need;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return (n < need) ? HRESULT_FROM_WIN32(ERROR_MORE_DATA) : S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
                                            const wchar_t* pszValue) override {
     if (!pszValue) return E_INVALIDARG;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     node_->strings[key] = pszValue;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
                                            wchar_t** ppszValue) override {
     if (!ppszValue) return E_POINTER;
     *ppszValue = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     auto it = node_->strings.find(key);
     if (it == node_->strings.end()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return SPERR_NOT_FOUND_FALLBACK;
     }
     *ppszValue = dupCoTaskW(it->second);
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return (*ppszValue) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE SetDWORD(const wchar_t* pszValueName, DWORD dwValue) override {
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     node_->dwords[key] = dwValue;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetDWORD(const wchar_t* pszValueName, DWORD* pdwValue) override {
     if (!pdwValue) return E_POINTER;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     auto it = node_->dwords.find(key);
     if (it == node_->dwords.end()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return SPERR_NOT_FOUND_FALLBACK;
     }
     *pdwValue = it->second;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE OpenKey(const wchar_t* pszSubKeyName, void** ppSubKey) override {
     if (!pszSubKeyName || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     auto sub = (pszSubKeyName[0] == L'\0') ? node_ : node_->findSubkey(pszSubKeyName, false);
     if (!sub) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return SPERR_NOT_FOUND_FALLBACK;
     }
     auto* child = new (std::nothrow) SpDataKey(std::move(sub));
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
@@ -169,17 +175,17 @@ public:
   HRESULT STDMETHODCALLTYPE CreateKey(const wchar_t* pszSubKey, void** ppSubKey) override {
     if (!pszSubKey || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     auto sub = (pszSubKey[0] == L'\0') ? node_ : node_->findSubkey(pszSubKey, true);
     auto* child = sub ? new (std::nothrow) SpDataKey(std::move(sub)) : nullptr;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE DeleteKey(const wchar_t* pszSubKey) override {
     if (!pszSubKey) return E_INVALIDARG;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring norm = toLowerW(pszSubKey);
     bool erased = false;
     for (auto it = node_->subkeys.begin(); it != node_->subkeys.end(); ++it) {
@@ -189,34 +195,34 @@ public:
         break;
       }
     }
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return erased ? S_OK : SPERR_NOT_FOUND_FALLBACK;
   }
   HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t* pszValueName) override {
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     const size_t n = node_->strings.erase(key) + node_->dwords.erase(key) + node_->blobs.erase(key);
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return (n > 0u) ? S_OK : SPERR_NOT_FOUND_FALLBACK;
   }
   HRESULT STDMETHODCALLTYPE EnumKeys(ULONG Index, wchar_t** ppszSubKeyName) override {
     if (!ppszSubKeyName) return E_POINTER;
     *ppszSubKeyName = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     if (Index >= node_->subkeys.size()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return SPERR_NO_MORE_ITEMS_FALLBACK;
     }
     auto it = node_->subkeys.begin();
     std::advance(it, Index);
     *ppszSubKeyName = dupCoTaskW(it->first);
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return (*ppszSubKeyName) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE EnumValues(ULONG Index, wchar_t** ppszValueName) override {
     if (!ppszValueName) return E_POINTER;
     *ppszValueName = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&node_->cs);
     const size_t nStr = node_->strings.size();
     const size_t nDw = node_->dwords.size();
     const size_t nBlob = node_->blobs.size();
@@ -233,10 +239,10 @@ public:
       std::advance(it, Index - nStr - nDw);
       *ppszValueName = dupCoTaskW(it->first);
     } else {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&node_->cs);
       return SPERR_NO_MORE_ITEMS_FALLBACK;
     }
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&node_->cs);
     return (*ppszValueName) ? S_OK : E_OUTOFMEMORY;
   }
 
@@ -518,7 +524,20 @@ public:
     while (!out.empty() && out.front() == L'.') {
       out.erase(out.begin());
     }
-    return out.empty() ? std::wstring(fallback) : out;
+    if (out.empty()) {
+      return std::wstring(fallback);
+    }
+    // Guard reserved Win32 DOS device stems (CON, PRN, AUX, NUL, COM1..9, LPT1..9).
+    const size_t dotPos = out.find(L'.');
+    const std::wstring stem = toLowerW(dotPos == std::wstring::npos ? out : out.substr(0u, dotPos));
+    const bool isReservedDevice =
+        (stem == L"con" || stem == L"prn" || stem == L"aux" || stem == L"nul" ||
+         (stem.size() == 4u && (stem.rfind(L"com", 0u) == 0u || stem.rfind(L"lpt", 0u) == 0u) &&
+          stem[3] >= L'1' && stem[3] <= L'9'));
+    if (isReservedDevice) {
+      out = L"sapi_" + out;
+    }
+    return out;
   }
 
   static std::wstring sapiStorageDir() {
@@ -613,11 +632,12 @@ public:
     }
     EnterCriticalSection(&cs_);
     auto attrs = dataKey_.findSubkey(L"Attributes", false);
+    LeaveCriticalSection(&cs_);
     if (!attrs) {
-      LeaveCriticalSection(&cs_);
       *pfMatches = FALSE;
       return S_OK;
     }
+    EnterCriticalSection(&attrs->cs);
     bool allMatch = true;
     const std::wstring query(pszAttributes);
     size_t pos = 0u;
@@ -641,7 +661,7 @@ public:
         allMatch = false;
       }
     }
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&attrs->cs);
     *pfMatches = allMatch ? TRUE : FALSE;
     return S_OK;
   }

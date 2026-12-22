@@ -45,6 +45,7 @@ struct MidiInOpenState {
   std::vector<MIDIHDR*> buffers{};
   std::atomic<bool> started{false};
   std::atomic<bool> stopThread{false};
+  std::atomic<bool> deferredDelete{false};
   HANDLE pollThread = nullptr;
 };
 
@@ -99,6 +100,10 @@ DWORD WINAPI midiInPollThreadProc(LPVOID param) {
     if (!drainedAny) {
       Sleep(2u);
     }
+  }
+  if (st->deferredDelete.load(std::memory_order_acquire)) {
+    DeleteCriticalSection(&st->cs);
+    delete st;
   }
   return 0u;
 }
@@ -188,6 +193,7 @@ DWORD WINAPI midMessage(UINT uDeviceID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR d
 
     case MIDM_CLOSE: {
       auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
+      bool selfClose = false;
       if (state) {
         EnterCriticalSection(&state->cs);
         const bool hasQueued = !state->buffers.empty();
@@ -198,8 +204,11 @@ DWORD WINAPI midMessage(UINT uDeviceID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR d
         state->started.store(false, std::memory_order_release);
         state->stopThread.store(true, std::memory_order_release);
         if (state->pollThread) {
-          // Guard against self-join deadlock when MIDM_CLOSE is invoked from a MIDI input callback.
-          if (GetThreadId(state->pollThread) != GetCurrentThreadId()) {
+          // Guard against self-join deadlock and UAF when MIDM_CLOSE is invoked from a callback.
+          if (GetThreadId(state->pollThread) == GetCurrentThreadId()) {
+            selfClose = true;
+            state->deferredDelete.store(true, std::memory_order_release);
+          } else {
             WaitForSingleObject(state->pollThread, INFINITE);
           }
           CloseHandle(state->pollThread);
@@ -209,8 +218,10 @@ DWORD WINAPI midMessage(UINT uDeviceID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR d
       (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_CLOSE, 0u, nullptr, 0u, nullptr);
       if (state) {
         invokeMidiCallback(&state->cb, MIM_CLOSE, 0u, 0u);
-        DeleteCriticalSection(&state->cs);
-        delete state;
+        if (!selfClose) {
+          DeleteCriticalSection(&state->cs);
+          delete state;
+        }
       }
       return MMSYSERR_NOERROR;
     }

@@ -438,15 +438,15 @@ struct VqStepFlat {
   if ((((static_cast<std::uint64_t>(capBytes)) == (0ull))) || (((static_cast<std::uint64_t>(byteSize)) == (0ull)))) {
     return CapturePushPlanFlat{false, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull, 0ull};
   } else {
-    const auto truncOverrun_0 = ((((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(capBytes)))) ? (1ull) : (0ull));
-    const auto srcSkip_1 = ((((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(capBytes)))) ? (((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(capBytes)) ? ((static_cast<std::uint64_t>(byteSize)) - (static_cast<std::uint64_t>(capBytes))) : 0ull)) : (0ull));
-    const auto effLen_2 = ((((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(capBytes)))) ? (static_cast<std::uint64_t>(capBytes)) : (static_cast<std::uint64_t>(byteSize)));
-    const auto used_3 = ((((writeOff) >= (readOff))) ? (((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull)) : (0ull));
-    const auto ringOverrun_4 = ((((((used_3) + (effLen_2))) > (static_cast<std::uint64_t>(capBytes)))) ? (1ull) : (0ull));
-    const auto pos_5 = ((static_cast<std::uint64_t>(capBytes)) == 0ull ? (writeOff) : ((writeOff) % (static_cast<std::uint64_t>(capBytes))));
-    const auto availTail_6 = ((static_cast<std::uint64_t>(capBytes)) > (pos_5) ? ((static_cast<std::uint64_t>(capBytes)) - (pos_5)) : 0ull);
-    const auto first_7 = ((((effLen_2) < (availTail_6))) ? (effLen_2) : (availTail_6));
-    return CapturePushPlanFlat{true, srcSkip_1, effLen_2, pos_5, first_7, ((effLen_2) > (first_7) ? ((effLen_2) - (first_7)) : 0ull), ((truncOverrun_0) + (ringOverrun_4)), ((writeOff) + (effLen_2))};
+    const auto used_0 = ((((writeOff) >= (readOff))) ? (((writeOff) > (readOff) ? ((writeOff) - (readOff)) : 0ull)) : (0ull));
+    if ((((static_cast<std::uint64_t>(byteSize)) > (static_cast<std::uint64_t>(capBytes)))) || (((((used_0) + (static_cast<std::uint64_t>(byteSize)))) > (static_cast<std::uint64_t>(capBytes))))) {
+      return CapturePushPlanFlat{true, 0ull, 0ull, ((static_cast<std::uint64_t>(capBytes)) == 0ull ? (writeOff) : ((writeOff) % (static_cast<std::uint64_t>(capBytes)))), 0ull, 0ull, 1ull, writeOff};
+    } else {
+      const auto pos_1 = ((static_cast<std::uint64_t>(capBytes)) == 0ull ? (writeOff) : ((writeOff) % (static_cast<std::uint64_t>(capBytes))));
+      const auto availTail_2 = ((static_cast<std::uint64_t>(capBytes)) > (pos_1) ? ((static_cast<std::uint64_t>(capBytes)) - (pos_1)) : 0ull);
+      const auto first_3 = ((((static_cast<std::uint64_t>(byteSize)) < (availTail_2))) ? (static_cast<std::uint64_t>(byteSize)) : (availTail_2));
+      return CapturePushPlanFlat{true, 0ull, static_cast<std::uint64_t>(byteSize), pos_1, first_3, ((static_cast<std::uint64_t>(byteSize)) > (first_3) ? ((static_cast<std::uint64_t>(byteSize)) - (first_3)) : 0ull), 0ull, ((writeOff) + (static_cast<std::uint64_t>(byteSize)))};
+    }
   }
 }
 

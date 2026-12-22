@@ -110,6 +110,7 @@ private:
   void drainControlRing();
   void processPendingSyncUploads();
   void handleControlPacket(const DxcaControlPacketHeader& pkt, const uint8_t* payload);
+  void applyReconfigureFollowup();
   bool pushRtCommandWithWait(const dsp::RtCommand& cmd, uint64_t* outCmdSeq = nullptr);
   bool bindDecodedSlab(uint32_t bufferId, std::unique_ptr<BufferSlab> slab);
   bool retireBufferSlot(uint32_t bufferId);
@@ -169,6 +170,7 @@ private:
 
   std::mutex shutdownMu_{};
   bool shutdownDone_ = false;
+  bool reconfigFollowupPending_ = false;
   std::atomic<bool> stopRequested_{false};
   bool forceFallbackClock_ = false;
   bool steppable_ = false;
@@ -190,6 +192,10 @@ private:
   uint32_t loopbackFormat_ = DXCA_FMT_STEREO16;
   uint32_t loopbackChannels_ = 2u;
   uint32_t loopbackRate_ = 48000u;
+  double loopbackResampPhase_ = 0.0;
+  float loopbackPrevL_ = 0.0f;
+  float loopbackPrevR_ = 0.0f;
+  std::vector<float> loopbackResampScratch_{};
   std::vector<uint8_t> loopbackBytesScratch_{};
 
   dxca::tracing::RtTraceRing rtTraceRing_{};

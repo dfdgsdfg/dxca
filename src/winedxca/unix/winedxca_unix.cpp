@@ -31,6 +31,7 @@ namespace {
 struct RegisteredSession {
   std::shared_ptr<dxca::runtime::AudioSession> session;
   std::shared_mutex rpcMu;
+  bool closed = false;
 };
 
 std::mutex& sessionRegistryMutex() {
@@ -150,6 +151,7 @@ NTSTATUS unixSessionDestroy(void* rawArgs) {
   if (removed && removed->session) {
     removed->session->shutdown();
     std::unique_lock<std::shared_mutex> drainLock(removed->rpcMu);
+    removed->closed = true;
   }
   removed.reset();
   args->result = 0;
@@ -167,6 +169,10 @@ NTSTATUS unixRingDoorbell(void* rawArgs) {
     return DXCA_STATUS_SUCCESS;
   }
   std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  if (entry->closed) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
   entry->session->ringDoorbell(args->wakeReason);
   args->result = 0;
   return DXCA_STATUS_SUCCESS;
@@ -219,6 +225,10 @@ NTSTATUS unixBufferUploadSync(void* rawArgs) {
     return DXCA_STATUS_SUCCESS;
   }
   std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  if (entry->closed) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
   const void* srcPtr = reinterpret_cast<const void*>(static_cast<uintptr_t>(args->desc.peDataAddr));
   const bool ok = entry->session->uploadBufferSync(
       args->desc.bufferId, args->desc.format, args->desc.sampleRate, srcPtr, args->desc.byteSize);
@@ -237,6 +247,10 @@ NTSTATUS unixSessionGetMetrics(void* rawArgs) {
     return DXCA_STATUS_SUCCESS;
   }
   std::shared_lock<std::shared_mutex> rpcLock(entry->rpcMu);
+  if (entry->closed) {
+    args->result = -1;
+    return DXCA_STATUS_SUCCESS;
+  }
   entry->session->getMetrics(&args->inOutMetrics.counters);
   args->result = 0;
   return DXCA_STATUS_SUCCESS;

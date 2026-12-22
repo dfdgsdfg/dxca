@@ -428,6 +428,12 @@ public:
 
   bool routesToReverb(uint32_t depth = 0u) const;
   bool routesToFx(uint32_t depth = 0u) const;
+  bool routesToReverbCached() const noexcept {
+    return cachedRoutesToReverb_.load(std::memory_order_acquire);
+  }
+  bool routesToFxCached() const noexcept {
+    return cachedRoutesToFx_.load(std::memory_order_acquire);
+  }
 
   bool hasSendTarget(const VoiceCore* target) const {
     std::lock_guard<std::mutex> lock(mu_);
@@ -636,7 +642,7 @@ public:
   ~EngineCore() override {
     shutdown();
     if (hostSlot_) {
-      std::lock_guard<std::mutex> lk(hostSlot_->mu);
+      std::unique_lock<std::shared_mutex> lk(hostSlot_->mu);
       hostSlot_->host = nullptr;
     }
   }

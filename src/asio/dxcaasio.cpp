@@ -395,8 +395,12 @@ public:
     sysHandle_ = static_cast<HWND>(sysHandle);
     const AsioPanelSettings saved = loadAsioPanelSettingsFromRegistry();
     preferredBufferSize_ = saved.bufferFrames;
-    bufferSize_ = saved.bufferFrames;
-    sampleRate_ = saved.sampleRate;
+    if (!buffersCreated_) {
+      bufferSize_ = saved.bufferFrames;
+    }
+    if (!running_.load(std::memory_order_acquire) && !stopping_) {
+      sampleRate_ = saved.sampleRate;
+    }
     initialized_ = true;
     lastErr_[0] = '\0';
     LeaveCriticalSection(&cs_);
@@ -415,7 +419,7 @@ public:
 
   long DXCA_ASIO_THISCALL start() override {
     EnterCriticalSection(&cs_);
-    if (!initialized_ || !buffersCreated_) {
+    if (!initialized_ || !buffersCreated_ || allocatedFrames_ <= 0) {
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "buffers not created before start");
       LeaveCriticalSection(&cs_);
       return kAsioInvalidMode;
@@ -424,7 +428,7 @@ public:
       LeaveCriticalSection(&cs_);
       return kAsioOk;
     }
-    if (pumpThread_ != nullptr) {
+    if (stopping_ || pumpThread_ != nullptr) {
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "previous ASIO pump thread still stopping");
       LeaveCriticalSection(&cs_);
       return kAsioHwm;
@@ -508,9 +512,23 @@ public:
   long DXCA_ASIO_THISCALL stop() override {
     EnterCriticalSection(&cs_);
     const bool wasRunning = running_.load(std::memory_order_acquire);
+    if (pumpThread_ && GetThreadId(pumpThread_) == GetCurrentThreadId()) {
+      // Called re-entrantly from bufferSwitch(): request stop without self-joining.
+      stopReq_.store(true, std::memory_order_release);
+      running_.store(false, std::memory_order_release);
+      LeaveCriticalSection(&cs_);
+      return kAsioOk;
+    }
+    while (stopping_) {
+      LeaveCriticalSection(&cs_);
+      Sleep(1u);
+      EnterCriticalSection(&cs_);
+    }
     HANDLE hThread = pumpThread_;
-    pumpThread_ = nullptr;
-    if (wasRunning) {
+    if (hThread) {
+      stopping_ = true;
+    }
+    if (wasRunning || hThread) {
       stopReq_.store(true, std::memory_order_release);
       running_.store(false, std::memory_order_release);
     }
@@ -522,6 +540,10 @@ public:
     }
 
     EnterCriticalSection(&cs_);
+    if (hThread) {
+      pumpThread_ = nullptr;
+      stopping_ = false;
+    }
     const auto stopStep = dxca::generated::frontend_math::asioPumpStep(
         pumpState_, pumpActiveBuf_, 4u /*Stop*/, pumpHostInCb_, pumpHostBuf_);
     if (stopStep.ok) {
@@ -657,13 +679,14 @@ public:
     }
 
     EnterCriticalSection(&cs_);
-    if (running_.load(std::memory_order_acquire) || pumpThread_ != nullptr) {
+    if (running_.load(std::memory_order_acquire) || stopping_ || pumpThread_ != nullptr) {
       LeaveCriticalSection(&cs_);
       return kAsioInvalidMode;
     }
     freeBuffersLocked();
 
     const long effFrames = bufferSize;
+    allocatedFrames_ = effFrames;
     bufferSize_ = effFrames;
     callbacks_ = *callbacks;
 
@@ -728,16 +751,26 @@ public:
   }
 
   long DXCA_ASIO_THISCALL disposeBuffers() override {
+    EnterCriticalSection(&cs_);
+    if (pumpThread_ && GetThreadId(pumpThread_) == GetCurrentThreadId()) {
+      // Never free buffers or self-join from inside bufferSwitch().
+      stopReq_.store(true, std::memory_order_release);
+      running_.store(false, std::memory_order_release);
+      LeaveCriticalSection(&cs_);
+      return kAsioInvalidMode;
+    }
+    LeaveCriticalSection(&cs_);
     const long stopRc = stop();
     if (stopRc != kAsioOk) {
       return stopRc;
     }
     EnterCriticalSection(&cs_);
-    if (pumpThread_ != nullptr) {
+    if (stopping_ || pumpThread_ != nullptr) {
       LeaveCriticalSection(&cs_);
       return kAsioHwm;
     }
     freeBuffersLocked();
+    allocatedFrames_ = 0;
     LeaveCriticalSection(&cs_);
     return kAsioOk;
   }
@@ -760,15 +793,21 @@ public:
     const bool bufChanged = (cur.bufferFrames != preferredBufferSize_);
     const bool rateChanged = (std::fabs(cur.sampleRate - sampleRate_) >= 0.5);
     preferredBufferSize_ = cur.bufferFrames;
-    if (!running_.load(std::memory_order_acquire)) {
-      bufferSize_ = cur.bufferFrames;
-      sampleRate_ = cur.sampleRate;
+    bool appliedRate = false;
+    if (!running_.load(std::memory_order_acquire) && !stopping_) {
+      if (!buffersCreated_) {
+        bufferSize_ = cur.bufferFrames;
+      }
+      if (rateChanged) {
+        sampleRate_ = cur.sampleRate;
+        appliedRate = true;
+      }
     }
     LeaveCriticalSection(&cs_);
 
     if (bufChanged || rateChanged) {
       saveAsioPanelSettingsToRegistry(cur);
-      if (rateChanged && cbs.sampleRateDidChange) {
+      if (appliedRate && cbs.sampleRateDidChange) {
         cbs.sampleRateDidChange(cur.sampleRate);
       }
       if (cbs.asioMessage &&
@@ -932,7 +971,10 @@ private:
   }
 
   void pumpLoop() {
-    const uint32_t frames = static_cast<uint32_t>(bufferSize_);
+    const uint32_t frames = static_cast<uint32_t>(allocatedFrames_);
+    if (frames == 0u) {
+      return;
+    }
     const uint32_t rate = static_cast<uint32_t>(std::lround(sampleRate_));
     const uint32_t blockUs = std::max<uint32_t>(
         500u, static_cast<uint32_t>((static_cast<uint64_t>(frames) * 1000000ull) / rate));
@@ -1052,6 +1094,8 @@ private:
   double sampleRate_ = 48000.0;
   long preferredBufferSize_ = kPreferredBufferFrames;
   long bufferSize_ = kPreferredBufferFrames;
+  long allocatedFrames_ = 0;
+  bool stopping_ = false;
   HWND sysHandle_ = nullptr;
   AsioCallbacks callbacks_{};
   char lastErr_[128]{};

@@ -205,22 +205,24 @@ void VoiceCore::setOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t d
     engine_.stageDeferredOp(std::move(op));
     return;
   }
-  std::lock_guard<std::mutex> lock(mu_);
-  auto& entry = findOrCreateOutputRouteLocked(dst);
-  entry.srcCh = srcCh;
-  entry.dstCh = dstCh;
-  if (mat && srcCh > 0u && dstCh > 0u) {
-    entry.mat.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
-  } else {
-    entry.mat.clear();
+  {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto& entry = findOrCreateOutputRouteLocked(dst);
+    entry.srcCh = srcCh;
+    entry.dstCh = dstCh;
+    if (mat && srcCh > 0u && dstCh > 0u) {
+      entry.mat.assign(mat, mat + static_cast<size_t>(srcCh) * dstCh);
+    } else {
+      entry.mat.clear();
+    }
+    if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
+      matrixSrcCh_ = entry.srcCh;
+      matrixDstCh_ = entry.dstCh;
+      matrix_ = entry.mat;
+      updateSelfBusGainLocked();
+    }
+    pushParamsLocked();
   }
-  if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
-    matrixSrcCh_ = entry.srcCh;
-    matrixDstCh_ = entry.dstCh;
-    matrix_ = entry.mat;
-    updateSelfBusGainLocked();
-  }
-  pushParamsLocked();
   if (kind_ != Kind::Source) {
     engine_.refreshAllVoiceRouting();
   }
@@ -256,7 +258,7 @@ void VoiceCore::setOutputFilter(const VoiceCore* dst, uint32_t type, float freq,
   auto& entry = findOrCreateOutputRouteLocked(dst);
   entry.hasFilter = true;
   entry.filter = {type, freq, oneOverQ};
-  if (dst == nullptr || sends_.empty() || sends_[0].targetCore == dst) {
+  if (dst == nullptr) {
     filter_ = entry.filter;
   }
   pushFilterLocked();
@@ -459,7 +461,7 @@ HRESULT VoiceCore::setEffectParameters(uint32_t idx, const void* params, uint32_
     }
   }
   if (target) {
-    target->SetParameters(params, bytes);
+    target->setParametersNoNotify(params, bytes);
     target->Release();
   } else if (customP) {
     customP->SetParameters(params, bytes);
@@ -722,6 +724,10 @@ void SourceVoiceCore::pushFilterLocked() {
                          engine_.anyFxActive());
   vefx.auxSlotId[0] = attachReverb ? kXaReverbAuxSlotId : 0u;
   vefx.auxSlotId[1] = attachFx ? kXaFxAuxSlotId : 0u;
+  if (attachFx) {
+    // XAudio2 FX (FXEQ, Limiter, Echo) are insert effects; mute parallel dry so flat FXEQ is 0 dB.
+    vefx.inlineFilterFlags |= DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE;
+  }
   // Apply per-send SetOutputFilterParameters to aux send inline filters (reverb/FX wet buses).
   for (const auto& r : outputRoutes_) {
     if (!r.hasFilter || !r.dst) {
@@ -732,12 +738,12 @@ void SourceVoiceCore::pushFilterLocked() {
     if (rf.filterType == 0u) {
       continue;
     }
-    if (attachReverb && (r.dst->hasReverb() || r.dst->routesToReverbLocked())) {
+    if (attachReverb && (r.dst->hasReverb() || r.dst->routesToReverbCached())) {
       vefx.inlineFilterFlags |= (1u << 1u);
       vefx.auxInlineGain[0] = rf.gain;
       vefx.auxInlineGainHf[0] = rf.gainHf;
     }
-    if (attachFx && (r.dst->hasFx() || r.dst->routesToFxLocked())) {
+    if (attachFx && (r.dst->hasFx() || r.dst->routesToFxCached())) {
       vefx.inlineFilterFlags |= (1u << 2u);
       vefx.auxInlineGain[1] = rf.gain;
       vefx.auxInlineGainHf[1] = rf.gainHf;

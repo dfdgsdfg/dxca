@@ -551,11 +551,12 @@ bool huntLayer4FrontendGuards(dxca::test::SplitMix64& rng, dxca::test::ScenarioH
       return false;
     }
 
-    // PeripheralGuards
-    const auto pause1 = dxca::generated::peripheral_guards::stepXactPlaybackPause(2u, true);
+    // PeripheralGuards (Win32 XACT_STATE_PLAYING=0x08, XACT_STATE_PAUSED=0x40)
+    const auto pause1 = dxca::generated::peripheral_guards::stepXactPlaybackPause(8u, true);
     const auto pause2 = dxca::generated::peripheral_guards::stepXactPlaybackPause(
         static_cast<uint32_t>(pause1.nextState), false);
-    if (!pause1.shouldEmit || !pause2.shouldEmit || pause2.nextState != 2u) {
+    if (!pause1.shouldEmit || pause1.nextState != 64u || !pause2.shouldEmit ||
+        pause2.nextState != 8u) {
       std::fprintf(stderr, "L4: XACT pause/resume roundtrip failed\n");
       return false;
     }

@@ -120,15 +120,15 @@ theorem stepAvrtGroupMembers_join_leave (n : Nat) (h : n < 0xFFFFFFFF) :
 
 def validateAvrtCreateGroupArgs
     (hasCtx hasPeriod : Bool) (periodHns : Int) (hasGuid : Bool) : Bool :=
-  hasCtx && hasPeriod && decide (periodHns > 0) && hasGuid
+  hasCtx && hasPeriod && decide (periodHns > 0) && decide (periodHns ≤ 36000000000) && hasGuid
 
 theorem validateAvrtCreateGroupArgs_requires_pos_period
     (hasCtx hasPeriod : Bool) (periodHns : Int) (hasGuid : Bool)
     (h : validateAvrtCreateGroupArgs hasCtx hasPeriod periodHns hasGuid = true) :
-    periodHns > 0 := by
+    periodHns > 0 ∧ periodHns ≤ 36000000000 := by
   unfold validateAvrtCreateGroupArgs at h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-  exact h.1.2
+  exact ⟨h.1.1.2, h.1.2⟩
 
 -- ============================================================================
 -- Priority 2: PE<->Unix Bridge (winedxca.dll / winedxca.so)

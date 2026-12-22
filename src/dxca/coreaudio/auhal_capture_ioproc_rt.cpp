@@ -12,13 +12,41 @@
 namespace dxca::coreaudio {
 
 namespace {
-constexpr bool kCaptureRingClampReadOnOverrun =
-#define DXCA_CAPTURE_RING_POLICY(Evt, AdvW, AdvR, IncOv)
-#define DXCA_CAPTURE_RING_OVERFLOW_GUARD(ClampRead) (ClampRead)
+constexpr bool strEqCapRt(const char* a, const char* b) noexcept {
+  while (*a && *b) {
+    if (*a != *b) return false;
+    ++a;
+    ++b;
+  }
+  return *a == *b;
+}
+
+struct CaptureOverrunPolicyRt {
+  bool advancesWrite = false;
+  bool advancesRead = false;
+  bool incrementsOverrun = true;
+  bool guardActive = true;
+};
+
+constexpr CaptureOverrunPolicyRt loadCaptureOverrunPolicyRt() noexcept {
+  CaptureOverrunPolicyRt p{};
+#define DXCA_CAPTURE_RING_POLICY(Evt, AdvW, AdvR, IncOv) \
+  if (strEqCapRt(Evt, "ProduceOverrun")) {               \
+    p.advancesWrite = (AdvW);                            \
+    p.advancesRead = (AdvR);                             \
+    p.incrementsOverrun = (IncOv);                       \
+  }
+#define DXCA_CAPTURE_RING_OVERFLOW_GUARD(ClampRead) p.guardActive = (ClampRead);
 #include "generated/capture_ring_table.generated.inc"
 #undef DXCA_CAPTURE_RING_OVERFLOW_GUARD
 #undef DXCA_CAPTURE_RING_POLICY
-    ;
+  return p;
+}
+
+constexpr CaptureOverrunPolicyRt kCaptureOverrunPolicy = loadCaptureOverrunPolicyRt();
+static_assert(!kCaptureOverrunPolicy.advancesWrite && !kCaptureOverrunPolicy.advancesRead &&
+                  kCaptureOverrunPolicy.incrementsOverrun && kCaptureOverrunPolicy.guardActive,
+              "SharedCaptureRing must enforce strict SPSC drop-newest on overrun");
 }  // namespace
 
 void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint32_t capBytes,
@@ -33,9 +61,9 @@ void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint
     return;
   }
   if (plan.overrunDelta > 0u) {
-    // Strict lock-free SPSC drop-newest on full: never overwrite unread bytes that PE may be
-    // concurrently copying out of the capture ring.
-    if (kCaptureRingClampReadOnOverrun) {
+    // Strict lock-free SPSC drop-newest on full (table-bound via capture_ring_table.generated.inc):
+    // never overwrite unread bytes that PE may be concurrently copying out of the capture ring.
+    if (kCaptureOverrunPolicy.guardActive && kCaptureOverrunPolicy.incrementsOverrun) {
       __atomic_fetch_add(&hdr->overrunCount, plan.overrunDelta, __ATOMIC_RELAXED);
     }
     return;

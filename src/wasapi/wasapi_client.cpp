@@ -999,7 +999,7 @@ private:
             shouldSignal = true;
           }
         }
-        if (shouldSignal) {
+        if (shouldSignal && eventCallback_ && eventHandle_) {
           // Signal while holding cs_ so SetEventHandle() cannot CloseHandle(eventHandle_) concurrently.
           SetEvent(eventHandle_);
         }
@@ -1010,8 +1010,17 @@ private:
   }
 
   void startEventPumpLocked() {
-    if (!eventCallback_ || !eventHandle_ || pumpThread_) {
+    if (pumpThread_) {
       return;
+    }
+    // Always run the cursor pump for render clients (even polling clients without EVENTCALLBACK)
+    // so underruns silence stale ring audio and clock laps never wrap silently; capture clients
+    // only need the pump when event-driven.
+    if (isCapturePathLocked() && (!eventCallback_ || !eventHandle_)) {
+      return;
+    }
+    if (!isCapturePathLocked() && eventCallback_ && !eventHandle_) {
+      // Allow polling silence refresh even before SetEventHandle; event signaling checks eventHandle_.
     }
     pumpStop_.store(false, std::memory_order_release);
     if (!stopPumpEvent_) {

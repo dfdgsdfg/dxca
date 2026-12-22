@@ -25,9 +25,10 @@ ProduceChunk(n) ==
   /\ active
   /\ n \in 1..Capacity
   /\ writeOffset + n <= MaxWrite
+  /\ overrunCount < MaxWrite
   /\ LET nextW == writeOffset + n
          usedNext == nextW - readOffset
-     IN /\ writeOffset' = nextW
+     IN /\ writeOffset' = CaptureRingNextWrite(writeOffset, nextW, readOffset, Capacity, AllowOverflowCorrupt)
         /\ readOffset' = CaptureRingNextRead(readOffset, nextW, Capacity, AllowOverflowCorrupt)
         /\ overrunCount' = CaptureRingNextOverrun(overrunCount, usedNext, Capacity, AllowOverflowCorrupt)
         /\ UNCHANGED <<active>>
@@ -40,7 +41,7 @@ ConsumeChunk(n) ==
   /\ UNCHANGED <<writeOffset, overrunCount, active>>
 
 Done ==
-  /\ writeOffset = MaxWrite
+  /\ (writeOffset = MaxWrite \/ overrunCount = MaxWrite)
   /\ UNCHANGED vars
 
 Next ==

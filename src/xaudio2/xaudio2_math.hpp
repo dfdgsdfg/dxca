@@ -612,34 +612,37 @@ inline void computeMatrixGainPan(uint32_t srcChannels, uint32_t dstChannels, con
   }
   float leftSum = 0.0f;
   float rightSum = 0.0f;
-  for (uint32_t s = 0; s < srcChannels; ++s) {
-    const float* row = matrix + static_cast<size_t>(s) * dstChannels;
-    leftSum += safeMag(row[0]);
-    rightSum += safeMag(row[1]);
+  // XAudio2/XACT level matrix layout: matrix[dst * srcChannels + src] (dst rows x src cols).
+  auto matAt = [matrix, srcChannels](uint32_t d, uint32_t s) noexcept -> float {
+    return matrix[static_cast<size_t>(d) * srcChannels + s];
+  };
+  for (uint32_t s = 0u; s < srcChannels; ++s) {
+    leftSum += safeMag(matAt(0u, s));
+    rightSum += safeMag(matAt(1u, s));
     if (dstChannels == 3u) {
-      const float c = safeMag(row[2]) * 0.70710678f;
+      const float c = safeMag(matAt(2u, s)) * 0.70710678f;
       leftSum += c;
       rightSum += c;
     } else if (dstChannels == 4u) {
-      leftSum += safeMag(row[2]) * 0.70710678f;
-      rightSum += safeMag(row[3]) * 0.70710678f;
+      leftSum += safeMag(matAt(2u, s)) * 0.70710678f;
+      rightSum += safeMag(matAt(3u, s)) * 0.70710678f;
     } else if (dstChannels >= 5u) {
-      const float c = safeMag(row[2]) * 0.70710678f;
+      const float c = safeMag(matAt(2u, s)) * 0.70710678f;
       leftSum += c;
       rightSum += c;
       if (dstChannels >= 6u) {
-        const float lfe = safeMag(row[3]) * 0.5f;
+        const float lfe = safeMag(matAt(3u, s)) * 0.5f;
         leftSum += lfe;
         rightSum += lfe;
-        leftSum += safeMag(row[4]) * 0.70710678f;
-        rightSum += safeMag(row[5]) * 0.70710678f;
+        leftSum += safeMag(matAt(4u, s)) * 0.70710678f;
+        rightSum += safeMag(matAt(5u, s)) * 0.70710678f;
         if (dstChannels >= 8u) {
-          leftSum += safeMag(row[6]) * 0.70710678f;
-          rightSum += safeMag(row[7]) * 0.70710678f;
+          leftSum += safeMag(matAt(6u, s)) * 0.70710678f;
+          rightSum += safeMag(matAt(7u, s)) * 0.70710678f;
         }
       } else {
-        leftSum += safeMag(row[3]) * 0.70710678f;
-        rightSum += safeMag(row[4]) * 0.70710678f;
+        leftSum += safeMag(matAt(3u, s)) * 0.70710678f;
+        rightSum += safeMag(matAt(4u, s)) * 0.70710678f;
       }
     }
   }

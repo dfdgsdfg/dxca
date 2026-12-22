@@ -15,6 +15,7 @@ public:
   virtual ULONG ReleaseFx() = 0;
   virtual REFCLSID clsid() const noexcept = 0;
   virtual uint32_t auxSlot() const noexcept = 0;
+  virtual bool isCustomDmo() const noexcept { return false; }
   virtual void setAuxSlot(uint32_t slot) noexcept = 0;
   virtual void pushToUnix() = 0;
   virtual void processInPlace(uint8_t*, uint32_t, uint64_t) {}
@@ -267,6 +268,7 @@ public:
 
   HANDLE notifyStopEvent_ = nullptr;
   HANDLE notifyThread_ = nullptr;
+  std::atomic<DWORD> notifyThreadId_{0u};
 
   DS3DLISTENER listenerCommitted_{};
   DS3DLISTENER listenerDeferred_{};

@@ -111,19 +111,54 @@ public:
   ULONG STDMETHODCALLTYPE AddRef() override {
     return static_cast<ULONG>(ref_.fetch_add(1, std::memory_order_relaxed) + 1);
   }
+  static DWORD WINAPI reapSelfProc(LPVOID p) {
+    delete static_cast<SpVoice*>(p);
+    return 0u;
+  }
+
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = ref_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
+      const DWORD workerTid = workerThreadId_.load(std::memory_order_acquire);
+      if (workerTid != 0u && workerTid == GetCurrentThreadId()) {
+        // Final Release from inside a SAPI notification callback on workerThread_: hand off
+        // deletion to a helper thread so ~SpVoice joins workerThread_ cleanly without self-join.
+        EnterCriticalSection(&cs_);
+        shutdown_ = true;
+        LeaveCriticalSection(&cs_);
+        if (workEvent_) {
+          SetEvent(workEvent_);
+        }
+        HANDLE reaper = CreateThread(nullptr, 0u, &SpVoice::reapSelfProc, this, 0u, nullptr);
+        if (reaper) {
+          CloseHandle(reaper);
+          return 0u;
+        }
+      }
       delete this;
     }
     return static_cast<ULONG>(next);
   }
 
   // ISpNotifySource (each setter clears prior mutually exclusive notify modes).
-  HRESULT STDMETHODCALLTYPE SetNotifySink(void*) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE SetNotifySink(void*) override {
+    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
+      cbLock.lock();
+    }
+    EnterCriticalSection(&cs_);
+    ++notifyRegGen_;
+    LeaveCriticalSection(&cs_);
+    return S_OK;
+  }
   HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(HWND hWnd, UINT Msg, WPARAM wParam,
                                                    LPARAM lParam) override {
+    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
+      cbLock.lock();
+    }
     EnterCriticalSection(&cs_);
+    ++notifyRegGen_;
     notifyFn_ = nullptr;
     notifyIf_ = nullptr;
     notifyHwnd_ = hWnd;
@@ -135,7 +170,12 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetNotifyCallbackFunction(void* pfnCallback, WPARAM wParam,
                                                       LPARAM lParam) override {
+    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
+      cbLock.lock();
+    }
     EnterCriticalSection(&cs_);
+    ++notifyRegGen_;
     notifyHwnd_ = nullptr;
     notifyIf_ = nullptr;
     notifyFn_ = reinterpret_cast<void(WINAPI*)(WPARAM, LPARAM)>(pfnCallback);
@@ -146,8 +186,12 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(void* pSpCallback, WPARAM wParam,
                                                        LPARAM lParam) override {
-    std::lock_guard<std::mutex> cbLock(notifyCbMu_);
+    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
+      cbLock.lock();
+    }
     EnterCriticalSection(&cs_);
+    ++notifyRegGen_;
     notifyHwnd_ = nullptr;
     notifyFn_ = nullptr;
     notifyIf_ = pSpCallback;
@@ -157,8 +201,12 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWin32Event() override {
-    std::lock_guard<std::mutex> cbLock(notifyCbMu_);
+    std::unique_lock<std::mutex> cbLock(notifyCbMu_, std::defer_lock);
+    if (notifyDispatchTid_.load(std::memory_order_acquire) != GetCurrentThreadId()) {
+      cbLock.lock();
+    }
     EnterCriticalSection(&cs_);
+    ++notifyRegGen_;
     notifyHwnd_ = nullptr;
     notifyFn_ = nullptr;
     notifyIf_ = nullptr;
@@ -626,6 +674,7 @@ private:
     void* iface = nullptr;
     WPARAM ifW = 0u;
     LPARAM ifL = 0;
+    uint64_t regGen = 0u;
   };
 
   PendingNotify pushEventLocked(uint16_t eventId, uint32_t streamNum) {
@@ -653,6 +702,7 @@ private:
       out.iface = notifyIf_;
       out.ifW = notifyIfWParam_;
       out.ifL = notifyIfLParam_;
+      out.regGen = notifyRegGen_;
     }
     return out;
   }
@@ -661,24 +711,33 @@ private:
     if (!pn.fn && !pn.iface) {
       return;
     }
-    std::lock_guard<std::mutex> cbLock(notifyCbMu_);
-    EnterCriticalSection(&cs_);
-    const bool fnStillValid = (pn.fn != nullptr && pn.fn == notifyFn_);
-    const bool ifStillValid = (pn.iface != nullptr && pn.iface == notifyIf_);
-    LeaveCriticalSection(&cs_);
-    if (fnStillValid) {
-      pn.fn(pn.fnW, pn.fnL);
+    AddRef();
+    {
+      std::lock_guard<std::mutex> cbLock(notifyCbMu_);
+      notifyDispatchTid_.store(GetCurrentThreadId(), std::memory_order_release);
+      EnterCriticalSection(&cs_);
+      const bool genMatch = (pn.regGen == notifyRegGen_);
+      const bool fnStillValid = genMatch && (pn.fn != nullptr && pn.fn == notifyFn_);
+      const bool ifStillValid = genMatch && (pn.iface != nullptr && pn.iface == notifyIf_);
+      LeaveCriticalSection(&cs_);
+      if (fnStillValid) {
+        pn.fn(pn.fnW, pn.fnL);
+      }
+      if (ifStillValid) {
+        struct MinSpNotifyCb {
+          virtual HRESULT STDMETHODCALLTYPE NotifyCallback(WPARAM, LPARAM) = 0;
+        };
+        (void)static_cast<MinSpNotifyCb*>(pn.iface)->NotifyCallback(pn.ifW, pn.ifL);
+      }
+      notifyDispatchTid_.store(0u, std::memory_order_release);
     }
-    if (ifStillValid) {
-      struct MinSpNotifyCb {
-        virtual HRESULT STDMETHODCALLTYPE NotifyCallback(WPARAM, LPARAM) = 0;
-      };
-      (void)static_cast<MinSpNotifyCb*>(pn.iface)->NotifyCallback(pn.ifW, pn.ifL);
-    }
+    Release();
   }
 
   static DWORD WINAPI workerEntry(LPVOID param) {
-    static_cast<SpVoice*>(param)->workerLoop();
+    auto* self = static_cast<SpVoice*>(param);
+    self->workerThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
+    self->workerLoop();
     return 0u;
   }
 
@@ -724,65 +783,79 @@ private:
         const uint32_t sr = rawWav.rawWavSampleRate;
         const uint32_t fmt = rawWav.rawWavDxcaFmt;
         const uint32_t frameBytes = std::max<uint32_t>(rawWav.rawWavBpf, 1u);
-        const uint32_t durationMs = std::clamp<uint32_t>(
-            static_cast<uint32_t>((static_cast<uint64_t>(rawWav.rawWavBytes.size()) * 1000ull) /
-                                  (static_cast<uint64_t>(sr) * frameBytes)),
-            30u, 30000u);
+        const uint64_t rawDurMs = (static_cast<uint64_t>(rawWav.rawWavBytes.size()) * 1000ull) /
+                                  std::max<uint64_t>(1ull, static_cast<uint64_t>(sr) * frameBytes);
+        const uint32_t durationMs =
+            static_cast<uint32_t>(std::clamp<uint64_t>(rawDurMs, 30ull, 3600000ull));
         EnterCriticalSection(&cs_);
         const bool abortPlay = shutdown_ || (queue_.generation() != utt.generation);
-        bool playStarted = false;
-        if (!abortPlay && voiceId_ != 0u && bufferSliceBase_ != 0u && ensureSessionLocked()) {
-          const uint32_t bid = allocBufferIdLocked();
-          winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
-          if (winedxca_upload_buffer_sync(bid, fmt, sr, rawWav.rawWavBytes.data(),
-                                          static_cast<uint32_t>(rawWav.rawWavBytes.size()))) {
-            DxcaCmdVoiceBufferPayload vb{bid, 0u};
-            winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0,
-                                   nullptr);
-            DxcaCmdVoiceParamsPayload vp{};
-            vp.gain = static_cast<float>(
-                          dxca::generated::peripheral_sem::sapiVolumeToGainMilli(volume_)) *
-                      0.001f;
-            vp.pitch = 1.0f;
-            vp.looping = 0u;
-            vp.sourceRelative = 1u;
-            vp.paramMask =
-                DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
-            winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0,
-                                   nullptr);
-            winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
-            winedxca_flush_sync();
-            playStarted = true;
-          }
-        }
+        IStream* rawOutStream = outputStream_;
+        if (rawOutStream) rawOutStream->AddRef();
         LeaveCriticalSection(&cs_);
-        if (playStarted) {
-          DWORD lastTick = GetTickCount();
-          DWORD activeElapsedMs = 0u;
-          const DWORD deadlineMs = durationMs + 500u;
-          bool sawPlaying = false;
-          while (true) {
-            EnterCriticalSection(&cs_);
-            const bool stopWait = shutdown_ || (queue_.generation() != utt.generation);
-            const bool isPaused = (pauseCount_ > 0u);
-            LeaveCriticalSection(&cs_);
-            if (stopWait) break;
-            const DWORD nowTick = GetTickCount();
-            if (!isPaused) activeElapsedMs += (nowTick - lastTick);
-            lastTick = nowTick;
-            if (!isPaused) {
-              const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
-              if (slot) {
-                (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
-                const uint32_t st = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-                if (st == DXCA_VOICE_PLAYING)
-                  sawPlaying = true;
-                else if (st == DXCA_VOICE_STOPPED && sawPlaying)
-                  break;
-              }
-              if (activeElapsedMs >= deadlineMs) break;
+        if (!abortPlay && rawOutStream) {
+          ULONG written = 0u;
+          const HRESULT whr = rawOutStream->Write(
+              rawWav.rawWavBytes.data(), static_cast<ULONG>(rawWav.rawWavBytes.size()), &written);
+          rawOutStream->Release();
+          if (FAILED(whr)) uttHr = whr;
+        } else {
+          if (rawOutStream) rawOutStream->Release();
+          EnterCriticalSection(&cs_);
+          const bool abortSpeaker = shutdown_ || (queue_.generation() != utt.generation);
+          bool playStarted = false;
+          if (!abortSpeaker && voiceId_ != 0u && bufferSliceBase_ != 0u && ensureSessionLocked()) {
+            const uint32_t bid = allocBufferIdLocked();
+            winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1, nullptr);
+            if (winedxca_upload_buffer_sync(bid, fmt, sr, rawWav.rawWavBytes.data(),
+                                            static_cast<uint32_t>(rawWav.rawWavBytes.size()))) {
+              DxcaCmdVoiceBufferPayload vb{bid, 0u};
+              winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0,
+                                     nullptr);
+              DxcaCmdVoiceParamsPayload vp{};
+              vp.gain = static_cast<float>(
+                            dxca::generated::peripheral_sem::sapiVolumeToGainMilli(volume_)) *
+                        0.001f;
+              vp.pitch = 1.0f;
+              vp.looping = 0u;
+              vp.sourceRelative = 1u;
+              vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
+                             DXCA_VPARAM_SOURCE_REL;
+              winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0,
+                                     nullptr);
+              winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
+              winedxca_flush_sync();
+              playStarted = true;
             }
-            Sleep(15u);
+          }
+          LeaveCriticalSection(&cs_);
+          if (playStarted) {
+            DWORD lastTick = GetTickCount();
+            DWORD activeElapsedMs = 0u;
+            const DWORD deadlineMs = durationMs + 500u;
+            bool sawPlaying = false;
+            while (true) {
+              EnterCriticalSection(&cs_);
+              const bool stopWait = shutdown_ || (queue_.generation() != utt.generation);
+              const bool isPaused = (pauseCount_ > 0u);
+              LeaveCriticalSection(&cs_);
+              if (stopWait) break;
+              const DWORD nowTick = GetTickCount();
+              if (!isPaused) activeElapsedMs += (nowTick - lastTick);
+              lastTick = nowTick;
+              if (!isPaused) {
+                const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
+                if (slot) {
+                  DxcaSharedCursorSlot snap{};
+                  (void)dxcaReadCursorSlotConsistent(slot, &snap);
+                  if (snap.voiceState == DXCA_VOICE_PLAYING)
+                    sawPlaying = true;
+                  else if (snap.voiceState == DXCA_VOICE_STOPPED && sawPlaying)
+                    break;
+                }
+                if (activeElapsedMs >= deadlineMs) break;
+              }
+              Sleep(15u);
+            }
           }
         }
       } else
@@ -862,10 +935,11 @@ private:
           const uint32_t sr = (cmd.outSampleRate >= 8000u) ? cmd.outSampleRate : 22050u;
           const uint32_t fmt = (cmd.outChannels >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
           const uint32_t frameBytes = (cmd.outChannels >= 2u) ? 4u : 2u;
-          const uint32_t durationMs = std::clamp<uint32_t>(
-              static_cast<uint32_t>((static_cast<uint64_t>(cmd.outBytes) * 1000ull) /
-                                    (static_cast<uint64_t>(sr) * frameBytes)),
-              30u, 30000u);
+          const uint64_t synthDurMs =
+              (static_cast<uint64_t>(cmd.outBytes) * 1000ull) /
+              std::max<uint64_t>(1ull, static_cast<uint64_t>(sr) * frameBytes);
+          const uint32_t durationMs =
+              static_cast<uint32_t>(std::clamp<uint64_t>(synthDurMs, 30ull, 3600000ull));
 
           while (true) {
             EnterCriticalSection(&cs_);
@@ -1002,6 +1076,9 @@ private:
   void* notifyIf_ = nullptr;
   WPARAM notifyIfWParam_ = 0u;
   LPARAM notifyIfLParam_ = 0;
+  uint64_t notifyRegGen_ = 0u;
+  std::atomic<DWORD> notifyDispatchTid_{0u};
+  std::atomic<DWORD> workerThreadId_{0u};
   HANDLE workEvent_ = nullptr;
   HANDLE workerThread_ = nullptr;
 };

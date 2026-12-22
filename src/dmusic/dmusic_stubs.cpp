@@ -93,11 +93,15 @@ public:
       return S_OK;
     }
     if (*pdwSize < 18u) return E_INVALIDARG;
+#pragma pack(push, 1)
     struct PcmFmt {
       uint16_t tag, ch;
       uint32_t rate, avgBytes;
       uint16_t align, bits, cbSize;
-    } fmt{1u, 2u, 44100u, 176400u, 4u, 16u, 0u};
+    };
+#pragma pack(pop)
+    static_assert(sizeof(PcmFmt) == 18u, "WAVEFORMATEX must be 18 bytes");
+    const PcmFmt fmt{1u, 2u, 44100u, 176400u, 4u, 16u, 0u};
     std::memcpy(pWfx, &fmt, sizeof(fmt));
     *pdwSize = sizeof(fmt);
     return S_OK;

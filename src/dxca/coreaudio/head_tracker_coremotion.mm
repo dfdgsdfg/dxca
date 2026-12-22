@@ -180,9 +180,16 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
   mode_ = mode;
   stop();
   if (mode == 3u) {
-    const char* rawPath = (ipcSocketPath != nullptr && ipcSocketPath[0] != '\0')
-                              ? ipcSocketPath
-                              : "/tmp/dxca-headtrack.sock";
+    char defaultSockBuf[128]{};
+    const char* rawPath = nullptr;
+    if (ipcSocketPath != nullptr && ipcSocketPath[0] != '\0') {
+      rawPath = ipcSocketPath;
+    } else {
+      // Per-process default socket path so a second Wine process cannot steal or unlink ours.
+      std::snprintf(defaultSockBuf, sizeof(defaultSockBuf), "/tmp/dxca-headtrack-%ld.sock",
+                    static_cast<long>(getpid()));
+      rawPath = defaultSockBuf;
+    }
     struct sockaddr_un addr{};
     if (std::strlen(rawPath) >= sizeof(addr.sun_path)) {
       return false;

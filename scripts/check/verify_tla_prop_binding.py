@@ -216,10 +216,13 @@ def parse_hotswitch_actions(lines: list[str]) -> list[int]:
 
 
 def capture_tlc_trace(model: str, cfg: str, jar_path: Path | None) -> list[str]:
+    tla_gen_dir = TLA_DIR / "generated"
+    env = os.environ.copy()
+    env["TLA_LIBRARY"] = str(tla_gen_dir)
     if shutil.which("tlc"):
         cmd = ["tlc"]
     elif jar_path is not None and jar_path.is_file():
-        cmd = ["java", "-cp", str(jar_path), "tlc2.TLC"]
+        cmd = ["java", f"-DTLA-Library={tla_gen_dir}", "-cp", str(jar_path), "tlc2.TLC"]
     else:
         raise RuntimeError("neither tlc nor tla2tools.jar available")
 
@@ -227,6 +230,7 @@ def capture_tlc_trace(model: str, cfg: str, jar_path: Path | None) -> list[str]:
         proc = subprocess.run(
             [*cmd, "-cleanup", "-workers", "2", "-metadir", meta, "-config", cfg, f"{model}.tla"],
             cwd=TLA_DIR,
+            env=env,
             text=True,
             capture_output=True,
             check=False,

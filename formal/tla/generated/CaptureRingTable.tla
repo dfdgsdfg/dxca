@@ -4,16 +4,21 @@
 
 EXTENDS Naturals
 
-CaptureRingShouldClampRead(usedNext, cap, allowCorrupt) ==
+CaptureRingGuardOverrun(usedNext, cap, allowCorrupt) ==
   TRUE /\ usedNext > cap /\ ~allowCorrupt
 
+CaptureRingNextWrite(writeOff, nextW, readOff, cap, allowCorrupt) ==
+  IF CaptureRingGuardOverrun(nextW - readOff, cap, allowCorrupt)
+  THEN writeOff
+  ELSE nextW
+
 CaptureRingNextRead(readOff, nextW, cap, allowCorrupt) ==
-  IF CaptureRingShouldClampRead(nextW - readOff, cap, allowCorrupt)
-  THEN nextW - cap
+  IF CaptureRingGuardOverrun(nextW - readOff, cap, allowCorrupt)
+  THEN readOff
   ELSE readOff
 
 CaptureRingNextOverrun(overrun, usedNext, cap, allowCorrupt) ==
-  IF CaptureRingShouldClampRead(usedNext, cap, allowCorrupt)
+  IF CaptureRingGuardOverrun(usedNext, cap, allowCorrupt)
   THEN overrun + 1
   ELSE overrun
 

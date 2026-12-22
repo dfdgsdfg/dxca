@@ -267,6 +267,7 @@ public:
   }
 
   const wchar_t* id() const noexcept { return desc_.id; }
+  int32_t currentRefCount() const noexcept { return refCount_.load(); }
 
 private:
   dxca::protocol::TryAddRefCounter refCount_{1};
@@ -580,7 +581,17 @@ HRESULT WINAPI DllCanUnloadNow(void) {
   gState.ensureInit();
   EnterCriticalSection(&gState.cs);
   const LONG cached = static_cast<LONG>(gState.cachedDevices.size());
+  bool anyExternallyHeld = false;
+  for (DxcaMMDevice* dev : gState.cachedDevices) {
+    if (dev && dev->currentRefCount() > 1) {
+      anyExternallyHeld = true;
+      break;
+    }
+  }
   LeaveCriticalSection(&gState.cs);
+  if (anyExternallyHeld) {
+    return S_FALSE;
+  }
   return (gState.activeComObjects.load(std::memory_order_acquire) <= cached) ? S_OK : S_FALSE;
 }
 

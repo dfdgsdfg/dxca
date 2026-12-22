@@ -1133,8 +1133,7 @@ bool checkRtPeripherals(LeanOracleClient& oracle, SplitMix64& rng) {
       const auto plan = dxca::protocol::planCaptureRingPush(wBefore, rBefore, kCap, sz);
       dxca::coreaudio::rtPushCapturedPcm(&hdr, ringBuf.data(), kCap, payload.data(), sz);
       expectedOverruns += plan.overrunDelta;
-      const uint64_t expectedWrite = (plan.overrunDelta > 0u) ? wBefore : plan.nextWriteOff;
-      if (hdr.writeByteOffset != expectedWrite || hdr.overrunCount != expectedOverruns ||
+      if (hdr.writeByteOffset != plan.nextWriteOff || hdr.overrunCount != expectedOverruns ||
           hdr.readByteOffset != rBefore || (hdr.writeByteOffset - hdr.readByteOffset) > kCap) {
         std::fprintf(stderr, "live rtPushCapturedPcm mismatch at step %d\n", step);
         return false;

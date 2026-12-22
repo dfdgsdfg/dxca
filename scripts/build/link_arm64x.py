@@ -248,6 +248,14 @@ def main(argv: list[str] | None = None) -> int:
 
     arm64_targets = parse_ninja_dlls(arm64_dir / "build.ninja")
     ec_targets = parse_ninja_dlls(arm64ec_dir / "build.ninja")
+    arm64_only = sorted(set(arm64_targets) - set(ec_targets))
+    ec_only = sorted(set(ec_targets) - set(arm64_targets))
+    if not args.only and (arm64_only or ec_only):
+        print(
+            f"link_arm64x.py: target set mismatch (arm64-only={arm64_only}, arm64ec-only={ec_only})",
+            file=sys.stderr,
+        )
+        return 1
     common = sorted(set(arm64_targets) & set(ec_targets))
     if args.only:
         only_set = {x.lower() for x in args.only}

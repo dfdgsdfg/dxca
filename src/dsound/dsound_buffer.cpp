@@ -5,7 +5,9 @@ namespace dxca::dsound::detail {
 
 DWORD WINAPI notifyWatcherProc(LPVOID param) {
   auto* ds = static_cast<DxcaDirectSound*>(param);
-  while (WaitForSingleObject(ds->notifyStopEvent_, 2u) == WAIT_TIMEOUT) {
+  ds->notifyThreadId_.store(GetCurrentThreadId(), std::memory_order_release);
+  HANDLE stopEv = ds->notifyStopEvent_;
+  while (WaitForSingleObject(stopEv, 2u) == WAIT_TIMEOUT) {
     std::vector<DxcaDirectSoundBuffer*> snapshot;
     {
       dxca::protocol::ScopedHierarchicalCs devLock(&ds->cs_, dxca::protocol::LockLevel::Lifecycle);
@@ -20,6 +22,9 @@ DWORD WINAPI notifyWatcherProc(LPVOID param) {
     for (auto* b : snapshot) {
       b->pollNotifyTick();
       b->releaseInternal();
+    }
+    if (ds->refCount_.load() <= 0) {
+      break;
     }
   }
   return 0u;
@@ -482,6 +487,11 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
       }
     }
     const uint32_t fxSendCount = sendIdx;
+    if (fxSendCount > 0u) {
+      // DirectSound SetFX effects (ParamEq, Compressor, Distortion, Gargle) are insert effects;
+      // mute parallel dry so unity-gain EQ does not add +6 dB.
+      vefx.inlineFilterFlags |= DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE;
+    }
     if (activeEaxVersion_ == 4u) {
       const uint32_t maxSlotIdx = std::min<uint32_t>(4u, fxSendCount + eax45MaxSends);
       for (uint32_t s = 0u; s < 4u && sendIdx < maxSlotIdx; ++s) {

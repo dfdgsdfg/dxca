@@ -22,6 +22,14 @@ void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCo
   mixer->renderBlock(outStereo, frameCount, sampleRate, cursorTable, cursorSlotCount);
   const uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0;
 
+  if (sampleRate > 0u) {
+    const uint64_t periodBudgetNs =
+        (static_cast<uint64_t>(frameCount) * 1000000000ull) / static_cast<uint64_t>(sampleRate);
+    if (elapsed > periodBudgetNs) {
+      mixer->recordUnderrun();
+    }
+  }
+
   if (renderBlockNsMax != nullptr) {
     uint64_t prev = renderBlockNsMax->load(std::memory_order_relaxed);
     while (elapsed > prev &&

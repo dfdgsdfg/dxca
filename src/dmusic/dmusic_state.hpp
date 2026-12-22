@@ -117,9 +117,9 @@ inline constexpr GUID kGuidPerfMasterTempo = {
 inline constexpr GUID kGuidPerfMasterVolume = {
     0xd2ac28b1u, 0xb39bu, 0x11d1u, {0x87u, 0x04u, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 inline constexpr GUID kGuidPerfAutoDownload = {
-    0xfb09565bu, 0x3631u, 0x11d2u, {0xa2u, 0x05u, 0x00u, 0x00u, 0xf8u, 0x75u, 0xacu, 0x12u}};
-inline constexpr HRESULT kDmusErrTypeUnsupported = static_cast<HRESULT>(0x88781023u);
-inline constexpr HRESULT kDmusErrNotFound = static_cast<HRESULT>(0x88781192u);
+    0xfb09565bu, 0x3631u, 0x11d2u, {0xbcu, 0xb8u, 0x00u, 0xa0u, 0xc9u, 0x22u, 0xe6u, 0xebu}};
+inline constexpr HRESULT kDmusErrNotFound = static_cast<HRESULT>(0x88781161u);
+inline constexpr HRESULT kDmusErrTypeUnsupported = static_cast<HRESULT>(0x88781164u);
 inline constexpr GUID kGuidDefaultGmCollection = {
     0xf17e8673u, 0xc3b4u, 0x11d1u, {0x87u, 0x0bu, 0x00u, 0x60u, 0x08u, 0x93u, 0xb1u, 0xbdu}};
 inline constexpr GUID kIidDsBuffer = {

@@ -13,6 +13,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 
 #include "generated/frontend_math.generated.hpp"
 #include "generated/xa2_guards.generated.hpp"
@@ -80,7 +81,7 @@ public:
 };
 
 struct DxcaXapoHostSlot {
-  std::mutex mu;
+  std::shared_mutex mu;
   DxcaXapoHost* host = nullptr;
 };
 
@@ -318,12 +319,10 @@ public:
   UINT32 STDMETHODCALLTYPE CalcInputFrames(UINT32 outputFrames) override { return outputFrames; }
   UINT32 STDMETHODCALLTYPE CalcOutputFrames(UINT32 inputFrames) override { return inputFrames; }
 
-  void STDMETHODCALLTYPE SetParameters(const void* params, UINT32 paramsLen) override {
+  std::shared_ptr<DxcaXapoHostSlot> setParametersNoNotify(const void* params, UINT32 paramsLen) {
     if (!params || paramsLen == 0u) {
-      return;
+      return nullptr;
     }
-    // LockHierarchy.tla: snapshot ownerSlot_ under Xapo::mu_ (rank 1), release mu_,
-    // then acquire hostSlot->mu (rank 4) before notifying host (rank 3 -> 2 -> 1).
     std::shared_ptr<DxcaXapoHostSlot> slot;
     {
       std::lock_guard<std::recursive_mutex> lock(mu_);
@@ -415,8 +414,13 @@ public:
         slot = ownerSlot_;
       }
     }
+    return slot;
+  }
+
+  void STDMETHODCALLTYPE SetParameters(const void* params, UINT32 paramsLen) override {
+    std::shared_ptr<DxcaXapoHostSlot> slot = setParametersNoNotify(params, paramsLen);
     if (slot) {
-      std::lock_guard<std::mutex> hostLock(slot->mu);
+      std::shared_lock<std::shared_mutex> hostLock(slot->mu);
       if (slot->host) {
         slot->host->onXapoParametersChanged();
       }

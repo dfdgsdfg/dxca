@@ -374,6 +374,9 @@ bool runSayCaptureStdout(std::string& outStdout) {
   posix_spawn_file_actions_addclose(&actions, pipefd[0]);
   posix_spawn_file_actions_adddup2(&actions, pipefd[1], STDOUT_FILENO);
   posix_spawn_file_actions_addclose(&actions, pipefd[1]);
+  posix_spawnattr_t attr;
+  posix_spawnattr_init(&attr);
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 
   char arg0[] = "/usr/bin/say";
   char arg1[] = "-v";
@@ -381,7 +384,8 @@ bool runSayCaptureStdout(std::string& outStdout) {
   char* argv[] = {arg0, arg1, arg2, nullptr};
 
   pid_t pid = -1;
-  const int rc = posix_spawn(&pid, "/usr/bin/say", &actions, nullptr, argv, environ);
+  const int rc = posix_spawn(&pid, "/usr/bin/say", &actions, &attr, argv, environ);
+  posix_spawnattr_destroy(&attr);
   posix_spawn_file_actions_destroy(&actions);
   close(pipefd[1]);
   if (rc != 0 || pid <= 0) {
@@ -635,10 +639,13 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
     return res;
   }
 
-  static std::atomic<uint64_t> tmpSeq{1u};
-  const uint64_t seq = tmpSeq.fetch_add(1u, std::memory_order_relaxed);
-  const std::string wavPath = "/tmp/dxca-tts-" + std::to_string(static_cast<long>(getpid())) + "-" +
-                              std::to_string(seq) + ".wav";
+  char wavTmpl[] = "/tmp/dxca-tts-XXXXXX.wav";
+  const int tmpFd = mkstemps(wavTmpl, 4);
+  if (tmpFd < 0) {
+    return res;
+  }
+  close(tmpFd);
+  const std::string wavPath(wavTmpl);
 
   // Pick valid macOS say voice if requested.
   std::string pickedVoice;
@@ -688,9 +695,13 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
   posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
   posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0);
   posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+  posix_spawnattr_t attr;
+  posix_spawnattr_init(&attr);
+  posix_spawnattr_setflags(&attr, POSIX_SPAWN_CLOEXEC_DEFAULT);
 
   pid_t pid = -1;
-  const int spawnRc = posix_spawn(&pid, "/usr/bin/say", &actions, nullptr, argv.data(), environ);
+  const int spawnRc = posix_spawn(&pid, "/usr/bin/say", &actions, &attr, argv.data(), environ);
+  posix_spawnattr_destroy(&attr);
   posix_spawn_file_actions_destroy(&actions);
   if (spawnRc != 0 || pid <= 0) {
     unlink(wavPath.c_str());

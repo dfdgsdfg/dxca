@@ -707,6 +707,7 @@ public:
   }
   REFCLSID clsid() const noexcept override { return clsid_; }
   uint32_t auxSlot() const noexcept override { return auxSlot_; }
+  bool isCustomDmo() const noexcept override { return true; }
   void setAuxSlot(uint32_t slot) noexcept override { auxSlot_ = slot; }
   void detachOwner() noexcept override { owner_ = nullptr; }
   void pushToUnix() override {}
@@ -806,7 +807,31 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC
     return DSERR_INVALIDPARAM;
   }
   if (dwEffectsCount == 0u) {
+    bool hadCustomDmo = false;
+    for (DxcaFxNode* n : fxChain_) {
+      if (n && n->auxSlot() == 0u) {
+        hadCustomDmo = true;
+        break;
+      }
+    }
     clearFxChain();
+    // Restore original unprocessed PCM when removing a custom DMO from a static buffer.
+    if (hadCustomDmo && slab_ && !slab_->pcmBytes.empty()) {
+      const uint32_t totalBytes = static_cast<uint32_t>(slab_->pcmBytes.size());
+      uint32_t poolOff = 0u;
+      if (totalBytes <= kMaxInlinePoolUpload &&
+          stagePoolSlice(slab_->pcmBytes.data(), totalBytes, &poolOff)) {
+        DxcaCmdBufferDataPayload bp{
+            slab_->bufferId, slab_->dxcaFormat, slab_->fmt.Format.nSamplesPerSec,
+            poolOff,         totalBytes,        0u};
+        winedxca_submit_packet(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp), 1, nullptr);
+      } else {
+        winedxca_upload_buffer_sync(slab_->bufferId, slab_->dxcaFormat,
+                                    slab_->fmt.Format.nSamplesPerSec, slab_->pcmBytes.data(),
+                                    totalBytes);
+      }
+      slab_->uploadedOnce = true;
+    }
     bufLock.unlock();
     pushVoiceParams();
     return DS_OK;
@@ -855,11 +880,17 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC
   }
   clearFxChain();
   bool hasCustomDmo = false;
-  for (DxcaFxNode* n : created) {
-    n->setAuxSlot(gState.allocFxSlot());
-    n->pushToUnix();
-    if (n->auxSlot() == 0u) {
+  for (size_t idx = 0u; idx < created.size(); ++idx) {
+    DxcaFxNode* n = created[idx];
+    if (n->isCustomDmo()) {
+      n->setAuxSlot(0u);
       hasCustomDmo = true;
+      continue;
+    }
+    const uint32_t slot = gState.allocFxSlot();
+    n->setAuxSlot(slot);
+    if (slot != 0u) {
+      n->pushToUnix();
     }
   }
   fxChain_ = std::move(created);

@@ -154,7 +154,7 @@ for p in sorted(lean_dir.rglob("*.lean")):
     if re.search(r"(?<![A-Za-z0-9_])(sorry|admit)(?![A-Za-z0-9_])", cleaned):
         print(f"verify_lean_core: forbidden sorry/admit token in {p}", file=sys.stderr)
         sys.exit(1)
-    if re.search(r"^\s*axiom\s+", cleaned, re.MULTILINE):
+    if re.search(r"^\s*(?:(?:private|protected|scoped|local)\s+)*axiom\s+", cleaned, re.MULTILINE):
         print(f"verify_lean_core: forbidden custom axiom declaration in {p}", file=sys.stderr)
         sys.exit(1)
 PY
@@ -214,7 +214,7 @@ if theorem_count < min_theorems:
 
 # Dynamic 100% public theorem coverage check across ALL manifest-registered proof modules.
 thm_re = re.compile(
-    r"^\s*(?!private\s+)(?:protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)\b",
+    r"^\s*(?:@\[[^\]]*\]\s*)*(?!private\s+)(?:protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][A-Za-z0-9_']*)\b",
     re.MULTILINE,
 )
 ns_re = re.compile(r"^namespace\s+([A-Za-z0-9_.]+)\s*$", re.MULTILINE)
@@ -263,4 +263,4 @@ else
   bash "$repo_root/formal/generator/gen_lean_tables.sh" --check
 fi
 
-echo "verify_lean_core: PASS (28 DxcaCore modules + oracle smoke + reflection tables)"
+echo "verify_lean_core: PASS (32 DxcaCore modules + oracle smoke + reflection tables)"

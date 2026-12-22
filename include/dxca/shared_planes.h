@@ -131,6 +131,9 @@ enum DxcaVoiceEfxMask {
   DXCA_VEFX_INLINE_FILTERS = 1u << 5,
 };
 
+#define DXCA_VEFX_INLINE_FLAG_DIRECT (1u << 0)
+#define DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE (1u << 5)
+
 enum DxcaControlOpcode {
   DXCA_CMD_NOP = 0u,
   DXCA_CMD_SET_LISTENER = 1u,
@@ -349,21 +352,33 @@ static inline int dxcaReadCursorSlotConsistent(const DxcaSharedCursorSlot* slot,
   if (!slot || !out) {
     return 0;
   }
-  for (int attempt = 0; attempt < 8; ++attempt) {
+  for (int attempt = 0; attempt < 32; ++attempt) {
     const uint64_t s0 = __atomic_load_n(&slot->reserved[0], __ATOMIC_ACQUIRE);
     if ((s0 & 1u) != 0u) {
+#if defined(__aarch64__) || defined(_M_ARM64) || defined(__arm64ec__) || defined(_M_ARM64EC)
+      __asm__ __volatile__("yield");
+#elif defined(__x86_64__) || defined(__i386__)
+      __builtin_ia32_pause();
+#endif
       continue;
     }
-    out->completedRenderEpoch = __atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_RELAXED);
-    out->playByteOffset = __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
-    out->writeSafeByteOffset = __atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED);
-    out->buffersProcessed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
-    out->voiceState = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
-    out->underrunCount = __atomic_load_n(&slot->underrunCount, __ATOMIC_RELAXED);
-    out->notifyEpoch = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_RELAXED);
+    const uint64_t epoch = __atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_RELAXED);
+    const uint64_t playOff = __atomic_load_n(&slot->playByteOffset, __ATOMIC_RELAXED);
+    const uint64_t safeOff = __atomic_load_n(&slot->writeSafeByteOffset, __ATOMIC_RELAXED);
+    const uint32_t processed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
+    const uint32_t vState = __atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED);
+    const uint32_t underruns = __atomic_load_n(&slot->underrunCount, __ATOMIC_RELAXED);
+    const uint32_t nEpoch = __atomic_load_n(&slot->notifyEpoch, __ATOMIC_RELAXED);
     __atomic_thread_fence(__ATOMIC_ACQUIRE);
     const uint64_t s1 = __atomic_load_n(&slot->reserved[0], __ATOMIC_RELAXED);
     if (s0 == s1) {
+      out->completedRenderEpoch = epoch;
+      out->playByteOffset = playOff;
+      out->writeSafeByteOffset = safeOff;
+      out->buffersProcessed = processed;
+      out->voiceState = vState;
+      out->underrunCount = underruns;
+      out->notifyEpoch = nEpoch;
       out->reserved[0] = s0;
       return 1;
     }

@@ -109,6 +109,52 @@ void AudioSession::drainWavTap() {
       wavTapDataBytes_ += sampleCount * sizeof(int16_t);
     }
     if (loopbackActive_ && capHdr_ && capData_ && capDataBytes_ > 0u) {
+      const uint32_t srcRate = auhal_.sampleRate() > 0u ? auhal_.sampleRate() : 48000u;
+      const uint32_t dstRate = loopbackRate_ > 0u ? loopbackRate_ : srcRate;
+      const float* lbSrc = tapFloatScratch_.data();
+      uint32_t lbFrames = frames;
+      if (srcRate != dstRate && frames > 0u) {
+        const double step = static_cast<double>(srcRate) / static_cast<double>(dstRate);
+        const uint32_t estMax = static_cast<uint32_t>(
+            std::ceil(static_cast<double>(frames) / std::max(step, 0.01)) + 8.0);
+        if (loopbackResampScratch_.size() < static_cast<size_t>(estMax) * 2u) {
+          loopbackResampScratch_.resize(static_cast<size_t>(estMax) * 2u);
+        }
+        uint32_t outF = 0u;
+        double pos = loopbackResampPhase_;
+        while (pos < static_cast<double>(frames) && outF < estMax) {
+          float sL = 0.0f;
+          float sR = 0.0f;
+          if (pos < 0.0) {
+            const float frac = static_cast<float>(pos + 1.0);
+            sL = loopbackPrevL_ + (tapFloatScratch_[0] - loopbackPrevL_) * frac;
+            sR = loopbackPrevR_ + (tapFloatScratch_[1] - loopbackPrevR_) * frac;
+          } else {
+            const uint32_t i0 = static_cast<uint32_t>(pos);
+            const uint32_t i1 = std::min<uint32_t>(i0 + 1u, frames - 1u);
+            const float frac = static_cast<float>(pos - static_cast<double>(i0));
+            sL = tapFloatScratch_[i0 * 2u] +
+                 (tapFloatScratch_[i1 * 2u] - tapFloatScratch_[i0 * 2u]) * frac;
+            sR = tapFloatScratch_[i0 * 2u + 1u] +
+                 (tapFloatScratch_[i1 * 2u + 1u] - tapFloatScratch_[i0 * 2u + 1u]) * frac;
+          }
+          loopbackResampScratch_[outF * 2u] = sL;
+          loopbackResampScratch_[outF * 2u + 1u] = sR;
+          ++outF;
+          pos += step;
+        }
+        loopbackPrevL_ = tapFloatScratch_[(frames - 1u) * 2u];
+        loopbackPrevR_ = tapFloatScratch_[(frames - 1u) * 2u + 1u];
+        loopbackResampPhase_ = pos - static_cast<double>(frames);
+        lbSrc = loopbackResampScratch_.data();
+        lbFrames = outF;
+      } else {
+        loopbackResampPhase_ = 0.0;
+      }
+      if (loopbackBytesScratch_.size() < static_cast<size_t>(lbFrames) * 8u) {
+        loopbackBytesScratch_.resize(static_cast<size_t>(lbFrames) * 8u);
+      }
+
       uint32_t outBytes = 0u;
       auto toS16 = [](float v) noexcept -> int16_t {
         const float c = std::clamp(v, -1.0f, 1.0f);
@@ -122,48 +168,48 @@ void AudioSession::drainWavTap() {
       };
       switch (loopbackFormat_) {
         case DXCA_FMT_MONO8: {
-          outBytes = frames;
-          for (uint32_t f = 0u; f < frames; ++f) {
-            const float m = 0.5f * (tapFloatScratch_[f * 2u] + tapFloatScratch_[f * 2u + 1u]);
+          outBytes = lbFrames;
+          for (uint32_t f = 0u; f < lbFrames; ++f) {
+            const float m = 0.5f * (lbSrc[f * 2u] + lbSrc[f * 2u + 1u]);
             loopbackBytesScratch_[f] = toU8(m);
           }
           break;
         }
         case DXCA_FMT_MONO16: {
-          outBytes = frames * 2u;
+          outBytes = lbFrames * 2u;
           auto* dst = reinterpret_cast<int16_t*>(loopbackBytesScratch_.data());
-          for (uint32_t f = 0u; f < frames; ++f) {
-            const float m = 0.5f * (tapFloatScratch_[f * 2u] + tapFloatScratch_[f * 2u + 1u]);
+          for (uint32_t f = 0u; f < lbFrames; ++f) {
+            const float m = 0.5f * (lbSrc[f * 2u] + lbSrc[f * 2u + 1u]);
             dst[f] = toS16(m);
           }
           break;
         }
         case DXCA_FMT_MONO_F32: {
-          outBytes = frames * 4u;
+          outBytes = lbFrames * 4u;
           auto* dst = reinterpret_cast<float*>(loopbackBytesScratch_.data());
-          for (uint32_t f = 0u; f < frames; ++f) {
-            dst[f] = 0.5f * (tapFloatScratch_[f * 2u] + tapFloatScratch_[f * 2u + 1u]);
+          for (uint32_t f = 0u; f < lbFrames; ++f) {
+            dst[f] = 0.5f * (lbSrc[f * 2u] + lbSrc[f * 2u + 1u]);
           }
           break;
         }
         case DXCA_FMT_STEREO8: {
-          outBytes = frames * 2u;
-          for (uint32_t i = 0u; i < frames * 2u; ++i) {
-            loopbackBytesScratch_[i] = toU8(tapFloatScratch_[i]);
+          outBytes = lbFrames * 2u;
+          for (uint32_t i = 0u; i < lbFrames * 2u; ++i) {
+            loopbackBytesScratch_[i] = toU8(lbSrc[i]);
           }
           break;
         }
         case DXCA_FMT_STEREO_F32: {
-          outBytes = frames * 8u;
-          std::memcpy(loopbackBytesScratch_.data(), tapFloatScratch_.data(), outBytes);
+          outBytes = lbFrames * 8u;
+          std::memcpy(loopbackBytesScratch_.data(), lbSrc, outBytes);
           break;
         }
         case DXCA_FMT_STEREO16:
         default: {
-          outBytes = frames * 4u;
+          outBytes = lbFrames * 4u;
           auto* dst = reinterpret_cast<int16_t*>(loopbackBytesScratch_.data());
-          for (uint32_t i = 0u; i < frames * 2u; ++i) {
-            dst[i] = toS16(tapFloatScratch_[i]);
+          for (uint32_t i = 0u; i < lbFrames * 2u; ++i) {
+            dst[i] = toS16(lbSrc[i]);
           }
           break;
         }
@@ -289,7 +335,7 @@ void AudioSession::openLiveStatusFile() noexcept {
   char pathBuf[512]{};
   std::snprintf(pathBuf, sizeof(pathBuf), "%s/dxca-status-%ld-%u.bin", dir.c_str(), pid, instId);
 
-  const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_TRUNC, 0644);
+  const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW, 0600);
   if (fd < 0) {
     return;
   }

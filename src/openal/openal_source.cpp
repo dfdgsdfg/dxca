@@ -88,21 +88,41 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
       panOffset = static_cast<float>(spMix.panMilli) * 0.001f;
     }
   }
+  // OpenAL 1.1 §4.1: multichannel buffers are never spatialized unless AL_SOURCE_SPATIALIZE_SOFT=AL_TRUE.
+  const ALuint activeBuf =
+      s.queueMode ? (s.fifoCount > 0u ? s.fifo[s.fifoHead] : 0u) : s.staticBufferId;
+  const bool isMultichannel = (activeBuf > 0u && activeBuf < gBuffers.size() &&
+                               gBuffers[activeBuf].allocated && gBuffers[activeBuf].channels > 1u);
+  const bool bypassSpatial = isMultichannel && (s.spatializeSoft != AL_TRUE);
+
   p.gain = s.gain * eaxScale;
   p.pitch = s.pitch;
   p.minGain = s.minGain;
   p.maxGain = s.maxGain;
   p.refDist = s.refDist;
   p.maxDist = s.maxDist;
-  p.rolloff = effRolloff;
+  p.rolloff = bypassSpatial ? 0.0f : effRolloff;
   p.pan = panOffset;
-  std::memcpy(p.pos, s.pos, sizeof(p.pos));
-  p.vel[0] = s.vel[0] * doppRatio;
-  p.vel[1] = s.vel[1] * doppRatio;
-  p.vel[2] = s.vel[2] * doppRatio;
+  if (bypassSpatial) {
+    p.pos[0] = 0.0f;
+    p.pos[1] = 0.0f;
+    p.pos[2] = 0.0f;
+    p.vel[0] = 0.0f;
+    p.vel[1] = 0.0f;
+    p.vel[2] = 0.0f;
+    p.sourceRelative = 1u;
+  } else {
+    std::memcpy(p.pos, s.pos, sizeof(p.pos));
+    p.vel[0] = s.vel[0] * doppRatio;
+    p.vel[1] = s.vel[1] * doppRatio;
+    p.vel[2] = s.vel[2] * doppRatio;
+    p.sourceRelative = s.sourceRelative;
+  }
   p.looping = s.looping;
-  p.sourceRelative = s.sourceRelative;
-  p.paramMask = mask | ((panOffset != 0.0f || s.hadEaxPan) ? DXCA_VPARAM_PAN : 0u);
+  p.paramMask = mask | ((panOffset != 0.0f || s.hadEaxPan) ? DXCA_VPARAM_PAN : 0u) |
+                (bypassSpatial ? (DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION |
+                                  DXCA_VPARAM_VELOCITY | DXCA_VPARAM_SOURCE_REL)
+                               : 0u);
   if (isCurrentContextLoopback()) {
     return;
   }
@@ -776,10 +796,10 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
         setAlError(AL_INVALID_VALUE);
         return;
       }
-      if (s.directFilterId != fid) {
-        s.directFilterId = fid;
-        pushSourceEfxLocked(source, s, DXCA_VEFX_DIRECT_FILTER);
-      }
+      // Always re-snapshot filter parameters on attach (Creative EFX Guide: filter mutations take
+      // effect only when re-attached to a source).
+      s.directFilterId = fid;
+      pushSourceEfxLocked(source, s, DXCA_VEFX_DIRECT_FILTER);
       break;
     }
     case AL_DIRECT_FILTER_GAINHF_AUTO:
@@ -1370,16 +1390,30 @@ void __cdecl alSourcePlay(ALuint source) {
   SourceMeta& s = gSources[source];
   const ALenum curState = querySourceStateLocked(source, s);
   const bool hasAudio = s.queueMode ? (s.fifoCount > 0u) : (s.staticBufferId != 0u);
-  if (curState == AL_INITIAL || curState == AL_STOPPED) {
+  if (curState == AL_INITIAL || curState == AL_STOPPED || curState == AL_PLAYING) {
     const auto lbPlay = dxca::openal::stepLoopback(
-        s.fifoCount, (curState == AL_STOPPED ? 0u : s.loopbackQueueIdx),
-        static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)), s.loopbackSeekPending, 0u, 0u);
+        s.fifoCount, ((curState == AL_STOPPED || curState == AL_PLAYING) ? 0u : s.loopbackQueueIdx),
+        static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
+        (curState == AL_PLAYING) ? false : s.loopbackSeekPending, 0u, 0u);
     s.loopbackQueueIdx = static_cast<uint32_t>(lbPlay.queueIdx);
     s.loopbackFramePos = static_cast<double>(lbPlay.framePos);
     s.loopbackSeekPending = lbPlay.seekPending;
   }
   if (!isCurrentContextLoopback()) {
-    if (s.queueMode && s.unixQueueCleared && s.fifoCount > 0u) {
+    // OpenAL 1.1 §4.3.6: alSourcePlay on AL_PLAYING restarts from offset 0; replaying a
+    // naturally-finished queue (AL_STOPPED with fifoCount > 0) must re-enqueue its buffers.
+    const bool needResubmitQueue =
+        s.queueMode && s.fifoCount > 0u &&
+        (s.unixQueueCleared || curState == AL_STOPPED || curState == AL_PLAYING);
+    if (curState == AL_PLAYING) {
+      if (s.queueMode) {
+        winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, nullptr);
+      } else {
+        DxcaCmdVoiceSeekPayload seek{0u, 0u, 0u};
+        winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, nullptr);
+      }
+    }
+    if (needResubmitQueue) {
       s.unqueuedTotal = s.nextQueueSeq;
       for (uint32_t i = 0u; i < s.fifoCount; ++i) {
         const uint32_t idx = (s.fifoHead + i) % kMaxSourceFifo;

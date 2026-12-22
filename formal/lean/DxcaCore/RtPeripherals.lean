@@ -127,23 +127,31 @@ def planCaptureRingPush (writeOff readOff capBytes byteSize : Nat) : Option Capt
   if capBytes = 0 ∨ byteSize = 0 then
     none
   else
-    let truncOverrun := if byteSize > capBytes then 1 else 0
-    let srcSkip := if byteSize > capBytes then byteSize - capBytes else 0
-    let effLen := if byteSize > capBytes then capBytes else byteSize
     let used := if writeOff ≥ readOff then writeOff - readOff else 0
-    let ringOverrun := if used + effLen > capBytes then 1 else 0
-    let pos := writeOff % capBytes
-    let availTail := capBytes - pos
-    let first := if effLen < availTail then effLen else availTail
-    some {
-      srcSkip := srcSkip
-      writeLen := effLen
-      pos := pos
-      firstLen := first
-      secondLen := effLen - first
-      overrunDelta := truncOverrun + ringOverrun
-      nextWriteOff := writeOff + effLen
-    }
+    if byteSize > capBytes ∨ used + byteSize > capBytes then
+      -- Strict SPSC drop-newest on full or oversize push: never overwrite unread PE bytes.
+      some {
+        srcSkip := 0
+        writeLen := 0
+        pos := writeOff % capBytes
+        firstLen := 0
+        secondLen := 0
+        overrunDelta := 1
+        nextWriteOff := writeOff
+      }
+    else
+      let pos := writeOff % capBytes
+      let availTail := capBytes - pos
+      let first := if byteSize < availTail then byteSize else availTail
+      some {
+        srcSkip := 0
+        writeLen := byteSize
+        pos := pos
+        firstLen := first
+        secondLen := byteSize - first
+        overrunDelta := 0
+        nextWriteOff := writeOff + byteSize
+      }
 
 theorem capturePush_in_bounds (w r cap sz : Nat) (p : CapturePushPlan)
     (h : planCaptureRingPush w r cap sz = some p) :
@@ -152,7 +160,6 @@ theorem capturePush_in_bounds (w r cap sz : Nat) (p : CapturePushPlan)
     p.pos + p.firstLen ≤ cap ∧
     p.secondLen ≤ cap ∧
     p.firstLen + p.secondLen = p.writeLen ∧
-    p.srcSkip + p.writeLen = sz ∧
     p.nextWriteOff = w + p.writeLen := by
   unfold planCaptureRingPush at h
   split at h
@@ -160,46 +167,43 @@ theorem capturePush_in_bounds (w r cap sz : Nat) (p : CapturePushPlan)
   · rename_i hne
     have hcap : cap > 0 := by omega
     have hpos : w % cap < cap := Nat.mod_lt w hcap
-    cases h
-    dsimp only
-    by_cases hgt : sz > cap
-    · simp only [hgt, ↓reduceIte]
-      by_cases hlt : cap < cap - w % cap
-      · simp only [hlt, ↓reduceIte]
-        refine ⟨by omega, hpos, by omega, by omega, by omega, by omega, trivial⟩
-      · simp only [hlt, ↓reduceIte]
-        refine ⟨by omega, hpos, by omega, by omega, by omega, by omega, trivial⟩
-    · simp only [hgt, ↓reduceIte]
+    dsimp only at h
+    by_cases hov : sz > cap ∨ (if w ≥ r then w - r else 0) + sz > cap
+    · simp only [hov, ↓reduceIte] at h
+      cases h
+      dsimp only
+      exact ⟨Nat.zero_le cap, hpos, by omega, Nat.zero_le cap, rfl, by omega⟩
+    · simp only [hov, ↓reduceIte] at h
+      cases h
+      dsimp only
       by_cases hlt : sz < cap - w % cap
       · simp only [hlt, ↓reduceIte]
-        refine ⟨by omega, hpos, by omega, by omega, by omega, by omega, trivial⟩
+        refine ⟨by omega, hpos, by omega, by omega, by omega, trivial⟩
       · simp only [hlt, ↓reduceIte]
-        refine ⟨by omega, hpos, by omega, by omega, by omega, by omega, trivial⟩
+        refine ⟨by omega, hpos, by omega, by omega, by omega, trivial⟩
 
-/-- Negative control: an oversized capture push (`sz > cap`) must truncate to the newest `cap`
-    bytes (`srcSkip = sz - cap`, `writeLen = cap`) and record `overrunDelta ≥ 1`. -/
+/-- Negative control: an oversized capture push (`sz > cap`) drops newest (`writeLen = 0`,
+    `nextWriteOff = w`) and records `overrunDelta = 1` without overwriting unread ring bytes. -/
 theorem capturePush_oversize_truncates_and_counts_overrun (w r cap sz : Nat)
     (hcap : cap > 0) (hgt : sz > cap) :
     ∃ p, planCaptureRingPush w r cap sz = some p ∧
-      p.writeLen = cap ∧ p.srcSkip = sz - cap ∧ p.overrunDelta ≥ 1 := by
+      p.writeLen = 0 ∧ p.nextWriteOff = w ∧ p.overrunDelta = 1 := by
   unfold planCaptureRingPush
   have hne : ¬ (cap = 0 ∨ sz = 0) := by omega
-  simp only [hne, ↓reduceIte, hgt]
-  refine ⟨_, rfl, rfl, rfl, ?_⟩
-  dsimp only
-  omega
+  have hov : sz > cap ∨ (if w ≥ r then w - r else 0) + sz > cap := Or.inl hgt
+  simp only [hne, ↓reduceIte, hov]
+  exact ⟨_, rfl, rfl, rfl, rfl⟩
 
 theorem capturePush_overrun_bounded (w r cap sz : Nat) (p : CapturePushPlan)
     (h : planCaptureRingPush w r cap sz = some p) :
-    p.overrunDelta ≤ 2 := by
+    p.overrunDelta ≤ 1 := by
   unfold planCaptureRingPush at h
   split at h
   · cases h
-  · cases h
-    dsimp only
-    by_cases h1 : sz > cap <;> simp only [h1, ↓reduceIte]
-    · by_cases h2 : (if w ≥ r then w - r else 0) + cap > cap <;> simp only [h2, ↓reduceIte] <;> omega
-    · by_cases h2 : (if w ≥ r then w - r else 0) + sz > cap <;> simp only [h2, ↓reduceIte] <;> omega
+  · dsimp only at h
+    by_cases hov : sz > cap ∨ (if w ≥ r then w - r else 0) + sz > cap
+    · simp only [hov, ↓reduceIte] at h; cases h; dsimp only; omega
+    · simp only [hov, ↓reduceIte] at h; cases h; dsimp only; omega
 
 /-! ## 3. MIDI 1.0 Short Message Length & SysEx Framing -/
 
@@ -317,26 +321,52 @@ def planCaptureRingPushFlat (writeOff readOff capBytes byteSize : Nat) : Capture
     { valid := false, srcSkip := 0, writeLen := 0, pos := 0,
       firstLen := 0, secondLen := 0, overrunDelta := 0, nextWriteOff := 0 }
   else
-    let truncOverrun := if byteSize > capBytes then 1 else 0
-    let srcSkip := if byteSize > capBytes then byteSize - capBytes else 0
-    let effLen := if byteSize > capBytes then capBytes else byteSize
     let used := if writeOff ≥ readOff then writeOff - readOff else 0
-    let ringOverrun := if used + effLen > capBytes then 1 else 0
-    let pos := writeOff % capBytes
-    let availTail := capBytes - pos
-    let first := if effLen < availTail then effLen else availTail
-    { valid := true
-      srcSkip := srcSkip
-      writeLen := effLen
-      pos := pos
-      firstLen := first
-      secondLen := effLen - first
-      overrunDelta := truncOverrun + ringOverrun
-      nextWriteOff := writeOff + effLen }
+    if byteSize > capBytes ∨ used + byteSize > capBytes then
+      { valid := true
+        srcSkip := 0
+        writeLen := 0
+        pos := writeOff % capBytes
+        firstLen := 0
+        secondLen := 0
+        overrunDelta := 1
+        nextWriteOff := writeOff }
+    else
+      let pos := writeOff % capBytes
+      let availTail := capBytes - pos
+      let first := if byteSize < availTail then byteSize else availTail
+      { valid := true
+        srcSkip := 0
+        writeLen := byteSize
+        pos := pos
+        firstLen := first
+        secondLen := byteSize - first
+        overrunDelta := 0
+        nextWriteOff := writeOff + byteSize }
+
+def CapturePushPlanFlat.toOption (f : CapturePushPlanFlat) : Option CapturePushPlan :=
+  if f.valid then
+    some {
+      srcSkip := f.srcSkip
+      writeLen := f.writeLen
+      pos := f.pos
+      firstLen := f.firstLen
+      secondLen := f.secondLen
+      overrunDelta := f.overrunDelta
+      nextWriteOff := f.nextWriteOff
+    }
+  else
+    none
 
 theorem planCaptureRingPushFlat_matches (w r cap sz : Nat) :
-    (planCaptureRingPushFlat w r cap sz).valid = (planCaptureRingPush w r cap sz).isSome := by
-  unfold planCaptureRingPushFlat planCaptureRingPush
-  split <;> rfl
+    (planCaptureRingPushFlat w r cap sz).toOption = planCaptureRingPush w r cap sz := by
+  unfold planCaptureRingPushFlat planCaptureRingPush CapturePushPlanFlat.toOption
+  by_cases hne : cap = 0 ∨ sz = 0
+  · simp only [hne, ↓reduceIte]
+    rfl
+  · simp only [hne, ↓reduceIte]
+    by_cases hov : sz > cap ∨ (if w ≥ r then w - r else 0) + sz > cap
+    · simp only [hov, ↓reduceIte]
+    · simp only [hov, ↓reduceIte]
 
 end DxcaCore.RtPeripherals

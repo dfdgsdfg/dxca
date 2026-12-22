@@ -295,7 +295,9 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out,
     }
     const auto body =
         span.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
-    if (std::memcmp(span.data() + pos, "LIST", 4u) == 0 && body.size() >= 4u) {
+    if ((std::memcmp(span.data() + pos, "LIST", 4u) == 0 ||
+         std::memcmp(span.data() + pos, "RIFF", 4u) == 0) &&
+        body.size() >= 4u) {
       scanDmsgChunks(body.subspan(4u), out, depth + 1u);
     } else if (std::memcmp(span.data() + pos, "segh", 4u) == 0 && body.size() >= 16u) {
       out.repeats = readU32Le(body, 0u);
@@ -312,26 +314,70 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out,
           out.defaultTempoBpm = bpm;
         }
       }
-    } else if (std::memcmp(span.data() + pos, "seqt", 4u) == 0 && body.size() >= 4u) {
-      // DirectMusic sequence track list: count(4) or packed itemSize(4) + 12B events
-      // (mtTime i32, duration i32, bStatus u8, bByte1 u8, bByte2 u8, bPad u8).
-      const uint32_t itemSize = readU32Le(body, 0u);
-      if (itemSize == 12u || itemSize == 16u) {
-        for (size_t off = 4u;
-             off + itemSize <= body.size() && out.midiEvents.size() < kMaxSegmentEvents;
-             off += itemSize) {
-          const int32_t mt = readI32Le(body, off + 0u);
-          const size_t msgOff = off + (itemSize - 4u);
-          const uint8_t status = body[msgOff + 0u];
-          const uint8_t d1 = body[msgOff + 1u];
-          const uint8_t d2 = body[msgOff + 2u];
-          if ((status & 0x80u) != 0u) {
-            DmusMidiEvent ev{};
-            ev.musicTime = std::max<int32_t>(0, mt);
-            ev.timeUs = musicTimeToMicros(ev.musicTime, out.defaultTempoBpm);
-            ev.shortMsg = static_cast<uint32_t>(status) | (static_cast<uint32_t>(d1) << 8u) |
-                          (static_cast<uint32_t>(d2) << 16u);
-            out.midiEvents.push_back(std::move(ev));
+    } else if ((std::memcmp(span.data() + pos, "seqt", 4u) == 0 ||
+                std::memcmp(span.data() + pos, "evtl", 4u) == 0) &&
+               body.size() >= 4u) {
+      // Real DirectMusic .sgt sequence track stores an 'evtl' subchunk inside 'seqt' (or directly
+      // under LIST 'seqt') with 20-byte DMUS_IO_SEQ_ITEM entries:
+      //   mtTime(0,i32), mtDuration(4,i32), dwPChannel(8,u32), nOffset(12,i16),
+      //   bStatus(14,u8), bByte1(15,u8), bByte2(16,u8).
+      // Also support compact 12/16-byte sequence lists.
+      if (std::memcmp(span.data() + pos, "seqt", 4u) == 0 && body.size() >= 12u &&
+          (std::memcmp(body.data(), "evtl", 4u) == 0 ||
+           std::memcmp(body.data(), "LIST", 4u) == 0)) {
+        scanDmsgChunks(body, out, depth + 1u);
+      } else {
+        const uint32_t itemSize = readU32Le(body, 0u);
+        if (itemSize >= 17u && itemSize <= 64u) {
+          for (size_t off = 4u;
+               off + itemSize <= body.size() && out.midiEvents.size() < kMaxSegmentEvents;
+               off += itemSize) {
+            const int32_t mt = readI32Le(body, off + 0u);
+            const int32_t dur = readI32Le(body, off + 4u);
+            const uint32_t pCh = readU32Le(body, off + 8u);
+            uint8_t status = body[off + 14u];
+            const uint8_t d1 = body[off + 15u];
+            const uint8_t d2 = body[off + 16u];
+            if ((status & 0x80u) != 0u) {
+              if (status < 0xF0u) {
+                status = static_cast<uint8_t>((status & 0xF0u) | (pCh & 0x0Fu));
+              }
+              const int32_t mtClamped = std::max<int32_t>(0, mt);
+              DmusMidiEvent ev{};
+              ev.musicTime = mtClamped;
+              ev.timeUs = musicTimeToMicros(mtClamped, out.defaultTempoBpm);
+              ev.shortMsg = static_cast<uint32_t>(status) | (static_cast<uint32_t>(d1) << 8u) |
+                            (static_cast<uint32_t>(d2) << 16u);
+              out.midiEvents.push_back(std::move(ev));
+              if ((status & 0xF0u) == 0x90u && d2 > 0u && dur > 0 &&
+                  out.midiEvents.size() < kMaxSegmentEvents) {
+                const int32_t offMt = mtClamped + dur;
+                DmusMidiEvent noteOff{};
+                noteOff.musicTime = offMt;
+                noteOff.timeUs = musicTimeToMicros(offMt, out.defaultTempoBpm);
+                noteOff.shortMsg = static_cast<uint32_t>(0x80u | (status & 0x0Fu)) |
+                                   (static_cast<uint32_t>(d1) << 8u);
+                out.midiEvents.push_back(std::move(noteOff));
+              }
+            }
+          }
+        } else if (itemSize == 12u || itemSize == 16u) {
+          for (size_t off = 4u;
+               off + itemSize <= body.size() && out.midiEvents.size() < kMaxSegmentEvents;
+               off += itemSize) {
+            const int32_t mt = readI32Le(body, off + 0u);
+            const size_t msgOff = off + (itemSize - 4u);
+            const uint8_t status = body[msgOff + 0u];
+            const uint8_t d1 = body[msgOff + 1u];
+            const uint8_t d2 = body[msgOff + 2u];
+            if ((status & 0x80u) != 0u) {
+              DmusMidiEvent ev{};
+              ev.musicTime = std::max<int32_t>(0, mt);
+              ev.timeUs = musicTimeToMicros(ev.musicTime, out.defaultTempoBpm);
+              ev.shortMsg = static_cast<uint32_t>(status) | (static_cast<uint32_t>(d1) << 8u) |
+                            (static_cast<uint32_t>(d2) << 16u);
+              out.midiEvents.push_back(std::move(ev));
+            }
           }
         }
       }

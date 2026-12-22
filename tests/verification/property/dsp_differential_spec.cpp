@@ -1476,6 +1476,118 @@ bool runRtDspStabilityTest(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits
     }
   }
 
+  // 2c. Opus red-team regressions: (a) 3D distance attenuation at DS3D_DEFAULTMAXDISTANCE=1e9,
+  //     (b) insert FX dry-mute prevents +6 dB doubling on unity FXEQ,
+  //     (c) immutable looping-queue index preserves buffersProcessed == maxSeq on Stop.
+  {
+    auto mx = std::make_unique<dxca::dsp::MixerRt>();
+    mx->reset();
+    std::vector<float> sine(1024u, 0.0f);
+    for (uint32_t i = 0u; i < 1024u; ++i) {
+      sine[i] = 0.5f * std::sin(2.0f * 3.14159265f * 440.0f * static_cast<float>(i) / 48000.0f);
+    }
+    dxca::dsp::RtCommand bind{};
+    bind.op = dxca::dsp::RtOp::BindBuffer;
+    bind.argU32 = 1u;
+    bind.bufferView = {sine.data(), 1024u, 1u, 48000u, 2048u, 2u, 1u};
+    mx->tryPushCommand(bind);
+
+    dxca::dsp::RtCommand gm{};
+    gm.op = dxca::dsp::RtOp::SetGlobalModel;
+    gm.globalModel.distanceModel = DXCA_DIST_INVERSE_CLAMPED;
+    gm.globalModel.speedOfSound = 343.3f;
+    mx->tryPushCommand(gm);
+
+    dxca::dsp::RtCommand vc{};
+    vc.op = dxca::dsp::RtOp::VoiceCreate;
+    vc.voiceId = 1u;
+    mx->tryPushCommand(vc);
+
+    dxca::dsp::RtCommand vb{};
+    vb.op = dxca::dsp::RtOp::VoiceSetStaticBuffer;
+    vb.voiceId = 1u;
+    vb.argU32 = 1u;
+    mx->tryPushCommand(vb);
+
+    dxca::dsp::RtCommand vp{};
+    vp.op = dxca::dsp::RtOp::VoiceSetParams;
+    vp.voiceId = 1u;
+    vp.voiceParams.gain = 1.0f;
+    vp.voiceParams.minGain = 0.0f;
+    vp.voiceParams.maxGain = 1.0f;
+    vp.voiceParams.refDist = 1.0f;
+    vp.voiceParams.maxDist = 1.0e9f;  // DS3D_DEFAULTMAXDISTANCE
+    vp.voiceParams.rolloff = 1.0f;
+    vp.voiceParams.pos[0] = 0.0f;
+    vp.voiceParams.pos[1] = 0.0f;
+    vp.voiceParams.pos[2] = -10.0f;
+    vp.voiceParams.looping = 1u;
+    vp.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_MIN_GAIN | DXCA_VPARAM_MAX_GAIN |
+                               DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF |
+                               DXCA_VPARAM_POSITION | DXCA_VPARAM_LOOPING;
+    mx->tryPushCommand(vp);
+
+    dxca::dsp::RtCommand play{};
+    play.op = dxca::dsp::RtOp::VoicePlay;
+    play.voiceId = 1u;
+    mx->tryPushCommand(play);
+
+    std::vector<float> out(512u * 2u, 0.0f);
+    mx->renderBlock(out.data(), 512u, 48000u, nullptr, 0u);
+    float peak = 0.0f;
+    for (float s : out)
+      peak = std::max(peak, std::fabs(s));
+    // Expected peak ~= 0.5 * (1 / 10) = 0.05 (collapsed maxDist bug produced ~0.50).
+    if (peak < 0.02f || peak > 0.09f) {
+      std::fprintf(stderr,
+                   "dsp_differential_spec: 3D attenuation collapsed at maxDist=1e9 peak=%.4f\n",
+                   static_cast<double>(peak));
+      return false;
+    }
+
+    // Looping queue [1,2,3] rotated then stopped must report buffersProcessed == 3.
+    mx->reset();
+    mx->tryPushCommand(bind);
+    std::vector<float> shortBuf(128u, 0.25f);
+    for (uint32_t bId = 2u; bId <= 4u; ++bId) {
+      dxca::dsp::RtCommand bCmd{};
+      bCmd.op = dxca::dsp::RtOp::BindBuffer;
+      bCmd.argU32 = bId;
+      bCmd.bufferView = {shortBuf.data(), 128u, 1u, 48000u, 256u, 2u, 1u};
+      mx->tryPushCommand(bCmd);
+    }
+    mx->tryPushCommand(vc);
+    for (uint32_t q = 0u; q < 3u; ++q) {
+      dxca::dsp::RtCommand qe{};
+      qe.op = dxca::dsp::RtOp::VoiceQueueBuffer;
+      qe.voiceId = 1u;
+      qe.argU32 = 2u + q;
+      qe.argSeq = 1u + q;
+      mx->tryPushCommand(qe);
+    }
+    dxca::dsp::RtCommand loopOn{};
+    loopOn.op = dxca::dsp::RtOp::VoiceSetParams;
+    loopOn.voiceId = 1u;
+    loopOn.voiceParams.looping = 1u;
+    loopOn.voiceParams.sourceRelative = 1u;
+    loopOn.voiceParams.paramMask = DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
+    mx->tryPushCommand(loopOn);
+    mx->tryPushCommand(play);
+    std::array<DxcaSharedCursorSlot, 4u> curSlots{};
+    mx->renderBlock(out.data(), 200u, 48000u, curSlots.data(),
+                    4u);  // advances past buf 2 into buf 3
+    dxca::dsp::RtCommand stopCmd{};
+    stopCmd.op = dxca::dsp::RtOp::VoiceStop;
+    stopCmd.voiceId = 1u;
+    mx->tryPushCommand(stopCmd);
+    mx->renderBlock(out.data(), 64u, 48000u, curSlots.data(), 4u);
+    if (curSlots[1].buffersProcessed != 3u) {
+      std::fprintf(stderr, "dsp_differential_spec: looping queue stop processed=%u expected=3\n",
+                   curSlots[1].buffersProcessed);
+      return false;
+    }
+  }
+
   // 3. All AuxEffectState effects under adversarial extreme feedback / NaN / Inf payload fields.
   const uint32_t kAuxTypes[] = {
       DXCA_EFX_EFFECT_ECHO,

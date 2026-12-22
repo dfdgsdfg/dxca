@@ -26,7 +26,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Play() {
   }
   if (!engine_->submitPcmToVoice(voiceId_, pcm16_.data(), pcm16_.size(), channels_, sampleRate_,
                                  std::clamp(volume_ * matrixGain_, 0.0f, 4.0f),
-                                 xactPitchCentsToRatio(pitchCents_), loopCount_ == 255u)) {
+                                 xactPitchCentsToRatio(pitchCents_), loopCount_ == 255u,
+                                 &playLifecycleSeq_)) {
     return E_FAIL;
   }
   if (pan_ != 0.0f) {
@@ -41,7 +42,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Play() {
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::Stop(DWORD) {
   if (voiceId_ != 0u) {
-    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
   }
   state_ = kXactStateStopped;
   return S_OK;
@@ -90,10 +92,10 @@ static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat
   auto safeMag = [](float v) noexcept -> float { return std::isfinite(v) ? std::fabs(v) : 0.0f; };
   float sumL = 0.0f;
   float sumR = 0.0f;
+  // XACT SetMatrixCoefficients layout: mat[dst * srcCh + src] (dst rows x src cols).
   for (uint32_t s = 0u; s < srcCh; ++s) {
-    const float* row = mat + static_cast<size_t>(s) * dstCh;
-    sumL += safeMag(row[0]);
-    sumR += safeMag(dstCh >= 2u ? row[1] : row[0]);
+    sumL += safeMag(mat[s]);
+    sumR += safeMag(dstCh >= 2u ? mat[static_cast<size_t>(srcCh) + s] : mat[s]);
   }
   const uint64_t lM = static_cast<uint64_t>(
       std::llround(std::clamp(static_cast<double>(sumL) * 1000.0, 0.0, 1.0e8)));
@@ -157,8 +159,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::GetProperties(void* pProperties) {
 void DxcaXactWave::pollState() {
   if (state_ != kXactStatePlaying || voiceId_ == 0u) return;
   if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
-    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
-    if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+    DxcaSharedCursorSlot snap{};
+    (void)dxcaReadCursorSlotConsistent(slot, &snap);
+    if (snap.notifyEpoch >= playLifecycleSeq_ && snap.voiceState == DXCA_VOICE_STOPPED) {
       engine_->releaseVoice(voiceId_);
       voiceId_ = 0u;
       state_ = kXactStateStopped;
@@ -251,13 +254,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
   engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents, &localVars_, &localVarSet_);
   const float gain = xactDbToLinear(meta_.volumeDb + rpcVolDb) *
                      engine_->categoryVolume(meta_.category) * matrixGain_;
-  DxcaXactCue* stolenVictim = nullptr;
-  if (!engine_->acquireCueCategorySlot(meta_.category, instanceId_, gain, stolenVictim)) {
+  if (!engine_->acquireCueCategorySlot(meta_.category, instanceId_, gain, this)) {
     state_ = kXactStateStopped;
     return E_FAIL;
-  }
-  if (stolenVictim && stolenVictim != this) {
-    (void)stolenVictim->Stop(0u);
   }
   if (voiceId_ == 0u) {
     voiceId_ = engine_->allocateVoice();
@@ -268,7 +267,7 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
   }
   const float pitchRatio = xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents);
   if (!engine_->submitPcmToVoice(voiceId_, pcm.data(), pcm.size(), ch, rate, gain, pitchRatio,
-                                 hasLoop)) {
+                                 hasLoop, &playLifecycleSeq_)) {
     engine_->releaseCueCategorySlot(meta_.category, instanceId_);
     return E_FAIL;
   }
@@ -309,7 +308,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::SetMatrixCoefficients(uint32_t srcCh, uin
 HRESULT STDMETHODCALLTYPE DxcaXactCue::Stop(DWORD) {
   engine_->releaseCueCategorySlot(meta_.category, instanceId_);
   if (voiceId_ != 0u) {
-    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
   }
   if (state_ != kXactStateStopped) {
     state_ = kXactStateStopped;
@@ -365,8 +365,10 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Pause(BOOL fPause) {
 void DxcaXactCue::pollState() {
   if (state_ != kXactStatePlaying || voiceId_ == 0u) return;
   if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_)) {
-    (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
-    if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+    DxcaSharedCursorSlot snap{};
+    (void)dxcaReadCursorSlotConsistent(slot, &snap);
+    if (snap.notifyEpoch >= playLifecycleSeq_ && snap.voiceState == DXCA_VOICE_STOPPED) {
+      engine_->releaseCueCategorySlot(meta_.category, instanceId_);
       engine_->releaseVoice(voiceId_);
       voiceId_ = 0u;
       state_ = kXactStateStopped;

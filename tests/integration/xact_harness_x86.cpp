@@ -674,9 +674,25 @@ int main() {
   }
 
   Sleep(250u);
+  DWORD stPaused = 0u;
+  DWORD stResumed = 0u;
   (void)cue0->Pause(TRUE);
+  (void)cue0->GetState(&stPaused);
   Sleep(80u);
   (void)cue0->Pause(FALSE);
+  (void)cue0->GetState(&stResumed);
+  if (!check((stPaused & 0x40u) != 0u && (stResumed & 0x08u) != 0u,
+             "XACT Pause/Resume did not transition 0x08 (Playing) <-> 0x40 (Paused)")) {
+    (void)cue0->Stop(0u);
+    (void)cue0->Destroy();
+    sb->Destroy();
+    wb->Destroy();
+    engine->ShutDown();
+    engine->Release();
+    FreeLibrary(modXact);
+    CoUninitialize();
+    return 1;
+  }
   Sleep(400u);
   (void)engine->DoWork();
 

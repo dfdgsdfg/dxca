@@ -133,6 +133,6 @@ NoLockHeldCallback ==
   ~(inCallback /\ registryLock)
 
 NoWorkerUaf ==
-  ~(objState = "Freed" /\ workerState = "Running")
+  ~(objState = "Freed" /\ workerState \in {"Running", "Joining"})
 
 ================================================================================

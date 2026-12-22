@@ -390,6 +390,13 @@ bool testReverbAndFilterLowering() {
                "output matrix converts to positive pan and scaled gain")) {
     return false;
   }
+  // XAudio2 spec: matrix[dst * srcChannels + src]. Stereo->stereo hard left = {1, 1, 0, 0}.
+  const float hardLeft2x2[4] = {1.0f, 1.0f, 0.0f, 0.0f};
+  computeMatrixGainPan(2u, 2u, hardLeft2x2, 1.0f, gain, pan);
+  if (!require(pan < -0.9f && gain > 0.9f,
+               "2x2 hard-left matrix[dst*srcCh+src] pans hard left (not centered)")) {
+    return false;
+  }
   return true;
 }
 

@@ -26,19 +26,19 @@ structure XactPauseStepFlat where
   nextState : Nat
   deriving DecidableEq, Repr
 
-/-- XACT Wave/Cue pause transition (`0x2=Playing, 0x4=Paused, 0x8=Stopped`). -/
+/-- XACT Wave/Cue pause transition (`0x08 = XACT_STATE_PLAYING`, `0x40 = XACT_STATE_PAUSED`). -/
 def stepXactPlaybackPause (curState : Nat) (pauseOp : Bool) : XactPauseStepFlat :=
   if pauseOp then
-    if curState = 2 then { shouldEmit := true, nextState := 4 }
+    if curState = 8 then { shouldEmit := true, nextState := 64 }
     else { shouldEmit := false, nextState := curState }
   else
-    if curState = 4 then { shouldEmit := true, nextState := 2 }
+    if curState = 64 then { shouldEmit := true, nextState := 8 }
     else { shouldEmit := false, nextState := curState }
 
 theorem stepXactPlaybackPause_roundtrip :
-    let p := stepXactPlaybackPause 2 true
+    let p := stepXactPlaybackPause 8 true
     let r := stepXactPlaybackPause p.nextState false
-    p.shouldEmit = true ∧ p.nextState = 4 ∧ r.shouldEmit = true ∧ r.nextState = 2 := by
+    p.shouldEmit = true ∧ p.nextState = 64 ∧ r.shouldEmit = true ∧ r.nextState = 8 := by
   decide
 
 def validateXactVarIndex (idx maxVars : Nat) : Bool :=

@@ -350,8 +350,15 @@ void AuhalOutput::registerSystemListeners() noexcept {
       kAudioObjectPropertyScopeGlobal,
       kAudioObjectPropertyElementMain,
   };
+  AudioObjectPropertyAddress restartAddr{
+      kAudioHardwarePropertyServiceRestarted,
+      kAudioObjectPropertyScopeGlobal,
+      kAudioObjectPropertyElementMain,
+  };
   if (AudioObjectAddPropertyListener(kAudioObjectSystemObject, &defAddr, &propertyListenerProc,
                                      this) == noErr) {
+    (void)AudioObjectAddPropertyListener(kAudioObjectSystemObject, &restartAddr,
+                                         &propertyListenerProc, this);
     systemListenerRegistered_ = true;
   }
 }
@@ -365,7 +372,14 @@ void AuhalOutput::unregisterSystemListeners() noexcept {
       kAudioObjectPropertyScopeGlobal,
       kAudioObjectPropertyElementMain,
   };
+  AudioObjectPropertyAddress restartAddr{
+      kAudioHardwarePropertyServiceRestarted,
+      kAudioObjectPropertyScopeGlobal,
+      kAudioObjectPropertyElementMain,
+  };
   AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &defAddr, &propertyListenerProc,
+                                    this);
+  AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &restartAddr, &propertyListenerProc,
                                     this);
   systemListenerRegistered_ = false;
 }
@@ -502,7 +516,11 @@ bool AuhalOutput::pollReconfigure() noexcept {
   }
   bool updatesRate = false;
   const bool cbActiveBefore = activeCallbacks_.load(std::memory_order_acquire) != 0u;
-  (void)hotSwitchBarrierCheck("Running", "PauseForSwitch", cbActiveBefore, updatesRate);
+  if (!hotSwitchBarrierCheck("Running", "PauseForSwitch", cbActiveBefore, updatesRate)) {
+    // Re-arm reconfigure so a later control tick retries cleanly.
+    reconfigPending_.store(true, std::memory_order_release);
+    return false;
+  }
 
   closeHardwareUnit();
   stopFallbackClock();
@@ -514,6 +532,8 @@ bool AuhalOutput::pollReconfigure() noexcept {
   const bool cbActiveAfter = activeCallbacks_.load(std::memory_order_acquire) != 0u;
   if (!hotSwitchBarrierCheck("Paused", "CompleteSwitchBarrier", cbActiveAfter, updatesRate) ||
       !updatesRate) {
+    // Never leave output silently dead on barrier timeout: re-arm reconfigure.
+    reconfigPending_.store(true, std::memory_order_release);
     return false;
   }
 

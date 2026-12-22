@@ -37,6 +37,10 @@ void applyMachThreadQos(uint32_t qosClass, int32_t relativePriority, uint32_t pe
       qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO, relativePriority, periodUs, hasTb ? tb.numer : 0u,
       hasTb ? tb.denom : 0u);
   const int relPrio = static_cast<int>(rtPlan.clampedRelPrio);
+  // Track per-thread RT policy state so we only invoke THREAD_STANDARD_POLICY when reverting
+  // from THREAD_TIME_CONSTRAINT_POLICY. Calling THREAD_STANDARD_POLICY unconditionally opts
+  // the thread out of Mach QoS and causes pthread_set_qos_class_self_np() to fail with EPERM.
+  thread_local bool sThreadHasRtPolicy = false;
   const mach_port_t selfPort = mach_thread_self();
   if (selfPort != MACH_PORT_NULL) {
     if (rtPlan.useRt) {
@@ -45,18 +49,24 @@ void applyMachThreadQos(uint32_t qosClass, int32_t relativePriority, uint32_t pe
       rtPolicy.computation = static_cast<uint32_t>(rtPlan.compTicks);
       rtPolicy.constraint = static_cast<uint32_t>(rtPlan.constraintTicks);
       rtPolicy.preemptible = 1;
-      (void)thread_policy_set(selfPort, THREAD_TIME_CONSTRAINT_POLICY,
-                              reinterpret_cast<thread_policy_t>(&rtPolicy),
-                              THREAD_TIME_CONSTRAINT_POLICY_COUNT);
-    } else {
+      if (thread_policy_set(selfPort, THREAD_TIME_CONSTRAINT_POLICY,
+                            reinterpret_cast<thread_policy_t>(&rtPolicy),
+                            THREAD_TIME_CONSTRAINT_POLICY_COUNT) == KERN_SUCCESS) {
+        sThreadHasRtPolicy = true;
+      }
+    } else if (sThreadHasRtPolicy) {
       thread_standard_policy_data_t stdPolicy{};
-      (void)thread_policy_set(selfPort, THREAD_STANDARD_POLICY,
-                              reinterpret_cast<thread_policy_t>(&stdPolicy),
-                              THREAD_STANDARD_POLICY_COUNT);
+      if (thread_policy_set(selfPort, THREAD_STANDARD_POLICY,
+                            reinterpret_cast<thread_policy_t>(&stdPolicy),
+                            THREAD_STANDARD_POLICY_COUNT) == KERN_SUCCESS) {
+        sThreadHasRtPolicy = false;
+      }
     }
     mach_port_deallocate(mach_task_self(), selfPort);
   }
-  (void)pthread_set_qos_class_self_np(qos, relPrio);
+  if (!sThreadHasRtPolicy) {
+    (void)pthread_set_qos_class_self_np(qos, relPrio);
+  }
 #else
   (void)qosClass;
   (void)relativePriority;

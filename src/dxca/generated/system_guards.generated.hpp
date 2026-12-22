@@ -94,7 +94,7 @@ struct XwmaCumStepFlat {
 
 // @lean-extracted: DxcaCore.SystemGuards.validateAvrtCreateGroupArgs
 [[nodiscard]] inline constexpr bool validateAvrtCreateGroupArgs(bool hasCtx, bool hasPeriod, std::int64_t periodHns, bool hasGuid) noexcept {
-  return ((((((hasCtx) && (hasPeriod))) && (((periodHns) > (0ll))))) && (hasGuid));
+  return ((((((((hasCtx) && (hasPeriod))) && (((periodHns) > (0ll))))) && (((periodHns) <= (36000000000ll))))) && (hasGuid));
 }
 
 // @lean-extracted: DxcaCore.SystemGuards.computeFocusAttenMilli

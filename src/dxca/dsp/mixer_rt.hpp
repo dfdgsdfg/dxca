@@ -278,6 +278,7 @@ private:
     std::array<QueueEntry, kMaxVoiceQueue> queue{};
     uint32_t queueHead = 0u;
     uint32_t queueCount = 0u;
+    uint32_t queueLoopIdx = 0u;
   };
 
   struct FilterParams {

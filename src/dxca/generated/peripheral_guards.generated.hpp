@@ -38,14 +38,14 @@ struct ConfigClampFlat {
 // @lean-extracted: DxcaCore.PeripheralGuards.stepXactPlaybackPause
 [[nodiscard]] inline constexpr XactPauseStepFlat stepXactPlaybackPause(std::uint32_t curState, bool pauseOp) noexcept {
   if (pauseOp) {
-    if ((curState) == (2u)) {
-      return XactPauseStepFlat{true, 4u};
+    if ((curState) == (8u)) {
+      return XactPauseStepFlat{true, 64u};
     } else {
       return XactPauseStepFlat{false, curState};
     }
   } else {
-    if ((curState) == (4u)) {
-      return XactPauseStepFlat{true, 2u};
+    if ((curState) == (64u)) {
+      return XactPauseStepFlat{true, 8u};
     } else {
       return XactPauseStepFlat{false, curState};
     }

@@ -575,8 +575,8 @@ increments_overrun = false
 
 [[capture_ring.policy]]
 event = "ProduceOverrun"
-advances_write = true
-advances_read = true
+advances_write = false
+advances_read = false
 increments_overrun = true
 
 [[capture_ring.policy]]

@@ -64,9 +64,28 @@ ULONG WINAPI DxcaDirectSound::AddRef() {
   return static_cast<ULONG>(refCount_.addRef());
 }
 
+static DWORD WINAPI dsoundReapDeviceProc(LPVOID p) {
+  delete static_cast<DxcaDirectSound*>(p);
+  return 0u;
+}
+
 ULONG WINAPI DxcaDirectSound::Release() {
   const int32_t next = refCount_.release();
   if (next == 0) {
+    // If the notify watcher thread dropped the last reference via a buffer destructor, hand off
+    // final deletion to a helper thread so ~DxcaDirectSound cleanly joins notifyThread_ without
+    // self-joining or reading freed memory.
+    const DWORD notifyTid = notifyThreadId_.load(std::memory_order_acquire);
+    if (notifyTid != 0u && notifyTid == GetCurrentThreadId()) {
+      if (notifyStopEvent_) {
+        SetEvent(notifyStopEvent_);
+      }
+      HANDLE reaper = CreateThread(nullptr, 0u, &dsoundReapDeviceProc, this, 0u, nullptr);
+      if (reaper) {
+        CloseHandle(reaper);
+        return 0u;
+      }
+    }
     delete this;
   }
   return static_cast<ULONG>(next);

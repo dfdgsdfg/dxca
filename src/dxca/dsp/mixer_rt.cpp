@@ -527,6 +527,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       voice.seekPending = true;
       double targetFrame = static_cast<double>(cmd.argU64);
       if (voice.queueMode) {
+        voice.queueLoopIdx = 0u;
         while (voice.queueCount > 1u) {
           const uint32_t headBufId = voice.queue[voice.queueHead].bufferId;
           if (headBufId == 0u || headBufId >= kMaxBuffers || buffers_[headBufId].valid == 0u) {
@@ -568,6 +569,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       voice.fadeRemaining = 0u;
       if (voice.state == DXCA_VOICE_STOPPED && !voice.seekPending) {
         voice.frameCursor = 0.0;
+        voice.queueLoopIdx = 0u;
       }
       voice.seekPending = false;
       if (voice.queueMode) {
@@ -601,10 +603,15 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
         }
         voice.queueHead = 0u;
         voice.queueCount = 0u;
+        voice.queueLoopIdx = 0u;
       }
       break;
     }
     case RtOp::VoicePause: {
+      if (voice.state == DXCA_VOICE_PLAYING &&
+          (std::fabs(voice.lastSampleL) > 1.0e-5f || std::fabs(voice.lastSampleR) > 1.0e-5f)) {
+        voice.fadeRemaining = kFadeOutSamples;
+      }
       voice.lastLifecycleSeq = cmd.sequenceId;
       if (voice.state == DXCA_VOICE_PLAYING) {
         voice.state = DXCA_VOICE_PAUSED;
@@ -612,6 +619,10 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       break;
     }
     case RtOp::VoiceRewind: {
+      if (voice.state == DXCA_VOICE_PLAYING &&
+          (std::fabs(voice.lastSampleL) > 1.0e-5f || std::fabs(voice.lastSampleR) > 1.0e-5f)) {
+        voice.fadeRemaining = kFadeOutSamples;
+      }
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.frameCursor = 0.0;
       voice.fadeRemaining = 0u;
@@ -641,17 +652,28 @@ float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noe
   const float ref = voice.refDist > 0.0f ? voice.refDist : 1.0e-4f;
   const float maxD = voice.maxDist >= ref ? voice.maxDist : ref;
 
-  // Distance attenuation is scale-invariant in (dist, ref, max): normalize so the largest
-  // coordinate lands near 900,000 units (~1e-6 relative precision across all world scales).
-  const float maxCoord = std::max({dist, ref, maxD, 1.0e-3f});
+  // Distance attenuation is scale-invariant in (dist, ref, max): for inverse/exponent models,
+  // clamp dist in float first and normalize only by max(effDist, ref) so huge maxDist defaults
+  // (e.g. DS3D_DEFAULTMAXDISTANCE = 1e9) do not collapse quantization precision.
+  const bool isLinearModel =
+      (distanceModel_ == DXCA_DIST_LINEAR || distanceModel_ == DXCA_DIST_LINEAR_CLAMPED);
+  const bool isClampedModel =
+      (distanceModel_ == DXCA_DIST_INVERSE_CLAMPED || distanceModel_ == DXCA_DIST_LINEAR_CLAMPED ||
+       distanceModel_ == DXCA_DIST_EXPONENT_CLAMPED);
+  const float effDist = isClampedModel ? std::clamp(dist, ref, maxD) : std::max(dist, 0.0f);
+  const float maxCoord =
+      isLinearModel ? std::max({effDist, ref, maxD, 1.0e-3f}) : std::max({effDist, ref, 1.0e-3f});
   const double distScale =
       std::isfinite(maxCoord) ? (900000.0 / static_cast<double>(maxCoord)) : 1000.0;
   const uint64_t distUnits = static_cast<uint64_t>(
-      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(dist, distScale, 0)));
+      std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(effDist, distScale, 0)));
   const uint64_t refUnits = static_cast<uint64_t>(
       std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(ref, distScale, 1000)));
-  const uint64_t maxUnits = static_cast<uint64_t>(std::max<int64_t>(
-      static_cast<int64_t>(refUnits), dxca::efx_ir::quantizeFiniteI64(maxD, distScale, 900000)));
+  const uint64_t maxUnits = isLinearModel
+                                ? static_cast<uint64_t>(std::max<int64_t>(
+                                      static_cast<int64_t>(refUnits),
+                                      dxca::efx_ir::quantizeFiniteI64(maxD, distScale, 900000)))
+                                : std::max<uint64_t>(distUnits, refUnits);
   const uint64_t rolloffMicro = static_cast<uint64_t>(
       std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(voice.rolloff, 1.0e6, 0)));
 
@@ -1014,11 +1036,36 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
     }
   }
 
+  // If looping was cleared while queueLoopIdx > 0, consume entries before the current play index
+  // in original monotonic queueSeq order so buffersProcessed remains accurate.
+  if (voice.queueMode && voice.looping == 0u && voice.queueLoopIdx > 0u) {
+    const uint32_t toConsume = std::min<uint32_t>(voice.queueLoopIdx, voice.queueCount);
+    for (uint32_t c = 0u; c < toConsume; ++c) {
+      const auto cons =
+          dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead, voice.queueCount);
+      if (!cons.ok) break;
+      const QueueEntry finished = voice.queue[cons.slotIdx];
+      if (finished.queueSeq > voice.buffersProcessed) {
+        voice.buffersProcessed = finished.queueSeq;
+      }
+      voice.queueHead = static_cast<uint32_t>(cons.nextHead);
+      voice.queueCount = static_cast<uint32_t>(cons.nextCount);
+    }
+    voice.queueLoopIdx = 0u;
+  }
+
   uint32_t stoppedAtIdx = chunkFrames;
   for (uint32_t outIdx = 0u; outIdx < chunkFrames; ++outIdx) {
-    uint32_t activeBufId =
-        voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
-                        : voice.staticBufferId;
+    uint32_t activeBufId = 0u;
+    if (voice.queueMode) {
+      if (voice.queueCount > 0u) {
+        const uint32_t curRel =
+            (voice.looping != 0u) ? (voice.queueLoopIdx % voice.queueCount) : 0u;
+        activeBufId = voice.queue[(voice.queueHead + curRel) % kMaxVoiceQueue].bufferId;
+      }
+    } else {
+      activeBufId = voice.staticBufferId;
+    }
     if (activeBufId == 0u || activeBufId >= kMaxBuffers) {
       voice.seekPending = false;
       voice.state = DXCA_VOICE_STOPPED;
@@ -1045,19 +1092,17 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
             voice.frameCursor = 0.0;
           }
         } else {
-          // OpenAL 1.1 §4.3.2: multi-buffer looping queues rotate continuously without
-          // consuming buffers or incrementing AL_BUFFERS_PROCESSED.
+          // OpenAL 1.1 §4.3.2: multi-buffer looping queues advance an immutable play index
+          // without mutating queue[] or breaking monotonic queueSeq ordering.
           bool queueInvalid = false;
           uint32_t hops = 0u;
           while (voice.frameCursor >= static_cast<double>(buf->frameCount) &&
                  hops < voice.queueCount) {
             voice.frameCursor -= static_cast<double>(buf->frameCount);
-            const QueueEntry headEntry = voice.queue[voice.queueHead];
-            voice.queueHead = (voice.queueHead + 1u) % kMaxVoiceQueue;
-            const uint32_t tailIdx = (voice.queueHead + voice.queueCount - 1u) % kMaxVoiceQueue;
-            voice.queue[tailIdx] = headEntry;
+            voice.queueLoopIdx = (voice.queueLoopIdx + 1u) % voice.queueCount;
             ++hops;
-            activeBufId = voice.queue[voice.queueHead].bufferId;
+            activeBufId =
+                voice.queue[(voice.queueHead + voice.queueLoopIdx) % kMaxVoiceQueue].bufferId;
             if (activeBufId == 0u || activeBufId >= kMaxBuffers) {
               queueInvalid = true;
               break;
@@ -1150,10 +1195,9 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
     float dryL = rawL * (buf->channels == 1u ? gainL : stGainL);
     float dryR = rawR * (buf->channels == 1u ? gainR : stGainR);
 
-    if (useHrir) {
+    if (useHrir && buf->channels == 1u) {
       // Feed unpanned mono signal into HRIR convolution; balL/balR applies balance once at output.
-      const float monoIn =
-          (buf->channels == 1u) ? (rawL * totalGain) : (0.5f * (rawL + rawR) * totalGain);
+      const float monoIn = rawL * totalGain;
       constexpr uint32_t kHistSize = kHrirTaps * 2u;
       constexpr uint32_t kHistMask = kHistSize - 1u;
       const uint32_t wIdx = voice.hrirHistIdx;
@@ -1173,7 +1217,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
       voice.hrirHistIdx = (wIdx + 1u) & kHistMask;
       dryL = flushDenormal(outL) * balL;
       dryR = flushDenormal(outR) * balR;
-    } else if (applyHrtf) {
+    } else if (applyHrtf && buf->channels == 1u) {
       const float shadowMix = clampFloat(std::fabs(pan), 0.0f, 1.0f);
       const float lpfAlpha = 1.0f - 0.65f * shadowMix;
       const float farAtten = 1.0f - 0.30f * shadowMix;
@@ -1210,10 +1254,14 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
       dryR = voice.airLpR;
     }
 
-    dryStereo[outIdx * 2u] += dryL;
-    dryStereo[outIdx * 2u + 1u] += dryR;
-    voice.lastSampleL = dryL;
-    voice.lastSampleR = dryR;
+    const bool insertDryMute =
+        anyAuxActive && ((voice.inlineFilterFlags & DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE) != 0u);
+    if (!insertDryMute) {
+      dryStereo[outIdx * 2u] += dryL;
+      dryStereo[outIdx * 2u + 1u] += dryR;
+    }
+    voice.lastSampleL = insertDryMute ? 0.0f : dryL;
+    voice.lastSampleR = insertDryMute ? 0.0f : dryR;
 
     if (anyAuxActive) {
       for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {

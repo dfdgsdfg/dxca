@@ -158,6 +158,14 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
   device->open = false;
   device->paused = false;
   if (!wasLoopback) {
+    // Stop and delete any allocated Unix voices before closing the session so a looping source
+    // cannot keep playing if another frontend (e.g. DirectSound) holds the shared session open.
+    for (ALuint sid = kOpenAlVoiceBase; sid < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++sid) {
+      if (sid < gSources.size() && gSources[sid].allocated) {
+        winedxca_submit_packet(DXCA_CMD_VOICE_STOP, sid, nullptr, 0u, 1, nullptr);
+        winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, sid, nullptr, 0u, 1, nullptr);
+      }
+    }
     gBuffers.fill(BufferMeta{});
     gSources.fill(SourceMeta{});
     gEffects.fill(EffectMeta{});

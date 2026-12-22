@@ -1,7 +1,41 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include "protocol/frontend_protocol_state.hpp"
 
+#include <cstring>
+
 namespace dxca::protocol {
+
+namespace {
+struct CaptureOverrunPolicyRow {
+  bool advancesWrite = false;
+  bool advancesRead = false;
+  bool incrementsOverrun = true;
+};
+
+constexpr bool strEqCap(const char* a, const char* b) noexcept {
+  while (*a && *b) {
+    if (*a != *b) return false;
+    ++a;
+    ++b;
+  }
+  return *a == *b;
+}
+
+constexpr CaptureOverrunPolicyRow lookupCaptureOverrunPolicy() noexcept {
+  CaptureOverrunPolicyRow r{};
+#define DXCA_CAPTURE_RING_POLICY(Evt, AdvW, AdvR, IncOv) \
+  if (strEqCap(Evt, "ProduceOverrun")) {                 \
+    r.advancesWrite = (AdvW);                            \
+    r.advancesRead = (AdvR);                             \
+    r.incrementsOverrun = (IncOv);                       \
+  }
+#define DXCA_CAPTURE_RING_OVERFLOW_GUARD(ClampRead)
+#include "generated/capture_ring_table.generated.inc"
+#undef DXCA_CAPTURE_RING_OVERFLOW_GUARD
+#undef DXCA_CAPTURE_RING_POLICY
+  return r;
+}
+}  // namespace
 
 bool CaptureRingModel::produceChunk(uint32_t n) noexcept {
   if (!active || n == 0u || n > capacity || writeOffset + n > maxWrite) {
@@ -10,13 +44,21 @@ bool CaptureRingModel::produceChunk(uint32_t n) noexcept {
   const uint32_t nextW = writeOffset + n;
   const uint32_t usedNext = nextW - readOffset;
   if (usedNext > capacity && !allowOverflowCorrupt) {
-    writeOffset = nextW;
-    readOffset = nextW - capacity;
-    ++overrunCount;
+    constexpr CaptureOverrunPolicyRow kOverrun = lookupCaptureOverrunPolicy();
+    if (kOverrun.advancesWrite) {
+      writeOffset = nextW;
+      producedBytes += n;
+    }
+    if (kOverrun.advancesRead) {
+      readOffset = nextW - capacity;
+    }
+    if (kOverrun.incrementsOverrun) {
+      ++overrunCount;
+    }
   } else {
     writeOffset = nextW;
+    producedBytes += n;
   }
-  producedBytes += n;
   return true;
 }
 

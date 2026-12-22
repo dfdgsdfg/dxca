@@ -302,7 +302,7 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t
   wakeCv_.notify_all();
 
   std::unique_lock<std::mutex> lock(syncUploadMu_);
-  syncUploadCv_.wait(lock, [&req, this]() {
+  (void)syncUploadCv_.wait_for(lock, std::chrono::seconds(10), [&req, this]() {
     return req->result.has_value() || stopRequested_.load(std::memory_order_acquire);
   });
   return req->result.has_value() && *req->result;
@@ -372,6 +372,24 @@ uint64_t AudioSession::droppedPacketCount() const noexcept {
   return ringHdr_ ? __atomic_load_n(&ringHdr_->droppedPackets, __ATOMIC_ACQUIRE) : 0u;
 }
 
+void AudioSession::applyReconfigureFollowup() {
+  if (!mixer_) {
+    return;
+  }
+  updateDefaultKemarForSampleRate(auhal_.sampleRate() > 0u ? auhal_.sampleRate() : 48000u);
+  const bool isHeadphone = auhal_.isHeadphoneOutput();
+  if (desc_.config.hrtfMode == 2u) {
+    mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
+  }
+  if (desc_.config.headTrackingMode != 0u) {
+    headTracker_.updateRoute(isHeadphone, desc_.headTrackingSocketUtf8);
+  }
+  if (desc_.config.btPopGuardEnabled != 0u) {
+    mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
+  }
+  loopbackResampPhase_ = 0.0;
+}
+
 void AudioSession::controlThreadLoop() {
   const bool started =
       auhal_.start(desc_.config.sampleRate, desc_.config.periodFrames, forceFallbackClock_,
@@ -404,18 +422,10 @@ void AudioSession::controlThreadLoop() {
   }
 
   while (!stopRequested_.load(std::memory_order_acquire)) {
-    if (auhal_.pollReconfigure() && mixer_) {
-      updateDefaultKemarForSampleRate(auhal_.sampleRate() > 0u ? auhal_.sampleRate() : 48000u);
-      const bool isHeadphone = auhal_.isHeadphoneOutput();
-      if (desc_.config.hrtfMode == 2u) {
-        mixer_->setHrtfMode(isHeadphone ? 1u : 0u);
-      }
-      if (desc_.config.headTrackingMode != 0u) {
-        headTracker_.updateRoute(isHeadphone, desc_.headTrackingSocketUtf8);
-      }
-      if (desc_.config.btPopGuardEnabled != 0u) {
-        mixer_->triggerDeclickFadeIn(std::max<uint32_t>(auhal_.sampleRate() / 100u, 64u));
-      }
+    const bool reconfigured = auhal_.pollReconfigure();
+    if ((reconfigured || reconfigFollowupPending_) && mixer_) {
+      reconfigFollowupPending_ = false;
+      applyReconfigureFollowup();
     }
     drainControlRing();
     processPendingSyncUploads();

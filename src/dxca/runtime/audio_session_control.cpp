@@ -100,14 +100,28 @@ void AudioSession::drainControlRing() {
 }
 
 bool AudioSession::pushRtCommandWithWait(const dsp::RtCommand& cmd, uint64_t* outCmdSeq) {
+  auto lastProgress = std::chrono::steady_clock::now();
+  uint64_t lastEpoch = mixer_ ? mixer_->completedRenderEpoch() : 0u;
   while (!mixer_->tryPushCommand(cmd, outCmdSeq)) {
     if (steppable_ || stopRequested_.load(std::memory_order_acquire)) {
       return false;
     }
+    const uint64_t curEpoch = mixer_->completedRenderEpoch();
+    const auto now = std::chrono::steady_clock::now();
+    if (curEpoch != lastEpoch) {
+      lastEpoch = curEpoch;
+      lastProgress = now;
+    } else if (now - lastProgress >= std::chrono::milliseconds(500)) {
+      // Silent IOProc stall watchdog: trigger reconfigure so a dead AUHAL unit recovers
+      // instead of blocking PE flushes or sync uploads indefinitely.
+      auhal_.notifyPropertyChanged();
+      lastProgress = now;
+    }
     // Service pending hardware hot-switch / stall reconfigure so a dead AUHAL unit
-    // cannot deadlock the control thread while cmdRing_ is full.
-    if (auhal_.hasPendingReconfigure()) {
-      (void)auhal_.pollReconfigure();
+    // cannot deadlock the control thread while cmdRing_ is full. Record followup so the
+    // main control loop still rebuilds KEMAR/HRTF/head-tracker/declick once ring drains.
+    if (auhal_.hasPendingReconfigure() && auhal_.pollReconfigure()) {
+      reconfigFollowupPending_ = true;
     }
     std::this_thread::sleep_for(std::chrono::microseconds(100));
   }

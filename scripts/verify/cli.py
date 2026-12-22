@@ -89,6 +89,12 @@ def run_cmd(label: str, cmd: list[str], extra_env: dict[str, str] | None = None)
 
 def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = False) -> int:
     py = str(REPO_ROOT / "scripts" / "run_python.sh")
+    if not live_tla:
+        print(
+            "[verify] NOTE: live TLC model checking skipped (pass --live-tla to run full TLC); "
+            "running inventory+table + offline tri-oracle replay",
+            flush=True,
+        )
     tla_step = (
         (
             "tla-live-tlc",

@@ -29,6 +29,7 @@ fi
 bash "$repo_root/scripts/run_python.sh" \
   "$repo_root/formal/generator/gen_protocol_tables.py" --check
 
+tla_gen_dir="$tla_dir/generated"
 expected_tla_tables=()
 while IFS= read -r tbl; do
   [[ -n "$tbl" ]] && expected_tla_tables+=("$tbl")

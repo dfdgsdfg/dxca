@@ -63,6 +63,7 @@ private:
   uint32_t sampleRate_ = 48000u;
   uint8_t loopCount_ = 0u;
   uint32_t voiceId_ = 0u;
+  uint32_t playLifecycleSeq_ = 0u;
   float volume_ = 1.0f;
   float matrixGain_ = 1.0f;
   float pan_ = 0.0f;
@@ -197,6 +198,7 @@ private:
   ParsedCue meta_{};
   uint32_t instanceId_ = 0u;
   uint32_t voiceId_ = 0u;
+  uint32_t playLifecycleSeq_ = 0u;
   float matrixGain_ = 1.0f;
   float pan_ = 0.0f;
   std::array<float, kMaxVariables> localVars_{};
@@ -339,13 +341,17 @@ public:
       const auto bytes =
           std::span<const uint8_t>(static_cast<const uint8_t*>(pParams->pGlobalSettingsBuffer),
                                    pParams->globalSettingsBufferSize);
-      if (parseGlobalSettings(bytes, xgs_)) {
-        for (size_t i = 0u; i < xgs_.categories.size() && i < kMaxCategories; ++i) {
-          categoryVolumes_[i] = xactDbToLinear(xgs_.categories[i].volumeDb);
-        }
-        for (size_t i = 0u; i < xgs_.variables.size() && i < kMaxVariables; ++i) {
-          globalVars_[i] = xgs_.variables[i].initValue;
-        }
+      if (!parseGlobalSettings(bytes, xgs_)) {
+        winedxca_session_close();
+        sessionOpen_ = false;
+        LeaveCriticalSection(&cs_);
+        return E_FAIL;
+      }
+      for (size_t i = 0u; i < xgs_.categories.size() && i < kMaxCategories; ++i) {
+        categoryVolumes_[i] = xactDbToLinear(xgs_.categories[i].volumeDb);
+      }
+      for (size_t i = 0u; i < xgs_.variables.size() && i < kMaxVariables; ++i) {
+        globalVars_[i] = xgs_.variables[i].initValue;
       }
     }
     initialized_ = true;
@@ -379,6 +385,9 @@ public:
     for (auto* wb : waveBanks_)
       delete wb;
     waveBanks_.clear();
+    for (auto& slots : categorySlots_) {
+      slots.clear();
+    }
     notifHooks_.clear();
     initialized_ = false;
     LeaveCriticalSection(&cs_);
@@ -386,7 +395,9 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE DoWork() override {
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    ++deferNotifDepth_;
     std::vector<DxcaXactCue*> cueSnap = cues_;
     std::vector<DxcaXactWave*> waveSnap = waves_;
 
@@ -424,7 +435,12 @@ public:
         w->Destroy();
       }
     }
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
     LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
     return S_OK;
   }
 
@@ -717,66 +733,61 @@ public:
     return (_stricmp(szFriendlyName, "Default") == 0) ? 1u : 0xFFFFu;
   }
   HRESULT STDMETHODCALLTYPE Stop(uint16_t nCategory, DWORD dwFlags) override {
-    std::vector<DxcaXactCue*> toStop;
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    ++deferNotifDepth_;
+    std::vector<DxcaXactCue*> toStop;
     for (auto* c : cues_) {
       if (c && (nCategory == 0u || c->category() == nCategory)) {
         toStop.push_back(c);
       }
     }
-    LeaveCriticalSection(&cs_);
     for (auto* c : toStop) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->Stop(dwFlags);
       }
     }
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetVolume(uint16_t nCategory, float nVolume) override {
-    std::vector<DxcaXactCue*> toRefresh;
     EnterCriticalSection(&cs_);
     if (nCategory < kMaxCategories) {
       categoryVolumes_[nCategory] = std::clamp(nVolume, 0.0f, 4.0f);
     }
+    std::vector<DxcaXactCue*> toRefresh;
     for (auto* c : cues_) {
       if (c && (nCategory == 0u || c->category() == nCategory)) {
         toRefresh.push_back(c);
       }
     }
-    LeaveCriticalSection(&cs_);
     for (auto* c : toRefresh) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->refreshVoiceParams();
       }
     }
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Pause(uint16_t nCategory, BOOL fPause) override {
-    std::vector<DxcaXactCue*> toPause;
     EnterCriticalSection(&cs_);
+    std::vector<DxcaXactCue*> toPause;
     for (auto* c : cues_) {
       if (c && (nCategory == 0u || c->category() == nCategory)) {
         toPause.push_back(c);
       }
     }
-    LeaveCriticalSection(&cs_);
     for (auto* c : toPause) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->Pause(fPause);
       }
     }
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   uint16_t STDMETHODCALLTYPE GetGlobalVariableIndex(const char* szFriendlyName) override {
@@ -793,7 +804,6 @@ public:
         !std::isfinite(nValue)) {
       return E_INVALIDARG;
     }
-    std::vector<DxcaXactCue*> toRefresh;
     EnterCriticalSection(&cs_);
     float clampedVal = nValue;
     if (nIndex < xgs_.variables.size()) {
@@ -803,19 +813,16 @@ public:
       }
     }
     globalVars_[nIndex] = clampedVal;
+    std::vector<DxcaXactCue*> toRefresh;
     if (!xgs_.rpcCurves.empty()) {
       toRefresh = cues_;
     }
-    LeaveCriticalSection(&cs_);
     for (auto* c : toRefresh) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->refreshVoiceParams();
       }
     }
+    LeaveCriticalSection(&cs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetGlobalVariable(uint16_t nIndex, float* nValue) override {
@@ -859,7 +866,7 @@ public:
 
   bool submitPcmToVoice(uint32_t voiceId, const int16_t* pcm16, size_t sampleCount,
                         uint16_t channels, uint32_t sampleRate, float gain, float pitchRatio,
-                        bool looping) {
+                        bool looping, uint32_t* outPlaySeq = nullptr) {
     if (voiceId == 0u || !pcm16 || sampleCount == 0u || !sessionOpen_) {
       return false;
     }
@@ -917,9 +924,11 @@ public:
       uploadSamples = stereoDownmix.data();
       uploadSampleCount = stereoDownmix.size();
     }
-    const uint32_t bufId =
-        kXactBufferBase +
-        (nextBufferSeq_.fetch_add(1u, std::memory_order_relaxed) % kXactBufferPoolCount);
+    // Bind a dedicated buffer ID per voice slot so playing/looping tracks can never have their
+    // buffer overwritten by 200+ short SFX plays wrapping a shared ring.
+    const uint32_t voiceSlotOff =
+        (voiceId >= kXactVoiceBase) ? ((voiceId - kXactVoiceBase) % kXactBufferPoolCount) : 0u;
+    const uint32_t bufId = kXactBufferBase + voiceSlotOff;
     const uint32_t fmt = (channels >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
     const uint32_t byteSize = static_cast<uint32_t>(uploadSampleCount * sizeof(int16_t));
     uint32_t poolOff = 0u;
@@ -953,7 +962,7 @@ public:
     vp.paramMask =
         DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId, &vp, sizeof(vp), 0, nullptr);
-    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId, nullptr, 0u, 1, nullptr);
+    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId, nullptr, 0u, 1, outPlaySeq);
     return true;
   }
 
@@ -1023,23 +1032,26 @@ public:
   }
 
   void stopWavesForBank(DxcaXactWaveBank* wb, uint16_t waveIndex, DWORD flags) {
-    std::vector<DxcaXactWave*> matching;
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    ++deferNotifDepth_;
+    std::vector<DxcaXactWave*> matching;
     for (auto* w : waves_) {
       if (w && w->waveBank() == wb && (waveIndex == 0xFFFFu || w->waveIndex() == waveIndex)) {
         matching.push_back(w);
       }
     }
-    LeaveCriticalSection(&cs_);
     for (auto* w : matching) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(waves_.begin(), waves_.end(), w) != waves_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(waves_.begin(), waves_.end(), w) != waves_.end()) {
         w->Stop(flags);
       }
     }
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
   }
 
   void trackWave(DxcaXactWave* w) {
@@ -1075,12 +1087,13 @@ public:
     LeaveCriticalSection(&cs_);
   }
   bool acquireCueCategorySlot(uint16_t category, uint32_t cueInstanceId, float gainLinear,
-                              DxcaXactCue*& outVictim) {
-    outVictim = nullptr;
+                              DxcaXactCue* callerCue) {
     if (category >= kMaxCategories) {
       return true;
     }
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    ++deferNotifDepth_;
     uint8_t maxInstances = 255u;
     StealPolicy policy = StealPolicy::ReplaceOldest;
     if (category < xgs_.categories.size()) {
@@ -1097,14 +1110,20 @@ public:
     const CategoryAcquireResult res =
         acquireCategorySlot(slots, maxInstances, policy, cueInstanceId, gainLinear, seq);
     if (res.allowed && res.stolenCueId != 0u) {
+      // Stop stolen victim while holding cs_ so DoWork cannot destroy it before Stop().
       for (auto* c : cues_) {
-        if (c && c->instanceId() == res.stolenCueId) {
-          outVictim = c;
+        if (c && c != callerCue && c->instanceId() == res.stolenCueId) {
+          (void)c->Stop(0u);
           break;
         }
       }
     }
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
     LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
     return res.allowed;
   }
   void releaseCueCategorySlot(uint16_t category, uint32_t cueInstanceId) {
@@ -1144,30 +1163,51 @@ public:
     delete sb;
   }
   void stopCuesForSoundBank(DxcaXactSoundBank* sb, uint16_t cueIndex, DWORD flags) {
-    std::vector<DxcaXactCue*> matching;
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    ++deferNotifDepth_;
+    std::vector<DxcaXactCue*> matching;
     for (auto* c : cues_) {
       if (c && c->soundBank() == sb && (cueIndex == 0xFFFFu || c->cueIndex() == cueIndex)) {
         matching.push_back(c);
       }
     }
-    LeaveCriticalSection(&cs_);
     for (auto* c : matching) {
-      bool alive = false;
-      EnterCriticalSection(&cs_);
-      alive = (std::find(cues_.begin(), cues_.end(), c) != cues_.end());
-      LeaveCriticalSection(&cs_);
-      if (alive) {
+      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
         c->Stop(flags);
+      }
+    }
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
+  }
+
+  struct QueuedNotif {
+    XactNotificationCallback cb = nullptr;
+    XactNotification notif{};
+  };
+
+  static void deliverQueuedNotifs(const std::vector<QueuedNotif>& list) {
+    for (const auto& q : list) {
+      if (q.cb) {
+        q.cb(&q.notif);
       }
     }
   }
 
   void emitNotification(uint8_t type, uint16_t cueIndex, void* pSoundBank, void* pWaveBank,
                         void* pCue, void* pWave) {
-    if (!notifyCb_) return;
-    std::vector<void*> matchedContexts;
+    std::vector<QueuedNotif> immediate;
     EnterCriticalSection(&cs_);
+    const XactNotificationCallback cb = notifyCb_;
+    if (!cb) {
+      LeaveCriticalSection(&cs_);
+      return;
+    }
+    std::vector<void*> matchedContexts;
     for (auto it = notifHooks_.begin(); it != notifHooks_.end();) {
       const auto& h = *it;
       if (dxca::generated::peripheral_guards::matchXactNotification(
@@ -1183,39 +1223,42 @@ public:
       }
       ++it;
     }
-    LeaveCriticalSection(&cs_);
-    if (matchedContexts.empty()) return;
-
-    XactNotification notif{};
-    notif.type = type;
-    notif.timeStamp = static_cast<int32_t>(GetTickCount());
-    if (pCue != nullptr || type == kNotifyCueStop || type == kNotifyCueDestroyed) {
+    if (!matchedContexts.empty()) {
+      XactNotification notif{};
+      notif.type = type;
+      notif.timeStamp = static_cast<int32_t>(GetTickCount());
+      if (pCue != nullptr || type == kNotifyCueStop || type == kNotifyCueDestroyed) {
 #pragma pack(push, 1)
-      struct CueNotifPayload {
-        uint16_t cueIndex;
-        void* pSoundBank;
-        void* pCue;
-      };
+        struct CueNotifPayload {
+          uint16_t cueIndex;
+          void* pSoundBank;
+          void* pCue;
+        };
 #pragma pack(pop)
-      CueNotifPayload cp{cueIndex, pSoundBank, pCue};
-      std::memcpy(notif.payload, &cp, std::min(sizeof(cp), sizeof(notif.payload)));
-    } else if (pWaveBank != nullptr) {
-      std::memcpy(notif.payload, &pWaveBank, sizeof(pWaveBank));
-    } else if (pSoundBank != nullptr) {
-      std::memcpy(notif.payload, &pSoundBank, sizeof(pSoundBank));
-    } else if (pWave != nullptr) {
-      std::memcpy(notif.payload, &pWave, sizeof(pWave));
+        CueNotifPayload cp{cueIndex, pSoundBank, pCue};
+        std::memcpy(notif.payload, &cp, std::min(sizeof(cp), sizeof(notif.payload)));
+      } else if (pWaveBank != nullptr) {
+        std::memcpy(notif.payload, &pWaveBank, sizeof(pWaveBank));
+      } else if (pSoundBank != nullptr) {
+        std::memcpy(notif.payload, &pSoundBank, sizeof(pSoundBank));
+      } else if (pWave != nullptr) {
+        std::memcpy(notif.payload, &pWave, sizeof(pWave));
+      }
+      auto& dst = (deferNotifDepth_ > 0u) ? deferredNotifs_ : immediate;
+      for (void* ctx : matchedContexts) {
+        notif.pvContext = ctx;
+        dst.push_back(QueuedNotif{cb, notif});
+      }
     }
-
-    for (void* ctx : matchedContexts) {
-      notif.pvContext = ctx;
-      notifyCb_(&notif);
-    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(immediate);
   }
 
 private:
   LONG refCount_ = 1;
   CRITICAL_SECTION cs_{};
+  uint32_t deferNotifDepth_ = 0u;
+  std::vector<QueuedNotif> deferredNotifs_{};
   bool initialized_ = false;
   bool sessionOpen_ = false;
   XactNotificationCallback notifyCb_ = nullptr;

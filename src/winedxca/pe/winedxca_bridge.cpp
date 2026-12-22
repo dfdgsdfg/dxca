@@ -48,8 +48,10 @@ struct PeBridgeState {
   bool ttsSocketSynced = false;
   bool sessionOpen = false;
   bool sessionClosing = false;
+  bool pcmPoolWrapping = false;
   uint32_t sessionRefCount = 0u;
   uint32_t inFlightPcmSlices = 0u;
+  uint64_t sessionGen = 0u;
   uint64_t sessionHandle = 0u;
   DxcaRuntimeConfig config{};
   char soundFontPath[256] = {};
@@ -267,6 +269,7 @@ int32_t submitPacketLocked(uint16_t opcode, uint32_t voiceId, const void* payloa
   const uint32_t mask = kControlRingCapBytes - 1u;
   uint64_t w = __atomic_load_n(&gState.ringHdr->writeOffset, __ATOMIC_RELAXED);
 
+  const uint64_t genStart = gState.sessionGen;
   for (uint32_t attempt = 0u; attempt < 20000u; ++attempt) {
     const uint64_t r = __atomic_load_n(&gState.ringHdr->readOffset, __ATOMIC_ACQUIRE);
     const auto plan = dxca::protocol::planPeControlWrite(kControlRingCapBytes, r, w, payloadBytes);
@@ -319,7 +322,8 @@ int32_t submitPacketLocked(uint16_t opcode, uint32_t voiceId, const void* payloa
     LeaveCriticalSection(&gState.cs);
     Sleep(attempt < 50u ? 0u : 1u);
     EnterCriticalSection(&gState.cs);
-    if (!gState.sessionOpen || !gState.ringHdr || !gState.ringData) {
+    if (!gState.sessionOpen || gState.sessionGen != genStart || !gState.ringHdr ||
+        !gState.ringData) {
       return 0;
     }
     w = __atomic_load_n(&gState.ringHdr->writeOffset, __ATOMIC_RELAXED);
@@ -340,6 +344,7 @@ bool flushSyncLocked() {
   }
   ringDoorbellUnixLocked(3u);
 
+  const uint64_t genStart = gState.sessionGen;
   for (uint32_t spin = 0u; spin < 50000u; ++spin) {
     const uint64_t done = __atomic_load_n(&gState.ringHdr->completedSyncSeq, __ATOMIC_ACQUIRE);
     if (done >= targetSeq) {
@@ -348,7 +353,7 @@ bool flushSyncLocked() {
     LeaveCriticalSection(&gState.cs);
     Sleep(spin < 100u ? 0u : 1u);
     EnterCriticalSection(&gState.cs);
-    if (!gState.sessionOpen || !gState.ringHdr) {
+    if (!gState.sessionOpen || gState.sessionGen != genStart || !gState.ringHdr) {
       return false;
     }
   }
@@ -590,10 +595,18 @@ int32_t winedxca_session_open(void) {
 
   gState.sessionHandle = args.outSession;
   gState.sessionOpen = true;
+  ++gState.sessionGen;
+  gState.pcmPoolWrapping = false;
   gState.sessionRefCount = static_cast<uint32_t>(openStep.nextRef);
   if (gState.config.muteOnFocusLost != 0u) {
     gState.focusStopEvent = CreateEventA(nullptr, TRUE, FALSE, nullptr);
     if (gState.focusStopEvent) {
+      // Pin winedxca.dll before spawning focusWatcherProc so an ungraceful FreeLibrary cannot
+      // unmap the code pages while the watcher thread is sleeping in WaitForSingleObject.
+      HMODULE pinnedMod = nullptr;
+      (void)GetModuleHandleExW(
+          GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+          reinterpret_cast<LPCWSTR>(&focusWatcherProc), &pinnedMod);
       gState.focusThread = CreateThread(nullptr, 0u, &focusWatcherProc, nullptr, 0u, nullptr);
       if (!gState.focusThread) {
         CloseHandle(gState.focusStopEvent);
@@ -642,8 +655,15 @@ int32_t winedxca_submit_packet(uint16_t opcode, uint32_t voiceId, const void* pa
   EnterCriticalSection(&gState.cs);
   const int32_t ok =
       submitPacketLocked(opcode, voiceId, payload, payloadBytes, structural, outSequenceId);
-  if ((opcode == DXCA_CMD_BUFFER_DATA || opcode == DXCA_CMD_BUFFER_PATCH) &&
-      gState.inFlightPcmSlices > 0u) {
+  bool consumesPcmSlice = false;
+  if (opcode == DXCA_CMD_BUFFER_DATA && payload &&
+      payloadBytes >= sizeof(DxcaCmdBufferDataPayload)) {
+    consumesPcmSlice = reinterpret_cast<const DxcaCmdBufferDataPayload*>(payload)->byteLength > 0u;
+  } else if (opcode == DXCA_CMD_BUFFER_PATCH && payload &&
+             payloadBytes >= sizeof(DxcaCmdBufferPatchPayload)) {
+    consumesPcmSlice = reinterpret_cast<const DxcaCmdBufferPatchPayload*>(payload)->byteLength > 0u;
+  }
+  if (consumesPcmSlice && gState.inFlightPcmSlices > 0u) {
     --gState.inFlightPcmSlices;
   }
   if (ok != 0 && !gState.config.asyncSubmitEnabled && opcode != DXCA_CMD_NOP) {
@@ -659,7 +679,14 @@ int32_t winedxca_alloc_pcm_slice(uint32_t byteSize, uint32_t alignment, uint32_t
   }
   EnterCriticalSection(&gState.cs);
   for (uint32_t attempt = 0u; attempt < 4u; ++attempt) {
-    if (!gState.sessionOpen || !gState.pcmPool) {
+    // Wait for any in-progress wrap/flush to finish before checking space, preventing a
+    // concurrent non-wrapping allocator from grabbing a slice while flushSyncLocked drops cs.
+    for (uint32_t wrapSpin = 0u; wrapSpin < 5000u && gState.pcmPoolWrapping; ++wrapSpin) {
+      LeaveCriticalSection(&gState.cs);
+      Sleep(wrapSpin < 50u ? 0u : 1u);
+      EnterCriticalSection(&gState.cs);
+    }
+    if (gState.pcmPoolWrapping || !gState.sessionOpen || !gState.pcmPool) {
       LeaveCriticalSection(&gState.cs);
       return 0;
     }
@@ -676,19 +703,29 @@ int32_t winedxca_alloc_pcm_slice(uint32_t byteSize, uint32_t alignment, uint32_t
       LeaveCriticalSection(&gState.cs);
       return 1;
     }
-    // Wait for any concurrent callers copying into already-allocated PCM slices to enqueue their
-    // BUFFER_DATA/BUFFER_PATCH packets before flushing and wrapping back to offset 0.
+    // Block all other pool allocators while draining in-flight slices and flushing to Unix.
+    gState.pcmPoolWrapping = true;
+    const uint64_t genStart = gState.sessionGen;
     for (uint32_t waitSpin = 0u; waitSpin < 5000u && gState.inFlightPcmSlices > 0u; ++waitSpin) {
       LeaveCriticalSection(&gState.cs);
       Sleep(waitSpin < 50u ? 0u : 1u);
       EnterCriticalSection(&gState.cs);
-      if (!gState.sessionOpen || !gState.pcmPool) {
+      if (!gState.sessionOpen || gState.sessionGen != genStart || !gState.pcmPool) {
+        gState.pcmPoolWrapping = false;
         LeaveCriticalSection(&gState.cs);
         return 0;
       }
     }
+    if (gState.inFlightPcmSlices > 0u) {
+      // Never wrap over still-in-flight slices; caller will use its sync upload fallback.
+      gState.pcmPoolWrapping = false;
+      LeaveCriticalSection(&gState.cs);
+      return 0;
+    }
     const uint64_t epochBefore = gState.pcmPoolEpoch;
-    if (!flushSyncLocked()) {
+    const bool flushed = flushSyncLocked();
+    if (!flushed || !gState.sessionOpen || gState.sessionGen != genStart || !gState.pcmPool) {
+      gState.pcmPoolWrapping = false;
       LeaveCriticalSection(&gState.cs);
       return 0;
     }
@@ -696,6 +733,7 @@ int32_t winedxca_alloc_pcm_slice(uint32_t byteSize, uint32_t alignment, uint32_t
       gState.pcmPoolCursor = 0u;
       ++gState.pcmPoolEpoch;
     }
+    gState.pcmPoolWrapping = false;
   }
   LeaveCriticalSection(&gState.cs);
   return 0;

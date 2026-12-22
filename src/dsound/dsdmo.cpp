@@ -290,32 +290,51 @@ public:
   }
   HRESULT STDMETHODCALLTYPE ProcessInput(DWORD idx, IMediaBuffer* buf, DWORD, REFERENCE_TIME ts,
                                          REFERENCE_TIME) override {
+    EnterCriticalSection(&lockCs_);
     const uint32_t code = dxca::dsound::stepDmoProcessInput(idx, buf != nullptr, inputSet_,
                                                             outputSet_, !stagedBytes_.empty());
-    if (code == 1u) return kDmoErrInvalidStreamIndex;
-    if (code == 2u) return E_POINTER;
-    if (code == 3u) return kDmoErrTypeNotSet;
-    if (code == 4u) return kDmoErrNotAccepting;
+    if (code == 1u) {
+      LeaveCriticalSection(&lockCs_);
+      return kDmoErrInvalidStreamIndex;
+    }
+    if (code == 2u) {
+      LeaveCriticalSection(&lockCs_);
+      return E_POINTER;
+    }
+    if (code == 3u) {
+      LeaveCriticalSection(&lockCs_);
+      return kDmoErrTypeNotSet;
+    }
+    if (code == 4u) {
+      LeaveCriticalSection(&lockCs_);
+      return kDmoErrNotAccepting;
+    }
     BYTE* ptr = nullptr;
     DWORD len = 0u;
     const HRESULT hr = buf->GetBufferAndLength(&ptr, &len);
-    if (FAILED(hr)) return hr;
+    if (FAILED(hr)) {
+      LeaveCriticalSection(&lockCs_);
+      return hr;
+    }
     if (ptr && len > 0u) {
       stagedBytes_.assign(ptr, ptr + len);
       lastTs_ = ts;
     }
+    LeaveCriticalSection(&lockCs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ProcessOutput(DWORD dwFlags, DWORD count,
                                           DMO_OUTPUT_DATA_BUFFER* outBufs, DWORD* status) override {
     if (status) *status = 0u;
     if (count == 0u || !outBufs) return E_INVALIDARG;
+    EnterCriticalSection(&lockCs_);
     BYTE* dst = nullptr;
     DWORD maxLen = 0u;
     const bool hasOutBuf = (outBufs[0].pBuffer != nullptr);
     if (hasOutBuf) {
       if (FAILED(outBufs[0].pBuffer->GetMaxLength(&maxLen)) ||
           FAILED(outBufs[0].pBuffer->GetBufferAndLength(&dst, nullptr)) || !dst) {
+        LeaveCriticalSection(&lockCs_);
         return E_POINTER;
       }
     }
@@ -325,13 +344,20 @@ public:
     const auto plan = dxca::dsound::stepDmoStreamOutput(inputSet_, outputSet_,
                                                         static_cast<uint32_t>(stagedBytes_.size()),
                                                         maxLen, bpf, hasOutBuf, dwFlags);
-    if (plan.code == 2u) return kDmoErrTypeNotSet;
-    if (plan.code == 1u) return S_FALSE;
+    if (plan.code == 2u) {
+      LeaveCriticalSection(&lockCs_);
+      return kDmoErrTypeNotSet;
+    }
+    if (plan.code == 1u) {
+      LeaveCriticalSection(&lockCs_);
+      return S_FALSE;
+    }
     if (plan.discardInPlace) {
       Process(static_cast<ULONG>(stagedBytes_.size()), stagedBytes_.data(), lastTs_,
               DMO_INPLACE_NORMAL);
       stagedBytes_.clear();
       outBufs[0].dwStatus = 0u;
+      LeaveCriticalSection(&lockCs_);
       return S_OK;
     }
     const DWORD copyBytes = static_cast<DWORD>(plan.copyBytes);
@@ -341,6 +367,7 @@ public:
     outBufs[0].dwStatus = static_cast<DWORD>(plan.outStatus);
     outBufs[0].rtTimestamp = lastTs_;
     stagedBytes_.erase(stagedBytes_.begin(), stagedBytes_.begin() + copyBytes);
+    LeaveCriticalSection(&lockCs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE Lock(LONG bLock) override {
@@ -366,6 +393,11 @@ public:
   // IMediaObjectInPlace methods.
   HRESULT STDMETHODCALLTYPE Process(ULONG ulSize, BYTE* pData, REFERENCE_TIME,
                                     DWORD dwFlags) override {
+    struct CsGuard {
+      CRITICAL_SECTION* cs;
+      explicit CsGuard(CRITICAL_SECTION* c) : cs(c) { EnterCriticalSection(cs); }
+      ~CsGuard() { LeaveCriticalSection(cs); }
+    } lockGuard(&lockCs_);
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
     const uint32_t sr = std::max<uint32_t>(wfx_.nSamplesPerSec, 8000u);
     const bool is8Bit = !isFloat_ && (wfx_.wBitsPerSample == 8u);

@@ -5,6 +5,6 @@
 // Format: DXCA_CAPTURE_RING_POLICY(Event, AdvancesWrite, AdvancesRead, IncrementsOverrun)
 //         DXCA_CAPTURE_RING_OVERFLOW_GUARD(ClampReadToCap)
 DXCA_CAPTURE_RING_POLICY("ProduceNormal", true, false, false)
-DXCA_CAPTURE_RING_POLICY("ProduceOverrun", true, true, true)
+DXCA_CAPTURE_RING_POLICY("ProduceOverrun", false, false, true)
 DXCA_CAPTURE_RING_POLICY("Consume", false, true, false)
 DXCA_CAPTURE_RING_OVERFLOW_GUARD(true)
