@@ -488,14 +488,19 @@ class Xa7SourceVoice final : public IXAudio2SourceVoice_27 {
     if (v) *v = core_.getVolume();
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32 opSet) override {
-    if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2ChannelVolumes(
+            v != nullptr, ch, core_.inputChannels())) {
+      return E_INVALIDARG;
+    }
     core_.setChannelVolumes(ch, v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(
       IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32 opSet) override {
-    if (!m || sc == 0u || dc == 0u) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2OutputMatrix(m != nullptr, sc, dc)) {
+      return E_INVALIDARG;
+    }
     core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m, opSet);
     return S_OK;
   }
@@ -661,14 +666,19 @@ class Xa7SubmixVoice final : public IXAudio2SubmixVoice_27 {
     if (v) *v = core_.getVolume();
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32 opSet) override {
-    if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2ChannelVolumes(
+            v != nullptr, ch, core_.inputChannels())) {
+      return E_INVALIDARG;
+    }
     core_.setChannelVolumes(ch, v, opSet);
     return S_OK;
   }
   void STDMETHODCALLTYPE GetChannelVolumes(UINT32 ch, float* v) override { core_.getChannelVolumes(ch, v); }
   HRESULT STDMETHODCALLTYPE SetOutputMatrix(
       IXAudio2Voice_27* dst, UINT32 sc, UINT32 dc, const float* m, UINT32 opSet) override {
-    if (!m || sc == 0u || dc == 0u) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2OutputMatrix(m != nullptr, sc, dc)) {
+      return E_INVALIDARG;
+    }
     core_.setOutputMatrix(dst ? voiceRegistry27().find(dst) : nullptr, sc, dc, m, opSet);
     return S_OK;
   }
@@ -763,7 +773,10 @@ class Xa7MasteringVoice final : public IXAudio2MasteringVoice_27 {
     if (v) *v = core_.getVolume();
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 ch, const float* v, UINT32 opSet) override {
-    if (!v || ch != core_.inputChannels()) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2ChannelVolumes(
+            v != nullptr, ch, core_.inputChannels())) {
+      return E_INVALIDARG;
+    }
     core_.setChannelVolumes(ch, v, opSet);
     return S_OK;
   }
@@ -811,7 +824,7 @@ class Xa7Engine final : public IXAudio2_27 {
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
-      (void)dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
+      const auto st0 = dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
       {
         std::lock_guard<std::mutex> lock(engCbMu_);
         for (auto* b : engCallbacks_) {
@@ -820,9 +833,12 @@ class Xa7Engine final : public IXAudio2_27 {
         }
         engCallbacks_.clear();
       }
-      (void)dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true);
       gModuleObjects.fetch_sub(1, std::memory_order_relaxed);
-      delete this;
+      if (st0 == dxca::protocol::ComObjState::Destroying &&
+          dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true) ==
+              dxca::protocol::ComObjState::Freed) {
+        delete this;
+      }
       return 0;
     }
     return static_cast<ULONG>(next);
@@ -909,7 +925,10 @@ class Xa7Engine final : public IXAudio2_27 {
       UINT32 ProcessingStage,
       const XAUDIO27_VOICE_SENDS* pSendList,
       const XAUDIO27_EFFECT_CHAIN* pEffectChain) override {
-    if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
+    if (!ppSubmixVoice ||
+        !dxca::generated::xa2_guards::validateXa2SubmixCreate(InputChannels, InputSampleRate)) {
+      return E_INVALIDARG;
+    }
     if (!engine_->init()) return kXaErrInvalidCall;
     auto* v = new Xa7SubmixVoice(
         engine_, InputChannels, InputSampleRate, Flags, ProcessingStage, pSendList, pEffectChain);

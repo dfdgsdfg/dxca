@@ -255,8 +255,9 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
 
   HRESULT STDMETHODCALLTYPE SetMasterVolumeLevel(FLOAT fLevelDB,
                                                  LPCGUID pguidEventContext) override {
-    if (!std::isfinite(fLevelDB) || fLevelDB < dxca::wasapi::kEndpointMinDb ||
-        fLevelDB > dxca::wasapi::kEndpointMaxDb) {
+    if (!std::isfinite(fLevelDB) ||
+        !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
+            static_cast<int64_t>(std::llround(static_cast<double>(fLevelDB) * 1000.0)), -65250, 0)) {
       return E_INVALIDARG;
     }
     return SetMasterVolumeLevelScalar(dxca::wasapi::dbToScalar(fLevelDB), pguidEventContext);
@@ -264,7 +265,11 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
 
   HRESULT STDMETHODCALLTYPE SetMasterVolumeLevelScalar(FLOAT fLevel,
                                                        LPCGUID pguidEventContext) override {
-    if (!std::isfinite(fLevel) || fLevel < 0.0f || fLevel > 1.0f) return E_INVALIDARG;
+    if (!std::isfinite(fLevel) ||
+        !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
+            static_cast<int64_t>(std::llround(static_cast<double>(fLevel) * 1000.0)), 0, 1000)) {
+      return E_INVALIDARG;
+    }
     applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
       s.masterScalar = fLevel;
       s.channelScalar[0] = fLevel;
@@ -293,8 +298,9 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
   HRESULT STDMETHODCALLTYPE SetChannelVolumeLevel(UINT nChannel,
                                                   FLOAT fLevelDB,
                                                   LPCGUID pguidEventContext) override {
-    if (!std::isfinite(fLevelDB) || fLevelDB < dxca::wasapi::kEndpointMinDb ||
-        fLevelDB > dxca::wasapi::kEndpointMaxDb) {
+    if (!std::isfinite(fLevelDB) ||
+        !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
+            static_cast<int64_t>(std::llround(static_cast<double>(fLevelDB) * 1000.0)), -65250, 0)) {
       return E_INVALIDARG;
     }
     return SetChannelVolumeLevelScalar(nChannel, dxca::wasapi::dbToScalar(fLevelDB),
@@ -304,7 +310,9 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
   HRESULT STDMETHODCALLTYPE SetChannelVolumeLevelScalar(UINT nChannel,
                                                         FLOAT fLevel,
                                                         LPCGUID pguidEventContext) override {
-    if (nChannel >= 2u || !std::isfinite(fLevel) || fLevel < 0.0f || fLevel > 1.0f) {
+    if (nChannel >= 2u || !std::isfinite(fLevel) ||
+        !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
+            static_cast<int64_t>(std::llround(static_cast<double>(fLevel) * 1000.0)), 0, 1000)) {
       return E_INVALIDARG;
     }
     applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
@@ -361,7 +369,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
       const uint32_t cur =
           dxca::wasapi::scalarToVolumeStep(s.masterScalar, dxca::wasapi::kEndpointStepCount);
-      const uint32_t next = std::min(cur + 1u, dxca::wasapi::kEndpointStepCount - 1u);
+      const uint32_t next = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
+          cur, dxca::wasapi::kEndpointStepCount, true);
       const float sc = dxca::wasapi::volumeStepToScalar(next, dxca::wasapi::kEndpointStepCount);
       s.masterScalar = sc;
       s.channelScalar[0] = sc;
@@ -374,7 +383,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
       const uint32_t cur =
           dxca::wasapi::scalarToVolumeStep(s.masterScalar, dxca::wasapi::kEndpointStepCount);
-      const uint32_t next = cur > 0u ? (cur - 1u) : 0u;
+      const uint32_t next = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
+          cur, dxca::wasapi::kEndpointStepCount, false);
       const float sc = dxca::wasapi::volumeStepToScalar(next, dxca::wasapi::kEndpointStepCount);
       s.masterScalar = sc;
       s.channelScalar[0] = sc;

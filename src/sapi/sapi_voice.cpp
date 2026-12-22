@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 2: SAPI SpVoice implementation and SpObjectToken::CreateInstance.
+#include "dxca/generated/peripheral_guards.generated.hpp"
+#include "dxca/generated/peripheral_sem.generated.hpp"
 #include "sapi_voice.hpp"
 #include "sapi_tokens.hpp"
 
@@ -180,7 +182,9 @@ class SpVoice final : public ISpVoiceCom {
     if (!pEventArray) return E_POINTER;
     ULONG fetched = 0u;
     EnterCriticalSection(&cs_);
-    while (fetched < ulCount && !events_.empty()) {
+    const uint32_t toFetch = dxca::generated::peripheral_guards::computeSapiEventFetch(
+        ulCount, static_cast<uint32_t>(events_.size()));
+    for (uint32_t i = 0u; i < toFetch; ++i) {
       pEventArray[fetched++] = events_.front();
       events_.erase(events_.begin());
     }
@@ -247,8 +251,9 @@ class SpVoice final : public ISpVoiceCom {
   }
   HRESULT STDMETHODCALLTYPE Pause() override {
     EnterCriticalSection(&cs_);
-    ++pauseCount_;
-    if (sessionOpen_ && voiceId_ != 0u) {
+    const auto st = dxca::generated::peripheral_guards::stepSapiPauseCount(pauseCount_, true);
+    pauseCount_ = static_cast<uint32_t>(st.nextCount);
+    if (st.emitPause && sessionOpen_ && voiceId_ != 0u) {
       winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
     }
     LeaveCriticalSection(&cs_);
@@ -257,13 +262,12 @@ class SpVoice final : public ISpVoiceCom {
   HRESULT STDMETHODCALLTYPE Resume() override {
     bool resumed = false;
     EnterCriticalSection(&cs_);
-    if (pauseCount_ > 0u) {
-      --pauseCount_;
-      if (pauseCount_ == 0u) {
-        resumed = true;
-        if (sessionOpen_ && voiceId_ != 0u && queue_.isSpeaking()) {
-          winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
-        }
+    const auto st = dxca::generated::peripheral_guards::stepSapiPauseCount(pauseCount_, false);
+    pauseCount_ = static_cast<uint32_t>(st.nextCount);
+    if (st.emitResume) {
+      resumed = true;
+      if (sessionOpen_ && voiceId_ != 0u && queue_.isSpeaking()) {
+        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
       }
     }
     LeaveCriticalSection(&cs_);
@@ -501,8 +505,8 @@ class SpVoice final : public ISpVoiceCom {
     pStatus->ulCurrentStream = queue_.currentStream();
     pStatus->ulLastStreamQueued = queue_.lastStreamQueued();
     pStatus->hrLastResult = lastResult_;
-    pStatus->dwRunningState =
-        (pauseCount_ > 0u && queue_.runningState() == 2u) ? 0u : queue_.runningState();
+    pStatus->dwRunningState = dxca::generated::peripheral_guards::resolveSapiRunningState(
+        pauseCount_, queue_.runningState());
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -531,7 +535,8 @@ class SpVoice final : public ISpVoiceCom {
   }
   HRESULT STDMETHODCALLTYPE SetRate(LONG RateAdjust) override {
     EnterCriticalSection(&cs_);
-    rate_ = std::clamp<int32_t>(RateAdjust, -10, 10);
+    rate_ = static_cast<int32_t>(
+        dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(RateAdjust, 0, volume_).rate);
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -544,7 +549,8 @@ class SpVoice final : public ISpVoiceCom {
   }
   HRESULT STDMETHODCALLTYPE SetVolume(USHORT usVolume) override {
     EnterCriticalSection(&cs_);
-    volume_ = std::min<uint32_t>(usVolume, 100u);
+    volume_ = static_cast<uint32_t>(
+        dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(rate_, 0, usVolume).volume);
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
@@ -617,7 +623,8 @@ class SpVoice final : public ISpVoiceCom {
       SpEventWin32 ev{};
       ev.eEventId = eventId;
       ev.ulStreamNum = streamNum;
-      if (events_.size() < 256u) {
+      if (dxca::generated::peripheral_guards::canPushSapiEvent(
+              static_cast<uint32_t>(events_.size()), 256u)) {
         events_.push_back(ev);
       }
     }
@@ -712,7 +719,9 @@ class SpVoice final : public ISpVoiceCom {
             DxcaCmdVoiceBufferPayload vb{bid, 0u};
             winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, voiceId_, &vb, sizeof(vb), 0, nullptr);
             DxcaCmdVoiceParamsPayload vp{};
-            vp.gain = std::clamp(static_cast<float>(volume_) * 0.01f, 0.0f, 1.0f);
+            vp.gain =
+                static_cast<float>(dxca::generated::peripheral_sem::sapiVolumeToGainMilli(volume_)) *
+                0.001f;
             vp.pitch = 1.0f;
             vp.looping = 0u;
             vp.sourceRelative = 1u;

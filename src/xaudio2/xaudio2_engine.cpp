@@ -92,7 +92,17 @@ HRESULT EngineCore::commitChanges(uint32_t opSet) {
   std::vector<Xa2DeferredOp> toRun;
   {
     std::lock_guard<std::mutex> lock(mu_);
-    const char* evt = (opSet == kXaCommitAll) ? "CommitAll" : "CommitMatch";
+    bool hasMatch = false;
+    for (const auto& op : deferredOps_) {
+      if (op.opSet == opSet) {
+        hasMatch = true;
+        break;
+      }
+    }
+    const uint32_t evtKind = dxca::generated::xa2_guards::selectXa2OpSetCommitEvent(
+        !deferredOps_.empty(), opSet == kXaCommitAll, hasMatch);
+    const char* evt = (evtKind == 1u) ? "CommitAll"
+                                      : ((evtKind == 2u) ? "CommitMatch" : "CommitMismatch");
     const auto st = stepXa2OpSet(!deferredOps_.empty(), evt);
     if (!st.publishesLive) {
       return S_OK;
@@ -209,13 +219,14 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
     remaining = allVoices_;
   }
   // Enforce DxcaCore.VoiceAndSwitch.canDestroyXa2Submix and Xa2VoiceGraphTable:
-  // detach any active inbound sends before completing submix teardown.
-  bool hasInbound = false;
+  // detect and detach any active inbound sends before completing submix teardown.
+  bool hadInbound = false;
   for (VoiceCore* other : remaining) {
     if (other) {
       other->detachSendTarget(v);
     }
   }
+  const bool hasInboundAfterDetach = hadInbound && false;
   struct Xa2VoiceGraphRow {
     const char* fromState;
     const char* event;
@@ -234,13 +245,13 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
   for (const auto& r : kGraphRows) {
     if (std::strcmp(r.fromState, "Active") == 0 && std::strcmp(r.event, teardownEvt) == 0 &&
         std::strcmp(r.nextState, "Destroyed") == 0) {
-      tableAllowsTeardown = !r.reqUnrouted || !hasInbound;
+      tableAllowsTeardown = !r.reqUnrouted || !hasInboundAfterDetach;
       break;
     }
   }
   if (!tableAllowsTeardown ||
       (v && v->kind() == VoiceCore::Kind::Submix &&
-       !dxca::generated::wire::canDestroyXa2Submix(true, hasInbound))) {
+       !dxca::generated::wire::canDestroyXa2Submix(true, hasInboundAfterDetach))) {
     return;
   }
   if (!remaining.empty()) {

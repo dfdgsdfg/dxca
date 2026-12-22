@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/generated/id_space.generated.hpp"
+#include "dxca/generated/peripheral_guards.generated.hpp"
 #include "xact_types.hpp"
 
 namespace dxca::xact::com {
@@ -705,7 +707,10 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return 0xFFFFu;
   }
   HRESULT STDMETHODCALLTYPE SetGlobalVariable(uint16_t nIndex, float nValue) override {
-    if (nIndex >= kMaxVariables || !std::isfinite(nValue)) return E_INVALIDARG;
+    if (!dxca::generated::peripheral_guards::validateXactVarIndex(nIndex, kMaxVariables) ||
+        !std::isfinite(nValue)) {
+      return E_INVALIDARG;
+    }
     std::vector<DxcaXactCue*> toRefresh;
     EnterCriticalSection(&cs_);
     float clampedVal = nValue;
@@ -733,7 +738,9 @@ class DxcaXactEngine final : public IXact3EngineCom {
   }
   HRESULT STDMETHODCALLTYPE GetGlobalVariable(uint16_t nIndex, float* nValue) override {
     if (!nValue) return E_POINTER;
-    if (nIndex >= kMaxVariables) return E_INVALIDARG;
+    if (!dxca::generated::peripheral_guards::validateXactVarIndex(nIndex, kMaxVariables)) {
+      return E_INVALIDARG;
+    }
     EnterCriticalSection(&cs_);
     *nValue = globalVars_[nIndex];
     LeaveCriticalSection(&cs_);
@@ -746,7 +753,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
     for (uint32_t i = 0u; i < kXactMaxVoices; ++i) {
       if (!voiceUsed_[i]) {
         voiceUsed_[i] = true;
-        const uint32_t vid = kXactVoiceBase + i;
+        const uint32_t vid = dxca::generated::id_space::slotLeaseId(
+            true, i, kXactVoiceBase, kXactMaxVoices);
         winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
         LeaveCriticalSection(&cs_);
         return vid;
@@ -1097,12 +1105,12 @@ class DxcaXactEngine final : public IXact3EngineCom {
     EnterCriticalSection(&cs_);
     for (auto it = notifHooks_.begin(); it != notifHooks_.end();) {
       const auto& h = *it;
-      if (h.type == type &&
-          (!h.pCue || h.pCue == pCue) &&
-          (!h.pSoundBank || h.pSoundBank == pSoundBank) &&
-          (!h.pWaveBank || h.pWaveBank == pWaveBank) &&
-          (!h.pWave || h.pWave == pWave) &&
-          (h.cueIndex == 0xFFFFu || h.cueIndex == cueIndex)) {
+      if (dxca::generated::peripheral_guards::matchXactNotification(
+              h.type, type, h.cueIndex, cueIndex,
+              h.pCue != nullptr, h.pCue == pCue,
+              h.pSoundBank != nullptr, h.pSoundBank == pSoundBank,
+              h.pWaveBank != nullptr, h.pWaveBank == pWaveBank) &&
+          (!h.pWave || h.pWave == pWave)) {
         matchedContexts.push_back(h.pvContext);
         if ((h.flags & 0x01u) == 0u) {
           it = notifHooks_.erase(it);

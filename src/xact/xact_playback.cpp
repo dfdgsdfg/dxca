@@ -48,19 +48,13 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Stop(DWORD) {
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::Pause(BOOL fPause) {
-  if (fPause) {
-    if (state_ != kXactStatePlaying) return S_OK;
-    if (voiceId_ != 0u) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
-    }
-    state_ = kXactStatePaused;
-  } else {
-    if (state_ != kXactStatePaused) return S_OK;
-    if (voiceId_ != 0u) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
-    }
-    state_ = kXactStatePlaying;
+  const auto step = dxca::generated::peripheral_guards::stepXactPlaybackPause(state_, fPause != FALSE);
+  if (!step.shouldEmit) return S_OK;
+  if (voiceId_ != 0u) {
+    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY,
+                           voiceId_, nullptr, 0u, 1, nullptr);
   }
+  state_ = static_cast<uint32_t>(step.nextState);
   return S_OK;
 }
 
@@ -335,7 +329,9 @@ uint16_t STDMETHODCALLTYPE DxcaXactCue::GetVariableIndex(const char* szFriendlyN
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::SetVariable(uint16_t nIndex, float nValue) {
-  if (nIndex >= kMaxVariables) return E_INVALIDARG;
+  if (!dxca::generated::peripheral_guards::validateXactVarIndex(nIndex, kMaxVariables)) {
+    return E_INVALIDARG;
+  }
   localVars_[nIndex] = nValue;
   localVarSet_[nIndex] = true;
   refreshVoiceParams();
@@ -344,25 +340,21 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::SetVariable(uint16_t nIndex, float nValue
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::GetVariable(uint16_t nIndex, float* nValue) {
   if (!nValue) return E_POINTER;
-  if (nIndex >= kMaxVariables) return E_INVALIDARG;
+  if (!dxca::generated::peripheral_guards::validateXactVarIndex(nIndex, kMaxVariables)) {
+    return E_INVALIDARG;
+  }
   *nValue = localVars_[nIndex];
   return S_OK;
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::Pause(BOOL fPause) {
-  if (fPause) {
-    if (state_ != kXactStatePlaying) return S_OK;
-    if (voiceId_ != 0u) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, nullptr);
-    }
-    state_ = kXactStatePaused;
-  } else {
-    if (state_ != kXactStatePaused) return S_OK;
-    if (voiceId_ != 0u) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, nullptr);
-    }
-    state_ = kXactStatePlaying;
+  const auto step = dxca::generated::peripheral_guards::stepXactPlaybackPause(state_, fPause != FALSE);
+  if (!step.shouldEmit) return S_OK;
+  if (voiceId_ != 0u) {
+    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY,
+                           voiceId_, nullptr, 0u, 1, nullptr);
   }
+  state_ = static_cast<uint32_t>(step.nextState);
   return S_OK;
 }
 

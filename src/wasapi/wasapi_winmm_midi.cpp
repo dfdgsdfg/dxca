@@ -220,7 +220,9 @@ DWORD WINAPI midMessage(UINT uDeviceID,
 
     case MIDM_PREPARE: {
       auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
-      if (!hdr || !hdr->lpData) {
+      if (dxca::generated::wasapi_guards::validateWinmmMidiHdrOp(
+              0u, true, hdr != nullptr, hdr && hdr->lpData != nullptr, 0u,
+              hdr ? hdr->dwFlags : 0u) != 0u) {
         return MMSYSERR_INVALPARAM;
       }
       hdr->dwBytesRecorded = 0u;
@@ -230,11 +232,10 @@ DWORD WINAPI midMessage(UINT uDeviceID,
 
     case MIDM_UNPREPARE: {
       auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
-      if (!hdr) {
-        return MMSYSERR_INVALPARAM;
-      }
-      if ((hdr->dwFlags & MHDR_INQUEUE) != 0u) {
-        return MIDIERR_STILLPLAYING;
+      const uint32_t uv = dxca::generated::wasapi_guards::validateWinmmMidiHdrOp(
+          1u, true, hdr != nullptr, true, 0u, hdr ? hdr->dwFlags : 0u);
+      if (uv != 0u) {
+        return (uv == 3u) ? MIDIERR_STILLPLAYING : MMSYSERR_INVALPARAM;
       }
       hdr->dwFlags &= ~static_cast<DWORD>(MHDR_PREPARED);
       return MMSYSERR_NOERROR;
@@ -243,14 +244,12 @@ DWORD WINAPI midMessage(UINT uDeviceID,
     case MIDM_ADDBUFFER: {
       auto* state = reinterpret_cast<MidiInOpenState*>(dwUser);
       auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
-      if (!state || !hdr || !hdr->lpData || hdr->dwBufferLength == 0u) {
-        return MMSYSERR_INVALPARAM;
-      }
-      if ((hdr->dwFlags & MHDR_PREPARED) == 0u) {
-        return MIDIERR_UNPREPARED;
-      }
-      if ((hdr->dwFlags & MHDR_INQUEUE) != 0u) {
-        return MIDIERR_STILLPLAYING;
+      const uint32_t av = dxca::generated::wasapi_guards::validateWinmmMidiHdrOp(
+          2u, state != nullptr, hdr != nullptr, hdr && hdr->lpData != nullptr,
+          hdr ? hdr->dwBufferLength : 0u, hdr ? hdr->dwFlags : 0u);
+      if (av != 0u) {
+        return (av == 2u) ? MIDIERR_UNPREPARED
+                          : ((av == 3u) ? MIDIERR_STILLPLAYING : MMSYSERR_INVALPARAM);
       }
       hdr->dwBytesRecorded = 0u;
       hdr->dwFlags &= ~static_cast<DWORD>(MHDR_DONE);
@@ -337,18 +336,20 @@ DWORD WINAPI modMessage(UINT uDeviceID,
 
   switch (uMsg) {
     case MODM_GETDEVCAPS: {
-      if (uDeviceID >= totalDevs) {
+      const auto dev = dxca::generated::wasapi_guards::resolveWinmmMidiOutDevice(
+          uDeviceID, synthCount, coreOutCount);
+      if (!dev.valid) {
         return MMSYSERR_BADDEVICEID;
       }
       if (!dwParam1) {
         return MMSYSERR_INVALPARAM;
       }
-      const bool isSynth = (uDeviceID < synthCount);
+      const bool isSynth = dev.isSynth;
       char nameUtf8[MAXPNAMELEN * 3]{};
       if (isSynth) {
         std::snprintf(nameUtf8, sizeof(nameUtf8), "dxca macOS DLSSynth");
       } else {
-        const uint32_t coreIdx = uDeviceID - synthCount;
+        const uint32_t coreIdx = static_cast<uint32_t>(dev.coreIdx);
         if (!winedxca_midi_command(DXCA_MIDI_ACT_OUT_GET_NAME, coreIdx, nameUtf8,
                                    sizeof(nameUtf8), nullptr)) {
           std::snprintf(nameUtf8, sizeof(nameUtf8), "CoreMIDI Output %u", coreIdx);
@@ -398,21 +399,23 @@ DWORD WINAPI modMessage(UINT uDeviceID,
     }
 
     case MODM_OPEN: {
-      if (uDeviceID >= totalDevs) {
+      const auto dev = dxca::generated::wasapi_guards::resolveWinmmMidiOutDevice(
+          uDeviceID, synthCount, coreOutCount);
+      if (!dev.valid) {
         return MMSYSERR_BADDEVICEID;
       }
       if (!dwUser || !dwParam1) {
         return MMSYSERR_INVALPARAM;
       }
       const auto* desc = reinterpret_cast<const MIDIOPENDESC*>(dwParam1);
-      const bool isSynth = (uDeviceID < synthCount);
+      const bool isSynth = dev.isSynth;
       uint32_t coreSlot = 0u;
       if (isSynth) {
         if (!winedxca_midi_command(DXCA_MIDI_ACT_OPEN, 0u, nullptr, 0u, nullptr)) {
           return MMSYSERR_NODRIVER;
         }
       } else {
-        const uint32_t coreIdx = uDeviceID - synthCount;
+        const uint32_t coreIdx = static_cast<uint32_t>(dev.coreIdx);
         if (!winedxca_midi_command(DXCA_MIDI_ACT_OUT_OPEN, coreIdx, nullptr, 0u, &coreSlot) ||
             coreSlot == 0u) {
           return MMSYSERR_NODRIVER;
@@ -488,11 +491,11 @@ DWORD WINAPI modMessage(UINT uDeviceID,
     case MODM_LONGDATA: {
       auto* state = reinterpret_cast<MidiOpenState*>(dwUser);
       auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
-      if (!hdr || !hdr->lpData || hdr->dwBufferLength == 0u) {
-        return MMSYSERR_INVALPARAM;
-      }
-      if ((hdr->dwFlags & MHDR_PREPARED) == 0u) {
-        return MIDIERR_UNPREPARED;
+      const uint32_t lv = dxca::generated::wasapi_guards::validateWinmmMidiHdrOp(
+          3u, true, hdr != nullptr, hdr && hdr->lpData != nullptr && hdr->dwBufferLength > 0u,
+          hdr ? hdr->dwBufferLength : 0u, hdr ? hdr->dwFlags : 0u);
+      if (lv != 0u) {
+        return (lv == 2u) ? MIDIERR_UNPREPARED : MMSYSERR_INVALPARAM;
       }
       const bool ok = (state && state->isCoreMidiOut)
                           ? (winedxca_midi_command(DXCA_MIDI_ACT_OUT_SYSEX, state->coreMidiSlot,

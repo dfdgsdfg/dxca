@@ -19,6 +19,8 @@
 #include <mutex>
 #include <vector>
 
+#include "dxca/generated/id_space.generated.hpp"
+#include "dxca/generated/xa2_guards.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/protocol/wire_validate.hpp"
 #include "dxca/shared_planes.h"
@@ -95,11 +97,13 @@ class Xa2GlobalIdPool {
         for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
           if (!usedFilters_[f]) {
             usedFilters_[f] = true;
-            outFilterId = kXaFilterIdBase + f;
+            outFilterId = dxca::generated::id_space::slotLeaseId(
+                true, f, kXaFilterIdBase, kXaFilterIdCount);
             break;
           }
         }
-        return kXaVoiceIdBase + i;
+        return dxca::generated::id_space::slotLeaseId(
+            true, i, kXaVoiceIdBase, kXaVoiceIdCount);
       }
     }
     return 0u;
@@ -122,7 +126,8 @@ class Xa2GlobalIdPool {
       if (!usedBuffers_[idx]) {
         usedBuffers_[idx] = true;
         nextBufSearch_ = (idx + 1u) % kXaBufferIdCount;
-        return kXaBufferIdBase + idx;
+        return dxca::generated::id_space::slotLeaseId(
+            true, idx, kXaBufferIdBase, kXaBufferIdCount);
       }
     }
     return 0u;

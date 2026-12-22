@@ -396,7 +396,8 @@ HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable, uint32_t opSet) {
   if (opSet != kXaCommitNow) {
     {
       std::lock_guard<std::mutex> lock(mu_);
-      if (idx >= effects_.size()) {
+      if (dxca::generated::xa2_guards::validateXa2EffectOp(
+              idx, static_cast<uint32_t>(effects_.size()), 0u, true) != 0u) {
         return kXaErrInvalidCall;
       }
     }
@@ -410,7 +411,8 @@ HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable, uint32_t opSet) {
   }
   {
     std::lock_guard<std::mutex> lock(mu_);
-    if (idx >= effects_.size()) {
+    if (dxca::generated::xa2_guards::validateXa2EffectOp(
+            idx, static_cast<uint32_t>(effects_.size()), 0u, true) != 0u) {
       return kXaErrInvalidCall;
     }
     effects_[idx].enabled = enable;
@@ -422,13 +424,13 @@ HRESULT VoiceCore::enableEffect(uint32_t idx, bool enable, uint32_t opSet) {
 
 HRESULT VoiceCore::setEffectParameters(
     uint32_t idx, const void* params, uint32_t bytes, uint32_t opSet) {
-  if (bytes > 0u && !params) {
-    return E_INVALIDARG;
-  }
   if (opSet != kXaCommitNow) {
     {
       std::lock_guard<std::mutex> lock(mu_);
-      if (idx >= effects_.size() || (!effects_[idx].xapo && !effects_[idx].customParams)) {
+      const uint32_t ev = dxca::generated::xa2_guards::validateXa2EffectOp(
+          idx, static_cast<uint32_t>(effects_.size()), bytes, params != nullptr);
+      if (ev == 2u) return E_INVALIDARG;
+      if (ev != 0u || (!effects_[idx].xapo && !effects_[idx].customParams)) {
         return kXaErrInvalidCall;
       }
     }
@@ -448,7 +450,10 @@ HRESULT VoiceCore::setEffectParameters(
   IXAPOParameters* customP = nullptr;
   {
     std::lock_guard<std::mutex> lock(mu_);
-    if (idx >= effects_.size()) {
+    const uint32_t ev = dxca::generated::xa2_guards::validateXa2EffectOp(
+        idx, static_cast<uint32_t>(effects_.size()), bytes, params != nullptr);
+    if (ev == 2u) return E_INVALIDARG;
+    if (ev != 0u) {
       return kXaErrInvalidCall;
     }
     if (effects_[idx].xapo) {
@@ -523,8 +528,7 @@ SourceVoiceCore::SourceVoiceCore(
       fmt_(wfx),
       maxFreqRatio_(std::isfinite(maxFreqRatio) ? std::clamp(maxFreqRatio, 1.0f, 1024.0f) : 2.0f),
       callback_(callback) {
-  if (wfx.nChannels == 0u || wfx.nChannels > 64u || wfx.nSamplesPerSec < 1000u ||
-      wfx.nSamplesPerSec > 200000u) {
+  if (!dxca::generated::xa2_guards::validateXa2SourceFormat(wfx.nChannels, wfx.nSamplesPerSec)) {
     return;
   }
   const uint16_t tag = wfx.wFormatTag;
@@ -856,10 +860,15 @@ HRESULT SourceVoiceCore::exitLoop(uint32_t opSet) {
 }
 
 HRESULT SourceVoiceCore::setFrequencyRatio(float ratio, uint32_t opSet) {
-  if ((creationFlags_ & kXaVoiceNoPitch) != 0u && ratio != 1.0f) {
+  if (!std::isfinite(ratio)) {
     return kXaErrInvalidCall;
   }
-  if (!std::isfinite(ratio) || ratio < kXaMinFreqRatio || ratio > maxFreqRatio_) {
+  const int64_t ratioMicro = static_cast<int64_t>(std::llround(static_cast<double>(ratio) * 1.0e6));
+  const int64_t maxRatioMicro =
+      static_cast<int64_t>(std::llround(static_cast<double>(maxFreqRatio_) * 1.0e6));
+  if (!dxca::generated::xa2_guards::validateXa2FreqRatioMicro(
+          creationFlags_, ratioMicro, maxRatioMicro) ||
+      ratio < kXaMinFreqRatio || ratio > maxFreqRatio_) {
     return kXaErrInvalidCall;
   }
   if (opSet != kXaCommitNow) {
@@ -883,11 +892,9 @@ float SourceVoiceCore::getFrequencyRatio() const {
 }
 
 HRESULT SourceVoiceCore::setSourceSampleRate(uint32_t newRate) {
-  if (newRate < 1000u || newRate > 200000u) {
-    return kXaErrInvalidCall;
-  }
   std::lock_guard<std::mutex> lock(mu_);
-  if ((creationFlags_ & 0x0004u) != 0u || queueShadow_.buffersQueued() > 0u) {
+  if (!dxca::generated::xa2_guards::validateXa2SourceSampleRate(
+          creationFlags_, queueShadow_.buffersQueued(), newRate)) {
     return kXaErrInvalidCall;
   }
   inputSampleRate_ = newRate;
@@ -945,29 +952,21 @@ HRESULT SourceVoiceCore::submitBuffer(
   }
 
   const uint32_t totalFrames = srcBytesPerFrame > 0u ? (pcmBytes / srcBytesPerFrame) : 0u;
-  if (playBegin > totalFrames ||
-      (playLength > 0u && (static_cast<uint64_t>(playBegin) + playLength > totalFrames))) {
+  const auto br = dxca::generated::xa2_guards::validateXa2BufferRange(
+      totalFrames, playBegin, playLength, loopBegin, loopLength, loopCount);
+  if (!br.valid) {
     return kXaErrInvalidCall;
   }
   const uint32_t startFrame = playBegin;
-  const uint32_t availFrames = totalFrames - startFrame;
-  const uint32_t effPlayFrames = (playLength > 0u) ? playLength : availFrames;
-  if (loopCount > 254u && loopCount != 255u && loopCount != 0xFFFFFFFFu) {
-    return kXaErrInvalidCall;
-  }
-  if (loopCount > 0u) {
-    if (loopBegin < startFrame || loopBegin > startFrame + effPlayFrames ||
-        (loopLength > 0u && (static_cast<uint64_t>(loopBegin) + loopLength > totalFrames))) {
-      return kXaErrInvalidCall;
-    }
-  }
+  const uint32_t effPlayFrames = static_cast<uint32_t>(br.effPlayFrames);
 
   // Downmix >2ch or convert >16-bit integer PCM to stereo/mono S16/F32/U8 compatible with MixerRt.
   std::vector<uint8_t> uploadVec;
   const uint8_t* uploadPtr = pcmPtr + static_cast<size_t>(startFrame) * srcBytesPerFrame;
   const uint64_t uploadBytes64 =
       static_cast<uint64_t>(effPlayFrames) * static_cast<uint64_t>(decodedBytesPerFrame_);
-  if (uploadBytes64 > 64ull * 1024ull * 1024ull) {
+  if (!dxca::generated::xa2_guards::validateXa2SubmitCapacity(
+          0u, kMaxQueuedBuffers, uploadBytes64, 64ull * 1024ull * 1024ull)) {
     return kXaErrInvalidCall;
   }
   uint32_t uploadBytes = static_cast<uint32_t>(uploadBytes64);
@@ -1113,11 +1112,11 @@ HRESULT SourceVoiceCore::submitBuffer(
     const size_t outroBytes = static_cast<size_t>(loopPlan.outroFrames) * decodedBytesPerFrame_;
     constexpr uint64_t kMaxExpandedBytes = 64ull * 1024ull * 1024ull;
     const uint64_t fixedBytes = introBytes + outroBytes;
-    const uint64_t maxRepsByMem =
-        (loopBytes > 0u && kMaxExpandedBytes > fixedBytes)
-            ? ((kMaxExpandedBytes - fixedBytes) / loopBytes)
-            : 1u;
-    const uint64_t effReps = std::max<uint64_t>(1u, std::min<uint64_t>(loopPlan.loopReps, maxRepsByMem));
+    const uint64_t availLoopBytes =
+        (kMaxExpandedBytes > fixedBytes) ? (kMaxExpandedBytes - fixedBytes) : 0ull;
+    const uint64_t effReps = std::max<uint64_t>(
+        1u, dxca::generated::xa2_guards::clampXa2FiniteLoopReps(
+                static_cast<uint32_t>(loopPlan.loopReps), loopBytes, availLoopBytes));
     const uint64_t expandedFrames =
         loopPlan.introFrames + loopPlan.loopFrames * effReps + loopPlan.outroFrames;
     const uint64_t expandedBytes64 = expandedFrames * decodedBytesPerFrame_;
@@ -1282,7 +1281,8 @@ HRESULT SourceVoiceCore::submitBuffer(
   }
 
   std::lock_guard<std::mutex> lock(mu_);
-  if (queueShadow_.buffersQueued() >= kMaxQueuedBuffers) {
+  if (!dxca::generated::xa2_guards::validateXa2SubmitCapacity(
+          queueShadow_.buffersQueued(), kMaxQueuedBuffers, uploadBytes, 64ull * 1024ull * 1024ull)) {
     return kXaErrInvalidCall;
   }
   const uint32_t bufferId = engine_.allocBufferId();

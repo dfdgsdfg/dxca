@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 2: DirectMusic Performance8 implementation.
+#include "dxca/generated/id_space.generated.hpp"
+#include "dxca/generated/peripheral_guards.generated.hpp"
 #include "dmusic_performance.hpp"
 #include "dmusic_content.hpp"
 
@@ -102,13 +104,21 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       if (isSecondary && DXCA_DMUS_VOICE_COUNT > 1u) {
         EnterCriticalSection(&cs_);
         reapFinishedSecondaryLocked();
-        slot = 1u + (nextSecondarySlot_++ % (DXCA_DMUS_VOICE_COUNT - 1u));
+        const auto sp = dxca::generated::peripheral_guards::selectDmusSegmentSlot(
+            true, nextSecondarySlot_, DXCA_DMUS_VOICE_COUNT);
+        slot = static_cast<uint32_t>(sp.slot);
+        nextSecondarySlot_ = static_cast<uint32_t>(sp.nextSecSlot);
         LeaveCriticalSection(&cs_);
       } else {
+        const auto sp = dxca::generated::peripheral_guards::selectDmusSegmentSlot(
+            false, nextSecondarySlot_, DXCA_DMUS_VOICE_COUNT);
+        slot = static_cast<uint32_t>(sp.slot);
         stopSequencerThread();
       }
-      const uint32_t vid = kDmusVoiceBase + slot;
-      const uint32_t bid = kDmusBufferBase + slot;
+      const uint32_t vid = dxca::generated::id_space::slotLeaseId(
+          true, slot, kDmusVoiceBase, DXCA_DMUS_VOICE_COUNT);
+      const uint32_t bid = dxca::generated::id_space::slotLeaseId(
+          true, slot, kDmusBufferBase, DXCA_DMUS_BUFFER_COUNT);
       state->setVoiceSlot(vid, bid);
       winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
       (void)winedxca_upload_buffer_sync(bid, fmt, data.waveSampleRate, data.wavePcmBytes.data(),
@@ -306,9 +316,21 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID rguidType, const void* pParam, DWORD dwSize) override {
-    if (!pParam) return E_POINTER;
-    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo)) {
-      if (dwSize < sizeof(float)) return E_INVALIDARG;
+    const uint32_t pk =
+        IsEqualGUID(rguidType, kGuidPerfMasterTempo)
+            ? 1u
+            : (IsEqualGUID(rguidType, kGuidPerfMasterVolume)
+                   ? 2u
+                   : (IsEqualGUID(rguidType, kGuidPerfAutoDownload) ? 3u : 0u));
+    const uint32_t minSz = (pk == 1u) ? static_cast<uint32_t>(sizeof(float))
+                                      : ((pk == 2u) ? static_cast<uint32_t>(sizeof(int32_t))
+                                                    : static_cast<uint32_t>(sizeof(BOOL)));
+    const uint32_t gv = dxca::generated::peripheral_guards::validateDmusGlobalParam(
+        pk, dwSize, minSz, pParam != nullptr);
+    if (gv != 0u) {
+      return (gv == 1u) ? E_POINTER : ((gv == 2u) ? E_INVALIDARG : kDmusErrTypeUnsupported);
+    }
+    if (pk == 1u) {
       float scale = 1.0f;
       std::memcpy(&scale, pParam, sizeof(scale));
       const int64_t scaleMilli = std::isfinite(scale)
@@ -318,8 +340,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       masterTempoScale_.store(static_cast<float>(clampedMilli) * 0.001f, std::memory_order_release);
       return S_OK;
     }
-    if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
-      if (dwSize < sizeof(int32_t)) return E_INVALIDARG;
+    if (pk == 2u) {
       int32_t mb = 0;
       std::memcpy(&mb, pParam, sizeof(mb));
       masterVolMb_ = mb;
@@ -328,31 +349,35 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
                                   nullptr, 0u, nullptr);
       return S_OK;
     }
-    if (IsEqualGUID(rguidType, kGuidPerfAutoDownload)) {
-      return (dwSize >= sizeof(BOOL)) ? S_OK : E_INVALIDARG;
-    }
-    return kDmusErrTypeUnsupported;
+    return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID rguidType, void* pParam, DWORD dwSize) override {
-    if (!pParam) return E_POINTER;
-    if (IsEqualGUID(rguidType, kGuidPerfMasterTempo)) {
-      if (dwSize < sizeof(float)) return E_INVALIDARG;
+    const uint32_t pk =
+        IsEqualGUID(rguidType, kGuidPerfMasterTempo)
+            ? 1u
+            : (IsEqualGUID(rguidType, kGuidPerfMasterVolume)
+                   ? 2u
+                   : (IsEqualGUID(rguidType, kGuidPerfAutoDownload) ? 3u : 0u));
+    const uint32_t minSz = (pk == 1u) ? static_cast<uint32_t>(sizeof(float))
+                                      : ((pk == 2u) ? static_cast<uint32_t>(sizeof(int32_t))
+                                                    : static_cast<uint32_t>(sizeof(BOOL)));
+    const uint32_t gv = dxca::generated::peripheral_guards::validateDmusGlobalParam(
+        pk, dwSize, minSz, pParam != nullptr);
+    if (gv != 0u) {
+      return (gv == 1u) ? E_POINTER : ((gv == 2u) ? E_INVALIDARG : kDmusErrTypeUnsupported);
+    }
+    if (pk == 1u) {
       const float scale = masterTempoScale_.load(std::memory_order_acquire);
       std::memcpy(pParam, &scale, sizeof(float));
       return S_OK;
     }
-    if (IsEqualGUID(rguidType, kGuidPerfMasterVolume)) {
-      if (dwSize < sizeof(int32_t)) return E_INVALIDARG;
+    if (pk == 2u) {
       std::memcpy(pParam, &masterVolMb_, sizeof(int32_t));
       return S_OK;
     }
-    if (IsEqualGUID(rguidType, kGuidPerfAutoDownload)) {
-      if (dwSize < sizeof(BOOL)) return E_INVALIDARG;
-      const BOOL v = TRUE;
-      std::memcpy(pParam, &v, sizeof(v));
-      return S_OK;
-    }
-    return kDmusErrTypeUnsupported;
+    const BOOL v = TRUE;
+    std::memcpy(pParam, &v, sizeof(v));
+    return S_OK;
   }
   HRESULT STDMETHODCALLTYPE CloseDown() override {
     (void)Stop(nullptr, nullptr, 0, 0u);

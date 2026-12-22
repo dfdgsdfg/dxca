@@ -26,3 +26,6 @@ import DxcaCore.DsoundFxLowering
 import DxcaCore.SpatialAndCoreAudio
 import DxcaCore.X3dAudio
 import DxcaCore.PeripheralSemantics
+import DxcaCore.WasapiGuards
+import DxcaCore.Xa2Guards
+import DxcaCore.PeripheralGuards

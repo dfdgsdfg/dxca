@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines
+// @formal-binding: F-CFG-1.1 | lean: DxcaCore.UpperStateMachines, DxcaCore.PeripheralGuards
 #pragma once
 
+#include "dxca/generated/efx_schema.generated.hpp"
+#include "dxca/generated/peripheral_guards.generated.hpp"
 #include "dxca/shared_planes.h"
 #include "dxca/version.h"
 
@@ -90,27 +92,67 @@ inline bool fileExists(const std::string& path) {
   return true;
 }
 
+enum ConfigFieldBit : uint32_t {
+  kCfgBitPeriodFrames = 1u << 0,
+  kCfgBitSampleRate = 1u << 1,
+  kCfgBitResamplerMode = 1u << 2,
+  kCfgBitHrtfMode = 1u << 3,
+  kCfgBitMaxVoices = 1u << 4,
+  kCfgBitEaxEnabled = 1u << 5,
+  kCfgBitForceStereo = 1u << 6,
+  kCfgBitCaptureMode = 1u << 7,
+  kCfgBitMidiSynthEnabled = 1u << 8,
+  kCfgBitLogLevel = 1u << 9,
+  kCfgBitMetricsEnabled = 1u << 10,
+  kCfgBitAsyncSubmitEnabled = 1u << 11,
+  kCfgBitMuteOnFocusLost = 1u << 12,
+  kCfgBitBgVolumeMilli = 1u << 13,
+  kCfgBitSoundFontAutoEnabled = 1u << 14,
+  kCfgBitBtPopGuardEnabled = 1u << 15,
+  kCfgBitTtsBackend = 1u << 16,
+  kCfgBitHeadTrackingMode = 1u << 17,
+  kCfgBitHrtfProfile = 1u << 18,
+  kCfgBitCaptureVoiceProcessing = 1u << 19,
+  kCfgBitCoreMidiVirtualPorts = 1u << 20,
+};
+
+struct ConfigIniTierSnapshot {
+  DxcaRuntimeConfig globalPod{};
+  DxcaRuntimeConfig appPod{};
+  uint32_t globalMask = 0u;
+  uint32_t appMask = 0u;
+};
+
 inline void applyKeyValue(
     std::string_view rawKey,
     std::string_view rawVal,
     std::string_view origin,
-    ResolvedConfig& out) {
+    ResolvedConfig& out,
+    uint32_t* touchedMask = nullptr) {
   const std::string key = toLowerCopy(trimCopy(rawKey));
   const std::string val = trimCopy(rawVal);
   const std::string low = toLowerCopy(val);
 
-  auto parseBool = [&](uint32_t fallback) -> uint32_t {
+  auto markTouched = [&](uint32_t bit) {
+    if (touchedMask) {
+      *touchedMask |= bit;
+    }
+  };
+
+  auto parseBool = [&](uint32_t fallback, uint32_t bit) -> uint32_t {
     if (low == "1" || low == "true" || low == "yes" || low == "on") {
+      markTouched(bit);
       return 1u;
     }
     if (low == "0" || low == "false" || low == "no" || low == "off") {
+      markTouched(bit);
       return 0u;
     }
     out.warnings.push_back(std::string(origin) + ": invalid boolean '" + val + "' for " + key);
     return fallback;
   };
 
-  auto parseU32Clamped = [&](uint32_t fallback, uint32_t minVal, uint32_t maxVal) -> uint32_t {
+  auto parseU32Clamped = [&](uint32_t fallback, uint32_t minVal, uint32_t maxVal, uint32_t bit) -> uint32_t {
     if (val.empty()) {
       return fallback;
     }
@@ -120,21 +162,21 @@ inline void applyKeyValue(
       out.warnings.push_back(std::string(origin) + ": invalid integer '" + val + "' for " + key);
       return fallback;
     }
-    if (parsed < static_cast<long long>(minVal)) {
+    const auto clamped = dxca::generated::peripheral_guards::clampConfigU32(parsed, minVal, maxVal);
+    if (clamped.status == 1u) {
       out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min " + std::to_string(minVal));
-      return minVal;
-    }
-    if (parsed > static_cast<long long>(maxVal)) {
+    } else if (clamped.status == 2u) {
       out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max " + std::to_string(maxVal));
-      return maxVal;
     }
-    return static_cast<uint32_t>(parsed);
+    markTouched(bit);
+    return static_cast<uint32_t>(clamped.clamped);
   };
 
   auto parseScaledI32Clamped = [&](int32_t fallback,
                                    double scale,
                                    int32_t minVal,
-                                   int32_t maxVal) -> int32_t {
+                                   int32_t maxVal,
+                                   uint32_t bit = 0u) -> int32_t {
     if (val.empty()) {
       return fallback;
     }
@@ -149,77 +191,92 @@ inline void applyKeyValue(
       out.warnings.push_back(std::string(origin) + ": invalid number '" + val + "' for " + key);
       return fallback;
     }
+    if (bit != 0u) markTouched(bit);
+    const int64_t rounded = static_cast<int64_t>(std::llround(prod));
+    const int64_t clamped = dxca::generated::efx_schema::clampInt(rounded, minVal, maxVal);
     if (prod < static_cast<double>(minVal)) {
       out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min");
-      return minVal;
-    }
-    if (prod > static_cast<double>(maxVal)) {
+    } else if (prod > static_cast<double>(maxVal)) {
       out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max");
-      return maxVal;
     }
-    return static_cast<int32_t>(std::llround(prod));
+    return static_cast<int32_t>(clamped);
   };
 
   if (key == "period_frames" || key == "dxca_period_frames") {
-    out.pod.periodFrames = parseU32Clamped(out.pod.periodFrames, 64u, 2048u);
+    out.pod.periodFrames = parseU32Clamped(out.pod.periodFrames, 64u, 2048u, kCfgBitPeriodFrames);
   } else if (key == "sample_rate" || key == "dxca_sample_rate") {
     if (val == "0") {
+      markTouched(kCfgBitSampleRate);
       out.pod.sampleRate = 0u;
     } else {
-      const uint32_t sr = parseU32Clamped(48000u, 44100u, 192000u);
+      const uint32_t sr = parseU32Clamped(48000u, 44100u, 192000u, kCfgBitSampleRate);
       out.pod.sampleRate = sr;
     }
   } else if (key == "resampler" || key == "dxca_resampler") {
     if (low == "linear") {
+      markTouched(kCfgBitResamplerMode);
       out.pod.resamplerMode = DXCA_RESAMPLER_LINEAR;
     } else if (low == "cubic") {
+      markTouched(kCfgBitResamplerMode);
       out.pod.resamplerMode = DXCA_RESAMPLER_CUBIC;
     } else if (low == "sinc") {
+      markTouched(kCfgBitResamplerMode);
       out.pod.resamplerMode = DXCA_RESAMPLER_SINC;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid resampler '" + val + "'");
     }
   } else if (key == "hrtf" || key == "dxca_hrtf") {
     if (low == "0" || low == "false" || low == "off") {
+      markTouched(kCfgBitHrtfMode);
       out.pod.hrtfMode = 0u;
     } else if (low == "1" || low == "true" || low == "on") {
+      markTouched(kCfgBitHrtfMode);
       out.pod.hrtfMode = 1u;
     } else if (low == "auto") {
+      markTouched(kCfgBitHrtfMode);
       out.pod.hrtfMode = 2u;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid hrtf '" + val + "'");
     }
   } else if (key == "max_voices" || key == "dxca_max_voices") {
     // Parser spec allows 16..512; runtime mixer slot table caps active slots at 256.
-    out.pod.maxVoices = parseU32Clamped(out.pod.maxVoices, 16u, 512u);
+    out.pod.maxVoices = parseU32Clamped(out.pod.maxVoices, 16u, 512u, kCfgBitMaxVoices);
   } else if (key == "eax" || key == "dxca_eax") {
-    out.pod.eaxEnabled = parseBool(out.pod.eaxEnabled);
+    out.pod.eaxEnabled = parseBool(out.pod.eaxEnabled, kCfgBitEaxEnabled);
   } else if (key == "force_stereo" || key == "dxca_force_stereo") {
-    out.pod.forceStereo = parseBool(out.pod.forceStereo);
+    out.pod.forceStereo = parseBool(out.pod.forceStereo, kCfgBitForceStereo);
   } else if (key == "capture" || key == "dxca_capture") {
     if (low == "off") {
+      markTouched(kCfgBitCaptureMode);
       out.pod.captureMode = DXCA_CAPTURE_OFF;
     } else if (low == "silence") {
+      markTouched(kCfgBitCaptureMode);
       out.pod.captureMode = DXCA_CAPTURE_SILENCE;
     } else if (low == "auto") {
+      markTouched(kCfgBitCaptureMode);
       out.pod.captureMode = DXCA_CAPTURE_AUTO;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid capture mode '" + val + "'");
     }
   } else if (key == "midi_synth" || key == "dxca_midi_synth") {
-    out.pod.midiSynthEnabled = parseBool(out.pod.midiSynthEnabled);
+    out.pod.midiSynthEnabled = parseBool(out.pod.midiSynthEnabled, kCfgBitMidiSynthEnabled);
   } else if (key == "soundfont_path" || key == "dxca_soundfont_path") {
     copyStrBounded(out.soundFontPath, sizeof(out.soundFontPath), val);
   } else if (key == "log_level" || key == "dxca_log_level") {
     if (low == "none") {
+      markTouched(kCfgBitLogLevel);
       out.pod.logLevel = 0u;
     } else if (low == "err" || low == "error") {
+      markTouched(kCfgBitLogLevel);
       out.pod.logLevel = 1u;
     } else if (low == "warn" || low == "warning") {
+      markTouched(kCfgBitLogLevel);
       out.pod.logLevel = 2u;
     } else if (low == "info") {
+      markTouched(kCfgBitLogLevel);
       out.pod.logLevel = 3u;
     } else if (low == "trace") {
+      markTouched(kCfgBitLogLevel);
       out.pod.logLevel = 4u;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid log_level '" + val + "'");
@@ -227,34 +284,40 @@ inline void applyKeyValue(
   } else if (key == "log_path" || key == "dxca_log_path") {
     copyStrBounded(out.logPath, sizeof(out.logPath), val);
   } else if (key == "metrics" || key == "dxca_metrics") {
-    out.pod.metricsEnabled = parseBool(out.pod.metricsEnabled);
+    out.pod.metricsEnabled = parseBool(out.pod.metricsEnabled, kCfgBitMetricsEnabled);
   } else if (key == "async_submit" || key == "dxca_async_submit") {
-    out.pod.asyncSubmitEnabled = parseBool(1u);
+    out.pod.asyncSubmitEnabled = parseBool(1u, kCfgBitAsyncSubmitEnabled);
   } else if (key == "tap_wav_path" || key == "dxca_tap_wav_path") {
     copyStrBounded(out.tapWavPath, sizeof(out.tapWavPath), val);
   } else if (key == "trace_path" || key == "dxca_trace_path") {
     copyStrBounded(out.tracePath, sizeof(out.tracePath), val);
   } else if (key == "mute_on_focus_lost" || key == "dxca_mute_on_focus_lost") {
-    out.pod.muteOnFocusLost = parseBool(out.pod.muteOnFocusLost);
+    out.pod.muteOnFocusLost = parseBool(out.pod.muteOnFocusLost, kCfgBitMuteOnFocusLost);
   } else if (key == "bg_volume" || key == "dxca_bg_volume") {
     out.pod.bgVolumeMilli = static_cast<uint32_t>(
-        parseScaledI32Clamped(static_cast<int32_t>(out.pod.bgVolumeMilli), 1000.0, 0, 1000));
+        parseScaledI32Clamped(static_cast<int32_t>(out.pod.bgVolumeMilli), 1000.0, 0, 1000,
+                              kCfgBitBgVolumeMilli));
   } else if (key == "midi_gain_db" || key == "dxca_midi_gain_db") {
     out.pod.midiGainCentiDb = parseScaledI32Clamped(out.pod.midiGainCentiDb, 100.0, -4800, 1200);
   } else if (key == "soundfont_auto" || key == "dxca_soundfont_auto") {
-    out.pod.soundFontAutoEnabled = parseBool(out.pod.soundFontAutoEnabled);
+    out.pod.soundFontAutoEnabled = parseBool(out.pod.soundFontAutoEnabled, kCfgBitSoundFontAutoEnabled);
   } else if (key == "bt_pop_guard" || key == "dxca_bt_pop_guard") {
-    out.pod.btPopGuardEnabled = parseBool(out.pod.btPopGuardEnabled);
+    out.pod.btPopGuardEnabled = parseBool(out.pod.btPopGuardEnabled, kCfgBitBtPopGuardEnabled);
   } else if (key == "tts_backend" || key == "dxca_tts_backend") {
     if (low == "avspeech" || low == "a" || low == "macos") {
+      markTouched(kCfgBitTtsBackend);
       out.pod.ttsBackend = DXCA_TTS_BACKEND_AVSPEECH;
     } else if (low == "say" || low == "b") {
+      markTouched(kCfgBitTtsBackend);
       out.pod.ttsBackend = DXCA_TTS_BACKEND_SAY;
     } else if (low == "tone" || low == "offline") {
+      markTouched(kCfgBitTtsBackend);
       out.pod.ttsBackend = DXCA_TTS_BACKEND_TONE;
     } else if (low == "ipc") {
+      markTouched(kCfgBitTtsBackend);
       out.pod.ttsBackend = DXCA_TTS_BACKEND_IPC;
     } else if (low == "auto") {
+      markTouched(kCfgBitTtsBackend);
       out.pod.ttsBackend = DXCA_TTS_BACKEND_AUTO;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid tts_backend '" + val + "'");
@@ -267,12 +330,16 @@ inline void applyKeyValue(
     out.pod.ttsGainCentiDb = parseScaledI32Clamped(out.pod.ttsGainCentiDb, 100.0, -4800, 1200);
   } else if (key == "head_tracking" || key == "dxca_head_tracking") {
     if (low == "0" || low == "false" || low == "off") {
+      markTouched(kCfgBitHeadTrackingMode);
       out.pod.headTrackingMode = 0u;
     } else if (low == "1" || low == "true" || low == "on") {
+      markTouched(kCfgBitHeadTrackingMode);
       out.pod.headTrackingMode = 1u;
     } else if (low == "auto") {
+      markTouched(kCfgBitHeadTrackingMode);
       out.pod.headTrackingMode = 2u;
     } else if (low == "ipc") {
+      markTouched(kCfgBitHeadTrackingMode);
       out.pod.headTrackingMode = 3u;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid head_tracking '" + val + "'");
@@ -281,10 +348,13 @@ inline void applyKeyValue(
     copyStrBounded(out.headTrackingSocket, sizeof(out.headTrackingSocket), val);
   } else if (key == "hrtf_profile" || key == "dxca_hrtf_profile") {
     if (low == "fast") {
+      markTouched(kCfgBitHrtfProfile);
       out.pod.hrtfProfile = DXCA_HRTF_PROFILE_FAST;
     } else if (low == "kemar") {
+      markTouched(kCfgBitHrtfProfile);
       out.pod.hrtfProfile = DXCA_HRTF_PROFILE_KEMAR;
     } else if (low == "sofa") {
+      markTouched(kCfgBitHrtfProfile);
       out.pod.hrtfProfile = DXCA_HRTF_PROFILE_SOFA;
     } else {
       out.warnings.push_back(std::string(origin) + ": invalid hrtf_profile '" + val + "'");
@@ -292,9 +362,11 @@ inline void applyKeyValue(
   } else if (key == "hrtf_sofa_path" || key == "dxca_hrtf_sofa_path") {
     copyStrBounded(out.hrtfSofaPath, sizeof(out.hrtfSofaPath), val);
   } else if (key == "capture_voice_processing" || key == "dxca_capture_voice_processing") {
-    out.pod.captureVoiceProcessing = parseBool(out.pod.captureVoiceProcessing);
+    out.pod.captureVoiceProcessing =
+        parseBool(out.pod.captureVoiceProcessing, kCfgBitCaptureVoiceProcessing);
   } else if (key == "coremidi_virtual_ports" || key == "dxca_coremidi_virtual_ports") {
-    out.pod.coreMidiVirtualPorts = parseBool(out.pod.coreMidiVirtualPorts);
+    out.pod.coreMidiVirtualPorts =
+        parseBool(out.pod.coreMidiVirtualPorts, kCfgBitCoreMidiVirtualPorts);
   }
 }
 
@@ -313,7 +385,8 @@ struct ProcessEnvLookup final : EnvLookup {
 inline void parseIniString(
     std::string_view content,
     std::string_view exeBasenameLower,
-    ResolvedConfig& out) {
+    ResolvedConfig& out,
+    ConfigIniTierSnapshot* tiersOut = nullptr) {
   std::vector<std::pair<std::string, std::string>> defaultPairs;
   std::vector<std::pair<std::string, std::string>> appPairs;
   std::string section = "default";
@@ -364,11 +437,20 @@ inline void parseIniString(
     }
   }
 
+  uint32_t globalMask = 0u;
   for (const auto& [k, v] : defaultPairs) {
-    applyKeyValue(k, v, "dxca.conf[default]", out);
+    applyKeyValue(k, v, "dxca.conf[default]", out, &globalMask);
   }
+  const DxcaRuntimeConfig globalPod = out.pod;
+  uint32_t appMask = 0u;
   for (const auto& [k, v] : appPairs) {
-    applyKeyValue(k, v, "dxca.conf[app]", out);
+    applyKeyValue(k, v, "dxca.conf[app]", out, &appMask);
+  }
+  if (tiersOut) {
+    tiersOut->globalPod = globalPod;
+    tiersOut->globalMask = globalMask;
+    tiersOut->appPod = out.pod;
+    tiersOut->appMask = appMask;
   }
 }
 
@@ -431,6 +513,11 @@ inline ResolvedConfig resolveRuntimeConfig(
     }
   }
 
+  const DxcaRuntimeConfig defPod = out.pod;
+  ConfigIniTierSnapshot iniTiers{};
+  iniTiers.globalPod = defPod;
+  iniTiers.appPod = defPod;
+
   if (!chosenFile.empty()) {
     if (std::FILE* fp = std::fopen(chosenFile.c_str(), "rb")) {
       std::string content;
@@ -447,7 +534,7 @@ inline ResolvedConfig resolveRuntimeConfig(
       }
       std::fclose(fp);
       out.sourceFile = chosenFile;
-      parseIniString(content, pathBasenameLower(exePath), out);
+      parseIniString(content, pathBasenameLower(exePath), out, &iniTiers);
     }
   }
 
@@ -484,11 +571,41 @@ inline ResolvedConfig resolveRuntimeConfig(
       "DXCA_CAPTURE_VOICE_PROCESSING",
       "DXCA_COREMIDI_VIRTUAL_PORTS",
   };
+  uint32_t envMask = 0u;
   for (const char* name : kEnvVars) {
     if (const char* raw = env.get(name)) {
-      applyKeyValue(name, raw, name, out);
+      applyKeyValue(name, raw, name, out, &envMask);
     }
   }
+  const DxcaRuntimeConfig envPod = out.pod;
+  auto resolveTier = [&](uint32_t bit, uint32_t envV, uint32_t appV, uint32_t globV, uint32_t defV) {
+    return dxca::generated::peripheral_guards::resolveConfigTierU32(
+        (envMask & bit) != 0u, envV,
+        (iniTiers.appMask & bit) != 0u, appV,
+        (iniTiers.globalMask & bit) != 0u, globV,
+        defV);
+  };
+  out.pod.periodFrames = resolveTier(kCfgBitPeriodFrames, envPod.periodFrames, iniTiers.appPod.periodFrames, iniTiers.globalPod.periodFrames, defPod.periodFrames);
+  out.pod.sampleRate = resolveTier(kCfgBitSampleRate, envPod.sampleRate, iniTiers.appPod.sampleRate, iniTiers.globalPod.sampleRate, defPod.sampleRate);
+  out.pod.resamplerMode = resolveTier(kCfgBitResamplerMode, envPod.resamplerMode, iniTiers.appPod.resamplerMode, iniTiers.globalPod.resamplerMode, defPod.resamplerMode);
+  out.pod.hrtfMode = resolveTier(kCfgBitHrtfMode, envPod.hrtfMode, iniTiers.appPod.hrtfMode, iniTiers.globalPod.hrtfMode, defPod.hrtfMode);
+  out.pod.maxVoices = resolveTier(kCfgBitMaxVoices, envPod.maxVoices, iniTiers.appPod.maxVoices, iniTiers.globalPod.maxVoices, defPod.maxVoices);
+  out.pod.eaxEnabled = resolveTier(kCfgBitEaxEnabled, envPod.eaxEnabled, iniTiers.appPod.eaxEnabled, iniTiers.globalPod.eaxEnabled, defPod.eaxEnabled);
+  out.pod.forceStereo = resolveTier(kCfgBitForceStereo, envPod.forceStereo, iniTiers.appPod.forceStereo, iniTiers.globalPod.forceStereo, defPod.forceStereo);
+  out.pod.captureMode = resolveTier(kCfgBitCaptureMode, envPod.captureMode, iniTiers.appPod.captureMode, iniTiers.globalPod.captureMode, defPod.captureMode);
+  out.pod.midiSynthEnabled = resolveTier(kCfgBitMidiSynthEnabled, envPod.midiSynthEnabled, iniTiers.appPod.midiSynthEnabled, iniTiers.globalPod.midiSynthEnabled, defPod.midiSynthEnabled);
+  out.pod.logLevel = resolveTier(kCfgBitLogLevel, envPod.logLevel, iniTiers.appPod.logLevel, iniTiers.globalPod.logLevel, defPod.logLevel);
+  out.pod.metricsEnabled = resolveTier(kCfgBitMetricsEnabled, envPod.metricsEnabled, iniTiers.appPod.metricsEnabled, iniTiers.globalPod.metricsEnabled, defPod.metricsEnabled);
+  out.pod.asyncSubmitEnabled = resolveTier(kCfgBitAsyncSubmitEnabled, envPod.asyncSubmitEnabled, iniTiers.appPod.asyncSubmitEnabled, iniTiers.globalPod.asyncSubmitEnabled, defPod.asyncSubmitEnabled);
+  out.pod.muteOnFocusLost = resolveTier(kCfgBitMuteOnFocusLost, envPod.muteOnFocusLost, iniTiers.appPod.muteOnFocusLost, iniTiers.globalPod.muteOnFocusLost, defPod.muteOnFocusLost);
+  out.pod.bgVolumeMilli = resolveTier(kCfgBitBgVolumeMilli, envPod.bgVolumeMilli, iniTiers.appPod.bgVolumeMilli, iniTiers.globalPod.bgVolumeMilli, defPod.bgVolumeMilli);
+  out.pod.soundFontAutoEnabled = resolveTier(kCfgBitSoundFontAutoEnabled, envPod.soundFontAutoEnabled, iniTiers.appPod.soundFontAutoEnabled, iniTiers.globalPod.soundFontAutoEnabled, defPod.soundFontAutoEnabled);
+  out.pod.btPopGuardEnabled = resolveTier(kCfgBitBtPopGuardEnabled, envPod.btPopGuardEnabled, iniTiers.appPod.btPopGuardEnabled, iniTiers.globalPod.btPopGuardEnabled, defPod.btPopGuardEnabled);
+  out.pod.ttsBackend = resolveTier(kCfgBitTtsBackend, envPod.ttsBackend, iniTiers.appPod.ttsBackend, iniTiers.globalPod.ttsBackend, defPod.ttsBackend);
+  out.pod.headTrackingMode = resolveTier(kCfgBitHeadTrackingMode, envPod.headTrackingMode, iniTiers.appPod.headTrackingMode, iniTiers.globalPod.headTrackingMode, defPod.headTrackingMode);
+  out.pod.hrtfProfile = resolveTier(kCfgBitHrtfProfile, envPod.hrtfProfile, iniTiers.appPod.hrtfProfile, iniTiers.globalPod.hrtfProfile, defPod.hrtfProfile);
+  out.pod.captureVoiceProcessing = resolveTier(kCfgBitCaptureVoiceProcessing, envPod.captureVoiceProcessing, iniTiers.appPod.captureVoiceProcessing, iniTiers.globalPod.captureVoiceProcessing, defPod.captureVoiceProcessing);
+  out.pod.coreMidiVirtualPorts = resolveTier(kCfgBitCoreMidiVirtualPorts, envPod.coreMidiVirtualPorts, iniTiers.appPod.coreMidiVirtualPorts, iniTiers.globalPod.coreMidiVirtualPorts, defPod.coreMidiVirtualPorts);
   return out;
 }
 

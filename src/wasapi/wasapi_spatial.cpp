@@ -358,9 +358,8 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
   }
   static DWORD WINAPI spatialPumpProc(LPVOID param) {
     auto* self = static_cast<DxcaSpatialAudioObjectRenderStream*>(param);
-    const DWORD periodMs = std::clamp<DWORD>(
-        (self->sampleRate_ > 0u) ? ((self->periodFrames_ * 1000u) / self->sampleRate_) : 10u,
-        2u, 50u);
+    const DWORD periodMs = dxca::generated::wasapi_guards::computeWasapiSpatialPeriodMs(
+        self->sampleRate_, self->periodFrames_);
     while (WaitForSingleObject(self->pumpStopEvent_, periodMs) == WAIT_TIMEOUT) {
       if (self->eventHandle_) {
         SetEvent(self->eventHandle_);
@@ -459,7 +458,8 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
     if (!object) return E_POINTER;
     *object = nullptr;
     EnterCriticalSection(&cs_);
-    if (type == AudioObjectType_Dynamic && activeDynamicCountLocked() >= maxDynamic_) {
+    if (!dxca::generated::wasapi_guards::canActivateWasapiSpatialObj(
+            type == AudioObjectType_Dynamic, activeDynamicCountLocked(), maxDynamic_)) {
       LeaveCriticalSection(&cs_);
       return SPTLAUDCLNT_E_NO_MORE_OBJECTS;
     }
@@ -612,11 +612,14 @@ class DxcaSpatialAudioMetadataWriter final : public ISpatialAudioMetadataWriter 
   HRESULT STDMETHODCALLTYPE WriteNextItem(UINT16 frameOffset) override {
     if (!items_) return E_UNEXPECTED;
     EnterCriticalSection(&items_->cs_);
-    if (items_->items_.size() >= items_->maxItemCount_) {
-      if (overflowMode_ == SpatialAudioMetadataWriterOverflow_Fail || items_->items_.empty()) {
-        LeaveCriticalSection(&items_->cs_);
-        return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
-      }
+    const uint32_t plan = dxca::generated::wasapi_guards::planWasapiMetadataWrite(
+        static_cast<uint32_t>(items_->items_.size()), items_->maxItemCount_,
+        static_cast<uint32_t>(overflowMode_));
+    if (plan == 2u) {
+      LeaveCriticalSection(&items_->cs_);
+      return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+    }
+    if (plan == 1u) {
       items_->items_.back().frameOffset = frameOffset;
       LeaveCriticalSection(&items_->cs_);
       return S_OK;
@@ -834,12 +837,16 @@ class DxcaSpatialAudioMetadataCopier final : public ISpatialAudioMetadataCopier 
     if (!dstMetadataItems || !itemsCopied) return E_POINTER;
     auto* dst = static_cast<DxcaSpatialAudioMetadataItems*>(dstMetadataItems);
     dxca::protocol::enterOrderedCriticalSections(&src_->cs_, &dst->cs_);
-    if (copyMode == SpatialAudioMetadataCopy_Overwrite) {
-      dst->items_ = src_->items_;
+    const bool overwrite = (copyMode == SpatialAudioMetadataCopy_Overwrite);
+    const uint32_t take = dxca::generated::wasapi_guards::computeWasapiMetadataCopyCount(
+        static_cast<uint32_t>(src_->items_.size()), static_cast<uint32_t>(dst->items_.size()),
+        dst->maxItemCount_, overwrite);
+    if (overwrite) {
+      dst->items_.assign(src_->items_.begin(), src_->items_.begin() + take);
     } else {
-      dst->items_.insert(dst->items_.end(), src_->items_.begin(), src_->items_.end());
+      dst->items_.insert(dst->items_.end(), src_->items_.begin(), src_->items_.begin() + take);
     }
-    *itemsCopied = static_cast<UINT16>(std::min<size_t>(src_->items_.size(), 0xFFFFu));
+    *itemsCopied = static_cast<UINT16>(std::min<uint32_t>(take, 0xFFFFu));
     dxca::protocol::leaveOrderedCriticalSections(&src_->cs_, &dst->cs_);
     return S_OK;
   }
@@ -995,19 +1002,16 @@ class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
   }
   HRESULT STDMETHODCALLTYPE IsAudioObjectFormatSupported(const WAVEFORMATEX* format) override {
     if (!format) return E_POINTER;
-    if (format->nChannels != 1u || format->wBitsPerSample != 32u) {
-      return AUDCLNT_E_UNSUPPORTED_FORMAT;
-    }
-    if (format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) {
-      return S_OK;
-    }
+    bool isFloatSub = false;
     if (format->wFormatTag == WAVE_FORMAT_EXTENSIBLE && format->cbSize >= 22u) {
       const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(format);
-      if (IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)) {
-        return S_OK;
-      }
+      isFloatSub = (IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat) != 0);
     }
-    return AUDCLNT_E_UNSUPPORTED_FORMAT;
+    return dxca::generated::wasapi_guards::validateWasapiSpatialFormat(
+               format->wFormatTag, format->nChannels, format->wBitsPerSample, format->cbSize,
+               isFloatSub)
+               ? S_OK
+               : AUDCLNT_E_UNSUPPORTED_FORMAT;
   }
   HRESULT STDMETHODCALLTYPE IsSpatialAudioStreamAvailable(REFIID streamUuid,
                                                           const PROPVARIANT*) override {

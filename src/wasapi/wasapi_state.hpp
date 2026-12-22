@@ -16,7 +16,9 @@
 #include <propsys.h>
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/id_space.generated.hpp"
 #include "dxca/generated/pcm_format.generated.hpp"
+#include "dxca/generated/wasapi_guards.generated.hpp"
 #include "dxca/protocol/com_lifecycle.hpp"
 
 #ifndef __IAudioMeterInformation_INTERFACE_DEFINED__
@@ -360,7 +362,7 @@ struct WasapiGlobalState {
       if (!voicesUsed[i]) {
         voicesUsed[i] = true;
         LeaveCriticalSection(&cs);
-        return kWasapiVoiceBase + i;
+        return dxca::generated::id_space::slotLeaseId(true, i, kWasapiVoiceBase, kWasapiVoiceCount);
       }
     }
     LeaveCriticalSection(&cs);
@@ -384,7 +386,7 @@ struct WasapiGlobalState {
       if (!buffersUsed[i]) {
         buffersUsed[i] = true;
         LeaveCriticalSection(&cs);
-        return kWasapiBufferBase + i;
+        return dxca::generated::id_space::slotLeaseId(true, i, kWasapiBufferBase, kWasapiBufferCount);
       }
     }
     LeaveCriticalSection(&cs);

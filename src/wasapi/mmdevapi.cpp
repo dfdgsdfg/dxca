@@ -210,7 +210,7 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       return createAudioMeterInformationInstance(desc_.flow, iid, ppv);
     }
     if (IsEqualGUID(iid, IID_ISpatialAudioClient) || IsEqualGUID(iid, kIidISpatialAudioClient2)) {
-      if (desc_.flow != eRender) {
+      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture, 1u)) {
         return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
       }
       return createSpatialAudioClientInstance(iid, ppv);
@@ -219,8 +219,10 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
         IsEqualGUID(iid, kIidDirectSoundCapture) || IsEqualGUID(iid, kIidDirectSoundCapture8)) {
       const bool wantCap =
           IsEqualGUID(iid, kIidDirectSoundCapture) || IsEqualGUID(iid, kIidDirectSoundCapture8);
-      if (wantCap && desc_.flow != eCapture) return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
-      if (!wantCap && desc_.flow != eRender) return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
+      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(
+              desc_.flow == eCapture, wantCap ? 3u : 2u)) {
+        return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
+      }
       static std::atomic<HMODULE> sDsoundMod{nullptr};
       HMODULE dsMod = dxca::protocol::loadCachedSystemModule(sDsoundMod, L"dsound.dll");
       if (!dsMod) return E_FAIL;
@@ -234,7 +236,7 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       return fn(nullptr, ppv, nullptr);
     }
     if (IsEqualGUID(iid, IID_ISpatialAudioMetadataClient)) {
-      if (desc_.flow != eRender) {
+      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture, 1u)) {
         return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
       }
       return createSpatialAudioMetadataClientInstance(iid, ppv);
@@ -391,7 +393,8 @@ class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
                                                IMMDeviceCollection** ppDevices) override {
     if (!ppDevices) return E_POINTER;
     *ppDevices = nullptr;
-    if (dataFlow != eRender && dataFlow != eCapture && dataFlow != eAll) {
+    if (!dxca::generated::wasapi_guards::validateWasapiEndpointEnum(
+            static_cast<uint32_t>(dataFlow), 0u, false)) {
       return E_INVALIDARG;
     }
     std::vector<EndpointDesc> list{};
@@ -408,8 +411,8 @@ class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
                                                     IMMDevice** ppEndpoint) override {
     if (!ppEndpoint) return E_POINTER;
     *ppEndpoint = nullptr;
-    if ((dataFlow != eRender && dataFlow != eCapture) ||
-        (role != eConsole && role != eMultimedia && role != eCommunications)) {
+    if (!dxca::generated::wasapi_guards::validateWasapiEndpointEnum(
+            static_cast<uint32_t>(dataFlow), static_cast<uint32_t>(role), true)) {
       return E_INVALIDARG;
     }
     std::vector<EndpointDesc> list{};

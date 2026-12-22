@@ -259,7 +259,10 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(
       UINT32 Channels, const float* pVolumes, UINT32 OperationSet) override {
-    if (!pVolumes || Channels != core_.inputChannels()) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2ChannelVolumes(
+            pVolumes != nullptr, Channels, core_.inputChannels())) {
+      return E_INVALIDARG;
+    }
     core_.setChannelVolumes(Channels, pVolumes, OperationSet);
     return S_OK;
   }
@@ -272,7 +275,10 @@ class Xa9SourceVoice final : public IXAudio2SourceVoice {
       UINT32 DestinationChannels,
       const float* pLevelMatrix,
       UINT32 OperationSet) override {
-    if (!pLevelMatrix || SourceChannels == 0u || DestinationChannels == 0u) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2OutputMatrix(
+            pLevelMatrix != nullptr, SourceChannels, DestinationChannels)) {
+      return E_INVALIDARG;
+    }
     core_.setOutputMatrix(dst ? voiceRegistry().find(dst) : nullptr, SourceChannels,
                           DestinationChannels, pLevelMatrix, OperationSet);
     return S_OK;
@@ -443,7 +449,10 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(
       UINT32 Channels, const float* pVolumes, UINT32 OperationSet) override {
-    if (!pVolumes || Channels != core_.inputChannels()) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2ChannelVolumes(
+            pVolumes != nullptr, Channels, core_.inputChannels())) {
+      return E_INVALIDARG;
+    }
     core_.setChannelVolumes(Channels, pVolumes, OperationSet);
     return S_OK;
   }
@@ -456,7 +465,10 @@ class Xa9SubmixVoice final : public IXAudio2SubmixVoice {
       UINT32 DestinationChannels,
       const float* pLevelMatrix,
       UINT32 OperationSet) override {
-    if (!pLevelMatrix || SourceChannels == 0u || DestinationChannels == 0u) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2OutputMatrix(
+            pLevelMatrix != nullptr, SourceChannels, DestinationChannels)) {
+      return E_INVALIDARG;
+    }
     core_.setOutputMatrix(dst ? voiceRegistry().find(dst) : nullptr, SourceChannels,
                           DestinationChannels, pLevelMatrix, OperationSet);
     return S_OK;
@@ -551,7 +563,10 @@ class Xa9MasteringVoice final : public IXAudio2MasteringVoice {
   }
   HRESULT STDMETHODCALLTYPE SetChannelVolumes(
       UINT32 Channels, const float* pVolumes, UINT32 OperationSet) override {
-    if (!pVolumes || Channels != core_.inputChannels()) return E_INVALIDARG;
+    if (!dxca::generated::xa2_guards::validateXa2ChannelVolumes(
+            pVolumes != nullptr, Channels, core_.inputChannels())) {
+      return E_INVALIDARG;
+    }
     core_.setChannelVolumes(Channels, pVolumes, OperationSet);
     return S_OK;
   }
@@ -570,14 +585,7 @@ class Xa9MasteringVoice final : public IXAudio2MasteringVoice {
   }
   HRESULT STDMETHODCALLTYPE GetChannelMask(DWORD* pChannelMask) override {
     if (!pChannelMask) return E_POINTER;
-    switch (core_.inputChannels()) {
-      case 1u: *pChannelMask = 0x4u; break;     // SPEAKER_MONO
-      case 2u: *pChannelMask = 0x3u; break;     // SPEAKER_STEREO
-      case 4u: *pChannelMask = 0x33u; break;    // SPEAKER_QUAD
-      case 6u: *pChannelMask = 0x3Fu; break;    // SPEAKER_5POINT1
-      case 8u: *pChannelMask = 0x63Fu; break;   // SPEAKER_7POINT1_SURROUND
-      default: *pChannelMask = 0x3u; break;
-    }
+    *pChannelMask = dxca::generated::xa2_guards::xa2MasteringChannelMask(core_.inputChannels());
     return S_OK;
   }
 
@@ -626,7 +634,7 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
-      (void)dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
+      const auto st0 = dxca::protocol::comLifecycleNextState("Alive", "ReleaseToZero", false, false);
       {
         std::lock_guard<std::mutex> lock(engCbMu_);
         for (auto* b : engCallbacks_) {
@@ -635,8 +643,11 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
         }
         engCallbacks_.clear();
       }
-      (void)dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true);
-      delete this;
+      if (st0 == dxca::protocol::ComObjState::Destroying &&
+          dxca::protocol::comLifecycleNextState("Destroying", "FinishDestroy", false, true) ==
+              dxca::protocol::ComObjState::Freed) {
+        delete this;
+      }
       return 0;
     }
     return static_cast<ULONG>(next);
@@ -699,7 +710,10 @@ class Xa9Engine final : public IXAudio2, public IXAudio2Extension {
       UINT32 ProcessingStage,
       const XAUDIO2_VOICE_SENDS* pSendList,
       const XAUDIO2_EFFECT_CHAIN* pEffectChain) override {
-    if (!ppSubmixVoice || InputChannels == 0u || InputSampleRate < 1000u) return E_INVALIDARG;
+    if (!ppSubmixVoice ||
+        !dxca::generated::xa2_guards::validateXa2SubmixCreate(InputChannels, InputSampleRate)) {
+      return E_INVALIDARG;
+    }
     auto* voice = new Xa9SubmixVoice(
         engine_, InputChannels, InputSampleRate, Flags, ProcessingStage, pSendList, pEffectChain);
     if (FAILED(voice->initHr())) {

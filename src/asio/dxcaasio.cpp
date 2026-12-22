@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-ASIO-1.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.IdSpace | tla: AsioDoubleBufferPump.tla
+// @formal-binding: F-ASIO-1.1 | lean: DxcaCore.FrontendProtocols, DxcaCore.IdSpace, DxcaCore.PeripheralGuards | tla: AsioDoubleBufferPump.tla
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <objbase.h>
 
 #include "asio_core.hpp"
 #include "dxca/audio_c.h"
+#include "dxca/generated/id_space.generated.hpp"
+#include "dxca/generated/peripheral_guards.generated.hpp"
 #include "dxca/id_space.h"
 #include "dxca/shared_planes.h"
 #include "winedxca_pe.h"
@@ -317,6 +319,11 @@ uint64_t qpcToNs(int64_t ticks, int64_t freq) noexcept {
   if (ticks <= 0 || freq <= 0) {
     return 0ull;
   }
+  if (freq <= 0xFFFFFFFFLL) {
+    return dxca::generated::frontend_math::framesToHns(
+               static_cast<uint64_t>(ticks), static_cast<uint32_t>(freq)) *
+           100ull;
+  }
   const double sec = static_cast<double>(ticks) / static_cast<double>(freq);
   return static_cast<uint64_t>(sec * 1.0e9);
 }
@@ -433,8 +440,10 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioHwm;
     }
     voiceSlotOwned_ = true;
-    voiceId_ = kAsioVoiceBaseId + voiceSlot_;
-    bufferBaseId_ = kAsioBufferBaseId + voiceSlot_ * kAsioBufferPerVoice;
+    voiceId_ = dxca::generated::id_space::slotLeaseId(
+        true, voiceSlot_, kAsioVoiceBaseId, kAsioVoiceCount);
+    bufferBaseId_ = dxca::generated::id_space::slotLeaseId(
+        true, voiceSlot_ * kAsioBufferPerVoice, kAsioBufferBaseId, DXCA_ASIO_BUFFER_COUNT);
 
     if (!winedxca_session_open()) {
       freeAsioVoiceSlot(voiceSlot_);
@@ -608,7 +617,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioInvalidParameter;
     }
     if (info->isInput) {
-      if (info->channel < 0 || info->channel >= static_cast<long>(kMaxInputChannels)) {
+      if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
+              info->channel, kMaxInputChannels, false)) {
         return kAsioInvalidParameter;
       }
       info->isActive = (inActive_[static_cast<size_t>(info->channel)]) ? 1 : 0;
@@ -617,7 +627,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       std::snprintf(info->name, sizeof(info->name), "dxca In %ld", info->channel + 1);
       return kAsioOk;
     }
-    if (info->channel < 0 || info->channel >= static_cast<long>(kMaxOutputChannels)) {
+    if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
+            info->channel, kMaxOutputChannels, false)) {
       return kAsioInvalidParameter;
     }
     info->isActive = (outActive_[static_cast<size_t>(info->channel)]) ? 1 : 0;
@@ -631,13 +642,16 @@ class DxcaAsioDriver final : public IAsioDriverCom {
                                         long numChannels,
                                         long bufferSize,
                                         AsioCallbacks* callbacks) override {
-    if (!bufferInfos || numChannels <= 0 || !callbacks ||
-        (!callbacks->bufferSwitch && !callbacks->bufferSwitchTimeInfo)) {
-      return kAsioInvalidParameter;
-    }
-    if (bufferSize < kMinBufferFrames || bufferSize > kMaxBufferFrames ||
-        (bufferSize % kBufferGranularity) != 0) {
-      copyAsciiTrunc(lastErr_, sizeof(lastErr_), "unsupported ASIO bufferSize");
+    const bool hasAnyCb =
+        callbacks != nullptr && (callbacks->bufferSwitch != nullptr ||
+                                 callbacks->bufferSwitchTimeInfo != nullptr);
+    if (!dxca::generated::peripheral_guards::validateAsioCreateBuffersArgs(
+            bufferInfos != nullptr, numChannels, callbacks != nullptr, hasAnyCb,
+            bufferSize, kMinBufferFrames, kMaxBufferFrames, kBufferGranularity)) {
+      if (bufferSize < kMinBufferFrames || bufferSize > kMaxBufferFrames ||
+          (bufferSize % kBufferGranularity) != 0) {
+        copyAsciiTrunc(lastErr_, sizeof(lastErr_), "unsupported ASIO bufferSize");
+      }
       return kAsioInvalidParameter;
     }
 
@@ -655,8 +669,11 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     for (long i = 0; i < numChannels; ++i) {
       AsioBufferInfo& bi = bufferInfos[i];
       if (bi.isInput) {
-        if (bi.channelNum < 0 || bi.channelNum >= static_cast<long>(kMaxInputChannels) ||
-            inActive_[static_cast<size_t>(bi.channelNum)]) {
+        const bool alreadyIn = (bi.channelNum >= 0 &&
+                                bi.channelNum < static_cast<long>(kMaxInputChannels)) &&
+                               inActive_[static_cast<size_t>(bi.channelNum)];
+        if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
+                bi.channelNum, kMaxInputChannels, alreadyIn)) {
           freeBuffersLocked();
           LeaveCriticalSection(&cs_);
           return kAsioInvalidParameter;
@@ -669,8 +686,11 @@ class DxcaAsioDriver final : public IAsioDriverCom {
         inActive_[ch] = true;
         ++activeInputCount_;
       } else {
-        if (bi.channelNum < 0 || bi.channelNum >= static_cast<long>(kMaxOutputChannels) ||
-            outActive_[static_cast<size_t>(bi.channelNum)]) {
+        const bool alreadyOut = (bi.channelNum >= 0 &&
+                                 bi.channelNum < static_cast<long>(kMaxOutputChannels)) &&
+                                outActive_[static_cast<size_t>(bi.channelNum)];
+        if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
+                bi.channelNum, kMaxOutputChannels, alreadyOut)) {
           freeBuffersLocked();
           LeaveCriticalSection(&cs_);
           return kAsioInvalidParameter;
@@ -759,26 +779,16 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   }
 
   long DXCA_ASIO_THISCALL future(long selector, void* opt) override {
-    switch (selector) {
-      case kAsioFutureCanTimeInfo:
-      case kAsioFutureCanTimeCode:
-      case kAsioFutureEnableTimeCodeRead:
-      case kAsioFutureDisableTimeCodeRead:
-        return kAsioSuccess;
-      case kAsioFutureSetIoFormat:
-      case kAsioFutureGetIoFormat:
-      case kAsioFutureCanDoIoFormat: {
-        if (!opt) return kAsioInvalidParameter;
-        auto* fmtType = static_cast<long*>(opt);
-        if (selector == kAsioFutureGetIoFormat) {
-          *fmtType = 0;  // kASIOPCMFormat
-          return kAsioSuccess;
-        }
-        return (*fmtType == 0) ? kAsioSuccess : kAsioNotPresent;
-      }
-      default:
-        return kAsioNotPresent;
+    const int64_t ioFmt = opt ? static_cast<int64_t>(*static_cast<long*>(opt)) : 0;
+    const uint32_t action = dxca::generated::peripheral_guards::classifyAsioFutureSelector(
+        static_cast<uint32_t>(selector), opt != nullptr, ioFmt);
+    if (action == 0u) return kAsioSuccess;
+    if (action == 1u) {
+      *static_cast<long*>(opt) = 0;  // kASIOPCMFormat
+      return kAsioSuccess;
     }
+    if (action == 2u) return kAsioInvalidParameter;
+    return kAsioNotPresent;
   }
 
   long DXCA_ASIO_THISCALL outputReady() override {
@@ -890,17 +900,12 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     const uint32_t cap = hdr->capacityBytes;
     const uint32_t srcBpf = std::max<uint32_t>(4u, hdr->channels * 2u);
     const uint64_t writeOff = __atomic_load_n(&hdr->writeByteOffset, __ATOMIC_ACQUIRE);
-    uint64_t readOff = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
-    if (writeOff > readOff && (writeOff - readOff) > cap) {
-      const uint64_t drop = (writeOff - readOff) - cap;
-      const uint64_t alignedDrop = ((drop + srcBpf - 1u) / srcBpf) * srcBpf;
-      readOff = (readOff + alignedDrop <= writeOff) ? (readOff + alignedDrop) : writeOff;
-    }
-    const uint64_t availBytes = (writeOff > readOff) ? (writeOff - readOff) : 0ull;
-    const uint32_t wantBytes = frames * srcBpf;
-    const uint32_t takeBytes = static_cast<uint32_t>(std::min<uint64_t>(availBytes, wantBytes));
-    const uint32_t gotFrames = takeBytes / srcBpf;
-    const uint32_t consumedBytes = gotFrames * srcBpf;
+    const uint64_t curReadOff = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
+    const auto capPlan = dxca::generated::peripheral_guards::planAsioCaptureDrop(
+        writeOff, curReadOff, cap, srcBpf, frames);
+    const uint64_t readOff = capPlan.alignedReadOff;
+    const uint32_t gotFrames = static_cast<uint32_t>(capPlan.gotFrames);
+    const uint32_t consumedBytes = static_cast<uint32_t>(capPlan.consumedBytes);
     auto readRingI16 = [data, cap](uint64_t off) noexcept -> int16_t {
       const uint32_t p0 = static_cast<uint32_t>(off % cap);
       const uint32_t p1 = static_cast<uint32_t>((off + 1u) % cap);

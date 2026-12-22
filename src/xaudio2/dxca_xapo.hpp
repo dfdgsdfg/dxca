@@ -15,6 +15,7 @@
 #include <mutex>
 
 #include "dxca/generated/frontend_math.generated.hpp"
+#include "dxca/generated/xa2_guards.generated.hpp"
 #include "xaudio2/xaudio2_math.hpp"
 
 namespace dxca::xaudio2 {
@@ -230,7 +231,12 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
         float maxDelay = 500.0f;
         std::memcpy(&maxDelay, data, sizeof(float));
         std::lock_guard<std::recursive_mutex> lock(mu_);
-        fxEchoMaxDelayMs_ = std::isfinite(maxDelay) ? std::clamp(maxDelay, 1.0f, 2000.0f) : 500.0f;
+        const int64_t rawMilli = std::isfinite(maxDelay)
+            ? static_cast<int64_t>(std::llround(static_cast<double>(maxDelay) * 1000.0))
+            : 500000;
+        fxEchoMaxDelayMs_ =
+            static_cast<float>(dxca::generated::xa2_guards::clampXa2EchoMaxDelayMilli(rawMilli)) *
+            0.001f;
         return S_OK;
       }
       SetParameters(data, dataLen);
@@ -314,7 +320,10 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     {
       std::lock_guard<std::recursive_mutex> lock(mu_);
       if (kind_ == Kind::Reverb) {
-        if (paramsLen >= sizeof(DxcaXAudio2FxReverbParams29)) {
+        const uint32_t revVer = dxca::generated::xa2_guards::classifyXa2ReverbParamSize(
+            paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams28)),
+            static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams29)));
+        if (revVer == 3u) {
           DxcaXAudio2FxReverbParams29 p29{};
           std::memcpy(&p29, params, sizeof(p29));
           reverbParams_.wetDryMix = p29.wetDryMix;
@@ -341,7 +350,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
           reverbParams_.density = p29.density;
           reverbParams_.roomSize = p29.roomSize;
           reverbDisableLateField_ = p29.disableLateField;
-        } else if (paramsLen == sizeof(DxcaXAudio2FxReverbParams28)) {
+        } else if (revVer == 2u) {
           DxcaXAudio2FxReverbParams28 p28{};
           std::memcpy(&p28, params, sizeof(p28));
           reverbParams_.wetDryMix = p28.wetDryMix;
@@ -412,7 +421,10 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     }
     std::lock_guard<std::recursive_mutex> lock(mu_);
     if (kind_ == Kind::Reverb) {
-      if (paramsLen >= sizeof(DxcaXAudio2FxReverbParams29)) {
+      const uint32_t revVer = dxca::generated::xa2_guards::classifyXa2ReverbParamSize(
+          paramsLen, static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams28)),
+          static_cast<uint32_t>(sizeof(DxcaXAudio2FxReverbParams29)));
+      if (revVer == 3u) {
         DxcaXAudio2FxReverbParams29 p29{};
         p29.wetDryMix = reverbParams_.wetDryMix;
         p29.reflectionsDelay = reverbParams_.reflectionsDelay;
@@ -439,7 +451,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
         p29.roomSize = reverbParams_.roomSize;
         p29.disableLateField = reverbDisableLateField_;
         std::memcpy(params, &p29, sizeof(p29));
-      } else if (paramsLen == sizeof(DxcaXAudio2FxReverbParams28)) {
+      } else if (revVer == 2u) {
         DxcaXAudio2FxReverbParams28 p28{};
         p28.wetDryMix = reverbParams_.wetDryMix;
         p28.reflectionsDelay = reverbParams_.reflectionsDelay;
@@ -497,7 +509,8 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
       if (paramsLen >= sizeof(VolumeMeterLevelsWin32)) {
         VolumeMeterLevelsWin32 lv{};
         std::memcpy(&lv, params, sizeof(lv));
-        const uint32_t chCount = std::min<uint32_t>(lv.ChannelCount, 64u);
+        const uint32_t chCount = dxca::generated::xa2_guards::clampXa2VolumeMeterChannels(
+            lv.ChannelCount, 64u);
         if (lv.pPeakLevels) {
           for (uint32_t c = 0u; c < chCount; ++c) {
             lv.pPeakLevels[c] = lastPeak_;

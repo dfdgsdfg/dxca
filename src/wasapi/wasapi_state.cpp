@@ -58,26 +58,7 @@ WAVEFORMATEX* allocMixFormatCoTask() {
 }
 
 uint32_t defaultChannelMask(uint16_t channels) noexcept {
-  switch (channels) {
-    case 1u:
-      return SPEAKER_FRONT_CENTER;
-    case 2u:
-      return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
-    case 4u:
-      return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT;
-    case 6u:
-      return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER |
-             SPEAKER_LOW_FREQUENCY | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT;
-    case 7u:
-      return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER |
-             SPEAKER_LOW_FREQUENCY | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT | SPEAKER_BACK_CENTER;
-    case 8u:
-      return SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT | SPEAKER_FRONT_CENTER |
-             SPEAKER_LOW_FREQUENCY | SPEAKER_BACK_LEFT | SPEAKER_BACK_RIGHT |
-             SPEAKER_SIDE_LEFT | SPEAKER_SIDE_RIGHT;
-    default:
-      return 0u;
-  }
+  return dxca::generated::wasapi_guards::wasapiDefaultChannelMask(channels);
 }
 
 uint32_t mapPcmFormat(uint16_t channels, uint16_t bits, bool isFloat) noexcept {
@@ -100,16 +81,15 @@ bool parseClientWaveFormat(const WAVEFORMATEX* wfx,
   bool isFloat = (wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
   if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
     const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(wfx);
-    if (ext->Samples.wValidBitsPerSample > wfx->wBitsPerSample) {
+    const uint32_t sfKind =
+        IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)
+            ? 2u
+            : (IsEqualGUID(ext->SubFormat, kSubformatPcm) ? 1u : 0u);
+    if (!dxca::generated::wasapi_guards::validateWasapiWaveExtensible(
+            ext->Samples.wValidBitsPerSample, wfx->wBitsPerSample, sfKind)) {
       return false;
     }
-    if (IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)) {
-      isFloat = true;
-    } else if (IsEqualGUID(ext->SubFormat, kSubformatPcm)) {
-      isFloat = false;
-    } else {
-      return false;
-    }
+    isFloat = (sfKind == 2u);
     *outExt = *ext;
   } else {
     outExt->Format = *wfx;

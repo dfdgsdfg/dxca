@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 // Layer 1: DirectMusic Collection, DirectMusic8, Loader, and content factories.
+#include "dxca/generated/peripheral_guards.generated.hpp"
 #include "dmusic_content.hpp"
 
 namespace dxca::dmusic::com {
@@ -135,8 +136,17 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
       return E_INVALIDARG;
     }
 
-    if ((pDesc->dwValidData & kDmusObjObject) != 0u &&
-        IsEqualGUID(pDesc->guidObject, kGuidDefaultGmCollection)) {
+    const bool hasDefObj = (pDesc->dwValidData & kDmusObjObject) != 0u &&
+                           IsEqualGUID(pDesc->guidObject, kGuidDefaultGmCollection) != 0;
+    const bool hasMem =
+        (pDesc->dwValidData & kDmusObjMemory) != 0u && pDesc->pbMemData && pDesc->llMemLength > 0;
+    const bool hasStream = (pDesc->dwValidData & kDmusObjStream) != 0u && pDesc->pStream != nullptr;
+    const bool hasFile = (pDesc->dwValidData & (kDmusObjFilename | kDmusObjFullpath)) != 0u &&
+                         pDesc->wszFileName[0] != L'\0';
+    const uint32_t srcKind = dxca::generated::peripheral_guards::selectDmusLoaderSource(
+        hasDefObj, hasMem, hasStream, hasFile);
+
+    if (srcKind == 1u) {
       auto* col = new (std::nothrow) DxcaCollection({});
       if (!col) return E_OUTOFMEMORY;
       const HRESULT hr = col->QueryInterface(riid, ppv);
@@ -145,10 +155,10 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
     }
 
     std::vector<uint8_t> bytes;
-    if ((pDesc->dwValidData & kDmusObjMemory) != 0u && pDesc->pbMemData && pDesc->llMemLength > 0) {
+    if (srcKind == 2u) {
       const size_t sz = static_cast<size_t>(std::min<int64_t>(pDesc->llMemLength, 64LL * 1024 * 1024));
       bytes.assign(pDesc->pbMemData, pDesc->pbMemData + sz);
-    } else if ((pDesc->dwValidData & kDmusObjStream) != 0u && pDesc->pStream != nullptr) {
+    } else if (srcKind == 3u) {
       uint8_t chunk[8192];
       while (bytes.size() < 64u * 1024u * 1024u) {
         ULONG got = 0u;
@@ -161,8 +171,7 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
       if (bytes.empty()) {
         return E_FAIL;
       }
-    } else if ((pDesc->dwValidData & (kDmusObjFilename | kDmusObjFullpath)) != 0u &&
-               pDesc->wszFileName[0] != L'\0') {
+    } else if (srcKind == 4u) {
       if (!readFileBytes(pDesc->wszFileName, bytes)) {
         return E_FAIL;
       }
