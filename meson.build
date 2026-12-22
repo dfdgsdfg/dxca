@@ -59,6 +59,13 @@ if dxca_libcpp_hardening_args.length() > 0
   add_project_arguments(dxca_libcpp_hardening_args, language: 'cpp')
 endif
 
+if get_option('b_sanitize') != 'none'
+  add_project_arguments(
+    meson.get_compiler('cpp').get_supported_arguments(['-fno-sanitize-recover=all']),
+    language: ['c', 'cpp'],
+  )
+endif
+
 # Collision-free downward include roots (zero -Isrc):
 #   dxca_inc              -> "dxca/..." (public C17/C++23 ABI only)
 #   dxca_runtime_root_inc -> "generated/...", "config/...", "protocol/...",

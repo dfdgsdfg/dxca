@@ -19,6 +19,7 @@ alwaysApply: false
 | Directory | Configuration |
 |---|---|
 | `build` | Host native unit/DSP/spec build (`meson setup build`) |
+| `build-asan` | Host native ASan+UBSan gate (`meson setup build-asan -Db_sanitize=address,undefined -Db_lundef=false`) |
 | `build-x86_64-builtin` | x86_64 unixlib (`--native-file cross/x86_64-macos.ini` or `--cross-file`) for Rosetta Wine |
 | `build-arm64-builtin` | arm64 unixlib (`--cross-file cross/arm64-macos.ini`) for native ARM64 Wine (`WoW64`/`FEX`) |
 | `build-win32-x86-builtin` | 32-bit WoW64 builtin PE DLLs (`--cross-file cross/i686-windows.ini -Dwine_builtin_dll=true`) |

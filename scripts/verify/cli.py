@@ -2,10 +2,11 @@
 """Thin verification orchestration facade for dxca (reads formal/MANIFEST.toml).
 
 Subcommands:
-  matrix   Print the 13-domain formal obligation & proof matrix from formal/MANIFEST.toml.
-  impact   Report impacted formal domains, Lean modules, and TLA+ models for changed files.
-  prove    Delegate to formal/prove.py (--lean / --tla / --tla-inventory / --codegen-check / --strict).
-  all      Run the complete formal + tri-oracle + binding + differential + hunting verification pipeline.
+  matrix     Print the 13-domain formal obligation & proof matrix from formal/MANIFEST.toml.
+  impact     Report impacted formal domains, Lean modules, and TLA+ models for changed files.
+  prove      Delegate to formal/prove.py (--lean / --tla / --tla-inventory / --codegen-check / --strict).
+  sanitizer  Build and run native C++ tests under ASan+UBSan (build-asan/, halt_on_error=1).
+  all        Run the complete formal + tri-oracle + binding + differential + hunting verification pipeline.
 """
 
 from __future__ import annotations
@@ -87,7 +88,43 @@ def run_cmd(label: str, cmd: list[str], extra_env: dict[str, str] | None = None)
     return subprocess.run(cmd, cwd=REPO_ROOT, env=env, check=False).returncode
 
 
-def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = False) -> int:
+def cmd_sanitizer(build_dir: str = "build-asan") -> int:
+    san_dir = REPO_ROOT / build_dir
+    if not (san_dir / "build.ninja").is_file():
+        rc = run_cmd(
+            "asan-ubsan-setup",
+            [
+                "meson",
+                "setup",
+                build_dir,
+                "-Db_sanitize=address,undefined",
+                "-Dbuildtype=debugoptimized",
+                "-Db_lundef=false",
+            ],
+        )
+        if rc != 0:
+            return rc
+    rc = run_cmd("asan-ubsan-compile", ["meson", "compile", "-C", build_dir])
+    if rc != 0:
+        return rc
+    san_env = {
+        "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1:abort_on_error=1",
+        "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
+    }
+    return run_cmd(
+        "asan-ubsan-test",
+        ["meson", "test", "-C", build_dir, "--no-suite", "audits", "--print-errorlogs"],
+        extra_env=san_env,
+    )
+
+
+def cmd_all(
+    manifest: dict,
+    strict: bool,
+    skip_meson: bool,
+    live_tla: bool = False,
+    asan: bool = False,
+) -> int:
     py = str(REPO_ROOT / "scripts" / "run_python.sh")
     if not live_tla:
         print(
@@ -155,6 +192,10 @@ def cmd_all(manifest: dict, strict: bool, skip_meson: bool, live_tla: bool = Fal
         rc = run_cmd(label, cmd, extra_env=extra_env)
         if rc != 0:
             return rc
+    if asan:
+        rc = cmd_sanitizer()
+        if rc != 0:
+            return rc
     print("[verify] ALL PASS")
     return 0
 
@@ -176,10 +217,14 @@ def main(argv: list[str] | None = None) -> int:
     p_prove.add_argument("--codegen-check", action="store_true")
     p_prove.add_argument("--strict", action="store_true")
 
+    p_san = sub.add_parser("sanitizer", help="Build and run native C++ tests under ASan+UBSan")
+    p_san.add_argument("--build-dir", default="build-asan", help="Sanitizer build directory (default: build-asan)")
+
     p_all = sub.add_parser("all", help="Run full formal + tri-oracle + binding + hunt verification")
     p_all.add_argument("--strict", action="store_true")
     p_all.add_argument("--skip-meson", action="store_true")
     p_all.add_argument("--live-tla", action="store_true", help="Run live TLC model checking and counterexample replay")
+    p_all.add_argument("--asan", action="store_true", help="Also run native C++ test suite under ASan+UBSan (build-asan/)")
 
     args = parser.parse_args(argv)
     manifest = load_manifest()
@@ -196,8 +241,16 @@ def main(argv: list[str] | None = None) -> int:
             if getattr(args, flag):
                 cmd.append("--" + flag.replace("_", "-"))
         return run_cmd("prove", cmd)
+    if args.cmd == "sanitizer":
+        return cmd_sanitizer(build_dir=args.build_dir)
     if args.cmd == "all":
-        return cmd_all(manifest, strict=args.strict, skip_meson=args.skip_meson, live_tla=args.live_tla)
+        return cmd_all(
+            manifest,
+            strict=args.strict,
+            skip_meson=args.skip_meson,
+            live_tla=args.live_tla,
+            asan=args.asan,
+        )
     return 2
 
 

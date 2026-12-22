@@ -187,7 +187,18 @@ bool runVoiceTier(uint32_t voiceCount, uint32_t iters) {
       voiceCount, meanNs, pctPeriod, static_cast<unsigned long long>(p50Ns),
       static_cast<unsigned long long>(p99Ns), static_cast<unsigned long long>(maxNs));
 
-  if (meanNs >= 533000.0) {
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_UNDEFINED__)
+  constexpr bool kSanitizerBuild = true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(undefined_behavior_sanitizer)
+  constexpr bool kSanitizerBuild = true;
+#else
+  constexpr bool kSanitizerBuild = false;
+#endif
+#else
+  constexpr bool kSanitizerBuild = false;
+#endif
+  if (!kSanitizerBuild && meanNs >= 533000.0) {
     std::fprintf(stderr, "[dxca-bench] FAIL: mean %.0f ns >= 533000 ns (10%% period gate)\n",
                  meanNs);
     return false;
