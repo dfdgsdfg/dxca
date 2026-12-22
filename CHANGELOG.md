@@ -4,6 +4,20 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
+### Added
+- **Compile-Time Concurrency & Hard-RT Safety Gates:** Enabled Clang Thread Safety Analysis (`-Wthread-safety` + `-Wthread-safety-beta`) across all C++/ObjC++ targets (`DXCA_GUARDED_BY`, `DXCA_REQUIRES`, `DXCA_EXCLUDES`, `DXCA_ACQUIRED_BEFORE`) and transitive `[[clang::nonblocking]]` (`-Wfunction-effects`) across the output (`dxcaAudioHalRenderCallback`, `AudioSession::rtRenderTrampoline`, `MixerRt`) and capture (`dxcaAudioHalInputCallback`) hard-RT IOProc paths, backed by negative compile-time tests (`dxca-static-safety-gates-spec`) and strict closed-world RT symbol allowlisting (`audit_rt_symbols.py`).
+- **Unified Runtime Lock Hierarchy & First-Class ASan+UBSan Gate:** Unified `std::mutex`, `std::shared_mutex`, and Win32 `CRITICAL_SECTION` under `ScopedHierarchicalLock` (`LockHierarchy` runtime rank audit), added a first-class ASan+UBSan native test + temporal-hunt gate (`scripts/verify/cli.py sanitizer` / `--asan` in `build-asan/`), and added libc++ hardening (`_LIBCPP_HARDENING_MODE_EXTENSIVE`).
+- **Lean 4 Environment Axiom Audit & Deferred-Batch TLA+ Guard:** Added `DxcaCore/EnvAudit.lean` walking the compiled Lean `Environment` with `Lean.collectAxioms` across all **7,003** `DxcaCore.*` declarations (738 public theorems, 100% coverage, core-only axioms, zero `sorryAx`, zero regex bypass), extended `AudioEpochLifetime.tla` to model deferred batch retirement (`batchOpen`/`retiredInBatch`), and hardened `verify_tla.sh`, `verify_tla_prop_binding.py`, and `cli.py` (fail-closed `meson introspect`, exact drop-newest capture replay, mandatory `INVARIANT`/`PROPERTY` cfg checks).
+
+### Fixed
+- **Four-Pass Adversarial Hardening (Neon + Opus Rounds 1–3, Zero P0 Remaining):**
+  - **Core Runtime & CoreAudio:** Fixed `SharedPcmPool` wrap race (`wrapInProgress` + bounded timeout), `pollReconfigure` dispatch during RT command waits, `FreeLibrary` focus-watcher pin, Mach thread QoS non-RT policy (`THREAD_STANDARD_POLICY` `EPERM`), WASAPI loopback resampling + chunked ring pushes, head-tracker socket ownership/per-PID fallback, underrun accounting in `rtRenderSessionStep`, and deferred `BATCH_BEGIN`→`BUFFER_DELETE` `cmdSeq` slab reclamation (verified under ASan).
+  - **XAudio2, WASAPI, DirectSound & OpenAL:** Extended `DxcaCmdVoiceBufferPayload` (24B, ABI-synced with Lean `WireValidate`) with per-entry loop regions and `DXCA_VBUF_FLAG_LOOP_INFINITE`; guarded recycled XAudio2 voice cursors with `createSeqId_`; fixed `SamplesPlayed` after `Stop+Flush+Submit`, EOS callback draining, final `IXAudio2::Release` watcher/voice shutdown, submix `SetOutputMatrix` self-deadlock, `SetEffectChain` XAPO retention, and XAPO/engine lock ordering; fixed polling WASAPI stale-buffer replay and doubled exclusive render rings; fixed OpenAL stopped-queue replay, deferred seek preservation, EFX live-binding isolation, and stereo spatialization; fixed DirectSound notify worker self-join, distance attenuation, and `midiInClose` callback UAF.
+  - **XACT3, DirectMusic, SAPI, ASIO & AVRT:** Accepted genuine XACT3 tool-version 42 `XGSF` files with 5-byte RPC headers and 1/100 dB volume scaling; added real `SDBK` complex sound (clips/events) and variation-table cue parsing with weighted selection; fixed DirectMusic `GetFormat` 18-byte `WAVEFORMATEX` write, concurrent `PlaySegment` sequencer orphan, `Stop()` hang, `PackUnstructured` overflow, and infinite-repeat duration overflow; fixed SAPI final `Release` double-delete and callback replacement UAF; fixed ASIO bufferSwitch self-join and panel-resize OOB; fixed out-of-order `AvRevertMmThreadCharacteristics` baseline priority restoration.
+  - **Installer & Release Tooling:** Embedded `DXCA_BINARY_V1` across all 60 PE DLLs so `is_dxca_binary` recognizes every dxca binary; fixed legacy `"staged"` marker upgrades after in-place Wine upgrades, interrupted-install backup rotation, dual-arch `winedxca.so` staging, prefix pre-flight validation, zero-PE-dir guard, `package_release.py` `--out` safety + required-DLL checks, and `link_arm64x.py` mandatory `llvm-readobj` verification.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
@@ -65,7 +79,8 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/dfdgsdfg/dxca/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dfdgsdfg/dxca/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/dfdgsdfg/dxca/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/dfdgsdfg/dxca/compare/v0.1.0...v0.1.1
