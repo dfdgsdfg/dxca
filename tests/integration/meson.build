@@ -262,3 +262,42 @@ executable(
     '-luuid',
   ],
 )
+
+executable(
+  'multiapi_conformance_x86',
+  files('multiapi_conformance_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    dxca_openal_inc,
+    dxca_runtime_root_inc,
+    dxca_asio_inc,
+  ],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-luuid',
+  ],
+)
+
+executable(
+  'concurrency_stress_x86',
+  files('concurrency_stress_x86.cpp'),
+  include_directories: [
+    dxca_inc,
+    dxca_openal_inc,
+  ],
+  dependencies: [dxca_dsound_pe_dep],
+  cpp_args: dxca_pe_builtin_cpp_args,
+  link_args: [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-static-libgcc',
+    '-static-libstdc++',
+    '-lole32',
+    '-luuid',
+  ],
+)

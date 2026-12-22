@@ -135,6 +135,27 @@ def validate_catalogue(data: dict[str, Any]) -> list[str]:
             dl = app.get("install_drive_letter")
             if not isinstance(dl, str) or not re.fullmatch(r"[a-zA-Z]", dl):
                 errors.append(f"{name}: install_drive_letter must be a single ASCII letter")
+        if "expected_wav_tap" in app:
+            wt = app.get("expected_wav_tap")
+            if not isinstance(wt, dict):
+                errors.append(f"{name}: expected_wav_tap must be a table")
+            else:
+                valid_wt_keys = {
+                    "min_frames",
+                    "min_rms",
+                    "max_peak",
+                    "max_clipped",
+                    "max_dc",
+                    "allow_silent",
+                }
+                for wk, wv in wt.items():
+                    if wk not in valid_wt_keys:
+                        errors.append(f"{name}: unknown expected_wav_tap key '{wk}'")
+                    elif wk == "allow_silent":
+                        if not isinstance(wv, bool):
+                            errors.append(f"{name}: expected_wav_tap.allow_silent must be boolean")
+                    elif not isinstance(wv, (int, float)) or isinstance(wv, bool) or wv < 0:
+                        errors.append(f"{name}: expected_wav_tap.{wk} must be a non-negative number")
         timeout = app.get("timeout_sec")
         if not isinstance(timeout, (int, float)) or timeout <= 0:
             errors.append(f"{name}: timeout_sec must be positive number")
@@ -200,6 +221,41 @@ def check_expected_metrics(
             failures.append(f"{key}={val} < min {bounds['min']}")
         if "max" in bounds and val > bounds["max"]:
             failures.append(f"{key}={val} > max {bounds['max']}")
+    return failures
+
+
+def check_expected_wav_tap(
+    wav_report: dict[str, Any] | None,
+    wav_error: str | None,
+    expected: dict[str, Any],
+) -> list[str]:
+    failures: list[str] = []
+    if not expected:
+        return failures
+    if wav_error:
+        return [f"wav_tap analysis error: {wav_error}"]
+    if not wav_report:
+        return ["missing dxca_tap.wav output while expected_wav_tap is declared"]
+    frames = int(wav_report.get("frames", 0))
+    rms = float(wav_report.get("rms", 0.0))
+    peak = float(wav_report.get("peak", 0.0))
+    clipped = int(wav_report.get("clipped_samples", 0))
+    silent = bool(wav_report.get("silent", True))
+    dc_list = wav_report.get("dc_offset_per_channel") or []
+    max_abs_dc = max((abs(float(x)) for x in dc_list), default=0.0)
+
+    if "min_frames" in expected and frames < int(expected["min_frames"]):
+        failures.append(f"wav_tap frames={frames} < min_frames {int(expected['min_frames'])}")
+    if not bool(expected.get("allow_silent", False)) and silent:
+        failures.append("wav_tap output is completely silent (dead audio)")
+    if "min_rms" in expected and rms < float(expected["min_rms"]):
+        failures.append(f"wav_tap rms={rms:.6f} < min_rms {float(expected['min_rms']):.6f}")
+    if "max_peak" in expected and peak > float(expected["max_peak"]):
+        failures.append(f"wav_tap peak={peak:.6f} > max_peak {float(expected['max_peak']):.6f}")
+    if "max_clipped" in expected and clipped > int(expected["max_clipped"]):
+        failures.append(f"wav_tap clipped_samples={clipped} > max_clipped {int(expected['max_clipped'])}")
+    if "max_dc" in expected and max_abs_dc > float(expected["max_dc"]):
+        failures.append(f"wav_tap max_abs_dc={max_abs_dc:.6f} > max_dc {float(expected['max_dc']):.6f}")
     return failures
 
 
@@ -622,7 +678,8 @@ def run_leg(
     stderr_path = run_dir / f"{leg}.stderr.log"
 
     requires_wine = bool(app.get("requires_wine"))
-    tap_path = (leg_dir / "dxca_tap.wav") if (leg == "dxca" and tap_wav) else None
+    auto_wav_tap = bool(app.get("expected_wav_tap"))
+    tap_path = (leg_dir / "dxca_tap.wav") if (leg == "dxca" and (tap_wav or auto_wav_tap)) else None
     trace_path = (leg_dir / "dxca_trace.json") if (leg == "dxca" and trace_json) else None
     launcher_rel = app.get("launcher")
     launcher_path = (REPO_ROOT / launcher_rel).resolve() if launcher_rel else None
@@ -816,6 +873,14 @@ def run_leg(
             artifacts["wav"] = atr.analyze_wav(tap_path)
         except Exception as exc:  # noqa: BLE001
             artifacts["wav_error"] = str(exc)
+    if leg == "dxca" and requires_wine and app.get("expected_wav_tap"):
+        threshold_failures.extend(
+            check_expected_wav_tap(
+                artifacts.get("wav"),
+                artifacts.get("wav_error"),
+                app.get("expected_wav_tap") or {},
+            )
+        )
     if trace_path is not None and trace_path.is_file():
         sys.path.insert(0, str(AUDIOTRACE_DIR))
         import analyze_audiotrace as atr  # noqa: PLC0415

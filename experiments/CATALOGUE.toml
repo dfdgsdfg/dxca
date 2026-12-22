@@ -21,6 +21,7 @@ status = "passing"
 timeout_sec = 30
 features = ["openal", "capture", "efx", "x86-wow64", "self-validated"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.005, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "probe-dsound-x86"
@@ -35,6 +36,7 @@ status = "passing"
 timeout_sec = 30
 features = ["dsound", "ds3d", "notify", "eax2", "capture", "x86-wow64", "self-validated"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.005, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "probe-wasapi-x86"
@@ -50,6 +52,7 @@ status = "passing"
 timeout_sec = 30
 features = ["wasapi", "mmdevapi", "winmm-waveout", "iaudioclock", "capture", "x86-wow64", "self-validated"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.005, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "probe-midi-x86"
@@ -176,6 +179,7 @@ status = "passing"
 timeout_sec = 45
 features = ["xaudio2_7", "xaudio2_9", "x3daudio1_7", "reverb", "probe", "wow64"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.005, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "app-dsound-sfiv-bench"
@@ -551,6 +555,7 @@ timeout_sec = 45
 features = ["xaudio2", "xapofx", "x3daudio", "custom-ixapo", "ms-adpcm", "xwma", "workload-harness"]
 baseline_dll_overrides = "xaudio2_7,xaudio2_9,x3daudio1_7=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.002, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "harness-dsound-fx-x86"
@@ -566,6 +571,7 @@ timeout_sec = 45
 features = ["dsound", "setfx", "dsdmo", "custom-dmo", "eax5", "notify", "workload-harness"]
 baseline_dll_overrides = "dsound,dsdmo=b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.002, max_clipped = 128, max_dc = 0.05 }
 
 [[app]]
 name = "harness-openal-ext-x86"
@@ -581,6 +587,7 @@ timeout_sec = 45
 features = ["openal", "efx-14", "al-soft", "hrtf", "loopback", "ms-adpcm", "ima4", "workload-harness"]
 baseline_dll_overrides = "openal32=n,b"
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.002, max_clipped = 128, max_dc = 0.05 }
 
 [[app]]
 name = "harness-asio-x86"
@@ -595,6 +602,7 @@ status = "passing"
 timeout_sec = 45
 features = ["asio", "com-inproc", "thiscall", "low-latency", "workload-harness"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.005, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "harness-midi-in-x86"
@@ -624,6 +632,7 @@ status = "passing"
 timeout_sec = 45
 features = ["xact3", "wbnd", "sdbk", "xgs", "ms-adpcm", "notifications", "workload-harness"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.002, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "harness-dmusic-x86"
@@ -639,6 +648,7 @@ status = "passing"
 timeout_sec = 45
 features = ["directmusic", "dmime", "dmloader", "riff-wave", "smf", "dmsg", "dls", "workload-harness"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.002, max_clipped = 64, max_dc = 0.05 }
 
 [[app]]
 name = "harness-sapi-x86"
@@ -654,3 +664,39 @@ status = "passing"
 timeout_sec = 45
 features = ["sapi", "tts", "xml", "avspeech", "say", "workload-harness"]
 expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "conf-multiapi-x86"
+source = "tests/integration/multiapi_conformance_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/multiapi_conformance_x86.exe"
+requires_wine = true
+supports_ab = false
+stage_mmdevapi = true
+stage_xaudio2 = true
+stage_dmusic = true
+stage_xact = true
+stage_sapi = true
+status = "passing"
+timeout_sec = 60
+features = ["openal", "wasapi", "avrt", "xaudio2", "x3daudio", "xapofx", "xact", "dmusic", "sapi", "asio", "negative-conformance", "dll-matrix", "self-validated"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+
+[[app]]
+name = "stress-concurrency-x86"
+source = "tests/integration/concurrency_stress_x86.cpp"
+source_kind = "project-authored"
+license = "LGPL-2.1-or-later"
+license_scope = "project-lgpl"
+binary = "build-win32-x86-builtin/tests/integration/concurrency_stress_x86.exe"
+requires_wine = true
+supports_ab = false
+stage_mmdevapi = true
+stage_xaudio2 = true
+status = "passing"
+timeout_sec = 60
+features = ["dsound", "openal", "xaudio2", "wasapi", "multithread", "session-churn", "stress", "self-validated"]
+expected_metrics = { rt_underruns = { max = 0 }, control_ring_stalls = { max = 0 } }
+expected_wav_tap = { min_frames = 1024, min_rms = 0.002, max_clipped = 128, max_dc = 0.05 }

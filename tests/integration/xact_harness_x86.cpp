@@ -453,6 +453,63 @@ int main() {
     return 1;
   }
 
+  // Check legacy XACT versions (2_0, 2_7, 3_0, 3_5) CLSIDs, IIDs, and Engine vtables first
+  // so the final AudioSession WAV tap reflects the main xactengine3_7 playback below.
+  {
+    using GetClassObjFn = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
+    const struct {
+      const char* dll;
+      GUID clsid;
+      GUID iid;
+      bool legacy20;
+    } cases[] = {
+        {"xactengine2_0.dll", kClsidXact20, kIidIXact20Engine, true},
+        {"xactengine2_7.dll", kClsidXact27, kIidIXact27Engine, false},
+        {"xactengine3_0.dll", kClsidXact30, kIidIXact30Engine, false},
+        {"xactengine3_5.dll", kClsidXact35, kIidIXact3Engine, false},
+    };
+    for (const auto& c : cases) {
+      HMODULE hm = LoadLibraryA(c.dll);
+      auto gco =
+          hm ? reinterpret_cast<GetClassObjFn>(GetProcAddress(hm, "DllGetClassObject")) : nullptr;
+      IClassFactory* cf = nullptr;
+      if (!check(hm && gco &&
+                     SUCCEEDED(gco(c.clsid, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
+                     cf != nullptr,
+                 "legacy xactengine DllGetClassObject failed")) {
+        if (cf) cf->Release();
+        if (hm) FreeLibrary(hm);
+        CoUninitialize();
+        return 1;
+      }
+      uint16_t rc = 0u;
+      XactRuntimeParams lrtp{};
+      lrtp.lookAheadTime = 250u;
+      bool ok = false;
+      if (c.legacy20) {
+        IXact20EngineCom* e20 = nullptr;
+        ok = SUCCEEDED(cf->CreateInstance(nullptr, c.iid, reinterpret_cast<void**>(&e20))) &&
+             e20 != nullptr && SUCCEEDED(e20->GetRendererCount(&rc)) && rc >= 1u &&
+             SUCCEEDED(e20->Initialize(&lrtp)) && SUCCEEDED(e20->DoWork()) &&
+             SUCCEEDED(e20->ShutDown());
+        if (e20) e20->Release();
+      } else {
+        IXact3EngineCom* e3 = nullptr;
+        ok = SUCCEEDED(cf->CreateInstance(nullptr, c.iid, reinterpret_cast<void**>(&e3))) &&
+             e3 != nullptr && SUCCEEDED(e3->GetRendererCount(&rc)) && rc >= 1u &&
+             SUCCEEDED(e3->Initialize(&lrtp)) && SUCCEEDED(e3->DoWork()) &&
+             SUCCEEDED(e3->ShutDown());
+        if (e3) e3->Release();
+      }
+      cf->Release();
+      FreeLibrary(hm);
+      if (!check(ok, "legacy xactengine vtable lifecycle failed")) {
+        CoUninitialize();
+        return 1;
+      }
+    }
+  }
+
   HMODULE modXact = LoadLibraryA("xactengine3_7.dll");
   if (!check(modXact != nullptr, "LoadLibraryA(xactengine3_7.dll) failed")) {
     CoUninitialize();
@@ -662,62 +719,6 @@ int main() {
   (void)engine->ShutDown();
   engine->Release();
   FreeLibrary(modXact);
-
-  // Check legacy XACT versions (2_0, 2_7, 3_0, 3_5) CLSIDs, IIDs, and Engine vtables via DllGetClassObject.
-  {
-    using GetClassObjFn = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
-    const struct {
-      const char* dll;
-      GUID clsid;
-      GUID iid;
-      bool legacy20;
-    } cases[] = {
-        {"xactengine2_0.dll", kClsidXact20, kIidIXact20Engine, true},
-        {"xactengine2_7.dll", kClsidXact27, kIidIXact27Engine, false},
-        {"xactengine3_0.dll", kClsidXact30, kIidIXact30Engine, false},
-        {"xactengine3_5.dll", kClsidXact35, kIidIXact3Engine, false},
-    };
-    for (const auto& c : cases) {
-      HMODULE hm = LoadLibraryA(c.dll);
-      auto gco =
-          hm ? reinterpret_cast<GetClassObjFn>(GetProcAddress(hm, "DllGetClassObject")) : nullptr;
-      IClassFactory* cf = nullptr;
-      if (!check(hm && gco &&
-                     SUCCEEDED(gco(c.clsid, IID_IClassFactory, reinterpret_cast<void**>(&cf))) &&
-                     cf != nullptr,
-                 "legacy xactengine DllGetClassObject failed")) {
-        if (cf) cf->Release();
-        if (hm) FreeLibrary(hm);
-        CoUninitialize();
-        return 1;
-      }
-      uint16_t rc = 0u;
-      XactRuntimeParams lrtp{};
-      lrtp.lookAheadTime = 250u;
-      bool ok = false;
-      if (c.legacy20) {
-        IXact20EngineCom* e20 = nullptr;
-        ok = SUCCEEDED(cf->CreateInstance(nullptr, c.iid, reinterpret_cast<void**>(&e20))) &&
-             e20 != nullptr && SUCCEEDED(e20->GetRendererCount(&rc)) && rc >= 1u &&
-             SUCCEEDED(e20->Initialize(&lrtp)) && SUCCEEDED(e20->DoWork()) &&
-             SUCCEEDED(e20->ShutDown());
-        if (e20) e20->Release();
-      } else {
-        IXact3EngineCom* e3 = nullptr;
-        ok = SUCCEEDED(cf->CreateInstance(nullptr, c.iid, reinterpret_cast<void**>(&e3))) &&
-             e3 != nullptr && SUCCEEDED(e3->GetRendererCount(&rc)) && rc >= 1u &&
-             SUCCEEDED(e3->Initialize(&lrtp)) && SUCCEEDED(e3->DoWork()) &&
-             SUCCEEDED(e3->ShutDown());
-        if (e3) e3->Release();
-      }
-      cf->Release();
-      FreeLibrary(hm);
-      if (!check(ok, "legacy xactengine vtable lifecycle failed")) {
-        CoUninitialize();
-        return 1;
-      }
-    }
-  }
   CoUninitialize();
 
   std::printf("[xact-harness] PASS waves=%u cues=%u stop_notifies=%u prep_notifies=%u\n",

@@ -45,6 +45,35 @@ class RunExperimentTest(unittest.TestCase):
         bad_data["app"][0]["virtual_midi_dest"] = "yes"
         self.assertTrue(any("virtual_midi_dest" in e for e in mod.validate_catalogue(bad_data)))
 
+        bad_wt = json.loads(json.dumps(data))
+        bad_wt["app"][0]["expected_wav_tap"] = {"min_rms": -0.1, "unknown_key": 1}
+        wt_errs = mod.validate_catalogue(bad_wt)
+        self.assertTrue(any("min_rms" in e for e in wt_errs))
+        self.assertTrue(any("unknown_key" in e for e in wt_errs))
+
+    def test_check_expected_wav_tap(self) -> None:
+        good = {
+            "frames": 8192,
+            "rms": 0.18,
+            "peak": 0.5,
+            "clipped_samples": 0,
+            "silent": False,
+            "dc_offset_per_channel": [0.001, -0.002],
+        }
+        spec = {"min_frames": 1024, "min_rms": 0.005, "max_peak": 0.99, "max_clipped": 4, "max_dc": 0.05}
+        self.assertEqual(mod.check_expected_wav_tap(good, None, spec), [])
+        self.assertTrue(mod.check_expected_wav_tap(None, None, spec))
+        self.assertTrue(mod.check_expected_wav_tap(good, "corrupt wav", spec))
+        dead = dict(good, rms=0.0, peak=0.0, silent=True)
+        dead_fails = mod.check_expected_wav_tap(dead, None, spec)
+        self.assertTrue(any("silent" in f for f in dead_fails))
+        self.assertTrue(any("rms" in f for f in dead_fails))
+        clipped = dict(good, peak=1.0, clipped_samples=50, dc_offset_per_channel=[0.2, 0.0])
+        clip_fails = mod.check_expected_wav_tap(clipped, None, spec)
+        self.assertTrue(any("peak" in f for f in clip_fails))
+        self.assertTrue(any("clipped_samples" in f for f in clip_fails))
+        self.assertTrue(any("max_abs_dc" in f for f in clip_fails))
+
     def test_parsers_thresholds_and_ab_summary(self) -> None:
         metrics = mod.parse_dxca_metrics(
             "noise\n[dxca-metrics] bridge_unix_calls=4 rt_underruns=0 control_ring_stalls=0 ring_packets_sent=99\n"
