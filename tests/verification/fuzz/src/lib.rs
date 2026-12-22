@@ -23,6 +23,8 @@ pub struct DxcaEphyraRunResult {
     pub asio_buffer_switches: u32,
     pub midi_events_dropped: u32,
     pub xa2_buffers_processed: u32,
+    pub capture_write_offset: u32,
+    pub capture_read_offset: u32,
 }
 
 pub const VIOL_OK: u32 = 0;

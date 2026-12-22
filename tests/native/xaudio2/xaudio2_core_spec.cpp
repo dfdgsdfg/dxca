@@ -280,7 +280,9 @@ bool testX3dAudioPhysicsAndPbt() {
     out21.dstChannelCount = 3u;
     x3dAudioCalculate(st21, listener, em21, kX3dCalculateMatrix | kX3dCalculateRedirectToLfe,
                       out21);
-    if (!require(mat21[2] > 0.4f && mat21[3] == 0.0f && mat21[4] == 0.0f && mat21[5] > 0.4f,
+    // Destination-major layout: matrix[dst * srcCh + src] (srcCh=2, dstCh=3: FL, FR, LFE).
+    if (!require(mat21[0 * 2 + 1] == 0.0f && mat21[1 * 2 + 1] == 0.0f && mat21[2 * 2 + 0] > 0.4f &&
+                     mat21[2 * 2 + 1] > 0.4f,
                  "2.1 layout puts LFE at slot 2 and X3DAUDIO_2PI routes exclusively to LFE")) {
       return false;
     }
@@ -396,6 +398,31 @@ bool testReverbAndFilterLowering() {
   if (!require(pan < -0.9f && gain > 0.9f,
                "2x2 hard-left matrix[dst*srcCh+src] pans hard left (not centered)")) {
     return false;
+  }
+  // X3DAudioCalculate stereo emitter hard right must produce destination-major matrix that pans right.
+  {
+    X3dHandleState x3d{};
+    x3dAudioInit(0x3u, 343.3f, x3d);
+    X3dListenerDesc lis{};
+    lis.orientFront = {0.0f, 0.0f, 1.0f};
+    lis.orientTop = {0.0f, 1.0f, 0.0f};
+    X3dEmitterDesc em{};
+    em.position = {5.0f, 0.0f, 0.0f};
+    em.channelCount = 2u;
+    em.curveDistanceScaler = 1.0f;
+    float mat2x2[4] = {};
+    X3dSettingsOut dsp{};
+    dsp.srcChannelCount = 2u;
+    dsp.dstChannelCount = 2u;
+    dsp.matrixCoefficients = mat2x2;
+    x3dAudioCalculate(x3d, lis, em, 0x00000001u /*X3DAUDIO_CALCULATE_MATRIX*/, dsp);
+    float sGain = 0.0f;
+    float sPan = 0.0f;
+    computeMatrixGainPan(2u, 2u, mat2x2, 1.0f, sGain, sPan);
+    if (!require(sPan > 0.9f && sGain > 0.05f,
+                 "X3DAudioCalculate stereo hard-right emitter round-trips to positive pan")) {
+      return false;
+    }
   }
   return true;
 }

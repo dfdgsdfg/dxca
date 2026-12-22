@@ -6,6 +6,13 @@ add_languages('objcpp', native: false, required: true)
 if dxca_libcpp_hardening_args.length() > 0
   add_project_arguments(dxca_libcpp_hardening_args, language: 'objcpp')
 endif
+if get_option('b_sanitize') != 'none'
+  add_project_arguments(
+    meson.get_compiler('objcpp').get_supported_arguments(['-fno-sanitize-recover=all']),
+    language: 'objcpp',
+  )
+endif
+dxca_rt_effect_args = meson.get_compiler('cpp').get_supported_arguments(['-Wfunction-effects'])
 dxca_apple_audio_dep = dependency('appleframeworks', modules: ['CoreAudio', 'AudioToolbox', 'CoreFoundation', 'CoreMIDI'])
 dxca_apple_tts_dep = dependency('appleframeworks', modules: ['AVFAudio', 'Foundation', 'CoreMotion'])
 
@@ -41,9 +48,12 @@ dxca_trace_rt_lib = static_library(
 
 dxca_auhal_ioproc_rt_lib = static_library(
   'dxca_auhal_ioproc_rt',
-  files('coreaudio/auhal_ioproc_rt.cpp'),
+  files(
+    'coreaudio/auhal_ioproc_rt.cpp',
+    'runtime/audio_session_rt.cpp',
+  ),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
-  cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  cpp_args: ['-fno-exceptions', '-fno-rtti'] + dxca_rt_effect_args,
   dependencies: [dxca_apple_audio_dep],
 )
 

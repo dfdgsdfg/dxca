@@ -305,30 +305,40 @@ void VoiceCore::collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
 void VoiceCore::pushReverbToUnixLocked() {
   Xa2BatchGuard batch;
   for (const auto& ef : effects_) {
-    if (ef.enabled && ef.xapo && ef.xapo->kind() == DxcaXapoObject::Kind::Reverb) {
-      const EfxReverbScalarParams r =
-          reverbParamsToEfx(ef.xapo->reverbParams(), ef.xapo->reverbDisableLateField());
-      DxcaCmdEfxEffectPayload eff{};
-      eff.effectId = kXaReverbEffectId;
-      eff.effectType = DXCA_EFX_EFFECT_REVERB;
-      eff.density = r.density;
-      eff.diffusion = r.diffusion;
-      eff.gain = r.gain;
-      eff.gainHf = r.gainHf;
-      eff.gainLf = 1.0f;
-      eff.decayTime = r.decayTime;
-      eff.decayHfRatio = r.decayHfRatio;
-      eff.reflectionsGain = r.reflectionsGain;
-      eff.reflectionsDelay = r.reflectionsDelay;
-      eff.lateReverbGain = r.lateReverbGain;
-      eff.lateReverbDelay = r.lateReverbDelay;
-      eff.airAbsorptionGainHf = 0.994f;
-      eff.roomRolloffFactor = 0.0f;
-      eff.decayHfLimit = 1u;
-      winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
+    if (ef.enabled && ef.xapo && ef.xapo->isReverbKind()) {
+      if (ef.xapo->kind() == DxcaXapoObject::Kind::Reverb) {
+        const EfxReverbScalarParams r =
+            reverbParamsToEfx(ef.xapo->reverbParams(), ef.xapo->reverbDisableLateField());
+        DxcaCmdEfxEffectPayload eff{};
+        eff.effectId = kXaReverbEffectId;
+        eff.effectType = DXCA_EFX_EFFECT_REVERB;
+        eff.density = r.density;
+        eff.diffusion = r.diffusion;
+        eff.gain = r.gain;
+        eff.gainHf = r.gainHf;
+        eff.gainLf = 1.0f;
+        eff.decayTime = r.decayTime;
+        eff.decayHfRatio = r.decayHfRatio;
+        eff.reflectionsGain = r.reflectionsGain;
+        eff.reflectionsDelay = r.reflectionsDelay;
+        eff.lateReverbGain = r.lateReverbGain;
+        eff.lateReverbDelay = r.lateReverbDelay;
+        eff.airAbsorptionGainHf = 0.994f;
+        eff.roomRolloffFactor = 0.0f;
+        eff.decayHfLimit = 1u;
+        winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 1, nullptr);
 
-      DxcaCmdEfxSlotPayload slot{kXaReverbAuxSlotId, kXaReverbEffectId, r.wetGain, 1u};
-      winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+        DxcaCmdEfxSlotPayload slot{kXaReverbAuxSlotId, kXaReverbEffectId, r.wetGain, 1u};
+        winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+      } else {
+        FxEffectEfxMapping m = ef.xapo->fxToEfxMapping();
+        m.effect.effectId = kXaReverbEffectId;
+        winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &m.effect, sizeof(m.effect), 1,
+                               nullptr);
+
+        DxcaCmdEfxSlotPayload slot{kXaReverbAuxSlotId, kXaReverbEffectId, m.wetGain, 1u};
+        winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 1, nullptr);
+      }
       break;
     }
   }
@@ -572,6 +582,13 @@ SourceVoiceCore::SourceVoiceCore(EngineCore& engine, const WAVEFORMATEX& wfx, ui
       isFloat = IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat);
     }
     const uint16_t bits = wfx.wBitsPerSample > 0u ? wfx.wBitsPerSample : 16u;
+    if (bits != 8u && bits != 16u && bits != 24u && bits != 32u) {
+      return;
+    }
+    const uint32_t expectedAlign = ch * static_cast<uint32_t>(bits / 8u);
+    if (wfx.nBlockAlign != 0u && wfx.nBlockAlign != expectedAlign) {
+      return;
+    }
     if (isFloat) {
       decodedDxcaFormat_ = (ch == 1u) ? DXCA_FMT_MONO_F32 : DXCA_FMT_STEREO_F32;
       decodedBytesPerFrame_ = static_cast<uint32_t>(std::min<uint32_t>(ch, 2u)) * 4u;
@@ -953,7 +970,14 @@ HRESULT SourceVoiceCore::submitBuffer(uint32_t xaFlags, uint32_t audioBytes,
 
   // Downmix >2ch or convert >16-bit integer PCM to stereo/mono S16/F32/U8 compatible with MixerRt.
   std::vector<uint8_t> uploadVec;
-  const uint8_t* uploadPtr = pcmPtr + static_cast<size_t>(startFrame) * srcBytesPerFrame;
+  const uint64_t srcByteOff64 =
+      static_cast<uint64_t>(startFrame) * static_cast<uint64_t>(srcBytesPerFrame);
+  const uint64_t srcNeedBytes64 =
+      static_cast<uint64_t>(effPlayFrames) * static_cast<uint64_t>(srcBytesPerFrame);
+  if (srcByteOff64 > pcmBytes || srcNeedBytes64 > pcmBytes - srcByteOff64) {
+    return kXaErrInvalidCall;
+  }
+  const uint8_t* uploadPtr = pcmPtr + static_cast<size_t>(srcByteOff64);
   const uint64_t uploadBytes64 =
       static_cast<uint64_t>(effPlayFrames) * static_cast<uint64_t>(decodedBytesPerFrame_);
   if (!dxca::generated::xa2_guards::validateXa2SubmitCapacity(0u, kMaxQueuedBuffers, uploadBytes64,
@@ -1232,40 +1256,16 @@ HRESULT SourceVoiceCore::submitBuffer(uint32_t xaFlags, uint32_t audioBytes,
     vm->Release();
   }
 
-  CallbackSink* sink = nullptr;
-  std::shared_ptr<std::atomic<bool>> alive;
-  std::vector<XaCallbackEvent> completedEvents;
+  // Defer completed buffer callbacks to the watcher thread (under callbackDispatchMu_) so
+  // SubmitSourceBuffer never synchronously re-enters application locks on the caller thread.
   bool queueFull = false;
   {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
-    advanceQueueLocked(completedEvents);
+    advanceQueueLocked(pendingCallbackEvents_);
     drainPendingDeletesLocked();
-    sink = callback_;
-    alive = aliveFlag_;
     queueFull = (queueShadow_.buffersQueued() >= kMaxQueuedBuffers);
   }
-  if (sink && alive && !completedEvents.empty()) {
-    for (const auto& ev : completedEvents) {
-      if (!alive->load(std::memory_order_acquire)) {
-        break;
-      }
-      switch (ev.kind) {
-        case XaCallbackEvent::Kind::BufferStart:
-          sink->onBufferStart(reinterpret_cast<void*>(ev.context));
-          break;
-        case XaCallbackEvent::Kind::LoopEnd:
-          sink->onLoopEnd(reinterpret_cast<void*>(ev.context));
-          break;
-        case XaCallbackEvent::Kind::BufferEnd:
-          sink->onBufferEnd(reinterpret_cast<void*>(ev.context));
-          break;
-        case XaCallbackEvent::Kind::StreamEnd:
-          sink->onStreamEnd();
-          break;
-      }
-    }
-  }
-  if (!alive || !alive->load(std::memory_order_acquire)) {
+  if (!aliveFlag_ || !aliveFlag_->load(std::memory_order_acquire)) {
     return S_OK;
   }
   if (queueFull) {
@@ -1308,15 +1308,17 @@ HRESULT SourceVoiceCore::submitBuffer(uint32_t xaFlags, uint32_t audioBytes,
 
   const uint32_t qSeq = ++nextQueueSeq_;
   discontinuity_ = dxca::generated::frontend_math::stepXa2Discontinuity(discontinuity_, 1u);
-  queueShadow_.enqueue({
-      .context = reinterpret_cast<uintptr_t>(context),
-      .decodedFrames = totalQueuedFrames,
-      .decodedBytes = uploadBytes,
-      .effectiveFrames = totalQueuedFrames,
-      .endOfStream = (xaFlags & 0x0040u) != 0u,  // XAUDIO2_END_OF_STREAM
-      .loopCount = loopCount,
-      .bufferId = bufferId,
-  });
+  if (queueShadow_.enqueue({
+          .context = reinterpret_cast<uintptr_t>(context),
+          .decodedFrames = totalQueuedFrames,
+          .decodedBytes = uploadBytes,
+          .effectiveFrames = totalQueuedFrames,
+          .endOfStream = (xaFlags & 0x0040u) != 0u,  // XAUDIO2_END_OF_STREAM
+          .loopCount = loopCount,
+          .bufferId = bufferId,
+      })) {
+    highWaterSamplesPlayed_ = 0u;
+  }
 
   Xa2BatchGuard batch;
   DxcaCmdVoiceBufferPayload q{bufferId, qSeq};
@@ -1334,42 +1336,33 @@ HRESULT SourceVoiceCore::submitBuffer(uint32_t xaFlags, uint32_t audioBytes,
 }
 
 HRESULT SourceVoiceCore::flushBuffers() {
-  CallbackSink* sink = nullptr;
-  std::shared_ptr<std::atomic<bool>> alive;
-  std::vector<XaCallbackEvent> events;
-  {
-    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
-    if (voiceId_ == 0u) {
-      return kXaErrInvalidCall;
-    }
-    Xa2BatchGuard batch;
-    (void)readCursorSamplesLocked();
-    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
-    DxcaCmdVoiceParamsPayload vp{};
-    vp.looping = 0u;
-    vp.paramMask = DXCA_VPARAM_LOOPING;
-    winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
-    // XAudio2 spec: FlushSourceBuffers preserves the voice's started/stopped state (`playing_`)
-    // so subsequent SubmitSourceBuffer() immediately plays if Start() was already called.
-    discontinuity_ = dxca::generated::frontend_math::stepXa2Discontinuity(discontinuity_, 2u);
-    drainPendingDeletesLocked();
-    std::vector<uint32_t> flushedIds;
-    queueShadow_.flushWithBufferIds(events, flushedIds);
-    queueShadow_.syncProcessedWatermark(nextQueueSeq_);
-    for (const uint32_t bufId : flushedIds) {
-      releaseBufferLocked(bufId);
-    }
-    sink = callback_;
-    alive = aliveFlag_;
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
+  if (voiceId_ == 0u) {
+    return kXaErrInvalidCall;
   }
-  if (sink && alive) {
-    for (const auto& ev : events) {
-      if (!alive->load(std::memory_order_acquire)) {
-        break;
-      }
-      if (ev.kind == XaCallbackEvent::Kind::BufferEnd) {
-        sink->onBufferEnd(reinterpret_cast<void*>(ev.context));
-      }
+  Xa2BatchGuard batch;
+  (void)readCursorSamplesLocked();
+  winedxca_submit_packet(DXCA_CMD_VOICE_STOP, voiceId_, nullptr, 0u, 1, nullptr);
+  DxcaCmdVoiceParamsPayload vp{};
+  vp.looping = 0u;
+  vp.paramMask = DXCA_VPARAM_LOOPING;
+  winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
+  // XAudio2 spec: FlushSourceBuffers preserves the voice's started/stopped state (`playing_`)
+  // so subsequent SubmitSourceBuffer() immediately plays if Start() was already called.
+  discontinuity_ = dxca::generated::frontend_math::stepXa2Discontinuity(discontinuity_, 2u);
+  drainPendingDeletesLocked();
+  std::vector<XaCallbackEvent> events;
+  std::vector<uint32_t> flushedIds;
+  queueShadow_.flushWithBufferIds(events, flushedIds);
+  queueShadow_.syncProcessedWatermark(nextQueueSeq_);
+  for (const uint32_t bufId : flushedIds) {
+    releaseBufferLocked(bufId);
+  }
+  // Deliver flushed OnBufferEnd callbacks asynchronously on the watcher thread to prevent
+  // app-thread lock self-deadlock and preserve callback ordering under callbackDispatchMu_.
+  for (const auto& ev : events) {
+    if (ev.kind == XaCallbackEvent::Kind::BufferEnd) {
+      pendingCallbackEvents_.push_back(ev);
     }
   }
   return S_OK;
@@ -1426,40 +1419,17 @@ uint64_t SourceVoiceCore::readCursorSamplesLocked() const {
 
 void SourceVoiceCore::getStateZeroSyscall(uint32_t flags, void** outContext, uint32_t* outQueued,
                                           uint64_t* outSamples) {
-  std::vector<XaCallbackEvent> events;
-  CallbackSink* sink = nullptr;
-  std::shared_ptr<std::atomic<bool>> alive;
-  {
-    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
-    advanceQueueLocked(events);
-    if (outContext) {
-      *outContext = reinterpret_cast<void*>(queueShadow_.currentBufferContext());
-    }
-    if (outQueued) {
-      *outQueued = queueShadow_.buffersQueued();
-    }
-    if (outSamples) {
-      const bool omitSamples = (flags & 0x0100u) != 0u;  // XAUDIO2_VOICE_NOSAMPLESPLAYED
-      *outSamples = omitSamples ? 0u : readCursorSamplesLocked();
-    }
-    sink = callback_;
-    alive = aliveFlag_;
+  dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
+  advanceQueueLocked(pendingCallbackEvents_);
+  if (outContext) {
+    *outContext = reinterpret_cast<void*>(queueShadow_.currentBufferContext());
   }
-  if (sink && alive && !events.empty()) {
-    for (const auto& ev : events) {
-      if (!alive->load(std::memory_order_acquire)) {
-        break;
-      }
-      if (ev.kind == XaCallbackEvent::Kind::BufferStart) {
-        sink->onBufferStart(reinterpret_cast<void*>(ev.context));
-      } else if (ev.kind == XaCallbackEvent::Kind::LoopEnd) {
-        sink->onLoopEnd(reinterpret_cast<void*>(ev.context));
-      } else if (ev.kind == XaCallbackEvent::Kind::BufferEnd) {
-        sink->onBufferEnd(reinterpret_cast<void*>(ev.context));
-      } else if (ev.kind == XaCallbackEvent::Kind::StreamEnd) {
-        sink->onStreamEnd();
-      }
-    }
+  if (outQueued) {
+    *outQueued = queueShadow_.buffersQueued();
+  }
+  if (outSamples) {
+    const bool omitSamples = (flags & 0x0100u) != 0u;  // XAUDIO2_VOICE_NOSAMPLESPLAYED
+    *outSamples = omitSamples ? 0u : readCursorSamplesLocked();
   }
 }
 
@@ -1469,6 +1439,9 @@ void SourceVoiceCore::pollCallbacks(std::vector<XaCallbackEvent>& eventsOut, Cal
   eventsOut.clear();
   bytesRequiredOut = 0u;
   dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Voice);
+  if (!pendingCallbackEvents_.empty()) {
+    eventsOut.swap(pendingCallbackEvents_);
+  }
   advanceQueueLocked(eventsOut);
   drainPendingDeletesLocked();
   if (playing_ && !discontinuity_ && queueShadow_.buffersQueued() <= 1u) {

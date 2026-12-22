@@ -450,7 +450,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
         }
       }
       if ((e.updateMask & DXCA_VEFX_INLINE_FILTERS) != 0u) {
-        voice.inlineFilterFlags = e.inlineFilterFlags & 0x1Fu;
+        voice.inlineFilterFlags = e.inlineFilterFlags & 0x3Fu;
         if (std::isfinite(e.directInlineGain)) {
           voice.directInlineGain = clampFloat(e.directInlineGain, 0.0f, 1.0f);
         }
@@ -528,31 +528,53 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       double targetFrame = static_cast<double>(cmd.argU64);
       if (voice.queueMode) {
         voice.queueLoopIdx = 0u;
-        while (voice.queueCount > 1u) {
-          const uint32_t headBufId = voice.queue[voice.queueHead].bufferId;
-          if (headBufId == 0u || headBufId >= kMaxBuffers || buffers_[headBufId].valid == 0u) {
-            break;
+        if (voice.looping != 0u) {
+          while (voice.queueLoopIdx + 1u < voice.queueCount) {
+            const uint32_t curIdx = (voice.queueHead + voice.queueLoopIdx) % kMaxVoiceQueue;
+            const uint32_t curBufId = voice.queue[curIdx].bufferId;
+            if (curBufId == 0u || curBufId >= kMaxBuffers || buffers_[curBufId].valid == 0u) {
+              break;
+            }
+            const double curFrames = static_cast<double>(buffers_[curBufId].frameCount);
+            if (targetFrame < curFrames) {
+              break;
+            }
+            targetFrame -= curFrames;
+            ++voice.queueLoopIdx;
           }
-          const double headFrames = static_cast<double>(buffers_[headBufId].frameCount);
-          if (targetFrame < headFrames) {
-            break;
+        } else {
+          while (voice.queueCount > 1u) {
+            const uint32_t headBufId = voice.queue[voice.queueHead].bufferId;
+            if (headBufId == 0u || headBufId >= kMaxBuffers || buffers_[headBufId].valid == 0u) {
+              break;
+            }
+            const double headFrames = static_cast<double>(buffers_[headBufId].frameCount);
+            if (targetFrame < headFrames) {
+              break;
+            }
+            const auto cons = dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead,
+                                                                   voice.queueCount);
+            if (!cons.ok) {
+              break;
+            }
+            const QueueEntry finished = voice.queue[cons.slotIdx];
+            if (finished.queueSeq > voice.buffersProcessed) {
+              voice.buffersProcessed = finished.queueSeq;
+            }
+            targetFrame -= headFrames;
+            voice.queueHead = static_cast<uint32_t>(cons.nextHead);
+            voice.queueCount = static_cast<uint32_t>(cons.nextCount);
           }
-          const auto cons = dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead,
-                                                                 voice.queueCount);
-          if (!cons.ok) {
-            break;
-          }
-          const QueueEntry finished = voice.queue[cons.slotIdx];
-          if (finished.queueSeq > voice.buffersProcessed) {
-            voice.buffersProcessed = finished.queueSeq;
-          }
-          targetFrame -= headFrames;
-          voice.queueHead = static_cast<uint32_t>(cons.nextHead);
-          voice.queueCount = static_cast<uint32_t>(cons.nextCount);
         }
       }
+      const uint32_t activeQueueSlot =
+          (voice.queueMode && voice.queueCount > 0u)
+              ? ((voice.queueHead +
+                  (voice.looping != 0u ? (voice.queueLoopIdx % voice.queueCount) : 0u)) %
+                 kMaxVoiceQueue)
+              : 0u;
       const uint32_t activeBuf =
-          voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+          voice.queueMode ? (voice.queueCount > 0u ? voice.queue[activeQueueSlot].bufferId : 0u)
                           : voice.staticBufferId;
       if (activeBuf > 0u && activeBuf < kMaxBuffers && buffers_[activeBuf].valid != 0u) {
         const double maxF = static_cast<double>(buffers_[activeBuf].frameCount);
@@ -625,7 +647,7 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
       }
       voice.lastLifecycleSeq = cmd.sequenceId;
       voice.frameCursor = 0.0;
-      voice.fadeRemaining = 0u;
+      voice.queueLoopIdx = 0u;
       voice.seekPending = false;
       voice.state = DXCA_VOICE_INITIAL;
       break;
@@ -940,6 +962,7 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
                 0.0f, 1.0f)
           : 1.0f;
   bool anyAuxActive = false;
+  bool anyDryReplacingAux = false;
   uint32_t sendSlotIdx[kMaxVoiceAuxSends] = {};
   bool sendEnabled[kMaxVoiceAuxSends] = {};
   for (uint32_t s = 0u; s < kMaxVoiceAuxSends; ++s) {
@@ -948,6 +971,14 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
       sendSlotIdx[s] = sid - 1u;
       sendEnabled[s] = true;
       anyAuxActive = true;
+      const uint32_t eid = auxSlots_[sid - 1u].effectId;
+      if (eid > 0u && eid < kMaxEfxEffects) {
+        const uint32_t et = effects_[eid].effectType;
+        if (et == DXCA_EFX_EFFECT_EQUALIZER || et == DXCA_EFX_EFFECT_COMPRESSOR ||
+            et == DXCA_EFX_EFFECT_DISTORTION || et == DXCA_EFX_EFFECT_RING_MODULATOR) {
+          anyDryReplacingAux = true;
+        }
+      }
     }
   }
 
@@ -984,9 +1015,34 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
     sampleHrirPair(*hrirTable, azDeg, elDeg, hrirPair);
   }
 
+  // If looping was cleared while queueLoopIdx > 0, consume entries before the current play index
+  // in original monotonic queueSeq order so buffersProcessed remains accurate (must run before
+  // the linear fast path too).
+  if (voice.queueMode && voice.looping == 0u && voice.queueLoopIdx > 0u) {
+    const uint32_t toConsume = std::min<uint32_t>(voice.queueLoopIdx, voice.queueCount);
+    for (uint32_t c = 0u; c < toConsume; ++c) {
+      const auto cons =
+          dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead, voice.queueCount);
+      if (!cons.ok) break;
+      const QueueEntry finished = voice.queue[cons.slotIdx];
+      if (finished.queueSeq > voice.buffersProcessed) {
+        voice.buffersProcessed = finished.queueSeq;
+      }
+      voice.queueHead = static_cast<uint32_t>(cons.nextHead);
+      voice.queueCount = static_cast<uint32_t>(cons.nextCount);
+    }
+    voice.queueLoopIdx = 0u;
+  }
+
   // Fast inner path when linear resampler, no filters/aux/HRTF, and buffer fits the whole chunk.
+  const uint32_t initQueueSlot =
+      (voice.queueMode && voice.queueCount > 0u)
+          ? ((voice.queueHead +
+              (voice.looping != 0u ? (voice.queueLoopIdx % voice.queueCount) : 0u)) %
+             kMaxVoiceQueue)
+          : 0u;
   uint32_t initBufId = voice.queueMode
-                           ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+                           ? (voice.queueCount > 0u ? voice.queue[initQueueSlot].bufferId : 0u)
                            : voice.staticBufferId;
   if (resamplerMode_ == DXCA_RESAMPLER_LINEAR && !directActive && !airAbsorbActive &&
       !anyAuxActive && !applyHrtf && !useHrir && initBufId > 0u && initBufId < kMaxBuffers) {
@@ -1034,24 +1090,6 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
         return;
       }
     }
-  }
-
-  // If looping was cleared while queueLoopIdx > 0, consume entries before the current play index
-  // in original monotonic queueSeq order so buffersProcessed remains accurate.
-  if (voice.queueMode && voice.looping == 0u && voice.queueLoopIdx > 0u) {
-    const uint32_t toConsume = std::min<uint32_t>(voice.queueLoopIdx, voice.queueCount);
-    for (uint32_t c = 0u; c < toConsume; ++c) {
-      const auto cons =
-          dxca::generated::wire::vqConsumeHead(kMaxVoiceQueue, voice.queueHead, voice.queueCount);
-      if (!cons.ok) break;
-      const QueueEntry finished = voice.queue[cons.slotIdx];
-      if (finished.queueSeq > voice.buffersProcessed) {
-        voice.buffersProcessed = finished.queueSeq;
-      }
-      voice.queueHead = static_cast<uint32_t>(cons.nextHead);
-      voice.queueCount = static_cast<uint32_t>(cons.nextCount);
-    }
-    voice.queueLoopIdx = 0u;
   }
 
   uint32_t stoppedAtIdx = chunkFrames;
@@ -1255,7 +1293,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
     }
 
     const bool insertDryMute =
-        anyAuxActive && ((voice.inlineFilterFlags & DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE) != 0u);
+        anyDryReplacingAux &&
+        ((voice.inlineFilterFlags & DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE) != 0u);
     if (!insertDryMute) {
       dryStereo[outIdx * 2u] += dryL;
       dryStereo[outIdx * 2u + 1u] += dryR;
@@ -1588,8 +1627,14 @@ void MixerRt::renderBlock(float* outStereo, uint32_t frameCount, uint32_t output
       }
       uint64_t playBytes = 0u;
       uint64_t writeSafeBytes = 0u;
+      const uint32_t pubQueueSlot =
+          (voice.queueMode && voice.queueCount > 0u)
+              ? ((voice.queueHead +
+                  (voice.looping != 0u ? (voice.queueLoopIdx % voice.queueCount) : 0u)) %
+                 kMaxVoiceQueue)
+              : 0u;
       const uint32_t activeBuf =
-          voice.queueMode ? (voice.queueCount > 0u ? voice.queue[voice.queueHead].bufferId : 0u)
+          voice.queueMode ? (voice.queueCount > 0u ? voice.queue[pubQueueSlot].bufferId : 0u)
                           : voice.staticBufferId;
       if (activeBuf > 0u && activeBuf < kMaxBuffers && buffers_[activeBuf].valid != 0u) {
         const RtBufferView& buf = buffers_[activeBuf];

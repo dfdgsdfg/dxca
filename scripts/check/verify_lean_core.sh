@@ -151,10 +151,14 @@ for p in sorted(lean_dir.rglob("*.lean")):
     if ".lake" in p.parts:
         continue
     cleaned = strip_lean_comments_and_strings(p.read_text(encoding="utf-8"))
-    if re.search(r"(?<![A-Za-z0-9_])(sorry|admit)(?![A-Za-z0-9_])", cleaned):
-        print(f"verify_lean_core: forbidden sorry/admit token in {p}", file=sys.stderr)
+    if re.search(r"(?<![A-Za-z0-9_])(sorry|sorryAx|admit)(?![A-Za-z0-9_])", cleaned):
+        print(f"verify_lean_core: forbidden sorry/sorryAx/admit token in {p}", file=sys.stderr)
         sys.exit(1)
-    if re.search(r"^\s*(?:(?:private|protected|scoped|local)\s+)*axiom\s+", cleaned, re.MULTILINE):
+    if re.search(
+        r"^\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|scoped|local)\s+)*axiom\s+",
+        cleaned,
+        re.MULTILINE,
+    ):
         print(f"verify_lean_core: forbidden custom axiom declaration in {p}", file=sys.stderr)
         sys.exit(1)
 PY

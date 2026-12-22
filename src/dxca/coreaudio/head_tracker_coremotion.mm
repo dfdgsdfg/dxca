@@ -41,6 +41,9 @@ struct HeadTracker::Impl {
 
   int ipcFd = -1;
   std::string ipcPath{};
+  dev_t ipcDev = 0;
+  ino_t ipcIno = 0;
+  bool hasIpcStat = false;
   std::atomic<bool> ipcStop{false};
   std::thread ipcThread{};
 };
@@ -117,32 +120,6 @@ void HeadTracker::publishQuaternion(float w, float x, float y, float z) noexcept
   seq_.store(s + 2u, std::memory_order_release);
 }
 
-void HeadTracker::getQuaternion(float& outW, float& outX, float& outY, float& outZ) const noexcept {
-  for (int attempt = 0; attempt < 16; ++attempt) {
-    const uint32_t s0 = seq_.load(std::memory_order_acquire);
-    if ((s0 & 1u) != 0u) {
-      continue;
-    }
-    const float w = quat_[0].load(std::memory_order_relaxed);
-    const float x = quat_[1].load(std::memory_order_relaxed);
-    const float y = quat_[2].load(std::memory_order_relaxed);
-    const float z = quat_[3].load(std::memory_order_relaxed);
-    std::atomic_thread_fence(std::memory_order_acquire);
-    const uint32_t s1 = seq_.load(std::memory_order_relaxed);
-    if (dxca::protocol::seqReaderAccept(s0, s1)) {
-      outW = w;
-      outX = x;
-      outY = y;
-      outZ = z;
-      return;
-    }
-  }
-  outW = 1.0f;
-  outX = 0.0f;
-  outY = 0.0f;
-  outZ = 0.0f;
-}
-
 void HeadTracker::setSyntheticQuaternionForTest(float w, float x, float y, float z) noexcept {
   publishQuaternion(w, x, y, z);
   active_.store(true, std::memory_order_release);
@@ -186,7 +163,6 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
     if (ipcSocketPath != nullptr && ipcSocketPath[0] != '\0') {
       rawPath = ipcSocketPath;
     } else {
-      // Per-process default socket path so a second Wine process cannot steal or unlink ours.
       std::snprintf(defaultSockBuf, sizeof(defaultSockBuf), "/tmp/dxca-headtrack-%ld.sock",
                     static_cast<long>(getpid()));
       rawPath = defaultSockBuf;
@@ -195,15 +171,49 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
     if (std::strlen(rawPath) >= sizeof(addr.sun_path)) {
       return false;
     }
+    // Check whether an existing entry at rawPath is a non-socket (refuse to unlink regular files)
+    // or a live bound socket (fall back to a per-PID socket instead of stealing another process's).
+    struct stat existingSt{};
+    if (::lstat(rawPath, &existingSt) == 0) {
+      if (!S_ISSOCK(existingSt.st_mode)) {
+        return false;
+      }
+      const int probeFd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+      bool liveOwner = false;
+      if (probeFd >= 0) {
+        (void)::fcntl(probeFd, F_SETFD, FD_CLOEXEC);
+        struct sockaddr_un probeAddr{};
+        probeAddr.sun_family = AF_UNIX;
+        std::snprintf(probeAddr.sun_path, sizeof(probeAddr.sun_path), "%s", rawPath);
+        if (::connect(probeFd, reinterpret_cast<const struct sockaddr*>(&probeAddr),
+                      sizeof(probeAddr)) == 0) {
+          liveOwner = true;
+        }
+        ::close(probeFd);
+      }
+      if (liveOwner) {
+        std::snprintf(defaultSockBuf, sizeof(defaultSockBuf), "/tmp/dxca-headtrack-%ld.sock",
+                      static_cast<long>(getpid()));
+        rawPath = defaultSockBuf;
+        if (::lstat(rawPath, &existingSt) == 0) {
+          if (!S_ISSOCK(existingSt.st_mode)) {
+            return false;
+          }
+          ::unlink(rawPath);
+        }
+      } else {
+        ::unlink(rawPath);
+      }
+    }
     const int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
     if (fd < 0) {
       return false;
     }
+    (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
     const int flags = ::fcntl(fd, F_GETFL, 0);
     if (flags >= 0) {
       (void)::fcntl(fd, F_SETFL, flags | O_NONBLOCK);
     }
-    ::unlink(rawPath);
     addr.sun_family = AF_UNIX;
     std::snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", rawPath);
     if (::bind(fd, reinterpret_cast<const struct sockaddr*>(&addr), sizeof(addr)) != 0) {
@@ -211,6 +221,10 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
       return false;
     }
     (void)::chmod(rawPath, 0600);
+    struct stat boundSt{};
+    impl_->hasIpcStat = (::lstat(rawPath, &boundSt) == 0);
+    impl_->ipcDev = impl_->hasIpcStat ? boundSt.st_dev : 0;
+    impl_->ipcIno = impl_->hasIpcStat ? boundSt.st_ino : 0;
 
     impl_->ipcFd = fd;
     impl_->ipcPath = rawPath;
@@ -411,8 +425,14 @@ void HeadTracker::stop() {
       impl_->ipcFd = -1;
     }
     if (!impl_->ipcPath.empty()) {
-      ::unlink(impl_->ipcPath.c_str());
+      struct stat curSt{};
+      if (!impl_->hasIpcStat ||
+          (::lstat(impl_->ipcPath.c_str(), &curSt) == 0 && S_ISSOCK(curSt.st_mode) &&
+           curSt.st_dev == impl_->ipcDev && curSt.st_ino == impl_->ipcIno)) {
+        ::unlink(impl_->ipcPath.c_str());
+      }
       impl_->ipcPath.clear();
+      impl_->hasIpcStat = false;
     }
   }
 #if defined(__MAC_OS_X_VERSION_MAX_ALLOWED) && __MAC_OS_X_VERSION_MAX_ALLOWED >= 140000

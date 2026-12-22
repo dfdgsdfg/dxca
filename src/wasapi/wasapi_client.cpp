@@ -1032,12 +1032,12 @@ private:
   }
 
   void stopEventPump() {
+    HANDLE t = nullptr;
+    EnterCriticalSection(&cs_);
     pumpStop_.store(true, std::memory_order_release);
     if (stopPumpEvent_) {
       SetEvent(stopPumpEvent_);
     }
-    HANDLE t = nullptr;
-    EnterCriticalSection(&cs_);
     t = pumpThread_;
     pumpThread_ = nullptr;
     LeaveCriticalSection(&cs_);

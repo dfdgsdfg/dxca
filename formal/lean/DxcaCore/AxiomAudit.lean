@@ -251,6 +251,8 @@ import DxcaCore
 #print axioms DxcaCore.RtPeripherals.seqReader_rejects_odd
 #print axioms DxcaCore.RtPeripherals.capturePush_in_bounds
 #print axioms DxcaCore.RtPeripherals.capturePush_overrun_bounded
+#print axioms DxcaCore.RtPeripherals.capturePush_preserves_unread
+#print axioms DxcaCore.RtPeripherals.planCaptureRingPushFlat_preserves_unread
 #print axioms DxcaCore.RtPeripherals.encodeMidiShortMsgLen_range
 #print axioms DxcaCore.RtPeripherals.encodeMidiShortMsgLen_rejects_data_and_sysex
 #print axioms DxcaCore.RtPeripherals.encodeMidiShortMsgLen_realtime_one

@@ -113,6 +113,11 @@ inline uint32_t& threadHeldLockMask() noexcept {
   return mask;
 }
 
+inline uint32_t* threadHeldRankCounts() noexcept {
+  thread_local uint32_t counts[8] = {};
+  return counts;
+}
+
 class ScopedLockRankTracker {
 public:
   ScopedLockRankTracker() noexcept = default;
@@ -130,7 +135,8 @@ public:
     if (!released_) {
       return;
     }
-    bit_ = 1u << static_cast<uint8_t>(level);
+    rank_ = static_cast<uint8_t>(level);
+    bit_ = 1u << rank_;
     uint32_t& mask = threadHeldLockMask();
     // Recursive locks (CRITICAL_SECTION / std::recursive_mutex) allow same-rank re-entry;
     // non-recursive locks (std::mutex / std::shared_mutex) enforce strict descending
@@ -142,14 +148,24 @@ public:
         std::abort();
       }
     }
-    wasHeld_ = (mask & bit_) != 0u;
+    if (rank_ < 8u) {
+      ++threadHeldRankCounts()[rank_];
+    }
     mask |= bit_;
     released_ = false;
   }
 
   void release() noexcept {
     if (!released_) {
-      if (!wasHeld_) {
+      if (rank_ < 8u) {
+        uint32_t& cnt = threadHeldRankCounts()[rank_];
+        if (cnt > 0u) {
+          --cnt;
+        }
+        if (cnt == 0u) {
+          threadHeldLockMask() &= ~bit_;
+        }
+      } else {
         threadHeldLockMask() &= ~bit_;
       }
       released_ = true;
@@ -160,8 +176,8 @@ public:
   ScopedLockRankTracker& operator=(const ScopedLockRankTracker&) = delete;
 
 private:
+  uint8_t rank_ = 0u;
   uint32_t bit_ = 0u;
-  bool wasHeld_ = false;
   bool released_ = true;
 };
 

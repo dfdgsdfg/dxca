@@ -169,6 +169,8 @@ class DxcaEphyraRunResult(ct.Structure):
         ("asioBufferSwitches", ct.c_uint32),
         ("midiEventsDropped", ct.c_uint32),
         ("xa2BuffersProcessed", ct.c_uint32),
+        ("captureWriteOffset", ct.c_uint32),
+        ("captureReadOffset", ct.c_uint32),
     ]
 
 
@@ -388,6 +390,10 @@ def replay_and_verify(lib: ct.CDLL, traces: dict[str, list[str]]) -> None:
     cap_args = (ct.c_uint32 * len(cap_pairs))(*[arg if arg is not None else 4 for _, arg in cap_pairs])
     assert lib.dxca_ephyra_capture_run_trace(4, 8, 0, cap_ops, cap_args, len(cap_pairs), ct.byref(safe_res)) == 0
     assert safe_res.ok == 1, f"safe CaptureRingModel failed on trace: {cap_pairs}"
+    assert safe_res.captureWriteOffset <= 4 and safe_res.captureReadOffset == 0 and safe_res.captureOverruns >= 1, (
+        f"safe CaptureRingModel did not enforce drop-newest end state "
+        f"(w={safe_res.captureWriteOffset}, r={safe_res.captureReadOffset}, ov={safe_res.captureOverruns})"
+    )
     assert lib.dxca_ephyra_capture_run_trace(4, 8, 1, cap_ops, cap_args, len(cap_pairs), ct.byref(mut_res)) == 0
     assert mut_res.ok == 0 and mut_res.violationCode == 5, (
         f"mutant CaptureRingModel did not report VIOL_CAPTURE_OVERFLOW: {mut_res.violationCode}"
@@ -529,7 +535,8 @@ def replay_and_verify_lean(oracle_path: Path, traces: dict[str, list[str]]) -> N
                 resp = oracle.query("cur_unlock")
         assert rejected, f"Lean CircularCursor did not reject overlap lock on trace {cursor_seq}"
 
-        # 4. SharedCaptureRing: safe Lean model uses drop-oldest to keep writeOffset - readOffset <= cap and overrunCount >= 1.
+        # 4. SharedCaptureRing: safe Lean model uses drop-newest to preserve unread bytes
+        # (readOffset stays 0, writeOffset <= cap, overrunCount >= 1).
         cap_pairs = parse_tlc_actions_with_args(traces["capture_overrun"], CAPTURE_ACTIONS)
         assert oracle.query("cap_init 4 8").startswith("ok ")
         last = ""
@@ -540,8 +547,8 @@ def replay_and_verify_lean(oracle_path: Path, traces: dict[str, list[str]]) -> N
         # fmtCap: tag writeOffset readOffset overrunCount producedBytes
         c_toks = last.split()
         w_off, r_off, overruns = int(c_toks[1]), int(c_toks[2]), int(c_toks[3])
-        assert w_off >= r_off and (w_off - r_off) <= 4 and overruns >= 1, (
-            f"Lean CaptureRing did not enforce drop-oldest cap bound + overrun count: {last}"
+        assert w_off >= r_off and w_off <= 4 and r_off == 0 and overruns >= 1, (
+            f"Lean CaptureRing did not enforce drop-newest cap bound + unread preservation: {last}"
         )
 
         # 5. AudioHotSwitch: safe Lean model keeps configuredRate unchanged while inCallback == 1.
@@ -678,6 +685,21 @@ def main(argv: list[str] | None = None) -> int:
     assert parse_tlc_actions(EMBEDDED_TRACES["asio_switch_race"], ASIO_ACTIONS) == [0, 1, 2, 5]
     assert parse_tlc_actions(EMBEDDED_TRACES["midi_fifo_overflow"], MIDI_ACTIONS) == [0, 3, 3, 3]
     assert parse_tlc_actions(EMBEDDED_TRACES["xa2_dag_violation"], XA2_ACTIONS) == [2, 5]
+
+    if args.strict and args.lib is None and (REPO_ROOT / "build-ephyra" / "build.ninja").is_file():
+        rebuild = subprocess.run(
+            ["meson", "compile", "-C", str(REPO_ROOT / "build-ephyra")],
+            cwd=REPO_ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if rebuild.returncode != 0:
+            print(
+                f"verify_tla_prop_binding: failed to refresh build-ephyra:\n{rebuild.stdout}\n{rebuild.stderr}",
+                file=sys.stderr,
+            )
+            return 1
 
     lib_path = args.lib if args.lib is not None else (DEFAULT_LIB if DEFAULT_LIB.is_file() else None)
     lean_path = (

@@ -41,6 +41,8 @@ class DxcaEphyraRunResult(ct.Structure):
         ("asioBufferSwitches", ct.c_uint32),
         ("midiEventsDropped", ct.c_uint32),
         ("xa2BuffersProcessed", ct.c_uint32),
+        ("captureWriteOffset", ct.c_uint32),
+        ("captureReadOffset", ct.c_uint32),
     ]
 
 

@@ -974,18 +974,38 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1, DWORD dwAudioBy
     return DSERR_INVALIDPARAM;
   }
 
+  bool hasCustomDmo = false;
   for (DxcaFxNode* n : fxSnapshot) {
-    if (pvAudioPtr1 && dwAudioBytes1 > 0u) {
-      n->processInPlace(static_cast<uint8_t*>(pvAudioPtr1), dwAudioBytes1, matched.off1);
+    if (n && n->isCustomDmo()) {
+      hasCustomDmo = true;
+      break;
     }
-    if (pvAudioPtr2 && dwAudioBytes2 > 0u) {
-      n->processInPlace(static_cast<uint8_t*>(pvAudioPtr2), dwAudioBytes2, matched.off2);
-    }
-    n->ReleaseFx();
   }
 
   if (dwAudioBytes1 > 0u || dwAudioBytes2 > 0u) {
-    if (!slab_->uploadedOnce && dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
+    if (hasCustomDmo) {
+      // Keep slab_->pcmBytes untouched (clean) so SetFX(0) or switching to standard FX can
+      // restore original unprocessed PCM; process into a temporary upload copy instead.
+      std::vector<uint8_t> processed = slab_->pcmBytes;
+      const uint32_t totalBytes = static_cast<uint32_t>(processed.size());
+      for (DxcaFxNode* n : fxSnapshot) {
+        if (n && n->isCustomDmo()) {
+          n->processInPlace(processed.data(), totalBytes, 0u);
+        }
+      }
+      uint32_t poolOff = 0u;
+      if (totalBytes <= kMaxInlinePoolUpload &&
+          stagePoolSlice(processed.data(), totalBytes, &poolOff)) {
+        DxcaCmdBufferDataPayload bp{
+            slab_->bufferId, slab_->dxcaFormat, slab_->fmt.Format.nSamplesPerSec,
+            poolOff,         totalBytes,        0u};
+        winedxca_submit_packet(DXCA_CMD_BUFFER_DATA, 0u, &bp, sizeof(bp), 1, nullptr);
+      } else {
+        winedxca_upload_buffer_sync(slab_->bufferId, slab_->dxcaFormat,
+                                    slab_->fmt.Format.nSamplesPerSec, processed.data(), totalBytes);
+      }
+      slab_->uploadedOnce = true;
+    } else if (!slab_->uploadedOnce && dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
       uploadFullSlabLocked();
     } else if (dwAudioBytes1 > 0u && dwAudioBytes2 > 0u) {
       DxcaBatchGuard batch;
@@ -999,6 +1019,9 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Unlock(LPVOID pvAudioPtr1, DWORD dwAudioBy
         patchSlabSliceLocked(matched.off2, dwAudioBytes2);
       }
     }
+  }
+  for (DxcaFxNode* n : fxSnapshot) {
+    if (n) n->ReleaseFx();
   }
   return DS_OK;
 }

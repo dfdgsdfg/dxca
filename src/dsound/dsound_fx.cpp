@@ -809,7 +809,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC
   if (dwEffectsCount == 0u) {
     bool hadCustomDmo = false;
     for (DxcaFxNode* n : fxChain_) {
-      if (n && n->auxSlot() == 0u) {
+      if (n && n->isCustomDmo()) {
         hadCustomDmo = true;
         break;
       }
@@ -878,6 +878,13 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC
     }
     return anyBadParam ? DSERR_INVALIDPARAM : DSERR_OBJECTNOTFOUND;
   }
+  bool prevHadCustomDmo = false;
+  for (DxcaFxNode* n : fxChain_) {
+    if (n && n->isCustomDmo()) {
+      prevHadCustomDmo = true;
+      break;
+    }
+  }
   clearFxChain();
   bool hasCustomDmo = false;
   for (size_t idx = 0u; idx < created.size(); ++idx) {
@@ -894,13 +901,16 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC
     }
   }
   fxChain_ = std::move(created);
-  // Apply custom DMOs to already-uploaded static PCM buffers (Unlock -> SetFX -> Play sequence).
-  if (hasCustomDmo && slab_ && !slab_->pcmBytes.empty()) {
+  // Apply custom DMOs to a clean copy of slab_->pcmBytes, or restore clean PCM when replacing
+  // a custom DMO chain with standard Unix FX.
+  if ((hasCustomDmo || prevHadCustomDmo) && slab_ && !slab_->pcmBytes.empty()) {
     std::vector<uint8_t> processed = slab_->pcmBytes;
     const uint32_t totalBytes = static_cast<uint32_t>(processed.size());
-    for (DxcaFxNode* n : fxChain_) {
-      if (n) {
-        n->processInPlace(processed.data(), totalBytes, 0u);
+    if (hasCustomDmo) {
+      for (DxcaFxNode* n : fxChain_) {
+        if (n && n->isCustomDmo()) {
+          n->processInPlace(processed.data(), totalBytes, 0u);
+        }
       }
     }
     uint32_t poolOff = 0u;

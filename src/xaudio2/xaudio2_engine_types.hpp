@@ -291,7 +291,7 @@ public:
 
   bool reverbEnabledLocked() const {
     for (const auto& ef : effects_) {
-      if (ef.enabled && ef.xapo && ef.xapo->kind() == DxcaXapoObject::Kind::Reverb) {
+      if (ef.enabled && ef.xapo && ef.xapo->isReverbKind()) {
         return true;
       }
     }
@@ -632,6 +632,7 @@ private:
   uint32_t nextQueueSeq_ = 0u;
   mutable uint64_t highWaterSamplesPlayed_ = 0u;
   XAudio2QueueShadow queueShadow_{};
+  std::vector<XaCallbackEvent> pendingCallbackEvents_;
   std::vector<uint32_t> pendingDeletes_;
   std::shared_ptr<std::atomic<bool>> aliveFlag_ = std::make_shared<std::atomic<bool>>(true);
 };

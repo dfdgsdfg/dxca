@@ -195,12 +195,20 @@ public:
     return createDsoundObjectForPath(riid, pp);
   }
 
-  void setVoiceSlot(uint32_t voiceId, uint32_t bufferId) noexcept {
+  void setVoiceSlot(uint32_t voiceId, uint32_t bufferId, uint32_t slotIdx = 0u,
+                    bool slotOwned = false, uint32_t playSeq = 0u) noexcept {
     voiceId_ = voiceId;
     bufferId_ = bufferId;
+    slotIdx_ = slotIdx;
+    slotOwned_ = slotOwned;
+    playSeq_ = playSeq;
   }
   uint32_t voiceId() const noexcept { return voiceId_; }
   uint32_t bufferId() const noexcept { return bufferId_; }
+  uint32_t slotIdx() const noexcept { return slotIdx_; }
+  bool slotOwned() const noexcept { return slotOwned_; }
+  uint32_t playSeq() const noexcept { return playSeq_; }
+  void clearSlotOwned() noexcept { slotOwned_ = false; }
 
 private:
   LONG refCount_ = 1;
@@ -208,6 +216,9 @@ private:
   std::atomic<bool> playing_{true};
   uint32_t voiceId_ = 0u;
   uint32_t bufferId_ = 0u;
+  uint32_t slotIdx_ = 0u;
+  bool slotOwned_ = false;
+  uint32_t playSeq_ = 0u;
 };
 
 class DxcaAudioPath final : public IDirectMusicAudioPath8Com {

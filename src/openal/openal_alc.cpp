@@ -125,6 +125,7 @@ ALCdevice* __cdecl alcOpenDevice(const ALCchar* devicename) {
   const char* openedName = (devicename && *devicename) ? devicename : gDefaultOutputName;
   std::snprintf(gDevice.name, sizeof(gDevice.name), "%s", openedName);
   pushGlobalModelLocked();
+  pushListenerState();
   return &gDevice;
 }
 
@@ -184,6 +185,11 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
     gEax45SlotsDeferred.fill(Eax45SlotProps{});
     gEax45SlotDirty.fill(false);
     gEaxActive = false;
+    gListener = ListenerCache{};
+    gDistanceModel = AL_INVERSE_DISTANCE_CLAMPED;
+    gDopplerFactor = 1.0f;
+    gDopplerVelocity = 1.0f;
+    gSpeedOfSound = 343.3f;
     winedxca_session_close();
   } else {
     for (auto& b : gBuffers) {

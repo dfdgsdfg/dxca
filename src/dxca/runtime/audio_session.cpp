@@ -228,30 +228,6 @@ void AudioSession::shutdown() noexcept {
   shutdownDone_ = true;
 }
 
-void AudioSession::rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
-                                      uint32_t sampleRate) noexcept {
-  auto* self = static_cast<AudioSession*>(userData);
-  if (!self) {
-    return;
-  }
-  if (self->ringHdr_ && self->mixer_) {
-    const uint32_t atten = __atomic_load_n(&self->ringHdr_->focusAttenMilli, __ATOMIC_ACQUIRE);
-    const uint32_t gainMilli = dxca::generated::spatial_ca::computeFocusGainMilli(atten);
-    self->mixer_->setFocusGain(static_cast<float>(gainMilli) * 0.001f);
-  }
-  if (self->mixer_ && (self->desc_.config.headTrackingMode != 0u || self->headTracker_.active())) {
-    float qw = 1.0f;
-    float qx = 0.0f;
-    float qy = 0.0f;
-    float qz = 0.0f;
-    self->headTracker_.getQuaternion(qw, qx, qy, qz);
-    self->mixer_->setHeadTrackQuaternion(qw, qx, qy, qz);
-  }
-  coreaudio::rtRenderSessionStep(
-      self->mixer_.get(), outStereo, frameCount, sampleRate, self->cursorTable_,
-      self->cursorSlotCount_, &self->renderBlockNsMax_, &self->traceEnabled_, &self->rtTraceRing_);
-}
-
 void AudioSession::onOutputDeviceChanged(void* userData) noexcept {
   auto* self = static_cast<AudioSession*>(userData);
   if (self) {

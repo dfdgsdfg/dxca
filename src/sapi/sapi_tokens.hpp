@@ -562,10 +562,12 @@ public:
     *ppszFilePath = nullptr;
     EnterCriticalSection(&cs_);
     auto filesKey = dataKey_.findSubkey(L"Files", true);
+    LeaveCriticalSection(&cs_);
     const std::wstring keyLow = toLowerW(pszValueName);
-    auto it = filesKey->strings.find(keyLow);
     const std::wstring baseDir = sapiStorageDir();
     std::wstring path;
+    EnterCriticalSection(&filesKey->cs);
+    auto it = filesKey->strings.find(keyLow);
     if (it != filesKey->strings.end() && it->second.rfind(baseDir, 0u) == 0u &&
         it->second.find(L"..") == std::wstring::npos) {
       path = it->second;
@@ -577,7 +579,7 @@ public:
       path = baseDir + leaf;
       filesKey->strings[keyLow] = path;
     }
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&filesKey->cs);
     *ppszFilePath = dupCoTaskW(path);
     return (*ppszFilePath) ? S_OK : E_OUTOFMEMORY;
   }
@@ -586,15 +588,18 @@ public:
     if (!pszKeyName) return E_POINTER;
     std::wstring pathToDelete;
     EnterCriticalSection(&cs_);
-    if (auto filesKey = dataKey_.findSubkey(L"Files", false)) {
+    auto filesKey = dataKey_.findSubkey(L"Files", false);
+    LeaveCriticalSection(&cs_);
+    if (filesKey) {
+      EnterCriticalSection(&filesKey->cs);
       const std::wstring keyLow = toLowerW(pszKeyName);
       auto it = filesKey->strings.find(keyLow);
       if (it != filesKey->strings.end()) {
         pathToDelete = it->second;
         filesKey->strings.erase(it);
       }
+      LeaveCriticalSection(&filesKey->cs);
     }
-    LeaveCriticalSection(&cs_);
     if (fDeleteFile && !pathToDelete.empty()) {
       const std::wstring baseDir = sapiStorageDir();
       if (pathToDelete.rfind(baseDir, 0u) == 0u && pathToDelete.find(L"..") == std::wstring::npos) {
@@ -657,8 +662,26 @@ public:
       const std::wstring k = toLowerW(item.substr(0u, eq));
       const std::wstring v = toLowerW(item.substr(eq + 1u));
       auto it = attrs->strings.find(k);
-      if (it == attrs->strings.end() || toLowerW(it->second).find(v) == std::wstring::npos) {
+      if (it == attrs->strings.end()) {
         allMatch = false;
+      } else {
+        // Match whole ';'-delimited attribute values so "Gender=Male" never matches "Female".
+        const std::wstring valLow = toLowerW(it->second);
+        bool tokenMatched = false;
+        size_t vp = 0u;
+        while (vp <= valLow.size()) {
+          size_t vsemi = valLow.find(L';', vp);
+          if (vsemi == std::wstring::npos) vsemi = valLow.size();
+          if (valLow.substr(vp, vsemi - vp) == v) {
+            tokenMatched = true;
+            break;
+          }
+          if (vsemi == valLow.size()) break;
+          vp = vsemi + 1u;
+        }
+        if (!tokenMatched) {
+          allMatch = false;
+        }
       }
     }
     LeaveCriticalSection(&attrs->cs);

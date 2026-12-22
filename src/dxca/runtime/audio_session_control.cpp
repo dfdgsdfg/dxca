@@ -305,6 +305,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt, const
       } else if (cap.action == DXCA_CAPTURE_ACT_START_LOOPBACK) {
         capture_.stop();
         loopbackActive_ = true;
+        loopbackResampPhase_ = 0.0;
+        loopbackPrevL_ = 0.0f;
+        loopbackPrevR_ = 0.0f;
         if (capHdr_) {
           __atomic_store_n(&capHdr_->sampleRate, loopbackRate_, __ATOMIC_RELEASE);
           __atomic_store_n(&capHdr_->channels, static_cast<uint16_t>(loopbackChannels_),

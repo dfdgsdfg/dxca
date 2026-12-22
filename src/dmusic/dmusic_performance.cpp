@@ -4,26 +4,28 @@
 #include "generated/peripheral_guards.generated.hpp"
 #include "dmusic_performance.hpp"
 #include "dmusic_content.hpp"
+#include <memory>
 
 namespace dxca::dmusic::com {
 
 namespace {
-std::array<std::atomic<bool>, DXCA_DMUS_VOICE_COUNT> gDmusPrimaryVoiceLeased{};
+std::array<std::atomic<bool>, DXCA_DMUS_VOICE_COUNT> gDmusVoiceSlotsLeased{};
 
-uint32_t leaseDmusPrimarySlot() noexcept {
+bool leaseDmusVoiceSlot(uint32_t& outSlot) noexcept {
   for (uint32_t i = 0u; i < DXCA_DMUS_VOICE_COUNT; ++i) {
     bool expected = false;
-    if (gDmusPrimaryVoiceLeased[i].compare_exchange_strong(expected, true,
-                                                           std::memory_order_acq_rel)) {
-      return i;
+    if (gDmusVoiceSlotsLeased[i].compare_exchange_strong(expected, true,
+                                                         std::memory_order_acq_rel)) {
+      outSlot = i;
+      return true;
     }
   }
-  return 0u;
+  return false;
 }
 
-void releaseDmusPrimarySlot(uint32_t slot, bool owned) noexcept {
+void releaseDmusVoiceSlot(uint32_t slot, bool owned) noexcept {
   if (owned && slot < DXCA_DMUS_VOICE_COUNT) {
-    gDmusPrimaryVoiceLeased[slot].store(false, std::memory_order_release);
+    gDmusVoiceSlotsLeased[slot].store(false, std::memory_order_release);
   }
 }
 }  // namespace
@@ -33,14 +35,13 @@ public:
   DxcaPerformance() {
     InitializeCriticalSection(&seqStartCs_);
     InitializeCriticalSection(&cs_);
-    primarySlot_ = leaseDmusPrimarySlot();
-    primarySlotOwned_ = true;
+    primarySlotOwned_ = leaseDmusVoiceSlot(primarySlot_);
     defaultPath_ = new (std::nothrow) DxcaAudioPath();
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
   ~DxcaPerformance() {
     CloseDown();
-    releaseDmusPrimarySlot(primarySlot_, primarySlotOwned_);
+    releaseDmusVoiceSlot(primarySlot_, primarySlotOwned_);
     primarySlotOwned_ = false;
     if (defaultPath_) defaultPath_->Release();
     DeleteCriticalSection(&cs_);
@@ -127,26 +128,30 @@ public:
         fmt = (data.waveChannels >= 2u) ? DXCA_FMT_STEREO8 : DXCA_FMT_MONO8;
       }
       uint32_t slot = primarySlot_;
+      bool slotOwnedByState = false;
+      bool haveSlot = primarySlotOwned_;
       if (isSecondary && DXCA_DMUS_VOICE_COUNT > 1u) {
         EnterCriticalSection(&cs_);
         reapFinishedSecondaryLocked();
         const auto sp = dxca::generated::peripheral_guards::selectDmusSegmentSlot(
             true, nextSecondarySlot_, DXCA_DMUS_VOICE_COUNT);
-        slot = static_cast<uint32_t>(sp.slot);
-        if (slot == primarySlot_) {
-          slot = (slot + 1u) % DXCA_DMUS_VOICE_COUNT;
-        }
         nextSecondarySlot_ = static_cast<uint32_t>(sp.nextSecSlot);
         LeaveCriticalSection(&cs_);
+        slotOwnedByState = leaseDmusVoiceSlot(slot);
+        haveSlot = slotOwnedByState;
       } else {
         stopSequencerThread();
         (void)winedxca_midi_command(DXCA_MIDI_ACT_RESET, 0u, nullptr, 0u, nullptr);
+      }
+      if (!haveSlot) {
+        state->setPlaying(false);
+        state->Release();
+        return E_OUTOFMEMORY;
       }
       const uint32_t vid =
           dxca::generated::id_space::slotLeaseId(true, slot, kDmusVoiceBase, DXCA_DMUS_VOICE_COUNT);
       const uint32_t bid = dxca::generated::id_space::slotLeaseId(true, slot, kDmusBufferBase,
                                                                   DXCA_DMUS_BUFFER_COUNT);
-      state->setVoiceSlot(vid, bid);
       winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
       (void)winedxca_upload_buffer_sync(bid, fmt, data.waveSampleRate, data.wavePcmBytes.data(),
                                         static_cast<uint32_t>(data.wavePcmBytes.size()));
@@ -162,6 +167,7 @@ public:
       winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, vid, &vp, sizeof(vp), 0, nullptr);
       uint32_t playSeq = 0u;
       winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, vid, nullptr, 0u, 1, &playSeq);
+      state->setVoiceSlot(vid, bid, slot, slotOwnedByState, playSeq);
       EnterCriticalSection(&cs_);
       if (isSecondary) {
         state->AddRef();
@@ -171,18 +177,22 @@ public:
         waveVoiceId_ = vid;
         waveBufferId_ = bid;
         wavePlaySeq_ = playSeq;
-        if (activeState_) activeState_->Release();
+        if (activeState_) {
+          activeState_->setPlaying(false);
+          activeState_->Release();
+        }
         activeState_ = state;
         activeState_->AddRef();
       }
       LeaveCriticalSection(&cs_);
     } else if (!data.midiEvents.empty()) {
-      // Serialize stop+create under seqStartCs_ so concurrent PlaySegment calls can never
-      // overwrite seqThread_ and orphan a thread holding raw `this`.
+      // Serialize stop+create under seqStartCs_ with a per-thread stopFlag so concurrent Stop()
+      // and PlaySegment() can never lose a stop signal or leave two sequencers running.
       EnterCriticalSection(&seqStartCs_);
-      stopSequencerThread();
+      stopSequencerThreadLocked();
       (void)winedxca_midi_command(DXCA_MIDI_ACT_RESET, 0u, nullptr, 0u, nullptr);
-      auto* ctx = new (std::nothrow) SeqThreadCtx{this, data};
+      auto stopFlag = std::make_shared<std::atomic<bool>>(false);
+      auto* ctx = new (std::nothrow) SeqThreadCtx{this, data, stopFlag};
       if (!ctx) {
         LeaveCriticalSection(&seqStartCs_);
         state->Release();
@@ -195,12 +205,17 @@ public:
         winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, waveVoiceId_, nullptr, 0u, 1, nullptr);
         waveVoiceActive_ = false;
       }
-      if (activeState_) activeState_->Release();
+      if (activeState_) {
+        activeState_->setPlaying(false);
+        activeState_->Release();
+      }
       activeState_ = state;
       activeState_->AddRef();
-      stopSeq_.store(false, std::memory_order_release);
+      seqStopFlag_ = stopFlag;
       seqThread_ = CreateThread(nullptr, 0u, &DxcaPerformance::sequencerEntry, ctx, 0u, nullptr);
       if (!seqThread_) {
+        seqStopFlag_.reset();
+        activeState_->setPlaying(false);
         delete ctx;
       }
       LeaveCriticalSection(&cs_);
@@ -253,6 +268,10 @@ public:
             winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, st->voiceId(), nullptr, 0u, 1, nullptr);
             DxcaCmdBufferDeletePayload delBuf{st->bufferId(), 0u};
             winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &delBuf, sizeof(delBuf), 1, nullptr);
+          }
+          if (st->slotOwned()) {
+            releaseDmusVoiceSlot(st->slotIdx(), true);
+            st->clearSlotOwned();
           }
           st->setPlaying(false);
           st->Release();
@@ -669,12 +688,13 @@ private:
   struct SeqThreadCtx {
     DxcaPerformance* self = nullptr;
     DmusSegmentData segData{};
+    std::shared_ptr<std::atomic<bool>> stopFlag{};
   };
 
   static DWORD WINAPI sequencerEntry(LPVOID param) {
     auto* ctx = static_cast<SeqThreadCtx*>(param);
     if (ctx && ctx->self) {
-      ctx->self->sequencerLoop(ctx->segData);
+      ctx->self->sequencerLoop(ctx->segData, ctx->stopFlag);
     }
     delete ctx;
     return 0u;
@@ -694,14 +714,28 @@ private:
     for (auto it = secondaryStates_.begin(); it != secondaryStates_.end();) {
       DxcaSegmentState* st = *it;
       if (!st || !st->isPlaying()) {
-        if (st) st->Release();
+        if (st) {
+          if (st->slotOwned()) {
+            releaseDmusVoiceSlot(st->slotIdx(), true);
+            st->clearSlotOwned();
+          }
+          st->Release();
+        }
         it = secondaryStates_.erase(it);
         continue;
       }
       if (st->voiceId() != 0u) {
         if (const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(st->voiceId())) {
-          (void)__atomic_load_n(&slot->completedRenderEpoch, __ATOMIC_ACQUIRE);
-          if (__atomic_load_n(&slot->voiceState, __ATOMIC_RELAXED) == DXCA_VOICE_STOPPED) {
+          DxcaSharedCursorSlot snap{};
+          (void)dxcaReadCursorSlotConsistent(slot, &snap);
+          if (snap.notifyEpoch >= st->playSeq() && snap.voiceState == DXCA_VOICE_STOPPED) {
+            winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, st->voiceId(), nullptr, 0u, 1, nullptr);
+            DxcaCmdBufferDeletePayload delBuf{st->bufferId(), 0u};
+            winedxca_submit_packet(DXCA_CMD_BUFFER_DELETE, 0u, &delBuf, sizeof(delBuf), 1, nullptr);
+            if (st->slotOwned()) {
+              releaseDmusVoiceSlot(st->slotIdx(), true);
+              st->clearSlotOwned();
+            }
             st->setPlaying(false);
             st->Release();
             it = secondaryStates_.erase(it);
@@ -713,13 +747,15 @@ private:
     }
   }
 
-  void stopSequencerThread() {
+  void stopSequencerThreadLocked() {
     HANDLE th = nullptr;
+    std::shared_ptr<std::atomic<bool>> flag;
     EnterCriticalSection(&cs_);
     th = seqThread_;
     seqThread_ = nullptr;
-    if (th) {
-      stopSeq_.store(true, std::memory_order_release);
+    flag = std::move(seqStopFlag_);
+    if (flag) {
+      flag->store(true, std::memory_order_release);
     }
     LeaveCriticalSection(&cs_);
     if (th) {
@@ -728,7 +764,14 @@ private:
     }
   }
 
-  void sequencerLoop(const DmusSegmentData& segData) {
+  void stopSequencerThread() {
+    EnterCriticalSection(&seqStartCs_);
+    stopSequencerThreadLocked();
+    LeaveCriticalSection(&seqStartCs_);
+  }
+
+  void sequencerLoop(const DmusSegmentData& segData,
+                     const std::shared_ptr<std::atomic<bool>>& stopFlag) {
     (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 2000u);
     DmusTimelinePlayer player;
     player.load(&segData, segData.repeats);
@@ -738,7 +781,7 @@ private:
     QueryPerformanceCounter(&prev);
     double accumUs = 0.0;
 
-    while (!stopSeq_.load(std::memory_order_acquire) && !player.isFinished()) {
+    while ((!stopFlag || !stopFlag->load(std::memory_order_acquire)) && !player.isFinished()) {
       LARGE_INTEGER now{};
       QueryPerformanceCounter(&now);
       if (freq.QuadPart > 0 && now.QuadPart > prev.QuadPart) {
@@ -788,7 +831,7 @@ private:
   std::vector<DxcaSegmentState*> secondaryStates_{};
   uint32_t nextSecondarySlot_ = 0u;
   DmusSegmentData activeSegData_{};
-  std::atomic<bool> stopSeq_{false};
+  std::shared_ptr<std::atomic<bool>> seqStopFlag_{};
   HANDLE seqThread_ = nullptr;
 };
 

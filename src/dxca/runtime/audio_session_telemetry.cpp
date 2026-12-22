@@ -122,7 +122,8 @@ void AudioSession::drainWavTap() {
         }
         uint32_t outF = 0u;
         double pos = loopbackResampPhase_;
-        while (pos < static_cast<double>(frames) && outF < estMax) {
+        const double limit = static_cast<double>(frames) - 1.0;
+        while (pos < limit && outF < estMax) {
           float sL = 0.0f;
           float sR = 0.0f;
           if (pos < 0.0) {

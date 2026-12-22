@@ -215,6 +215,103 @@ void testParsersAndDecoders() {
   DXCA_REQUIRE(xgs.categories.size() == 2u && xgs.categories[1].name == "SFX");
   DXCA_REQUIRE(xgs.variables.size() == 1u && xgs.variables[0].name == "Distance");
   DXCA_REQUIRE(std::fabs(evaluateRpcCurve(xgs.rpcCurves[0], 50.0f) + 12.0f) < 0.01f);
+  // Real XACT3 v46 packed SDBK (wbNamesOff@58, 0xB4=0dB, 0x5A=-12dB) + wrapped soundOff OOB test.
+  {
+    const uint32_t wbNamesOff = 144u;
+    const uint32_t simpleOff = wbNamesOff + 64u;
+    const uint32_t sound0Off = simpleOff + 10u;
+    const uint32_t sound1Off = sound0Off + 12u;
+    const uint32_t cueNamesOff = sound1Off + 12u;
+    std::vector<uint8_t> realSb(cueNamesOff + 32u, 0u);
+    std::memcpy(realSb.data(), "SDBK", 4u);
+    writeU16(realSb, 6u, 46u);
+    writeU16(realSb, 19u, 2u);  // 2 simple cues
+    writeU16(realSb, 21u, 0u);
+    realSb[27u] = 1u;  // 1 wavebank
+    writeU32(realSb, 34u, simpleOff);
+    writeU32(realSb, 42u, cueNamesOff);
+    writeU32(realSb, 58u, wbNamesOff);
+    std::memcpy(realSb.data() + 74u, "RealBank", 8u);
+    std::memcpy(realSb.data() + wbNamesOff, "RealWaves", 9u);
+    // Cue 0 -> valid sound0 (0xB4 = 0 dB, wave 3, wb 0)
+    realSb[simpleOff + 0u] = 0u;
+    writeU32(realSb, simpleOff + 1u, sound0Off);
+    realSb[sound0Off + 0u] = 0u;
+    writeU16(realSb, sound0Off + 1u, 1u);
+    realSb[sound0Off + 3u] = 0xB4u;  // 0 dB
+    writeU16(realSb, sound0Off + 9u, 3u);
+    realSb[sound0Off + 11u] = 0u;
+    // Cue 1 -> wrapped soundOff = 0xFFFFFFF8 must NOT OOB read
+    realSb[simpleOff + 5u] = 0u;
+    writeU32(realSb, simpleOff + 6u, 0xFFFFFFF8u);
+    std::memcpy(realSb.data() + cueNamesOff, "Footstep\0BadWrap\0", 17u);
+
+    ParsedSoundBank rsb{};
+    DXCA_REQUIRE(parseSoundBank(realSb, rsb));
+    DXCA_REQUIRE(rsb.waveBankNames.size() == 1u && rsb.waveBankNames[0] == "RealWaves");
+    DXCA_REQUIRE(rsb.cues.size() == 2u && rsb.cues[0].name == "Footstep");
+    DXCA_REQUIRE(std::fabs(rsb.cues[0].volumeDb) < 0.05f);
+    DXCA_REQUIRE(rsb.cues[0].variations.size() == 1u && rsb.cues[0].variations[0].waveIndex == 3u);
+    DXCA_REQUIRE(rsb.cues[1].variations.empty());
+  }
+
+  // Real XACT3 v46 packed XGSF (catNamesOff@57, varNamesOff@61, rpcsOff@65, stride 10B, steal>>3).
+  {
+    const uint32_t catsOff = 80u;
+    const uint32_t varsOff = catsOff + 20u;      // 2 * 10B
+    const uint32_t catNamesOff = varsOff + 13u;  // 1 * 13B
+    const uint32_t varNamesOff = catNamesOff + 16u;
+    const uint32_t rpcsOff = varNamesOff + 16u;
+    std::vector<uint8_t> realXgs(rpcsOff + 24u, 0u);
+    std::memcpy(realXgs.data(), "XGSF", 4u);
+    writeU16(realXgs, 6u, 46u);
+    writeU16(realXgs, 19u, 2u);  // 2 categories
+    writeU16(realXgs, 21u, 1u);  // 1 variable
+    writeU16(realXgs, 27u, 1u);  // 1 RPC
+    writeU32(realXgs, 33u, catsOff);
+    writeU32(realXgs, 37u, varsOff);
+    writeU32(realXgs, 57u, catNamesOff);
+    writeU32(realXgs, 61u, varNamesOff);
+    writeU32(realXgs, 65u, rpcsOff);
+    // Cat 0 (10B): maxInst=8, fadeIn=10, fadeOut=20, steal=ReplaceQuietest(3)<<3, vol=0xB4 (0dB)
+    realXgs[catsOff + 0u] = 8u;
+    writeU16(realXgs, catsOff + 1u, 10u);
+    writeU16(realXgs, catsOff + 3u, 20u);
+    realXgs[catsOff + 5u] = static_cast<uint8_t>(3u << 3u);
+    realXgs[catsOff + 8u] = 0xB4u;
+    // Cat 1 (10B): maxInst=4, fadeIn=15, fadeOut=25, steal=FailToPlay(0)<<3, vol=0x5A (-12dB)
+    realXgs[catsOff + 10u] = 4u;
+    writeU16(realXgs, catsOff + 11u, 15u);
+    writeU16(realXgs, catsOff + 13u, 25u);
+    realXgs[catsOff + 15u] = 0u;
+    realXgs[catsOff + 18u] = 0x5Au;
+    // Var 0 (13B)
+    realXgs[varsOff + 0u] = 0u;
+    writeF32(realXgs, varsOff + 1u, 10.0f);
+    writeF32(realXgs, varsOff + 5u, 0.0f);
+    writeF32(realXgs, varsOff + 9u, 100.0f);
+    std::memcpy(realXgs.data() + catNamesOff, "Global\0SFX\0", 11u);
+    std::memcpy(realXgs.data() + varNamesOff, "Dist\0", 5u);
+    // RPC 0 (var 0, 2 points, Volume)
+    writeU16(realXgs, rpcsOff + 0u, 0u);
+    realXgs[rpcsOff + 2u] = 2u;
+    realXgs[rpcsOff + 3u] = 0u;
+    writeF32(realXgs, rpcsOff + 4u, 0.0f);
+    writeF32(realXgs, rpcsOff + 8u, 0.0f);
+    writeF32(realXgs, rpcsOff + 13u, 100.0f);
+    writeF32(realXgs, rpcsOff + 17u, -24.0f);
+
+    ParsedGlobalSettings rxgs{};
+    DXCA_REQUIRE(parseGlobalSettings(realXgs, rxgs));
+    DXCA_REQUIRE(rxgs.categories.size() == 2u && rxgs.categories[0].name == "Global" &&
+                 rxgs.categories[1].name == "SFX");
+    DXCA_REQUIRE(rxgs.categories[0].stealPolicy == StealPolicy::ReplaceQuietest);
+    DXCA_REQUIRE(rxgs.categories[1].fadeInMs == 15u &&
+                 std::fabs(rxgs.categories[1].volumeDb + 12.04f) < 0.2f);
+    DXCA_REQUIRE(rxgs.variables.size() == 1u && rxgs.variables[0].name == "Dist");
+    DXCA_REQUIRE(rxgs.rpcCurves.size() == 1u &&
+                 std::fabs(evaluateRpcCurve(rxgs.rpcCurves[0], 50.0f) + 12.0f) < 0.05f);
+  }
 }
 
 void testCategoryStealingAndFuzzSafety() {

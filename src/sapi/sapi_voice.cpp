@@ -109,32 +109,38 @@ public:
     }
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override {
-    return static_cast<ULONG>(ref_.fetch_add(1, std::memory_order_relaxed) + 1);
-  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(ref_.addRef()); }
   static DWORD WINAPI reapSelfProc(LPVOID p) {
     delete static_cast<SpVoice*>(p);
     return 0u;
   }
 
   ULONG STDMETHODCALLTYPE Release() override {
-    const LONG next = ref_.fetch_sub(1, std::memory_order_acq_rel) - 1;
+    const int32_t next = ref_.release();
     if (next == 0) {
+      if (destroyClaimed_.exchange(true, std::memory_order_acq_rel)) {
+        return 0u;
+      }
       const DWORD workerTid = workerThreadId_.load(std::memory_order_acquire);
       if (workerTid != 0u && workerTid == GetCurrentThreadId()) {
-        // Final Release from inside a SAPI notification callback on workerThread_: hand off
-        // deletion to a helper thread so ~SpVoice joins workerThread_ cleanly without self-join.
+        // Final Release from inside a SAPI notification callback on workerThread_: pin the DLL
+        // and hand off deletion to a helper thread so ~SpVoice joins workerThread_ without
+        // self-joining. Never fall back to delete this on workerThread_.
         EnterCriticalSection(&cs_);
         shutdown_ = true;
         LeaveCriticalSection(&cs_);
         if (workEvent_) {
           SetEvent(workEvent_);
         }
+        HMODULE pinnedMod = nullptr;
+        (void)GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&SpVoice::reapSelfProc), &pinnedMod);
         HANDLE reaper = CreateThread(nullptr, 0u, &SpVoice::reapSelfProc, this, 0u, nullptr);
         if (reaper) {
           CloseHandle(reaper);
-          return 0u;
         }
+        return 0u;
       }
       delete this;
     }
@@ -150,6 +156,9 @@ public:
     }
     dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
     ++notifyRegGen_;
+    notifyHwnd_ = nullptr;
+    notifyFn_ = nullptr;
+    notifyIf_ = nullptr;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(HWND hWnd, UINT Msg, WPARAM wParam,
@@ -468,11 +477,13 @@ public:
     if (!pStream) return E_INVALIDARG;
     std::vector<uint8_t> bytes;
     uint8_t chunk[4096];
-    while (bytes.size() < 4u * 1024u * 1024u) {
+    constexpr size_t kMaxSpeakStreamBytes = 64u * 1024u * 1024u;
+    while (bytes.size() < kMaxSpeakStreamBytes) {
       ULONG got = 0u;
       const HRESULT hr = pStream->Read(chunk, sizeof(chunk), &got);
       if (got > 0u) {
-        bytes.insert(bytes.end(), chunk, chunk + got);
+        const size_t avail = kMaxSpeakStreamBytes - bytes.size();
+        bytes.insert(bytes.end(), chunk, chunk + std::min<size_t>(got, avail));
       }
       if (FAILED(hr) || got == 0u) break;
     }
@@ -550,6 +561,8 @@ public:
         }
         return S_OK;
       }
+      // Never fall through RIFF WAVE binary bytes into text-to-speech synthesis.
+      return E_INVALIDARG;
     }
 
     // Otherwise treat stream bytes as UTF-8 text.
@@ -623,6 +636,15 @@ public:
   }
   HRESULT STDMETHODCALLTYPE WaitUntilDone(ULONG msTimeout) override {
     if (!completeEvent_) return E_FAIL;
+    const DWORD workerTid = workerThreadId_.load(std::memory_order_acquire);
+    if (workerTid != 0u && workerTid == GetCurrentThreadId()) {
+      // Called re-entrantly from inside a notification callback on the worker thread:
+      // waiting on completeEvent_ would deadlock because this thread signals completion.
+      EnterCriticalSection(&cs_);
+      const bool idle = queue_.isIdle();
+      LeaveCriticalSection(&cs_);
+      return idle ? S_OK : S_FALSE;
+    }
     const DWORD rc = WaitForSingleObject(completeEvent_, msTimeout);
     if (rc == WAIT_OBJECT_0) {
       return S_OK;
@@ -712,7 +734,9 @@ private:
     if (!pn.fn && !pn.iface) {
       return;
     }
-    AddRef();
+    if (!ref_.tryAddRef()) {
+      return;
+    }
     {
       dxca::protocol::ScopedHierarchicalLock cbLock(notifyCbMu_,
                                                     dxca::protocol::LockLevel::Callback);
@@ -721,7 +745,7 @@ private:
       bool ifStillValid = false;
       {
         dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
-        const bool genMatch = (pn.regGen == notifyRegGen_);
+        const bool genMatch = !shutdown_ && (pn.regGen == notifyRegGen_);
         fnStillValid = genMatch && (pn.fn != nullptr && pn.fn == notifyFn_);
         ifStillValid = genMatch && (pn.iface != nullptr && pn.iface == notifyIf_);
       }
@@ -1032,15 +1056,20 @@ private:
       lastResult_ = uttHr;
       queue_.finishCurrent(utt.streamNumber);
       endNotify = pushEventLocked(kSpeiEndInputStream, utt.streamNumber);
+      LeaveCriticalSection(&cs_);
+      // Deliver END callback before signaling completeEvent_ so synchronous Speak() -> Release()
+      // does not race teardown against the End notification dispatch.
+      dispatchPendingNotify(endNotify);
+      EnterCriticalSection(&cs_);
       if (queue_.isIdle() && completeEvent_) {
         SetEvent(completeEvent_);
       }
       LeaveCriticalSection(&cs_);
-      dispatchPendingNotify(endNotify);
     }
   }
 
-  std::atomic<LONG> ref_{1};
+  dxca::protocol::TryAddRefCounter ref_{1};
+  std::atomic<bool> destroyClaimed_{false};
   CRITICAL_SECTION cs_;
   std::mutex notifyCbMu_{};
   SapiQueueState queue_{};

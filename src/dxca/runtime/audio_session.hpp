@@ -79,6 +79,8 @@ public:
   bool voiceProcessingConfigured() const noexcept { return capture_.voiceProcessingEnabled(); }
   const dsp::MixerRt* mixerForTest() const noexcept { return mixer_.get(); }
   void shutdown() noexcept;
+  static void rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
+                                 uint32_t sampleRate) noexcept;
 
 private:
   struct BufferSlab {
@@ -103,8 +105,6 @@ private:
   bool init(const DxcaSessionCreateDesc& desc, void* controlRingPtr, void* pcmPoolPtr,
             void* cursorTablePtr, bool forceFallbackClock, void* captureRingPtr, bool steppable);
 
-  static void rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
-                                 uint32_t sampleRate) noexcept;
   static void onOutputDeviceChanged(void* userData) noexcept;
 
   void controlThreadLoop();

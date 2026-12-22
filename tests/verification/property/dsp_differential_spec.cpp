@@ -1586,6 +1586,62 @@ bool runRtDspStabilityTest(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits
                    curSlots[1].buffersProcessed);
       return false;
     }
+
+    // Insert FX dry-mute via VoiceSetEfx (0x3Fu mask must preserve bit 5 = INSERT_DRY_MUTE).
+    mx->reset();
+    mx->tryPushCommand(bind);
+    mx->tryPushCommand(vc);
+    mx->tryPushCommand(vb);
+    dxca::dsp::RtCommand vp2{};
+    vp2.op = dxca::dsp::RtOp::VoiceSetParams;
+    vp2.voiceId = 1u;
+    vp2.voiceParams.gain = 1.0f;
+    vp2.voiceParams.sourceRelative = 1u;
+    vp2.voiceParams.looping = 1u;
+    vp2.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_SOURCE_REL | DXCA_VPARAM_LOOPING;
+    mx->tryPushCommand(vp2);
+
+    dxca::dsp::RtCommand eff{};
+    eff.op = dxca::dsp::RtOp::SetEfxEffect;
+    eff.efxEffect.effectId = 1u;
+    eff.efxEffect.effectType = DXCA_EFX_EFFECT_EQUALIZER;
+    eff.efxEffect.gain = 1.0f;
+    eff.efxEffect.gainLf = 1.0f;
+    eff.efxEffect.gainHf = 1.0f;
+    eff.efxEffect.density = 1.0f;
+    eff.efxEffect.diffusion = 1.0f;
+    mx->tryPushCommand(eff);
+
+    dxca::dsp::RtCommand slot{};
+    slot.op = dxca::dsp::RtOp::SetEfxSlot;
+    slot.efxSlot.slotId = 1u;
+    slot.efxSlot.effectId = 1u;
+    slot.efxSlot.gain = 1.0f;
+    mx->tryPushCommand(slot);
+
+    dxca::dsp::RtCommand vefx{};
+    vefx.op = dxca::dsp::RtOp::VoiceSetEfx;
+    vefx.voiceId = 1u;
+    vefx.voiceEfx.updateMask = DXCA_VEFX_AUX_SEND | DXCA_VEFX_INLINE_FILTERS;
+    vefx.voiceEfx.auxSlotId[0] = 1u;
+    vefx.voiceEfx.auxInlineGain[0] = 1.0f;
+    vefx.voiceEfx.auxInlineGainHf[0] = 1.0f;
+    vefx.voiceEfx.inlineFilterFlags = DXCA_VEFX_INLINE_FLAG_INSERT_DRY_MUTE;
+    mx->tryPushCommand(vefx);
+    mx->tryPushCommand(play);
+    std::fill(out.begin(), out.end(), 0.0f);
+    mx->renderBlock(out.data(), 512u, 48000u, nullptr, 0u);
+    float peakMutedDry = 0.0f;
+    for (float s : out)
+      peakMutedDry = std::max(peakMutedDry, std::fabs(s));
+    // With dry muted and unity EQ aux active, peak should stay near unity (~0.35-0.60), NOT +6 dB (~1.0).
+    if (peakMutedDry < 0.15f || peakMutedDry > 0.65f) {
+      std::fprintf(
+          stderr,
+          "dsp_differential_spec: insert dry mute ineffective peak=%.4f (expected ~0.35-0.55)\n",
+          static_cast<double>(peakMutedDry));
+      return false;
+    }
   }
 
   // 3. All AuxEffectState effects under adversarial extreme feedback / NaN / Inf payload fields.

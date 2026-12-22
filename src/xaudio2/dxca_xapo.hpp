@@ -113,9 +113,9 @@ public:
   }
 
   Kind kind() const { return kind_; }
+  bool isReverbKind() const { return kind_ == Kind::Reverb || kind_ == Kind::FxReverb; }
   bool isUnixFxKind() const {
-    return kind_ == Kind::FxReverb || kind_ == Kind::FxEq || kind_ == Kind::FxEcho ||
-           kind_ == Kind::FxMasteringLimiter;
+    return kind_ == Kind::FxEq || kind_ == Kind::FxEcho || kind_ == Kind::FxMasteringLimiter;
   }
   DxcaXAudio2FxReverbParams reverbParams() const {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);

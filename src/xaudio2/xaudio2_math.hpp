@@ -356,11 +356,10 @@ inline void x3dAudioCalculate(const X3dHandleState& state, const X3dListenerDesc
     const bool hasSurround =
         dxca::generated::spatial_ca::x3dHasSurroundSpeakers(state.speakerChannelMask);
 
+    std::fill(out.matrixCoefficients, out.matrixCoefficients + static_cast<size_t>(srcCh) * dstCh,
+              0.0f);
     for (uint32_t s = 0; s < srcCh; ++s) {
-      float* row = out.matrixCoefficients + static_cast<size_t>(s) * dstCh;
-      std::fill(row, row + dstCh, 0.0f);
-
-      // X3DAudio spec: channel azimuth >= X3DAUDIO_2PI (~6.283 rad) marks a dedicated LFE source channel.
+      // X3DAudio / XAudio2 SetOutputMatrix layout: destination-major matrix[d * srcCh + s].
       const bool isDedicatedLfeSrc = (srcCh > 1u && emitter.channelAzimuths != nullptr &&
                                       std::isfinite(emitter.channelAzimuths[s]) &&
                                       dxca::generated::spatial_ca::x3dIsDedicatedLfeAzimuth(
@@ -369,7 +368,7 @@ inline void x3dAudioCalculate(const X3dHandleState& state, const X3dListenerDesc
         for (uint32_t d = 0u; d < dstCh; ++d) {
           const uint32_t role = dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(
               state.speakerChannelMask, d, dstCh);
-          row[d] =
+          out.matrixCoefficients[static_cast<size_t>(d) * srcCh + s] =
               static_cast<float>(dxca::generated::spatial_ca::x3dComputeDedicatedLfeSlotGainMilli(
                   role, lfeGainMilli)) *
               0.001f;
@@ -404,7 +403,8 @@ inline void x3dAudioCalculate(const X3dHandleState& state, const X3dListenerDesc
         const uint32_t slotGainM = dxca::generated::spatial_ca::x3dComputeSpeakerSlotGainMilli(
             role, flags, emitter.lfeCurve != nullptr, hasSurround, distGainMilli, lBaseMilli,
             rBaseMilli, lfeGainMilli, panMilli, frontDotMilli);
-        row[d] = static_cast<float>(slotGainM) * 0.001f;
+        out.matrixCoefficients[static_cast<size_t>(d) * srcCh + s] =
+            static_cast<float>(slotGainM) * 0.001f;
       }
     }
   }
@@ -685,13 +685,20 @@ public:
     lastRawPlayBytes_ = 0u;
     totalBytesPerFrame_ = 4u;
     processedBeforeQueueReset_ = 0u;
+    eosResetPending_ = false;
   }
 
   void setBytesPerFrame(uint32_t bytesPerFrame) {
     totalBytesPerFrame_ = std::max(1u, bytesPerFrame);
   }
 
-  void enqueue(const XaQueuedBufferDesc& desc) {
+  bool enqueue(const XaQueuedBufferDesc& desc) {
+    bool didResetForNewStream = false;
+    if (eosResetPending_ && entries_.empty()) {
+      baseCompletedSamples_ = 0u;
+      eosResetPending_ = false;
+      didResetForNewStream = true;
+    }
     Entry e{};
     e.desc = desc;
     const uint64_t effFrames =
@@ -702,6 +709,7 @@ public:
     e.endCumulativeByte = nextCumulativeByte_ + spanBytes;
     nextCumulativeByte_ = e.endCumulativeByte;
     entries_.push_back(e);
+    return didResetForNewStream;
   }
 
   uint32_t advanceCursor(uint64_t rawPlayByteOffset, uint32_t rawBuffersProcessed,
@@ -734,6 +742,7 @@ public:
         outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, e.desc.context});
         if (e.desc.endOfStream) {
           outEvents.push_back({XaCallbackEvent::Kind::StreamEnd, e.desc.context});
+          eosResetPending_ = true;
         }
         baseCompletedSamples_ += e.effectiveFrames;
         ++completedCount;
@@ -795,6 +804,7 @@ public:
         outEvents.push_back({XaCallbackEvent::Kind::BufferEnd, e.desc.context});
         if (e.desc.endOfStream) {
           outEvents.push_back({XaCallbackEvent::Kind::StreamEnd, e.desc.context});
+          eosResetPending_ = true;
         }
         baseCompletedSamples_ += e.effectiveFrames;
         if (e.desc.bufferId != 0u) {
@@ -887,6 +897,7 @@ private:
   uint64_t lastRawPlayBytes_ = 0u;
   uint32_t totalBytesPerFrame_ = 4u;
   uint32_t processedBeforeQueueReset_ = 0u;
+  bool eosResetPending_ = false;
 };
 
 // Binary-compatible POD mirrors of Windows XAPOFX parameter structs (natural 4-byte alignment).

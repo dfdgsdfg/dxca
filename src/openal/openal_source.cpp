@@ -674,6 +674,10 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
         uint32_t seq = 0u;
         winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, source, &p, sizeof(p), 1, &seq);
         s.lastLifecycleSeq = seq;
+        // Re-evaluate multichannel spatialization bypass immediately on buffer attach.
+        pushSourceParams(source, s,
+                         DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY |
+                             DXCA_VPARAM_SOURCE_REL);
       }
       s.expectedState = static_cast<ALenum>(
           dxca::openal::stepSourceState(static_cast<uint32_t>(curState), 4u, bid != 0u));
@@ -1405,10 +1409,12 @@ void __cdecl alSourcePlay(ALuint source) {
     const bool needResubmitQueue =
         s.queueMode && s.fifoCount > 0u &&
         (s.unixQueueCleared || curState == AL_STOPPED || curState == AL_PLAYING);
-    if (curState == AL_PLAYING) {
+    if (curState == AL_PLAYING || needResubmitQueue) {
       if (s.queueMode) {
+        // Clear any already-queued entries in MixerRt before re-enqueuing the FIFO so an
+        // underrun-STOPPED source that just received alSourceQueueBuffers does not play twice.
         winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, nullptr);
-      } else {
+      } else if (curState == AL_PLAYING) {
         DxcaCmdVoiceSeekPayload seek{0u, 0u, 0u};
         winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, nullptr);
       }

@@ -117,6 +117,8 @@ typedef struct DxcaEphyraRunResult {
   uint32_t asioBufferSwitches;
   uint32_t midiEventsDropped;
   uint32_t xa2BuffersProcessed;
+  uint32_t captureWriteOffset;
+  uint32_t captureReadOffset;
 } DxcaEphyraRunResult;
 
 int32_t dxca_ephyra_ring_run_trace(uint32_t capacity, uint8_t allowUnsafeSleep,

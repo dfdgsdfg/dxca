@@ -169,6 +169,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetInputType(DWORD idx, const DMO_MEDIA_TYPE* pmt,
                                          DWORD flags) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     WAVEFORMATEX wfx{};
     bool isF32 = false;
     const bool clearReq = (flags & DMO_SET_TYPEF_CLEAR) != 0u;
@@ -195,6 +196,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetOutputType(DWORD idx, const DMO_MEDIA_TYPE* pmt,
                                           DWORD flags) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     WAVEFORMATEX wfx{};
     bool isF32 = false;
     const bool clearReq = (flags & DMO_SET_TYPEF_CLEAR) != 0u;
@@ -220,6 +222,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     const uint32_t st = dxca::dsound::validateDmoCurrentTypeQuery(idx, pmt != nullptr, inputSet_);
     if (st == 1u) return kDmoErrInvalidStreamIndex;
     if (st == 2u) return E_POINTER;
@@ -228,6 +231,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     const uint32_t st = dxca::dsound::validateDmoCurrentTypeQuery(idx, pmt != nullptr, outputSet_);
     if (st == 1u) return kDmoErrInvalidStreamIndex;
     if (st == 2u) return E_POINTER;
@@ -237,6 +241,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE GetInputSizeInfo(DWORD idx, DWORD* size, DWORD* maxLookahead,
                                              DWORD* align) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     const auto info = dxca::dsound::computeDmoSizeInfo(
         idx, (size != nullptr && maxLookahead != nullptr && align != nullptr), inputSet_,
         outputSet_, wfx_.nBlockAlign);
@@ -249,6 +254,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputSizeInfo(DWORD idx, DWORD* size, DWORD* align) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     const auto info = dxca::dsound::computeDmoSizeInfo(idx, (size != nullptr && align != nullptr),
                                                        inputSet_, outputSet_, wfx_.nBlockAlign);
     if (info.code == 1u) return kDmoErrInvalidStreamIndex;
@@ -268,6 +274,7 @@ public:
     return dxca::dsound::validateDmoStreamIndex(idx) ? S_OK : kDmoErrInvalidStreamIndex;
   }
   HRESULT STDMETHODCALLTYPE Flush() override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     stagedBytes_.clear();
     resetEffectState();
     return S_OK;
@@ -277,10 +284,12 @@ public:
   }
   HRESULT STDMETHODCALLTYPE AllocateStreamingResources() override { return S_OK; }
   HRESULT STDMETHODCALLTYPE FreeStreamingResources() override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     stagedBytes_.clear();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputStatus(DWORD idx, DWORD* flags) override {
+    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
     const auto st =
         dxca::dsound::computeDmoInputStatus(idx, flags != nullptr, !stagedBytes_.empty());
     if (st.code == 1u) return kDmoErrInvalidStreamIndex;

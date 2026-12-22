@@ -12,6 +12,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -104,6 +105,25 @@ def cmd_sanitizer(build_dir: str = "build-asan") -> int:
         )
         if rc != 0:
             return rc
+    else:
+        proc = subprocess.run(
+            ["meson", "introspect", "--buildoptions", build_dir],
+            cwd=REPO_ROOT,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode == 0:
+            opts = {o.get("name"): o.get("value") for o in json.loads(proc.stdout)}
+            san_val = opts.get("b_sanitize")
+            san_set = set(san_val) if isinstance(san_val, list) else set(str(san_val or "").split(","))
+            if san_set != {"address", "undefined"}:
+                print(
+                    f"[verify] ERROR: {build_dir} has b_sanitize={san_val!r}, "
+                    "expected address+undefined",
+                    file=sys.stderr,
+                )
+                return 1
     rc = run_cmd("asan-ubsan-compile", ["meson", "compile", "-C", build_dir])
     if rc != 0:
         return rc
@@ -111,9 +131,16 @@ def cmd_sanitizer(build_dir: str = "build-asan") -> int:
         "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1:abort_on_error=1",
         "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
     }
-    return run_cmd(
+    rc = run_cmd(
         "asan-ubsan-test",
         ["meson", "test", "-C", build_dir, "--no-suite", "audits", "--print-errorlogs"],
+        extra_env=san_env,
+    )
+    if rc != 0:
+        return rc
+    return run_cmd(
+        "asan-ubsan-runtime-hunt",
+        ["meson", "test", "-C", build_dir, "dxca-test-hunt-temporal", "--print-errorlogs"],
         extra_env=san_env,
     )
 
@@ -179,6 +206,7 @@ def cmd_all(
                         "dxca-core-lean-differential-spec",
                         "dxca-dsp-differential-spec",
                         "dxca-semantic-lowering-spec",
+                        "dxca-domain-stateful-pbt-spec",
                         "dxca-parser-adversarial-spec",
                         "dxca-frontends-prop-spec",
                         "dxca-test-hunt-temporal",
@@ -196,7 +224,10 @@ def cmd_all(
         rc = cmd_sanitizer()
         if rc != 0:
             return rc
-    print("[verify] ALL PASS")
+    if live_tla:
+        print("[verify] ALL PASS (live TLC verified)")
+    else:
+        print("[verify] PASS (live TLC skipped; pass --live-tla for full model checking)")
     return 0
 
 

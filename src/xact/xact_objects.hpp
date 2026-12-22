@@ -396,6 +396,8 @@ public:
 
   HRESULT STDMETHODCALLTYPE DoWork() override {
     std::vector<QueuedNotif> pendingNotifs;
+    std::vector<DxcaXactCue*> deadCues;
+    std::vector<DxcaXactWave*> deadWaves;
     EnterCriticalSection(&cs_);
     ++deferNotifDepth_;
     std::vector<DxcaXactCue*> cueSnap = cues_;
@@ -413,26 +415,25 @@ public:
     }
 
     // Reclaim fire-and-forget cues/waves (Play(..., nullptr)) once stopped.
-    std::vector<DxcaXactCue*> reclaimCues;
-    std::vector<DxcaXactWave*> reclaimWaves;
-    for (auto* c : cues_) {
+    // Untrack + queue notifications now, deliver while pointers are still valid, then delete.
+    for (auto it = cues_.begin(); it != cues_.end();) {
+      DxcaXactCue* c = *it;
       if (c && c->isAutoReclaim() && c->isStopped()) {
-        reclaimCues.push_back(c);
+        releaseCueCategorySlot(c->category(), c->instanceId());
+        it = cues_.erase(it);
+        emitNotification(kNotifyCueDestroyed, c->cueIndex(), c->soundBank(), nullptr, c, nullptr);
+        deadCues.push_back(c);
+      } else {
+        ++it;
       }
     }
-    for (auto* w : waves_) {
+    for (auto it = waves_.begin(); it != waves_.end();) {
+      DxcaXactWave* w = *it;
       if (w && w->isAutoReclaim() && w->isStopped()) {
-        reclaimWaves.push_back(w);
-      }
-    }
-    for (auto* c : reclaimCues) {
-      if (std::find(cues_.begin(), cues_.end(), c) != cues_.end()) {
-        c->Destroy();
-      }
-    }
-    for (auto* w : reclaimWaves) {
-      if (std::find(waves_.begin(), waves_.end(), w) != waves_.end()) {
-        w->Destroy();
+        it = waves_.erase(it);
+        deadWaves.push_back(w);
+      } else {
+        ++it;
       }
     }
     --deferNotifDepth_;
@@ -441,6 +442,12 @@ public:
     }
     LeaveCriticalSection(&cs_);
     deliverQueuedNotifs(pendingNotifs);
+    for (auto* c : deadCues) {
+      delete c;
+    }
+    for (auto* w : deadWaves) {
+      delete w;
+    }
     return S_OK;
   }
 
@@ -1059,23 +1066,61 @@ public:
     waves_.push_back(w);
     LeaveCriticalSection(&cs_);
   }
+  void lockEngine() noexcept { EnterCriticalSection(&cs_); }
+  void unlockEngine() noexcept { LeaveCriticalSection(&cs_); }
+  void beginDeferNotifsLocked() noexcept { ++deferNotifDepth_; }
+  void endDeferNotifsAndUnlock() {
+    std::vector<QueuedNotif> pendingNotifs;
+    if (deferNotifDepth_ > 0u) {
+      --deferNotifDepth_;
+    }
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
+  }
+
   void untrackAndDeleteWave(DxcaXactWave* w) {
     EnterCriticalSection(&cs_);
-    waves_.erase(std::remove(waves_.begin(), waves_.end(), w), waves_.end());
+    auto it = std::find(waves_.begin(), waves_.end(), w);
+    if (it == waves_.end()) {
+      LeaveCriticalSection(&cs_);
+      return;
+    }
+    waves_.erase(it);
     LeaveCriticalSection(&cs_);
     delete w;
   }
   void untrackAndDeleteWaveBank(DxcaXactWaveBank* wb) {
-    stopWavesForBank(wb, 0xFFFFu, 0u);
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    auto it = std::find(waveBanks_.begin(), waveBanks_.end(), wb);
+    if (it == waveBanks_.end()) {
+      LeaveCriticalSection(&cs_);
+      return;
+    }
+    // Remove from tracking before stopping/notifying so re-entrant Destroy()/ShutDown()
+    // inside a callback cannot double-delete `wb`.
+    waveBanks_.erase(it);
+    ++deferNotifDepth_;
+    std::vector<DxcaXactWave*> matching;
     for (auto* w : waves_) {
       if (w && w->waveBank() == wb) {
-        w->detachWaveBank();
+        matching.push_back(w);
       }
     }
-    waveBanks_.erase(std::remove(waveBanks_.begin(), waveBanks_.end(), wb), waveBanks_.end());
-    LeaveCriticalSection(&cs_);
+    for (auto* w : matching) {
+      (void)w->Stop(0u);
+      w->detachWaveBank();
+    }
     emitNotification(kNotifyWaveBankDestroyed, 0u, nullptr, wb, nullptr, nullptr);
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
     delete wb;
   }
   void trackCue(DxcaXactCue* c) {
@@ -1140,26 +1185,55 @@ public:
     LeaveCriticalSection(&cs_);
   }
   void untrackAndDeleteCue(DxcaXactCue* c) {
+    std::vector<QueuedNotif> pendingNotifs;
+    EnterCriticalSection(&cs_);
+    auto it = std::find(cues_.begin(), cues_.end(), c);
+    if (it == cues_.end()) {
+      LeaveCriticalSection(&cs_);
+      return;
+    }
+    cues_.erase(it);
     if (c) {
       releaseCueCategorySlot(c->category(), c->instanceId());
     }
-    EnterCriticalSection(&cs_);
-    cues_.erase(std::remove(cues_.begin(), cues_.end(), c), cues_.end());
-    LeaveCriticalSection(&cs_);
+    ++deferNotifDepth_;
     emitNotification(kNotifyCueDestroyed, c->cueIndex(), c->soundBank(), nullptr, c, nullptr);
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
     delete c;
   }
   void untrackAndDeleteSoundBank(DxcaXactSoundBank* sb) {
-    stopCuesForSoundBank(sb, 0xFFFFu, 0u);
+    std::vector<QueuedNotif> pendingNotifs;
     EnterCriticalSection(&cs_);
+    auto it = std::find(soundBanks_.begin(), soundBanks_.end(), sb);
+    if (it == soundBanks_.end()) {
+      LeaveCriticalSection(&cs_);
+      return;
+    }
+    // Remove before notifying so a callback calling ShutDown() or sb->Destroy() cannot double-free.
+    soundBanks_.erase(it);
+    ++deferNotifDepth_;
+    std::vector<DxcaXactCue*> matching;
     for (auto* c : cues_) {
       if (c && c->soundBank() == sb) {
-        c->detachSoundBank();
+        matching.push_back(c);
       }
     }
-    soundBanks_.erase(std::remove(soundBanks_.begin(), soundBanks_.end(), sb), soundBanks_.end());
-    LeaveCriticalSection(&cs_);
+    for (auto* c : matching) {
+      (void)c->Stop(0u);
+      c->detachSoundBank();
+    }
     emitNotification(kNotifySoundBankDestroyed, 0u, sb, nullptr, nullptr, nullptr);
+    --deferNotifDepth_;
+    if (deferNotifDepth_ == 0u) {
+      pendingNotifs.swap(deferredNotifs_);
+    }
+    LeaveCriticalSection(&cs_);
+    deliverQueuedNotifs(pendingNotifs);
     delete sb;
   }
   void stopCuesForSoundBank(DxcaXactSoundBank* sb, uint16_t cueIndex, DWORD flags) {

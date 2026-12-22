@@ -307,7 +307,7 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out,
       }
     } else if (std::memcmp(span.data() + pos, "tetr", 4u) == 0 && body.size() >= 16u) {
       const uint32_t itemSize = readU32Le(body, 0u);
-      if (itemSize >= 16u && 4u + itemSize <= body.size()) {
+      if (itemSize >= 16u && itemSize <= body.size() - 4u) {
         double bpm = 120.0;
         std::memcpy(&bpm, body.data() + 12u, sizeof(bpm));
         if (std::isfinite(bpm) && bpm >= 10.0 && bpm <= 1000.0) {
@@ -351,7 +351,9 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out,
               out.midiEvents.push_back(std::move(ev));
               if ((status & 0xF0u) == 0x90u && d2 > 0u && dur > 0 &&
                   out.midiEvents.size() < kMaxSegmentEvents) {
-                const int32_t offMt = mtClamped + dur;
+                const int64_t offMt64 = static_cast<int64_t>(mtClamped) + static_cast<int64_t>(dur);
+                const int32_t offMt = static_cast<int32_t>(std::min<int64_t>(
+                    offMt64, static_cast<int64_t>(std::numeric_limits<int32_t>::max())));
                 DmusMidiEvent noteOff{};
                 noteOff.musicTime = offMt;
                 noteOff.timeUs = musicTimeToMicros(offMt, out.defaultTempoBpm);
@@ -441,8 +443,16 @@ inline bool parseRiffContent(std::span<const uint8_t> data, DmusSegmentData& out
   if (std::memcmp(form.data(), "DMSG", 4u) == 0) {
     out.kind = SegmentKind::RiffDmsg;
     scanDmsgChunks(data.subspan(12u, total - 12u), out);
-    std::sort(out.midiEvents.begin(), out.midiEvents.end(),
-              [](const DmusMidiEvent& a, const DmusMidiEvent& b) { return a.timeUs < b.timeUs; });
+    auto isNoteOff = [](const DmusMidiEvent& e) noexcept -> bool {
+      const uint8_t st = static_cast<uint8_t>(e.shortMsg & 0xFFu);
+      const uint8_t d2 = static_cast<uint8_t>((e.shortMsg >> 16u) & 0xFFu);
+      return (st & 0xF0u) == 0x80u || ((st & 0xF0u) == 0x90u && d2 == 0u);
+    };
+    std::stable_sort(out.midiEvents.begin(), out.midiEvents.end(),
+                     [&](const DmusMidiEvent& a, const DmusMidiEvent& b) {
+                       if (a.timeUs != b.timeUs) return a.timeUs < b.timeUs;
+                       return isNoteOff(a) && !isNoteOff(b);
+                     });
     if (out.durationUs == 0ull && out.lengthMusicTime > 0) {
       out.durationUs = musicTimeToMicros(out.lengthMusicTime, out.defaultTempoBpm);
     } else if (out.durationUs == 0ull && !out.midiEvents.empty()) {

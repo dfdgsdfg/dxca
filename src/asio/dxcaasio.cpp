@@ -302,15 +302,32 @@ bool showAsioControlPanelDialog(HWND parent, AsioPanelSettings* ioSettings) noex
   }
 
   MSG msg{};
-  while (!state.done && GetMessageW(&msg, nullptr, 0u, 0u) > 0) {
+  bool gotQuit = false;
+  WPARAM quitCode = 0u;
+  while (!state.done) {
+    const BOOL gm = GetMessageW(&msg, nullptr, 0u, 0u);
+    if (gm <= 0) {
+      if (gm == 0) {
+        gotQuit = true;
+        quitCode = msg.wParam;
+      }
+      break;
+    }
     if (!IsDialogMessageW(state.dlg, &msg)) {
       TranslateMessage(&msg);
       DispatchMessageW(&msg);
     }
   }
+  if (!state.done && state.dlg && IsWindow(state.dlg)) {
+    DestroyWindow(state.dlg);
+    state.dlg = nullptr;
+  }
   if (owner) {
     EnableWindow(owner, TRUE);
     SetActiveWindow(owner);
+  }
+  if (gotQuit) {
+    PostQuitMessage(static_cast<int>(quitCode));
   }
   if (!state.accepted) {
     return false;
@@ -381,9 +398,36 @@ public:
   ULONG STDMETHODCALLTYPE AddRef() override {
     return static_cast<ULONG>(InterlockedIncrement(&refCount_));
   }
+  static DWORD WINAPI reapSelfProc(LPVOID p) {
+    delete static_cast<DxcaAsioDriver*>(p);
+    return 0u;
+  }
+
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) {
+      if (destroyClaimed_.exchange(true, std::memory_order_acq_rel)) {
+        return 0u;
+      }
+      bool onPumpThread = false;
+      EnterCriticalSection(&cs_);
+      onPumpThread = (pumpThread_ != nullptr && GetThreadId(pumpThread_) == GetCurrentThreadId());
+      if (onPumpThread) {
+        stopReq_.store(true, std::memory_order_release);
+        running_.store(false, std::memory_order_release);
+      }
+      LeaveCriticalSection(&cs_);
+      if (onPumpThread) {
+        HMODULE pinnedMod = nullptr;
+        (void)GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(&DxcaAsioDriver::reapSelfProc), &pinnedMod);
+        HANDLE reaper = CreateThread(nullptr, 0u, &DxcaAsioDriver::reapSelfProc, this, 0u, nullptr);
+        if (reaper) {
+          CloseHandle(reaper);
+        }
+        return 0u;
+      }
       delete this;
     }
     return static_cast<ULONG>(next);
@@ -427,6 +471,20 @@ public:
     if (running_.load(std::memory_order_acquire)) {
       LeaveCriticalSection(&cs_);
       return kAsioOk;
+    }
+    if (!stopping_ && pumpThread_ != nullptr) {
+      DWORD exitCode = STILL_ACTIVE;
+      if (GetExitCodeThread(pumpThread_, &exitCode) && exitCode != STILL_ACTIVE) {
+        // Reap a pump thread that exited cleanly after a callback-initiated stop().
+        WaitForSingleObject(pumpThread_, INFINITE);
+        CloseHandle(pumpThread_);
+        pumpThread_ = nullptr;
+        const auto stopStep = dxca::generated::frontend_math::asioPumpStep(
+            pumpState_, pumpActiveBuf_, 4u /*Stop*/, pumpHostInCb_, pumpHostBuf_);
+        pumpState_ = static_cast<uint32_t>(stopStep.nextState);
+        pumpHostInCb_ = stopStep.nextHostInCb;
+        teardownSessionLocked();
+      }
     }
     if (stopping_ || pumpThread_ != nullptr) {
       copyAsciiTrunc(lastErr_, sizeof(lastErr_), "previous ASIO pump thread still stopping");
@@ -1077,6 +1135,7 @@ private:
   }
 
   LONG refCount_ = 1;
+  std::atomic<bool> destroyClaimed_{false};
   CRITICAL_SECTION cs_{};
   bool initialized_ = false;
   bool buffersCreated_ = false;

@@ -373,6 +373,17 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes, const Parse
   return false;
 }
 
+inline float xactPackedVolByteToDb(uint8_t v) noexcept {
+  if (v == 0u) {
+    return -96.0f;
+  }
+  if (v >= 180u) {
+    return 6.0f * (static_cast<float>(v - 180u) / 75.0f);
+  }
+  const double ratio = static_cast<double>(v) / 180.0;
+  return static_cast<float>(std::max(-96.0, 40.0 * std::log10(ratio)));
+}
+
 inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) {
   out = ParsedSoundBank{};
   if (data.size() < 48u) {
@@ -383,7 +394,7 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
   // Real Microsoft XACT3 packed SDBK header (version >= 43, >= 74 bytes):
   //   simpleCount@19(u16), complexCount@21(u16), wbCount@27(u8), soundCount@28(u16),
   //   simpleCuesOff@34(u32), complexCuesOff@38(u32), cueNamesOff@42(u32),
-  //   wbNamesOff@54(u32), soundsOff@58(u32), name@74(64B).
+  //   wbNamesOff@58(u32), soundsOff@62(u32), name@74(64B).
   if (magic == dxca::protocol::kSdbkMagic && out.version >= 43u && data.size() >= 78u) {
     const uint16_t rSimple = readU16Le(data, 19u);
     const uint16_t rComplex = readU16Le(data, 21u);
@@ -391,13 +402,16 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
     const uint32_t rSimpleOff = readU32Le(data, 34u);
     const uint32_t rComplexOff = readU32Le(data, 38u);
     const uint32_t rCueNamesOff = readU32Le(data, 42u);
-    const uint32_t rWbNamesOff = readU32Le(data, 54u);
+    const uint32_t rWbNamesOff = readU32Le(data, 58u);
     const bool looksRealPacked =
         (rSimple > 0u || rComplex > 0u || rWbCount > 0u) &&
         dxca::protocol::validateSoundBankHeader(magic, out.version, data.size(), rSimple,
                                                 rComplex) &&
         (rSimple == 0u || (rSimpleOff >= 74u && dxca::protocol::validateTableEntrySlice(
                                                     data.size(), rSimpleOff, rSimple - 1u, 5u))) &&
+        (rComplex == 0u ||
+         (rComplexOff >= 74u &&
+          dxca::protocol::validateTableEntrySlice(data.size(), rComplexOff, rComplex - 1u, 15u))) &&
         (rWbCount == 0u ||
          (rWbNamesOff >= 74u &&
           dxca::protocol::validateTableEntrySlice(data.size(), rWbNamesOff, rWbCount - 1u, 64u)));
@@ -408,31 +422,42 @@ inline bool parseSoundBank(std::span<const uint8_t> data, ParsedSoundBank& out) 
         const size_t off = static_cast<size_t>(rWbNamesOff) + static_cast<size_t>(i) * 64u;
         out.waveBankNames.push_back(readFixedAscii(data, off, 64u));
       }
+      auto parseRealSoundEntry = [&](uint32_t soundOff, ParsedCue& cue) {
+        if (static_cast<uint64_t>(soundOff) + 9u > data.size()) {
+          return;
+        }
+        const uint8_t sFlags = data[soundOff + 0u];
+        cue.category = readU16Le(data, soundOff + 1u);
+        cue.volumeDb = xactPackedVolByteToDb(data[soundOff + 3u]);
+        cue.pitchCents = static_cast<float>(readI16Le(data, soundOff + 4u));
+        if ((sFlags & 0x01u) == 0u) {
+          if (static_cast<uint64_t>(soundOff) + 12u <= data.size()) {
+            SoundVariation var{};
+            var.waveIndex = readU16Le(data, soundOff + 9u);
+            var.waveBankIndex = data[soundOff + 11u];
+            cue.variations.push_back(var);
+          }
+        }
+      };
       for (uint16_t i = 0u; i < rSimple; ++i) {
         if (!dxca::protocol::validateTableEntrySlice(data.size(), rSimpleOff, i, 5u)) break;
         const size_t off = static_cast<size_t>(rSimpleOff) + static_cast<size_t>(i) * 5u;
         const uint32_t soundOff = readU32Le(data, off + 1u);
         ParsedCue cue{};
         cue.isComplex = false;
-        SoundVariation var{};
-        if (soundOff + 12u <= data.size()) {
-          const uint8_t sFlags = data[soundOff + 0u];
-          cue.category = readU16Le(data, soundOff + 1u);
-          cue.volumeDb = static_cast<float>(static_cast<int8_t>(data[soundOff + 3u])) * 0.5f;
-          cue.pitchCents = static_cast<float>(readI16Le(data, soundOff + 4u));
-          if ((sFlags & 0x01u) == 0u && soundOff + 12u <= data.size()) {
-            var.waveIndex = readU16Le(data, soundOff + 9u);
-            var.waveBankIndex = data[soundOff + 11u];
-          }
-        }
-        cue.variations.push_back(var);
+        parseRealSoundEntry(soundOff, cue);
         out.cues.push_back(std::move(cue));
       }
       for (uint16_t i = 0u; i < rComplex; ++i) {
         if (!dxca::protocol::validateTableEntrySlice(data.size(), rComplexOff, i, 15u)) break;
+        const size_t off = static_cast<size_t>(rComplexOff) + static_cast<size_t>(i) * 15u;
+        const uint8_t cFlags = data[off + 0u];
+        const uint32_t targetOff = readU32Le(data, off + 1u);
         ParsedCue cue{};
         cue.isComplex = true;
-        cue.variations.push_back(SoundVariation{});
+        if ((cFlags & 0x04u) != 0u) {
+          parseRealSoundEntry(targetOff, cue);
+        }
         out.cues.push_back(std::move(cue));
       }
       size_t nameCursor = rCueNamesOff;
@@ -532,36 +557,38 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
   }
   const uint32_t magic = readU32Le(data, 0u);
   out.version = readU16Le(data, 6u);
-  // Real Microsoft XACT3 packed XGSF header (version >= 43, >= 64 bytes):
+  // Real Microsoft XACT3 packed XGSF header (version >= 43, >= 69 bytes):
   //   crc@8(u16), lastModified@10(u64), platform@18(u8), catCount@19(u16), varCount@21(u16),
-  //   rpcCount@27(u16), catsOff@33(u32), varsOff@37(u32), catNamesOff@41(u32),
-  //   varNamesOff@45(u32), rpcsOff@57(u32).
-  if (magic == dxca::protocol::kXgsfMagic && out.version >= 43u && data.size() >= 64u) {
+  //   rpcCount@27(u16), catsOff@33(u32), varsOff@37(u32), catNamesOff@57(u32),
+  //   varNamesOff@61(u32), rpcsOff@65(u32). Category entry stride = 10B, steal = flags >> 3.
+  if (magic == dxca::protocol::kXgsfMagic && out.version >= 43u && data.size() >= 69u) {
     const uint16_t rCats = readU16Le(data, 19u);
     const uint16_t rVars = readU16Le(data, 21u);
     const uint16_t rRpcs = readU16Le(data, 27u);
     const uint32_t rCatsOff = readU32Le(data, 33u);
     const uint32_t rVarsOff = readU32Le(data, 37u);
-    const uint32_t rCatNamesOff = readU32Le(data, 41u);
-    const uint32_t rVarNamesOff = readU32Le(data, 45u);
+    const uint32_t rCatNamesOff = readU32Le(data, 57u);
+    const uint32_t rVarNamesOff = readU32Le(data, 61u);
+    const uint32_t rRpcsOff = readU32Le(data, 65u);
     const bool looksRealPacked =
         (rCats > 0u || rVars > 0u) &&
         dxca::protocol::validateGlobalSettingsHeader(magic, out.version, data.size(), rCats, rVars,
                                                      rRpcs) &&
-        (rCats == 0u || (rCatsOff >= 60u && dxca::protocol::validateTableEntrySlice(
-                                                data.size(), rCatsOff, rCats - 1u, 11u))) &&
-        (rVars == 0u || (rVarsOff >= 60u && dxca::protocol::validateTableEntrySlice(
+        (rCats == 0u || (rCatsOff >= 69u && dxca::protocol::validateTableEntrySlice(
+                                                data.size(), rCatsOff, rCats - 1u, 10u))) &&
+        (rVars == 0u || (rVarsOff >= 69u && dxca::protocol::validateTableEntrySlice(
                                                 data.size(), rVarsOff, rVars - 1u, 13u)));
     if (looksRealPacked) {
       for (uint16_t i = 0u; i < rCats; ++i) {
-        if (!dxca::protocol::validateTableEntrySlice(data.size(), rCatsOff, i, 11u)) break;
-        const size_t off = static_cast<size_t>(rCatsOff) + static_cast<size_t>(i) * 11u;
+        if (!dxca::protocol::validateTableEntrySlice(data.size(), rCatsOff, i, 10u)) break;
+        const size_t off = static_cast<size_t>(rCatsOff) + static_cast<size_t>(i) * 10u;
         XgsCategory c{};
         c.maxInstances = data[off + 0u];
         c.fadeInMs = readU16Le(data, off + 1u);
         c.fadeOutMs = readU16Le(data, off + 3u);
-        c.stealPolicy = static_cast<StealPolicy>(std::min<uint8_t>(data[off + 5u] & 0x07u, 4u));
-        c.volumeDb = static_cast<float>(static_cast<int8_t>(data[off + 8u])) * 0.5f;
+        c.stealPolicy =
+            static_cast<StealPolicy>(std::min<uint8_t>((data[off + 5u] >> 3u) & 0x07u, 4u));
+        c.volumeDb = xactPackedVolByteToDb(data[off + 8u]);
         out.categories.push_back(std::move(c));
       }
       for (uint16_t i = 0u; i < rVars; ++i) {
@@ -573,6 +600,25 @@ inline bool parseGlobalSettings(std::span<const uint8_t> data, ParsedGlobalSetti
         v.minValue = readF32Le(data, off + 5u);
         v.maxValue = readF32Le(data, off + 9u);
         out.variables.push_back(std::move(v));
+      }
+      if (rRpcs > 0u && rRpcsOff >= 69u && rRpcsOff < data.size()) {
+        size_t rpcCur = rRpcsOff;
+        for (uint16_t i = 0u; i < rRpcs && rpcCur + 4u <= data.size(); ++i) {
+          RpcCurve curve{};
+          curve.variableIndex = readU16Le(data, rpcCur + 0u);
+          const uint8_t ptCount = data[rpcCur + 2u];
+          curve.property = std::min<uint8_t>(data[rpcCur + 3u], 3u);
+          rpcCur += 4u;
+          for (uint8_t p = 0u; p < ptCount && rpcCur + 9u <= data.size(); ++p) {
+            RpcPoint pt{};
+            pt.x = readF32Le(data, rpcCur + 0u);
+            pt.y = readF32Le(data, rpcCur + 4u);
+            pt.type = static_cast<RpcCurveType>(std::min<uint8_t>(data[rpcCur + 8u], 3u));
+            curve.points.push_back(pt);
+            rpcCur += 9u;
+          }
+          out.rpcCurves.push_back(std::move(curve));
+        }
       }
       size_t cnCur = rCatNamesOff;
       for (auto& c : out.categories) {

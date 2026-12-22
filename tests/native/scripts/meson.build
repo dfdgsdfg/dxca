@@ -79,6 +79,7 @@ test(
   args: [
     join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_run_experiment.py'),
   ],
+  is_parallel: false,
   suite: ['scripts', 'audits'],
 )
 test(
@@ -162,6 +163,8 @@ test(
     '_dxcaAudioHalRenderCallback',
     '--require-symbol',
     '_dxcaAudioHalInputCallback',
+    '--require-symbol',
+    '_dxcaAudioSessionRtRenderTrampoline',
   ],
   depends: [
     dxca_dsp_rt_lib,

@@ -140,90 +140,91 @@ public:
   static constexpr HRESULT kNotFoundHr = static_cast<HRESULT>(0x8004503Au);
   static constexpr HRESULT kNoMoreItemsHr = static_cast<HRESULT>(0x80045039u);
 
-  // ISpDataKey methods delegate to backing DataKeyNode.
+  // ISpDataKey methods delegate to backing DataKeyNode under dataKey_->cs so child SpDataKey
+  // handles opened via OpenKey/CreateKey share the exact same critical section.
   HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
                                     const BYTE* pData) override {
     if (cbData > 0u && !pData) return E_INVALIDARG;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     dataKey_->blobs[key] =
         (cbData > 0u) ? std::vector<BYTE>(pData, pData + cbData) : std::vector<BYTE>{};
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
                                     BYTE* pData) override {
     if (!pcbData) return E_POINTER;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     auto it = dataKey_->blobs.find(key);
     if (it == dataKey_->blobs.end()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&dataKey_->cs);
       return kNotFoundHr;
     }
     const ULONG need = static_cast<ULONG>(it->second.size());
     if (!pData) {
       *pcbData = need;
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&dataKey_->cs);
       return S_OK;
     }
     const ULONG n = std::min(*pcbData, need);
     if (n > 0u) std::memcpy(pData, it->second.data(), n);
     *pcbData = need;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return (n < need) ? HRESULT_FROM_WIN32(ERROR_MORE_DATA) : S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
                                            const wchar_t* pszValue) override {
     if (!pszValue) return E_INVALIDARG;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     dataKey_->strings[pszValueName ? toLowerW(pszValueName) : std::wstring{}] = pszValue;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
                                            wchar_t** ppszValue) override {
     if (!ppszValue) return E_POINTER;
     *ppszValue = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     auto it = dataKey_->strings.find(pszValueName ? toLowerW(pszValueName) : std::wstring{});
     if (it == dataKey_->strings.end()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&dataKey_->cs);
       return kNotFoundHr;
     }
     *ppszValue = dupCoTaskW(it->second);
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return (*ppszValue) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE SetDWORD(const wchar_t* pszValueName, DWORD dwValue) override {
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     dataKey_->dwords[pszValueName ? toLowerW(pszValueName) : std::wstring{}] = dwValue;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetDWORD(const wchar_t* pszValueName, DWORD* pdwValue) override {
     if (!pdwValue) return E_POINTER;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     auto it = dataKey_->dwords.find(pszValueName ? toLowerW(pszValueName) : std::wstring{});
     if (it == dataKey_->dwords.end()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&dataKey_->cs);
       return kNotFoundHr;
     }
     *pdwValue = it->second;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE OpenKey(const wchar_t* pszSubKeyName, void** ppSubKey) override {
     if (!pszSubKeyName || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     auto sub = (pszSubKeyName[0] == L'\0') ? dataKey_ : dataKey_->findSubkey(pszSubKeyName, false);
     if (!sub) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&dataKey_->cs);
       return kNotFoundHr;
     }
     auto* child = new (std::nothrow) SpDataKey(std::move(sub));
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
@@ -231,17 +232,17 @@ public:
   HRESULT STDMETHODCALLTYPE CreateKey(const wchar_t* pszSubKey, void** ppSubKey) override {
     if (!pszSubKey || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     auto sub = (pszSubKey[0] == L'\0') ? dataKey_ : dataKey_->findSubkey(pszSubKey, true);
     auto* child = sub ? new (std::nothrow) SpDataKey(std::move(sub)) : nullptr;
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE DeleteKey(const wchar_t* pszSubKey) override {
     if (!pszSubKey) return E_INVALIDARG;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     const std::wstring norm = toLowerW(pszSubKey);
     bool erased = false;
     for (auto it = dataKey_->subkeys.begin(); it != dataKey_->subkeys.end(); ++it) {
@@ -251,58 +252,58 @@ public:
         break;
       }
     }
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return erased ? S_OK : kNotFoundHr;
   }
   HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t* pszValueName) override {
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     const size_t n =
         dataKey_->strings.erase(key) + dataKey_->dwords.erase(key) + dataKey_->blobs.erase(key);
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return (n > 0u) ? S_OK : kNotFoundHr;
   }
   HRESULT STDMETHODCALLTYPE EnumKeys(ULONG Index, wchar_t** p) override {
     if (!p) return E_POINTER;
     *p = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     if (Index >= dataKey_->subkeys.size()) {
-      LeaveCriticalSection(&cs_);
+      LeaveCriticalSection(&dataKey_->cs);
       return kNoMoreItemsHr;
     }
     auto it = dataKey_->subkeys.begin();
     std::advance(it, Index);
     *p = dupCoTaskW(it->first);
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return (*p) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE EnumValues(ULONG Index, wchar_t** p) override {
     if (!p) return E_POINTER;
     *p = nullptr;
-    EnterCriticalSection(&cs_);
+    EnterCriticalSection(&dataKey_->cs);
     ULONG cur = 0u;
     for (const auto& kv : dataKey_->strings) {
       if (cur++ == Index) {
         *p = dupCoTaskW(kv.first);
-        LeaveCriticalSection(&cs_);
+        LeaveCriticalSection(&dataKey_->cs);
         return (*p) ? S_OK : E_OUTOFMEMORY;
       }
     }
     for (const auto& kv : dataKey_->dwords) {
       if (cur++ == Index) {
         *p = dupCoTaskW(kv.first);
-        LeaveCriticalSection(&cs_);
+        LeaveCriticalSection(&dataKey_->cs);
         return (*p) ? S_OK : E_OUTOFMEMORY;
       }
     }
     for (const auto& kv : dataKey_->blobs) {
       if (cur++ == Index) {
         *p = dupCoTaskW(kv.first);
-        LeaveCriticalSection(&cs_);
+        LeaveCriticalSection(&dataKey_->cs);
         return (*p) ? S_OK : E_OUTOFMEMORY;
       }
     }
-    LeaveCriticalSection(&cs_);
+    LeaveCriticalSection(&dataKey_->cs);
     return kNoMoreItemsHr;
   }
 

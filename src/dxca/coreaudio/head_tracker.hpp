@@ -6,6 +6,16 @@
 #include <cstdint>
 #include <mutex>
 
+#if defined(__clang__) && defined(__has_cpp_attribute)
+#if __has_cpp_attribute(clang::nonblocking)
+#define DXCA_RT_NONBLOCKING [[clang::nonblocking]]
+#else
+#define DXCA_RT_NONBLOCKING
+#endif
+#else
+#define DXCA_RT_NONBLOCKING
+#endif
+
 namespace dxca::coreaudio {
 
 // Non-RT CoreMotion headphone orientation adapter publishing atomic quaternions for MixerRt.
@@ -27,7 +37,11 @@ public:
   bool available() const noexcept;
 
   // Reads current relative orientation quaternion (w, x, y, z) lock-free.
-  void getQuaternion(float& outW, float& outX, float& outY, float& outZ) const noexcept;
+  // tryGetQuaternion returns false on writer contention so RT callers keep the previous pose.
+  bool tryGetQuaternion(float& outW, float& outX, float& outY,
+                        float& outZ) const noexcept DXCA_RT_NONBLOCKING;
+  void getQuaternion(float& outW, float& outX, float& outY,
+                     float& outZ) const noexcept DXCA_RT_NONBLOCKING;
 
   // Deterministic unit-test helper.
   void setSyntheticQuaternionForTest(float w, float x, float y, float z) noexcept;

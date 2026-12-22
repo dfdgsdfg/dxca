@@ -623,7 +623,16 @@ int main() {
                                                          dxca::protocol::LockLevel::Callback);
     }
     const uint64_t m3 = dxca::protocol::lockHierarchyViolationCounter().load();
-    if (!check(m1 == m0 && m2 == m0 + 1u && m3 == m0 + 2u &&
+    {
+      // Non-LIFO release of recursive same-rank locks must preserve held rank count.
+      dxca::protocol::ScopedLockRankTracker rA(dxca::protocol::LockLevel::Voice, true, true);
+      dxca::protocol::ScopedLockRankTracker rB(dxca::protocol::LockLevel::Voice, true, true);
+      rA.release();
+      dxca::protocol::ScopedLockRankTracker badAfterNonLifo(dxca::protocol::LockLevel::Lifecycle,
+                                                            true, true);
+    }
+    const uint64_t m4 = dxca::protocol::lockHierarchyViolationCounter().load();
+    if (!check(m1 == m0 && m2 == m0 + 1u && m3 == m0 + 2u && m4 == m0 + 3u &&
                    dxca::protocol::threadHeldLockMask() == 0u,
                "ScopedHierarchicalLock unified mutex/shared_mutex hierarchy invariant mismatch")) {
       return 1;

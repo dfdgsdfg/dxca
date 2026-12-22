@@ -208,6 +208,8 @@ int32_t dxca_ephyra_capture_run_trace(uint32_t capacity, uint32_t maxWrite,
     }
   }
   outResult->captureOverruns = model.overrunCount;
+  outResult->captureWriteOffset = model.writeOffset;
+  outResult->captureReadOffset = model.readOffset;
   return 0;
 }
 

@@ -437,6 +437,7 @@ test(
   'dxca-bench-gate',
   dxca_bench_exe,
   args: ['--iters', '300'],
+  is_parallel: false,
   suite: ['bench', 'dsp'],
 )
 
@@ -462,5 +463,6 @@ test(
   'dxca-fuzz-bench-gate',
   dxca_fuzz_bench_exe,
   args: ['--cases', '16', '--steps', '32'],
+  is_parallel: false,
   suite: ['bench', 'dsp', 'fuzz'],
 )

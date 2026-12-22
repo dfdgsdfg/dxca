@@ -7,6 +7,7 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -300,17 +301,17 @@ bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength)
     return false;
   }
 
-  static std::atomic<uint32_t> sBankSeq{0u};
-  const uint32_t seq = sBankSeq.fetch_add(1u, std::memory_order_relaxed);
   const char* ext = (std::memcmp(data + 8, "sfbk", 4u) == 0) ? "sf2" : "dls";
   char pathBuf[256]{};
-  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-%u.%s", static_cast<long>(::getpid()),
-                seq, ext);
+  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-XXXXXX.%s",
+                static_cast<long>(::getpid()), ext);
 
-  const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  const int fd = ::mkstemps(pathBuf, 4);
   if (fd < 0) {
     return false;
   }
+  (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
+  (void)::fchmod(fd, 0600);
   size_t written = 0u;
   while (written < byteLength) {
     const ssize_t n = ::write(fd, data + written, byteLength - written);

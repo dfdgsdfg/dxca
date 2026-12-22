@@ -205,6 +205,23 @@ theorem capturePush_overrun_bounded (w r cap sz : Nat) (p : CapturePushPlan)
     · simp only [hov, ↓reduceIte] at h; cases h; dsimp only; omega
     · simp only [hov, ↓reduceIte] at h; cases h; dsimp only; omega
 
+/-- Core drop-newest safety theorem: whenever `r ≤ w` and a capture push writes bytes
+    (`p.writeLen > 0`), unread bytes are never overwritten (`(w - r) + p.writeLen ≤ cap`). -/
+theorem capturePush_preserves_unread (w r cap sz : Nat) (p : CapturePushPlan)
+    (hle : r ≤ w) (h : planCaptureRingPush w r cap sz = some p) (hw : p.writeLen > 0) :
+    (w - r) + p.writeLen ≤ cap := by
+  unfold planCaptureRingPush at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+      simp at hw
+    · rename_i hov
+      cases h
+      dsimp only
+      omega
+
 /-! ## 3. MIDI 1.0 Short Message Length & SysEx Framing -/
 
 def kMidiInMaxSysExBytes : Nat := 256
@@ -368,5 +385,14 @@ theorem planCaptureRingPushFlat_matches (w r cap sz : Nat) :
     by_cases hov : sz > cap ∨ (if w ≥ r then w - r else 0) + sz > cap
     · simp only [hov, ↓reduceIte]
     · simp only [hov, ↓reduceIte]
+
+theorem planCaptureRingPushFlat_preserves_unread (w r cap sz : Nat)
+    (hle : r ≤ w) (hvalid : (planCaptureRingPushFlat w r cap sz).valid = true)
+    (hw : (planCaptureRingPushFlat w r cap sz).writeLen > 0) :
+    (w - r) + (planCaptureRingPushFlat w r cap sz).writeLen ≤ cap := by
+  have hm := planCaptureRingPushFlat_matches w r cap sz
+  unfold CapturePushPlanFlat.toOption at hm
+  simp only [hvalid, ↓reduceIte] at hm
+  exact capturePush_preserves_unread w r cap sz _ hle hm.symm hw
 
 end DxcaCore.RtPeripherals

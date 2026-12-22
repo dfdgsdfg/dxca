@@ -33,17 +33,17 @@ UNINSTALL=0
 while (( $# > 0 )); do
   case "$1" in
     --wine-root)
-      if (( $# < 2 )) || [[ -z "${2:-}" ]]; then
-        echo "install.sh: --wine-root requires a value" >&2; usage >&2; exit 2
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "install.sh: --wine-root requires a path value" >&2; usage >&2; exit 2
       fi
       WINE_ROOT="$2"; shift 2 ;;
     --prefix)
-      if (( $# < 2 )) || [[ -z "${2:-}" ]]; then
-        echo "install.sh: --prefix requires a value" >&2; usage >&2; exit 2
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "install.sh: --prefix requires a path value" >&2; usage >&2; exit 2
       fi
       PREFIX="$2"; shift 2 ;;
     --unix-arch)
-      if (( $# < 2 )) || [[ -z "${2:-}" ]]; then
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
         echo "install.sh: --unix-arch requires a value" >&2; usage >&2; exit 2
       fi
       UNIX_ARCH="$2"; shift 2 ;;
@@ -62,33 +62,50 @@ if [[ -z "$WINE_ROOT" || ! -d "$WINE_ROOT/lib/wine" ]]; then
   echo "install.sh: valid --wine-root containing lib/wine/ is required" >&2
   exit 2
 fi
+if [[ -n "$PREFIX" && ! -d "$PREFIX" ]]; then
+  echo "install.sh: --prefix directory does not exist: $PREFIX" >&2
+  exit 2
+fi
 
-UNIX_ARCHES=()
-if [[ "$UNIX_ARCH" == "auto" ]]; then
-  for cand in aarch64 x86_64; do
-    if [[ -d "$WINE_ROOT/lib/wine/${cand}-unix" && -f "$SCRIPT_DIR/unix/${cand}-unix/winedxca.so" ]]; then
-      UNIX_ARCHES+=("$cand")
+TEMP_FILES=()
+cleanup_temps() {
+  local f
+  for f in "${TEMP_FILES[@]:-}"; do
+    if [[ -n "$f" ]]; then
+      rm -f "$f"
     fi
   done
-  if (( ${#UNIX_ARCHES[@]} == 0 )); then
-    # Fallback when uninstalling (package unix dir may not match, or detect from Wine root).
-    if [[ -d "$WINE_ROOT/lib/wine/aarch64-unix" ]]; then
-      UNIX_ARCHES+=(aarch64)
-    elif [[ -d "$WINE_ROOT/lib/wine/x86_64-unix" ]]; then
-      UNIX_ARCHES+=(x86_64)
-    else
-      echo "install.sh: could not detect aarch64-unix or x86_64-unix under $WINE_ROOT/lib/wine" >&2
-      exit 2
-    fi
-  fi
-else
-  UNIX_ARCHES=("$UNIX_ARCH")
-fi
-PRIMARY_UNIX_ARCH="${UNIX_ARCHES[0]}"
+  return 0
+}
+trap cleanup_temps EXIT
 
 DMUSIC_DLLS=(dmusic.dll dmime.dll dmloader.dll dmsynth.dll dmband.dll dmstyle.dll dmcompos.dll dmscript.dll)
 XACT_DLLS=(xactengine2_0.dll xactengine2_1.dll xactengine2_2.dll xactengine2_3.dll xactengine2_4.dll xactengine2_5.dll xactengine2_6.dll xactengine2_7.dll xactengine2_8.dll xactengine2_9.dll xactengine2_10.dll xactengine3_0.dll xactengine3_1.dll xactengine3_2.dll xactengine3_3.dll xactengine3_4.dll xactengine3_5.dll xactengine3_6.dll xactengine3_7.dll)
 ALL_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll mmdevapi.dll sapi.dll xaudio2_0.dll xaudio2_1.dll xaudio2_2.dll xaudio2_3.dll xaudio2_4.dll xaudio2_5.dll xaudio2_6.dll xaudio2_7.dll xaudio2_8.dll xaudio2_9.dll xaudio2_9redist.dll x3daudio1_0.dll x3daudio1_1.dll x3daudio1_2.dll x3daudio1_3.dll x3daudio1_4.dll x3daudio1_5.dll x3daudio1_6.dll x3daudio1_7.dll xapofx1_0.dll xapofx1_1.dll xapofx1_2.dll xapofx1_3.dll xapofx1_4.dll xapofx1_5.dll "${DMUSIC_DLLS[@]}" "${XACT_DLLS[@]}")
+
+is_dxca_binary() {
+  local f="$1"
+  [[ -f "$f" && ! -L "$f" ]] || return 1
+  LC_ALL=C grep -q -a -E "winedxca\.dll|DXCA_WINEDXCA|dxcac_session_create" "$f" 2>/dev/null
+}
+
+rotate_backup_path() {
+  local base="$1"
+  local idx=1
+  while [[ -e "${base}.${idx}" || -L "${base}.${idx}" ]]; do
+    idx=$((idx + 1))
+  done
+  printf '%s.%d' "$base" "$idx"
+}
+
+write_marker_atomic() {
+  local marker="$1"
+  local value="$2"
+  local mtmp="${marker}.tmp.$$"
+  TEMP_FILES+=("$mtmp")
+  printf '%s\n' "$value" > "$mtmp"
+  mv -f "$mtmp" "$marker"
+}
 
 file_sha256() {
   local f="$1"
@@ -121,17 +138,20 @@ uninstall_target() {
   local backup="${dst}.dxca_orig"
   local marker="${dst}.dxca_staged"
   if [[ -e "$backup" || -L "$backup" ]]; then
-    if [[ -e "$dst" || -L "$dst" ]] && [[ -f "$marker" ]] && ! marker_matches_dst "$dst" "$marker"; then
-      # Wine replaced dst after dxca was installed; keep Wine's newer DLL instead of restoring stale backup.
-      rm -f "$backup" "$marker"
-      echo "[dxca-install] kept newer non-dxca $dst (removed stale backup)"
+    if [[ -e "$dst" || -L "$dst" ]] && [[ -f "$marker" ]] && ! marker_matches_dst "$dst" "$marker" && ! is_dxca_binary "$dst"; then
+      # Wine replaced dst after dxca was installed; preserve Wine's newer DLL without deleting backup.
+      local rotated
+      rotated=$(rotate_backup_path "$backup")
+      mv "$backup" "$rotated"
+      rm -f "$marker"
+      echo "[dxca-install] kept newer non-dxca $dst (preserved prior backup at $rotated)"
       return 0
     fi
     rm -f "$dst"
     mv "$backup" "$dst"
     echo "[dxca-install] restored $dst"
   elif [[ -e "$marker" || "$(basename "$dst")" == "winedxca.so" || "$(basename "$dst")" == "winedxca.dll" ]]; then
-    if [[ ! -f "$marker" ]] || marker_matches_dst "$dst" "$marker" || [[ "$(basename "$dst")" == "winedxca.so" || "$(basename "$dst")" == "winedxca.dll" ]]; then
+    if [[ ! -f "$marker" ]] || marker_matches_dst "$dst" "$marker" || is_dxca_binary "$dst" || [[ "$(basename "$dst")" == "winedxca.so" || "$(basename "$dst")" == "winedxca.dll" ]]; then
       rm -f "$dst"
     fi
   fi
@@ -167,6 +187,26 @@ if (( UNINSTALL )); then
   exit 0
 fi
 
+UNIX_ARCHES=()
+if [[ "$UNIX_ARCH" == "auto" ]]; then
+  for cand in aarch64 x86_64; do
+    if [[ -d "$WINE_ROOT/lib/wine/${cand}-unix" && -f "$SCRIPT_DIR/unix/${cand}-unix/winedxca.so" ]]; then
+      UNIX_ARCHES+=("$cand")
+    fi
+  done
+  if (( ${#UNIX_ARCHES[@]} == 0 )); then
+    echo "install.sh: could not find matching unix/winedxca.so for $WINE_ROOT/lib/wine" >&2
+    exit 2
+  fi
+else
+  if [[ ! -d "$WINE_ROOT/lib/wine/${UNIX_ARCH}-unix" ]]; then
+    echo "install.sh: Wine root is missing lib/wine/${UNIX_ARCH}-unix" >&2
+    exit 2
+  fi
+  UNIX_ARCHES=("$UNIX_ARCH")
+fi
+PRIMARY_UNIX_ARCH="${UNIX_ARCHES[0]}"
+
 stage_file() {
   local src="$1"
   local dst="$2"
@@ -179,28 +219,43 @@ stage_file() {
       echo "install.sh: missing required staged binary $src" >&2
       exit 2
     fi
+    if [[ -f "${dst}.dxca_staged" ]]; then
+      uninstall_target "$dst"
+    fi
     return 0
   fi
   local backup="${dst}.dxca_orig"
   local marker="${dst}.dxca_staged"
   local tmp="${dst}.dxca_tmp.$$"
+  TEMP_FILES+=("$tmp")
   cp -f "$src" "$tmp"
   local staged_hash
   staged_hash=$(file_sha256 "$tmp")
   if [[ ( -e "$dst" || -L "$dst" ) && ! -e "$backup" && ! -L "$backup" && ! -e "$marker" ]]; then
-    mv "$dst" "$backup"
-    echo "[dxca-install] backed up $dst"
+    if ! is_dxca_binary "$dst"; then
+      mv "$dst" "$backup"
+      echo "[dxca-install] backed up $dst"
+    else
+      rm -f "$dst"
+    fi
   elif [[ ( -e "$dst" || -L "$dst" ) && -f "$marker" ]] && ! marker_matches_dst "$dst" "$marker"; then
-    # Wine upgraded dst since last dxca install: refresh .dxca_orig with the newer Wine file.
-    rm -f "$backup"
-    mv "$dst" "$backup"
-    echo "[dxca-install] updated backup from newer Wine $dst"
+    if ! is_dxca_binary "$dst"; then
+      # Wine upgraded dst since last dxca install: preserve prior backup by rotating, then back up newer Wine file.
+      if [[ -e "$backup" || -L "$backup" ]]; then
+        local rotated
+        rotated=$(rotate_backup_path "$backup")
+        mv "$backup" "$rotated"
+        echo "[dxca-install] preserved prior backup at $rotated"
+      fi
+      mv "$dst" "$backup"
+      echo "[dxca-install] updated backup from newer Wine $dst"
+    fi
   elif [[ -L "$dst" ]]; then
     # Never write through a Wine symlink into $WINE_ROOT.
     rm -f "$dst"
   fi
+  write_marker_atomic "$marker" "$staged_hash"
   mv -f "$tmp" "$dst"
-  printf '%s\n' "$staged_hash" > "$marker"
   echo "[dxca-install] staged $dst"
 }
 
@@ -254,7 +309,6 @@ for uarch in "${UNIX_ARCHES[@]}"; do
     echo "install.sh: missing $UNIX_SRC" >&2
     exit 2
   fi
-  stage_file "$UNIX_SRC" "$WINE_ROOT/lib/wine/${uarch}-unix/winedxca.so" 1
 done
 
 ENABLED_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll)
@@ -274,11 +328,54 @@ if (( INCLUDE_SAPI )); then
   ENABLED_DLLS+=(sapi.dll)
 fi
 
+# Pre-flight validation: verify all required PE binaries exist before mutating any destination.
+for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
+  if [[ -d "$SCRIPT_DIR/pe/$pe_sub" && -d "$WINE_ROOT/lib/wine/$pe_sub" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      if is_required_dll "$dll" && [[ ! -f "$SCRIPT_DIR/pe/$pe_sub/$dll" ]]; then
+        echo "install.sh: missing required staged binary $SCRIPT_DIR/pe/$pe_sub/$dll" >&2
+        exit 2
+      fi
+    done
+  fi
+done
+
+for uarch in "${UNIX_ARCHES[@]}"; do
+  stage_file "$SCRIPT_DIR/unix/${uarch}-unix/winedxca.so" "$WINE_ROOT/lib/wine/${uarch}-unix/winedxca.so" 1
+done
+
+detect_prefix_sys32_arch() {
+  local sys32="$1"
+  local probe=""
+  for cand in "$sys32/ntdll.dll" "$sys32/kernel32.dll" "$sys32/dsound.dll"; do
+    if [[ -f "$cand" ]]; then
+      probe="$cand"
+      break
+    fi
+  done
+  if [[ -n "$probe" ]] && command -v file >/dev/null 2>&1; then
+    local fdesc
+    fdesc=$(file -L "$probe" 2>/dev/null || true)
+    if [[ "$fdesc" == *"Aarch64"* || "$fdesc" == *"ARM64"* || "$fdesc" == *"aarch64"* ]]; then
+      echo "aarch64-windows"
+      return 0
+    elif [[ "$fdesc" == *"x86-64"* || "$fdesc" == *"x86_64"* ]]; then
+      echo "x86_64-windows"
+      return 0
+    fi
+  fi
+  if [[ "$PRIMARY_UNIX_ARCH" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
+    echo "aarch64-windows"
+  else
+    echo "x86_64-windows"
+  fi
+}
+
 # Stage $PREFIX BEFORE $WINE_ROOT so prefix symlinks into $WINE_ROOT are preserved
 # cleanly as .dxca_orig backups without dereferencing newly staged dxca DLLs.
 if [[ -n "$PREFIX" ]]; then
   if [[ -d "$PREFIX/drive_c/windows/syswow64" ]]; then
-    # 64-bit WoW64 prefix: syswow64 -> i386-windows, system32 -> x86_64 or aarch64.
+    # 64-bit WoW64 prefix: syswow64 -> i386-windows, system32 -> detected prefix arch.
     if [[ -d "$SCRIPT_DIR/pe/i386-windows" ]]; then
       for dll in "${ENABLED_DLLS[@]}"; do
         stage_dll_if_enabled "$SCRIPT_DIR/pe/i386-windows/$dll" "$PREFIX/drive_c/windows/syswow64/$dll" "$dll"
@@ -290,10 +387,7 @@ if [[ -n "$PREFIX" ]]; then
         uninstall_target "$PREFIX/drive_c/windows/syswow64/Speech/Common/sapi.dll"
       fi
     fi
-    SYS32_PE_SUB="x86_64-windows"
-    if [[ "$PRIMARY_UNIX_ARCH" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
-      SYS32_PE_SUB="aarch64-windows"
-    fi
+    SYS32_PE_SUB=$(detect_prefix_sys32_arch "$PREFIX/drive_c/windows/system32")
   else
     # 32-bit WINEARCH=win32 prefix: system32 expects i386-windows.
     SYS32_PE_SUB="i386-windows"
