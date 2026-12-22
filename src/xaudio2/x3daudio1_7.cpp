@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-XA2-2.2 | lean: DxcaCore.SpatialAndCoreAudio
+// @formal-binding: F-XA2-2.2 | lean: DxcaCore.X3dAudio, DxcaCore.SpatialAndCoreAudio
 #include <windows.h>
 extern "C" {
 #include <x3daudio.h>

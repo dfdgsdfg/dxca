@@ -20,10 +20,13 @@ min_theorems = 350
 modules = [
   "ControlRing",
   "CircularCursor",
+  "DsoundRuntime",
+  "DsoundDmo",
   "EpochLifetime",
   "WireValidate",
   "VoiceAndSwitch",
   "FrontendProtocols",
+  "FrontendGuards",
   "AssetCodecs",
   "PoolAndQueue",
   "RtRings",
@@ -33,9 +36,15 @@ modules = [
   "RtPeripherals",
   "GraphAndHrir",
   "OpenAlAndDspBounds",
+  "OpenAlGuards",
+  "OpenAlEfxGuards",
   "EfxSchema",
   "EaxLowering",
+  "EaxSessionLowering",
+  "Xa2Lowering",
+  "DsoundFxLowering",
   "SpatialAndCoreAudio",
+  "X3dAudio",
   "PeripheralSemantics",
 ]
 generated_headers = [
@@ -167,7 +176,7 @@ bound_sources = [
   "src/openal/openal32.cpp",
   "src/openal/openal_math.hpp",
 ]
-lean_modules = ["OpenAlAndDspBounds", "IdSpace", "EfxSchema", "EaxLowering", "CircularCursor"]
+lean_modules = ["OpenAlAndDspBounds", "OpenAlGuards", "OpenAlEfxGuards", "IdSpace", "EfxSchema", "EaxLowering", "EaxSessionLowering", "CircularCursor"]
 tla_models = ["EaxDeferredCommit", "LockHierarchy"]
 
 [[domain]]
@@ -180,7 +189,7 @@ bound_sources = [
   "src/dsound/dsdmo.cpp",
   "src/dsound/dsound_math.hpp",
 ]
-lean_modules = ["CircularCursor", "FrontendProtocols", "IdSpace", "EfxSchema", "EaxLowering", "SpatialAndCoreAudio"]
+lean_modules = ["CircularCursor", "DsoundRuntime", "DsoundDmo", "FrontendProtocols", "FrontendGuards", "IdSpace", "EfxSchema", "EaxLowering", "EaxSessionLowering", "DsoundFxLowering", "SpatialAndCoreAudio"]
 tla_models = ["AudioCircularCursor", "EaxDeferredCommit", "DsNotifyProtocol", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
@@ -208,7 +217,7 @@ bound_sources = [
   "src/xaudio2/x3daudio1_7.cpp",
   "src/xaudio2/x3daudio_legacy.cpp",
 ]
-lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering", "SpatialAndCoreAudio"]
+lean_modules = ["VoiceAndSwitch", "GraphAndHrir", "PoolAndQueue", "AssetCodecs", "IdSpace", "EfxSchema", "EaxLowering", "Xa2Lowering", "SpatialAndCoreAudio", "X3dAudio", "FrontendGuards"]
 tla_models = ["XAudio2VoiceGraph", "Xa2OperationSet", "ComLifecycleAndCallback", "LockHierarchy"]
 
 [[domain]]
@@ -287,7 +296,7 @@ bound_sources = [
   "src/avrt/avrt.cpp",
   "src/avrt/avrt_policy.hpp",
 ]
-lean_modules = ["UpperStateMachines"]
+lean_modules = ["UpperStateMachines", "FrontendGuards"]
 tla_models = []
 
 [[domain]]

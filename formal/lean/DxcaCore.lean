@@ -1,9 +1,12 @@
 import DxcaCore.ControlRing
 import DxcaCore.CircularCursor
+import DxcaCore.DsoundRuntime
+import DxcaCore.DsoundDmo
 import DxcaCore.EpochLifetime
 import DxcaCore.WireValidate
 import DxcaCore.VoiceAndSwitch
 import DxcaCore.FrontendProtocols
+import DxcaCore.FrontendGuards
 import DxcaCore.AssetCodecs
 import DxcaCore.PoolAndQueue
 import DxcaCore.RtRings
@@ -13,7 +16,13 @@ import DxcaCore.IdSpace
 import DxcaCore.RtPeripherals
 import DxcaCore.GraphAndHrir
 import DxcaCore.OpenAlAndDspBounds
+import DxcaCore.OpenAlGuards
+import DxcaCore.OpenAlEfxGuards
 import DxcaCore.EfxSchema
 import DxcaCore.EaxLowering
+import DxcaCore.EaxSessionLowering
+import DxcaCore.Xa2Lowering
+import DxcaCore.DsoundFxLowering
 import DxcaCore.SpatialAndCoreAudio
+import DxcaCore.X3dAudio
 import DxcaCore.PeripheralSemantics

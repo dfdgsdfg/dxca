@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
-// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.FrontendProtocols, DxcaCore.EfxSchema, DxcaCore.EaxLowering | tla: ComLifecycleAndCallback.tla
+// @formal-binding: F-DS-1.1, F-DS-2.1 | lean: DxcaCore.CircularCursor, DxcaCore.DsoundDmo, DxcaCore.FrontendProtocols, DxcaCore.EfxSchema, DxcaCore.EaxLowering, DxcaCore.DsoundFxLowering | tla: ComLifecycleAndCallback.tla
 #define WIN32_LEAN_AND_MEAN
 #define INITGUID
 

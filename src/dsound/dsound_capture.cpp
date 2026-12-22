@@ -728,7 +728,7 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
       return DSERR_UNSUPPORTED;
     }
     if (!pPropData || cbPropData == 0u) return DSERR_INVALIDPARAM;
-    // Canonical dsconf.h property IDs verified in Lean (`DxcaCore.FrontendProtocols.dsPrivatePropKind`):
+    // Canonical dsconf.h property IDs verified in Lean (`DxcaCore.FrontendGuards.dsPrivatePropKind`):
     // 1=WAVEDEVICEMAPPING_A, 2=DESCRIPTION_1, 3=ENUMERATE_1, 4=WAVEDEVICEMAPPING_W,
     // 5=DESCRIPTION_A, 6=DESCRIPTION_W, 7=ENUMERATE_A, 8=ENUMERATE_W.
     struct DsPropWaveMapA {

@@ -1095,7 +1095,7 @@ HRESULT SourceVoiceCore::submitBuffer(
     uploadPtr = uploadVec.data();
   }
 
-  // Formally proved loop expansion plan (`DxcaCore.FrontendProtocols.computeXa2LoopPlan`):
+  // Formally proved loop expansion plan (`DxcaCore.FrontendGuards.computeXa2LoopPlan`):
   // builds `[intro][loop * reps][outro]` and handles `LoopLength == 0` (loop to end).
   const uint32_t safeLoopStart = std::min(loopBegin, startFrame + effPlayFrames);
   const uint32_t relLoopStart = safeLoopStart >= startFrame ? (safeLoopStart - startFrame) : 0u;
