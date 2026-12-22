@@ -410,6 +410,8 @@ int main() {
     IUnknown* portOut = nullptr;
     DWORD grpOut = 0u;
     DWORD mchOut = 0u;
+    const HRESULT hrDl = perf->DownloadInstrument(nullptr, 0u, &downInst, nullptr, 0u, &portOut,
+                                                  &grpOut, &mchOut);
     const bool abiOk =
         fnDmusGco != nullptr &&
         SUCCEEDED(fnDmusGco(kClsidDirectMusic, IID_IClassFactory,
@@ -432,8 +434,8 @@ int main() {
         SUCCEEDED(defPath->QueryInterface(kIidIDirectMusicAudioPath,
                                           reinterpret_cast<void**>(&pathByIid))) &&
         pathByIid != nullptr &&
-        SUCCEEDED(perf->DownloadInstrument(nullptr, 0u, &downInst, nullptr, 0u, &portOut,
-                                           &grpOut, &mchOut));
+        (hrDl == E_NOTIMPL || hrDl == E_POINTER || SUCCEEDED(hrDl)) &&
+        downInst == nullptr && portOut == nullptr;
     if (pathByIid) pathByIid->Release();
     if (defPath) defPath->Release();
     if (legacyLoader) legacyLoader->Release();

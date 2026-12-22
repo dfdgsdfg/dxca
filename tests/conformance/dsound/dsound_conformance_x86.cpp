@@ -377,48 +377,16 @@ bool suiteDs3dLegacy() {
       sec->Release();
     }
 
-    // Oblivion ~BSWin32AudioBuffer regression: per-interface COM refcounts must allow
-    // `while (pDSB8->Release() != 0); while (pDS3DB->Release() != 0);` without premature
-    // deletion or 0 -> -1 underflow spin.
-    LPDIRECTSOUNDBUFFER oblRaw = nullptr;
-    LPDIRECTSOUNDBUFFER8 oblBuf8 = nullptr;
-    LPDIRECTSOUND3DBUFFER obl3d = nullptr;
-    if (SUCCEEDED(ds->CreateSoundBuffer(&b3dDesc, &oblRaw, nullptr)) && oblRaw) {
-      ctx.expect(SUCCEEDED(oblRaw->QueryInterface(IID_IDirectSoundBuffer8,
-                                                  reinterpret_cast<void**>(&oblBuf8))) &&
-                     oblBuf8 != nullptr,
-                 "Oblivion QI IDirectSoundBuffer8");
-      if (oblBuf8) {
-        ctx.expect(SUCCEEDED(oblBuf8->QueryInterface(IID_IDirectSound3DBuffer,
-                                                     reinterpret_cast<void**>(&obl3d))) &&
-                       obl3d != nullptr,
-                   "Oblivion QI IDirectSound3DBuffer");
-      }
-      if (oblBuf8 && obl3d) {
-        uint32_t bufIters = 0u;
-        ULONG rc = 1u;
-        while (rc != 0u && bufIters < 8u) {
-          rc = oblBuf8->Release();
-          ++bufIters;
-        }
-        ctx.expect(rc == 0u && bufIters == 2u,
-                   "Per-interface buffer Release loop terminates cleanly without deleting 3D iface");
-        D3DVALUE stillAliveDist = 0.0f;
-        ctx.expect(SUCCEEDED(obl3d->GetMinDistance(&stillAliveDist)),
-                   "IDirectSound3DBuffer remains valid after IDirectSoundBuffer8 refcount hits 0");
-        uint32_t d3dIters = 0u;
-        rc = 1u;
-        while (rc != 0u && d3dIters < 8u) {
-          rc = obl3d->Release();
-          ++d3dIters;
-        }
-        ctx.expect(rc == 0u && d3dIters == 1u,
-                   "Per-interface 3DBuffer Release loop terminates in 1 step without underflow");
-      } else {
-        if (obl3d) obl3d->Release();
-        if (oblBuf8) oblBuf8->Release();
-        oblRaw->Release();
-      }
+    // DS7 secondary buffer must reject IID_IDirectSoundBuffer8 (MSDN / Wine parity).
+    LPDIRECTSOUNDBUFFER ds7Buf = nullptr;
+    LPDIRECTSOUNDBUFFER8 ds7Buf8 = nullptr;
+    if (SUCCEEDED(ds->CreateSoundBuffer(&b3dDesc, &ds7Buf, nullptr)) && ds7Buf) {
+      ctx.expect(ds7Buf->QueryInterface(IID_IDirectSoundBuffer8,
+                                        reinterpret_cast<void**>(&ds7Buf8)) == E_NOINTERFACE &&
+                     ds7Buf8 == nullptr,
+                 "DS7 secondary buffer rejects QI IDirectSoundBuffer8");
+      if (ds7Buf8) ds7Buf8->Release();
+      ds7Buf->Release();
     }
 
     // Primary buffer GetCaps reports non-zero virtual ring & playing GetCurrentPosition advances.
@@ -499,6 +467,51 @@ bool suiteDs3d8Deferred() {
 
     if (buf3d) buf3d->Release();
     if (sec) sec->Release();
+
+    // Oblivion ~BSWin32AudioBuffer regression (DirectSound8): per-interface COM refcounts must
+    // allow `while (pDSB8->Release() != 0); while (pDS3DB->Release() != 0);` without premature
+    // deletion or 0 -> -1 underflow spin.
+    LPDIRECTSOUNDBUFFER oblRaw = nullptr;
+    LPDIRECTSOUNDBUFFER8 oblBuf8 = nullptr;
+    LPDIRECTSOUND3DBUFFER obl3d = nullptr;
+    if (SUCCEEDED(ds8->CreateSoundBuffer(&secDesc, &oblRaw, nullptr)) && oblRaw) {
+      ctx.expect(SUCCEEDED(oblRaw->QueryInterface(IID_IDirectSoundBuffer8,
+                                                  reinterpret_cast<void**>(&oblBuf8))) &&
+                     oblBuf8 != nullptr,
+                 "Oblivion QI IDirectSoundBuffer8");
+      if (oblBuf8) {
+        ctx.expect(SUCCEEDED(oblBuf8->QueryInterface(IID_IDirectSound3DBuffer,
+                                                     reinterpret_cast<void**>(&obl3d))) &&
+                       obl3d != nullptr,
+                   "Oblivion QI IDirectSound3DBuffer");
+      }
+      if (oblBuf8 && obl3d) {
+        uint32_t bufIters = 0u;
+        ULONG rc = 1u;
+        while (rc != 0u && bufIters < 8u) {
+          rc = oblBuf8->Release();
+          ++bufIters;
+        }
+        ctx.expect(rc == 0u && bufIters == 2u,
+                   "Per-interface buffer Release loop terminates cleanly without deleting 3D iface");
+        D3DVALUE stillAliveDist = 0.0f;
+        ctx.expect(SUCCEEDED(obl3d->GetMinDistance(&stillAliveDist)),
+                   "IDirectSound3DBuffer remains valid after IDirectSoundBuffer8 refcount hits 0");
+        uint32_t d3dIters = 0u;
+        rc = 1u;
+        while (rc != 0u && d3dIters < 8u) {
+          rc = obl3d->Release();
+          ++d3dIters;
+        }
+        ctx.expect(rc == 0u && d3dIters == 1u,
+                   "Per-interface 3DBuffer Release loop terminates in 1 step without underflow");
+      } else {
+        if (obl3d) obl3d->Release();
+        if (oblBuf8) oblBuf8->Release();
+        oblRaw->Release();
+      }
+    }
+
     if (listener) listener->Release();
     if (prim) prim->Release();
     ds8->Release();

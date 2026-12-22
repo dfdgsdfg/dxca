@@ -563,8 +563,12 @@ HRESULT WINAPI DirectSoundEnumerateW(LPDSENUMCALLBACKW cb, LPVOID ctx) {
     g.Data4[7] = static_cast<BYTE>(g.Data4[7] + i);
     WCHAR wname[128] = {};
     MultiByteToWideChar(CP_UTF8, 0u, name, -1, wname, 128);
+    char mod[32] = {};
+    std::snprintf(mod, sizeof(mod), "auhal%u", i);
     WCHAR wmod[32] = {};
-    std::swprintf(wmod, 32, L"auhal%u", i);
+    for (size_t k = 0u; mod[k] != '\0' && k + 1u < 32u; ++k) {
+      wmod[k] = static_cast<WCHAR>(static_cast<unsigned char>(mod[k]));
+    }
     if (!cb(&g, wname, wmod, ctx)) return DS_OK;
   }
   if (!foundAny) {
@@ -633,8 +637,12 @@ HRESULT WINAPI DirectSoundCaptureEnumerateW(LPDSENUMCALLBACKW cb, LPVOID ctx) {
     g.Data4[7] = static_cast<BYTE>(g.Data4[7] + i);
     WCHAR wname[128] = {};
     MultiByteToWideChar(CP_UTF8, 0u, name, -1, wname, 128);
+    char mod[32] = {};
+    std::snprintf(mod, sizeof(mod), "capture%u", i);
     WCHAR wmod[32] = {};
-    std::swprintf(wmod, 32, L"capture%u", i);
+    for (size_t k = 0u; mod[k] != '\0' && k + 1u < 32u; ++k) {
+      wmod[k] = static_cast<WCHAR>(static_cast<unsigned char>(mod[k]));
+    }
     if (!cb(&g, wname, wmod, ctx)) return DS_OK;
   }
   if (!foundAny) {

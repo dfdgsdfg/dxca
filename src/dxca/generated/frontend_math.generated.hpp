@@ -395,7 +395,7 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
 // @lean-extracted: DxcaCore.DsoundRuntime.validateDsBufferDescFlags
 [[nodiscard]] inline constexpr std::uint32_t validateDsBufferDescFlags(bool isDs8, bool isPrimary, std::uint32_t dwFlags, std::uint32_t bufBytes, std::uint32_t blockAlign, std::uint32_t avgBytesPerSec) noexcept {
   if (isPrimary) {
-    if ((((static_cast<std::uint64_t>(dwFlags)) & (508322ull))) != (0ull)) {
+    if ((((static_cast<std::uint64_t>(dwFlags)) & (508706ull))) != (0ull)) {
       return static_cast<std::uint32_t>(1ull);
     } else {
       return static_cast<std::uint32_t>(0ull);
@@ -413,13 +413,13 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
           if ((((((static_cast<std::uint64_t>(dwFlags)) & (131072ull))) != (0ull))) && (((((static_cast<std::uint64_t>(dwFlags)) & (16ull))) == (0ull)))) {
             return static_cast<std::uint32_t>(1ull);
           } else {
-            if ((((((static_cast<std::uint64_t>(dwFlags)) & (128ull))) != (0ull))) && ((((!(isDs8))) || (((((static_cast<std::uint64_t>(dwFlags)) & (6ull))) != (0ull)))))) {
+            if ((((((static_cast<std::uint64_t>(dwFlags)) & (512ull))) != (0ull))) && ((((!(isDs8))) || (((((static_cast<std::uint64_t>(dwFlags)) & (6ull))) != (0ull)))))) {
               return static_cast<std::uint32_t>(1ull);
             } else {
               if ((((static_cast<std::uint64_t>(blockAlign)) == (0ull))) || (((((static_cast<std::uint64_t>(bufBytes)) < (4ull))) || (((((static_cast<std::uint64_t>(bufBytes)) > (268435456ull))) || (((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? (static_cast<std::uint64_t>(bufBytes)) : ((static_cast<std::uint64_t>(bufBytes)) % (static_cast<std::uint64_t>(blockAlign))))) != (0ull)))))))) {
                 return static_cast<std::uint32_t>(1ull);
               } else {
-                if ((((((static_cast<std::uint64_t>(dwFlags)) & (128ull))) != (0ull))) && (((((static_cast<std::uint64_t>(bufBytes)) * (1000ull))) < (((static_cast<std::uint64_t>(avgBytesPerSec)) * (150ull)))))) {
+                if ((((((static_cast<std::uint64_t>(dwFlags)) & (512ull))) != (0ull))) && (((((static_cast<std::uint64_t>(bufBytes)) * (1000ull))) < (((static_cast<std::uint64_t>(avgBytesPerSec)) * (150ull)))))) {
                   return static_cast<std::uint32_t>(2ull);
                 } else {
                   return static_cast<std::uint32_t>(0ull);
@@ -601,7 +601,7 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
   if ((((static_cast<std::uint64_t>(blockAlign)) == (0ull))) || (((((static_cast<std::uint64_t>(bufBytes)) < (4ull))) || (((((static_cast<std::uint64_t>(bufBytes)) > (268435456ull))) || (((((static_cast<std::uint64_t>(blockAlign)) == 0ull ? (static_cast<std::uint64_t>(bufBytes)) : ((static_cast<std::uint64_t>(bufBytes)) % (static_cast<std::uint64_t>(blockAlign))))) != (0ull)))))))) {
     return static_cast<std::uint32_t>(1ull);
   } else {
-    if ((((static_cast<std::uint64_t>(fxCount)) != (0ull))) && (((((((static_cast<std::uint64_t>(dwFlags)) & (2147483648ull))) == (0ull))) || ((!(hasFxPtr)))))) {
+    if ((((static_cast<std::uint64_t>(fxCount)) != (0ull))) && (((((((static_cast<std::uint64_t>(dwFlags)) & (512ull))) == (0ull))) || ((!(hasFxPtr)))))) {
       return static_cast<std::uint32_t>(1ull);
     } else {
       return static_cast<std::uint32_t>(0ull);
@@ -711,7 +711,7 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
     if (((((!(foundInDevice))) || (isPrimary))) || ((!(hasSlab)))) {
       return static_cast<std::uint32_t>(2ull);
     } else {
-      if ((((static_cast<std::uint64_t>(flags)) & (128ull))) != (0ull)) {
+      if ((((static_cast<std::uint64_t>(flags)) & (512ull))) != (0ull)) {
         return static_cast<std::uint32_t>(3ull);
       } else {
         return static_cast<std::uint32_t>(0ull);

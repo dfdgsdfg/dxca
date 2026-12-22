@@ -80,14 +80,16 @@ theorem validateDsSecondaryFlags_ds8_rejects_ctrl3d_ctrlpan (dwFlags : Nat)
 
 /-- DirectSound `CreateSoundBuffer` flag & buffer-size validation (DS7 & DS8):
     returns `0 = DS_OK`, `1 = DSERR_INVALIDPARAM`, `2 = DSERR_BUFFERTOOSMALL`.
-    Enforces primary illegal-flag mask (`0x7C1A2`), secondary `LOCHARDWARE|LOCSOFTWARE` and
-    `LOCDEFER` exclusions, DS8 `CTRL3D|CTRLPAN`, `MUTE3DATMAXDISTANCE -> CTRL3D`,
-    DS8-only `CTRLFX` (no `STATIC`/`LOCHARDWARE`, min 150 ms `DSBSIZE_FX_MIN`),
-    and `[DSBSIZE_MIN=4, DSBSIZE_MAX=0x10000000]` block-aligned size. -/
+    Enforces primary illegal-flag mask (`0x7C322`: `STATIC|CTRLFREQUENCY|CTRLPOSITIONNOTIFY|CTRLFX|STICKYFOCUS|GLOBALFOCUS|GETCURRENTPOSITION2|MUTE3DATMAXDISTANCE|LOCDEFER`,
+    allowing `CTRL3D|CTRLPAN|CTRLVOLUME|LOCHARDWARE|LOCSOFTWARE`), secondary
+    `LOCHARDWARE|LOCSOFTWARE` and `LOCDEFER` exclusions, DS8 `CTRL3D|CTRLPAN`,
+    `MUTE3DATMAXDISTANCE -> CTRL3D`, DS8-only `CTRLFX` (`0x200`, no `STATIC`/`LOCHARDWARE`,
+    min 150 ms `DSBSIZE_FX_MIN`), and `[DSBSIZE_MIN=4, DSBSIZE_MAX=0x10000000]`
+    block-aligned size. -/
 def validateDsBufferDescFlags
     (isDs8 isPrimary : Bool) (dwFlags bufBytes blockAlign avgBytesPerSec : Nat) : Nat :=
   if isPrimary then
-    if (dwFlags &&& 0x7C1A2) != 0 then 1 else 0
+    if (dwFlags &&& 0x7C322) != 0 then 1 else 0
   else if (dwFlags &&& 0xC) == 0xC then
     1
   else if ((dwFlags &&& 0x40000) != 0) && ((dwFlags &&& 0xC) != 0) then
@@ -96,25 +98,25 @@ def validateDsBufferDescFlags
     1
   else if ((dwFlags &&& 0x20000) != 0) && ((dwFlags &&& 0x10) == 0) then
     1
-  else if ((dwFlags &&& 0x80) != 0) && (!isDs8 || ((dwFlags &&& 0x6) != 0)) then
+  else if ((dwFlags &&& 0x200) != 0) && (!isDs8 || ((dwFlags &&& 0x6) != 0)) then
     1
   else if blockAlign == 0 ∨ bufBytes < 4 ∨ bufBytes > 268435456 ∨ (bufBytes % blockAlign != 0) then
     1
-  else if ((dwFlags &&& 0x80) != 0) && (bufBytes * 1000 < avgBytesPerSec * 150) then
+  else if ((dwFlags &&& 0x200) != 0) && (bufBytes * 1000 < avgBytesPerSec * 150) then
     2
   else
     0
 
 theorem validateDsBufferDescFlags_primary_rejects_ctrlfx (isDs8 : Bool) (b ba bps : Nat) :
-    validateDsBufferDescFlags isDs8 true 0x81 b ba bps = 1 := by
+    validateDsBufferDescFlags isDs8 true 0x201 b ba bps = 1 := by
   unfold validateDsBufferDescFlags; simp
 
 theorem validateDsBufferDescFlags_ds7_rejects_ctrlfx (b ba bps : Nat) :
-    validateDsBufferDescFlags false false 0x80 b ba bps = 1 := by
+    validateDsBufferDescFlags false false 0x200 b ba bps = 1 := by
   unfold validateDsBufferDescFlags; simp
 
 theorem validateDsBufferDescFlags_ctrlfx_too_small :
-    validateDsBufferDescFlags true false 0x80 4096 4 192000 = 2 := by
+    validateDsBufferDescFlags true false 0x200 4096 4 192000 = 2 := by
   decide
 
 /-- Capability-gated `IDirectSoundBuffer::QueryInterface` permission check:
@@ -323,7 +325,7 @@ def validateDsCaptureCreate
     (dwFlags bufBytes blockAlign fxCount : Nat) (hasFxPtr : Bool) : Nat :=
   if blockAlign == 0 ∨ bufBytes < 4 ∨ bufBytes > 268435456 ∨ (bufBytes % blockAlign != 0) then
     1
-  else if (fxCount != 0) && (((dwFlags &&& 0x80000000) == 0) || !hasFxPtr) then
+  else if (fxCount != 0) && (((dwFlags &&& 0x200) == 0) || !hasFxPtr) then
     1
   else
     0
@@ -446,13 +448,13 @@ def validateDsDuplicateBuffer
     (initialized foundInDevice isPrimary hasSlab : Bool) (flags : Nat) : Nat :=
   if !initialized then 1
   else if !foundInDevice || isPrimary || !hasSlab then 2
-  else if (flags &&& 0x80) != 0 then 3
+  else if (flags &&& 0x200) != 0 then 3
   else 0
 
 theorem validateDsDuplicateBuffer_rejects_ctrlfx_and_primary :
     validateDsDuplicateBuffer true true true true 0 = 2 ∧
-    validateDsDuplicateBuffer true true false true 0x80 = 3 ∧
-    validateDsDuplicateBuffer true true false true 0x20 = 0 := by
+    validateDsDuplicateBuffer true true false true 0x200 = 3 ∧
+    validateDsDuplicateBuffer true true false true 0x80 = 0 := by
   decide
 
 /-- Validates `IDirectSoundBuffer::SetVolume`: `0=DS_OK`, `1=CONTROLUNAVAIL`, `2=INVALIDPARAM`. -/

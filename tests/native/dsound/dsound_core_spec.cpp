@@ -271,10 +271,14 @@ int main() {
     const auto gfExtOk = dxca::dsound::planDsGetFormat(true, true, 40u, true);
     const auto gfPcm16 = dxca::dsound::planDsGetFormat(false, true, 16u, true);
     const auto gfQuery = dxca::dsound::planDsGetFormat(true, false, 0u, true);
-    if (!check(dxca::dsound::validateDsBufferDescFlags(true, true, 0x81u, 0u, 0u, 0u) == 1u &&
-                   dxca::dsound::validateDsBufferDescFlags(false, false, 0x80u, 65536u, 4u, 192000u) == 1u &&
-                   dxca::dsound::validateDsBufferDescFlags(true, false, 0x80u, 4096u, 4u, 192000u) == 2u &&
-                   dxca::dsound::validateDsBufferDescFlags(true, false, 0x80u, 32768u, 4u, 192000u) == 0u &&
+    if (!check(dxca::dsound::validateDsBufferDescFlags(true, true, 0x201u, 0u, 0u, 0u) == 1u &&
+                   dxca::dsound::validateDsBufferDescFlags(true, true, 0x81u, 0u, 0u, 0u) == 0u &&
+                   dxca::dsound::validateDsBufferDescFlags(false, false, 0x200u, 65536u, 4u, 192000u) == 1u &&
+                   dxca::dsound::validateDsBufferDescFlags(false, false, 0x80u, 4096u, 4u, 192000u) == 0u &&
+                   dxca::dsound::validateDsBufferDescFlags(true, false, 0x200u, 4096u, 4u, 192000u) == 2u &&
+                   dxca::dsound::validateDsBufferDescFlags(true, false, 0x200u, 32768u, 4u, 192000u) == 0u &&
+                   dxca::dsound::validateDsDuplicateBuffer(true, true, false, true, 0x200u) == 3u &&
+                   dxca::dsound::validateDsDuplicateBuffer(true, true, false, true, 0x80u) == 0u &&
                    !dxca::dsound::resolveDsBufferQi(false, false, 0x10u, 1u) &&
                    dxca::dsound::resolveDsBufferQi(true, false, 0x10u, 1u) &&
                    !dxca::dsound::resolveDsBufferQi(true, true, 0x1u, 2u) &&
@@ -299,7 +303,7 @@ int main() {
                    dxca::dsound::validateAcquireResources(false, true, false, 0x4u, 2u, 4u, true) == 3u &&
                    dxca::dsound::validateAcquireResources(false, true, false, 0x4u, 4u, 4u, true) == 0u &&
                    dxca::dsound::validateDsCaptureCreate(0u, 4096u, 4u, 1u, true) == 1u &&
-                   dxca::dsound::validateDsCaptureCreate(0x80000000u, 4096u, 4u, 1u, true) == 0u,
+                   dxca::dsound::validateDsCaptureCreate(0x200u, 4096u, 4u, 1u, true) == 0u,
                "DirectSound Phase D2 Lean validators mismatch")) {
       return 1;
     }
