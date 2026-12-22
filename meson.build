@@ -455,6 +455,7 @@ if host_machine.system() == 'darwin'
       timeout: 60,
     )
     subdir('tests/native')
+    subdir('tests/verification')
     test(
       'dxca-test-hunt-temporal',
       python3,

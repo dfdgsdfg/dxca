@@ -13,6 +13,7 @@ MANIFEST_PATH = REPO_ROOT / "tests" / "HARNESS_MANIFEST.toml"
 MESON_FILES = (
     REPO_ROOT / "meson.build",
     REPO_ROOT / "tests" / "native" / "meson.build",
+    REPO_ROOT / "tests" / "verification" / "meson.build",
     REPO_ROOT / "tests" / "verification" / "fuzz" / "meson.build",
     REPO_ROOT / "tests" / "integration" / "meson.build",
     REPO_ROOT / "tests" / "conformance" / "dsound" / "meson.build",

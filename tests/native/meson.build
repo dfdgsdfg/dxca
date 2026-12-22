@@ -107,86 +107,6 @@ test(
   suite: ['bridge', 'cpu'],
 )
 
-core_lean_diff_exe = executable(
-  'dxca-core-lean-differential-spec',
-  files('../verification/property/core_lean_differential_spec.cpp'),
-  include_directories: [
-    dxca_inc,
-    include_directories('../../src'),
-  ],
-  link_with: [dxca_protocol_rt_lib, dxca_trace_rt_lib, dxca_dsp_rt_lib, dxca_auhal_capture_ioproc_rt_lib],
-  dependencies: [dxca_apple_audio_dep],
-)
-
-test(
-  'dxca-core-lean-differential-spec',
-  core_lean_diff_exe,
-  args: [
-    join_paths(
-      meson.project_source_root(),
-      'formal',
-      'lean',
-      '.lake',
-      'build',
-      'bin',
-      'dxca-core-lean-oracle',
-    ),
-  ],
-  suite: ['lean', 'verification', 'cpu'],
-)
-
-dsp_diff_exe = executable(
-  'dxca-dsp-differential-spec',
-  files('../verification/property/dsp_differential_spec.cpp'),
-  include_directories: [
-    dxca_inc,
-    include_directories('support'),
-    include_directories('../../src'),
-  ],
-  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
-)
-
-test(
-  'dxca-dsp-differential-spec',
-  dsp_diff_exe,
-  suite: ['dsp', 'rt', 'verification', 'cpu'],
-)
-
-semantic_lowering_exe = executable(
-  'dxca-semantic-lowering-spec',
-  files('../verification/property/semantic_lowering_spec.cpp'),
-  include_directories: [
-    dxca_inc,
-    include_directories('support'),
-    include_directories('../../src'),
-  ],
-  link_with: [dxca_dsp_rt_lib, dxca_rt_guard_lib],
-)
-
-test(
-  'dxca-semantic-lowering-spec',
-  semantic_lowering_exe,
-  suite: ['dsp', 'rt', 'verification', 'cpu'],
-)
-
-parser_adv_exe = executable(
-  'dxca-parser-adversarial-spec',
-  files('../verification/fuzz/parser_adversarial_spec.cpp'),
-  include_directories: [
-    dxca_inc,
-    include_directories('support'),
-    include_directories('../../src'),
-    include_directories('../verification/fuzz'),
-  ],
-  link_with: [dxca_dsp_rt_lib, dxca_protocol_rt_lib],
-)
-
-test(
-  'dxca-parser-adversarial-spec',
-  parser_adv_exe,
-  suite: ['fuzz', 'verification', 'cpu'],
-)
-
 trace_sink_exe = executable(
   'dxca-trace-sink-spec',
   files('observability/trace_sink_spec.cpp'),
@@ -486,16 +406,6 @@ test(
   'dxca-cop-xrsound-prop-spec',
   cop_xrsound_prop_exe,
   suite: ['runtime', 'dsp', 'cpu'],
-)
-
-dxca_runtime_hunt_exe = executable(
-  'dxca-runtime-hunt',
-  files('../verification/hunt/runtime_hunt_driver.cpp'),
-  include_directories: [
-    dxca_inc,
-    include_directories('../../src'),
-  ],
-  link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
 
 dxca_bench_exe = executable(
