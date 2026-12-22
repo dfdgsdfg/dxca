@@ -153,8 +153,7 @@ inline int16_t readI16Le(std::span<const uint8_t> s, size_t off) noexcept {
 inline uint32_t readU32Le(std::span<const uint8_t> s, size_t off) noexcept {
   if (off + 4u > s.size()) return 0u;
   return static_cast<uint32_t>(s[off]) | (static_cast<uint32_t>(s[off + 1u]) << 8u) |
-         (static_cast<uint32_t>(s[off + 2u]) << 16u) |
-         (static_cast<uint32_t>(s[off + 3u]) << 24u);
+         (static_cast<uint32_t>(s[off + 2u]) << 16u) | (static_cast<uint32_t>(s[off + 3u]) << 24u);
 }
 
 inline float readF32Le(std::span<const uint8_t> s, size_t off) noexcept {
@@ -175,7 +174,8 @@ inline std::string readFixedAscii(std::span<const uint8_t> s, size_t off, size_t
   return std::string(reinterpret_cast<const char*>(s.data() + off), len);
 }
 
-inline std::string readNullTerminatedAscii(std::span<const uint8_t> s, size_t off, size_t cap = 128u) {
+inline std::string readNullTerminatedAscii(std::span<const uint8_t> s, size_t off,
+                                           size_t cap = 128u) {
   if (off >= s.size()) return {};
   return readFixedAscii(s, off, std::min(cap, s.size() - off));
 }
@@ -200,7 +200,8 @@ inline float clampXactLinearGain(float gain) noexcept {
   return static_cast<float>(milli) * 0.001f;
 }
 
-inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed, uint32_t durationSamples = 0u) noexcept {
+inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed,
+                                             uint32_t durationSamples = 0u) noexcept {
   const auto g = dxca::generated::wire::decodePackedWaveFormat(packed);
   WaveFormatInfo f{};
   f.codec = static_cast<CodecTag>(g.codec);
@@ -212,13 +213,10 @@ inline WaveFormatInfo decodePackedWaveFormat(uint32_t packed, uint32_t durationS
   return f;
 }
 
-inline uint32_t encodePackedWaveFormat(CodecTag codec,
-                                       uint16_t channels,
-                                       uint32_t sampleRate,
-                                       uint16_t blockAlign,
-                                       bool is16Bit) noexcept {
-  return dxca::generated::wire::encodePackedWaveFormat(
-      static_cast<uint32_t>(codec), channels, sampleRate, blockAlign, is16Bit);
+inline uint32_t encodePackedWaveFormat(CodecTag codec, uint16_t channels, uint32_t sampleRate,
+                                       uint16_t blockAlign, bool is16Bit) noexcept {
+  return dxca::generated::wire::encodePackedWaveFormat(static_cast<uint32_t>(codec), channels,
+                                                       sampleRate, blockAlign, is16Bit);
 }
 
 inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
@@ -262,10 +260,9 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
   const uint32_t elemNameSize = readU32Le(data, bankDataOff + 76u);
   const uint32_t compactFmt = (bankDataLen >= 88u) ? readU32Le(data, bankDataOff + 84u) : 0u;
   const uint32_t wbndMagic = readU32Le(data, 0u);
-  if (!dxca::protocol::validateWaveBankHeader(wbndMagic, out.version, data.size(), bankDataOff,
-                                              bankDataLen, entryMetaOff, entryMetaLen, waveDataOff,
-                                              waveDataLen, entryCount, elemMetaSize,
-                                              out.compactFormat)) {
+  if (!dxca::protocol::validateWaveBankHeader(
+          wbndMagic, out.version, data.size(), bankDataOff, bankDataLen, entryMetaOff, entryMetaLen,
+          waveDataOff, waveDataLen, entryCount, elemMetaSize, out.compactFormat)) {
     return false;
   }
 
@@ -326,10 +323,8 @@ inline bool parseWaveBank(std::span<const uint8_t> data, ParsedWaveBank& out) {
   return true;
 }
 
-inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
-                                 const ParsedWaveBank& bank,
-                                 uint32_t entryIdx,
-                                 std::vector<int16_t>& outPcm16) {
+inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes, const ParsedWaveBank& bank,
+                                 uint32_t entryIdx, std::vector<int16_t>& outPcm16) {
   outPcm16.clear();
   if (entryIdx >= bank.entries.size()) {
     return false;
@@ -365,9 +360,8 @@ inline bool decodeWaveEntryPcm16(std::span<const uint8_t> bankBytes,
     if (!dxca::protocol::validateMsAdpcmConfig(cfg.channels, cfg.blockAlign)) {
       return false;
     }
-    cfg.samplesPerBlock =
-        static_cast<uint16_t>(dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels,
-                                                                           cfg.blockAlign));
+    cfg.samplesPerBlock = static_cast<uint16_t>(
+        dxca::protocol::msAdpcmDefaultSamplesPerBlock(cfg.channels, cfg.blockAlign));
     return dxca::protocol::decodeMsAdpcmToS16(payload, cfg, outPcm16);
   }
 
@@ -585,13 +579,10 @@ struct CategoryAcquireResult {
 };
 
 inline CategoryAcquireResult acquireCategorySlot(std::vector<CategorySlotState>& active,
-                                                 uint8_t maxInstances,
-                                                 StealPolicy policy,
-                                                 uint32_t newCueId,
-                                                 float newGainLinear,
+                                                 uint8_t maxInstances, StealPolicy policy,
+                                                 uint32_t newCueId, float newGainLinear,
                                                  uint64_t startSeq) {
-  const bool canSteal =
-      (policy != StealPolicy::FailToPlay && policy != StealPolicy::Queue);
+  const bool canSteal = (policy != StealPolicy::FailToPlay && policy != StealPolicy::Queue);
   const auto plan = dxca::generated::frontend_math::acquireCategoryCount(
       static_cast<uint32_t>(active.size()), maxInstances, canSteal);
   if (!plan.allowed) {

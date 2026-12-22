@@ -58,10 +58,8 @@ constexpr DoorbellPc stepDoorbellPc(const char* fromPc, const char* event) noexc
 }  // namespace
 
 std::unique_ptr<AudioSession> AudioSession::create(const DxcaSessionCreateDesc& desc,
-                                                   void* controlRingPtr,
-                                                   void* pcmPoolPtr,
-                                                   void* cursorTablePtr,
-                                                   bool forceFallbackClock,
+                                                   void* controlRingPtr, void* pcmPoolPtr,
+                                                   void* cursorTablePtr, bool forceFallbackClock,
                                                    void* captureRingPtr) {
   auto session = std::unique_ptr<AudioSession>(new AudioSession());
   if (!session->init(desc, controlRingPtr, pcmPoolPtr, cursorTablePtr, forceFallbackClock,
@@ -72,8 +70,7 @@ std::unique_ptr<AudioSession> AudioSession::create(const DxcaSessionCreateDesc& 
 }
 
 std::unique_ptr<AudioSession> AudioSession::createSteppable(const DxcaSessionCreateDesc& desc,
-                                                            void* controlRingPtr,
-                                                            void* pcmPoolPtr,
+                                                            void* controlRingPtr, void* pcmPoolPtr,
                                                             void* cursorTablePtr,
                                                             void* captureRingPtr) {
   auto session = std::unique_ptr<AudioSession>(new AudioSession());
@@ -88,16 +85,11 @@ AudioSession::~AudioSession() {
   shutdown();
 }
 
-bool AudioSession::init(const DxcaSessionCreateDesc& desc,
-                        void* controlRingPtr,
-                        void* pcmPoolPtr,
-                        void* cursorTablePtr,
-                        bool forceFallbackClock,
-                        void* captureRingPtr,
+bool AudioSession::init(const DxcaSessionCreateDesc& desc, void* controlRingPtr, void* pcmPoolPtr,
+                        void* cursorTablePtr, bool forceFallbackClock, void* captureRingPtr,
                         bool steppable) {
   if (!controlRingPtr || !cursorTablePtr ||
-      desc.controlRingBytes <= sizeof(DxcaSharedControlRingHeader) ||
-      desc.cursorSlotCount < 2u) {
+      desc.controlRingBytes <= sizeof(DxcaSharedControlRingHeader) || desc.cursorSlotCount < 2u) {
     return false;
   }
 
@@ -227,22 +219,18 @@ void AudioSession::shutdown() noexcept {
   closeTraceFile();
 }
 
-void AudioSession::rtRenderTrampoline(void* userData,
-                                      float* outStereo,
-                                      uint32_t frameCount,
+void AudioSession::rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
                                       uint32_t sampleRate) noexcept {
   auto* self = static_cast<AudioSession*>(userData);
   if (!self) {
     return;
   }
   if (self->ringHdr_ && self->mixer_) {
-    const uint32_t atten =
-        __atomic_load_n(&self->ringHdr_->focusAttenMilli, __ATOMIC_ACQUIRE);
+    const uint32_t atten = __atomic_load_n(&self->ringHdr_->focusAttenMilli, __ATOMIC_ACQUIRE);
     const uint32_t gainMilli = dxca::generated::spatial_ca::computeFocusGainMilli(atten);
     self->mixer_->setFocusGain(static_cast<float>(gainMilli) * 0.001f);
   }
-  if (self->mixer_ &&
-      (self->desc_.config.headTrackingMode != 0u || self->headTracker_.active())) {
+  if (self->mixer_ && (self->desc_.config.headTrackingMode != 0u || self->headTracker_.active())) {
     float qw = 1.0f;
     float qx = 0.0f;
     float qy = 0.0f;
@@ -250,9 +238,9 @@ void AudioSession::rtRenderTrampoline(void* userData,
     self->headTracker_.getQuaternion(qw, qx, qy, qz);
     self->mixer_->setHeadTrackQuaternion(qw, qx, qy, qz);
   }
-  coreaudio::rtRenderSessionStep(self->mixer_.get(), outStereo, frameCount, sampleRate,
-                                 self->cursorTable_, self->cursorSlotCount_,
-                                 &self->renderBlockNsMax_, &self->traceEnabled_, &self->rtTraceRing_);
+  coreaudio::rtRenderSessionStep(
+      self->mixer_.get(), outStereo, frameCount, sampleRate, self->cursorTable_,
+      self->cursorSlotCount_, &self->renderBlockNsMax_, &self->traceEnabled_, &self->rtTraceRing_);
 }
 
 void AudioSession::onOutputDeviceChanged(void* userData) noexcept {
@@ -277,11 +265,8 @@ void AudioSession::ringDoorbell(uint32_t wakeReason) noexcept {
   wakeCv_.notify_all();
 }
 
-bool AudioSession::uploadBufferSync(uint32_t bufferId,
-                                    uint32_t format,
-                                    uint32_t sampleRate,
-                                    const void* data,
-                                    uint32_t byteSize) {
+bool AudioSession::uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t sampleRate,
+                                    const void* data, uint32_t byteSize) {
   if (bufferId == 0u || bufferId >= dsp::kMaxBuffers || !data || byteSize == 0u ||
       sampleRate == 0u) {
     return false;
@@ -304,9 +289,8 @@ bool AudioSession::uploadBufferSync(uint32_t bufferId,
   wakeCv_.notify_all();
 
   std::unique_lock<std::mutex> lock(syncUploadMu_);
-  syncUploadCv_.wait(lock, [&req, this]() {
-    return req->done || stopRequested_.load(std::memory_order_acquire);
-  });
+  syncUploadCv_.wait(
+      lock, [&req, this]() { return req->done || stopRequested_.load(std::memory_order_acquire); });
   return req->done && req->ok;
 }
 
@@ -364,8 +348,7 @@ void AudioSession::wakeControlFromSleep() noexcept {
   }
 }
 
-void AudioSession::stepRenderBlock(float* outStereo,
-                                   uint32_t frameCount,
+void AudioSession::stepRenderBlock(float* outStereo, uint32_t frameCount,
                                    uint32_t sampleRate) noexcept {
   rtRenderTrampoline(this, outStereo, frameCount, sampleRate);
 }
@@ -375,10 +358,10 @@ uint64_t AudioSession::droppedPacketCount() const noexcept {
 }
 
 void AudioSession::controlThreadLoop() {
-  const bool started = auhal_.start(
-      desc_.config.sampleRate, desc_.config.periodFrames, forceFallbackClock_,
-      &AudioSession::rtRenderTrampoline, this, &AudioSession::onOutputDeviceChanged, this,
-      desc_.config.btPopGuardEnabled != 0u);
+  const bool started =
+      auhal_.start(desc_.config.sampleRate, desc_.config.periodFrames, forceFallbackClock_,
+                   &AudioSession::rtRenderTrampoline, this, &AudioSession::onOutputDeviceChanged,
+                   this, desc_.config.btPopGuardEnabled != 0u);
   if (started && mixer_) {
     updateDefaultKemarForSampleRate(auhal_.sampleRate() > 0u ? auhal_.sampleRate() : 48000u);
     const bool isHeadphone = auhal_.isHeadphoneOutput();

@@ -10,16 +10,10 @@ namespace dxca::xact::com {
 extern std::atomic<LONG> gActiveObjects;
 
 class DxcaXactWave final : public IXact3WaveCom {
- public:
-  DxcaXactWave(DxcaXactEngine* engine,
-               DxcaXactWaveBank* waveBank,
-               uint16_t waveIndex,
-               std::string waveName,
-               WaveFormatInfo fmtInfo,
-               uint32_t loopStart,
-               uint32_t loopLength,
-               std::vector<int16_t> pcm16,
-               uint8_t loopCount)
+public:
+  DxcaXactWave(DxcaXactEngine* engine, DxcaXactWaveBank* waveBank, uint16_t waveIndex,
+               std::string waveName, WaveFormatInfo fmtInfo, uint32_t loopStart,
+               uint32_t loopLength, std::vector<int16_t> pcm16, uint8_t loopCount)
       : engine_(engine),
         waveBank_(waveBank),
         waveIndex_(waveIndex),
@@ -46,8 +40,8 @@ class DxcaXactWave final : public IXact3WaveCom {
   }
   HRESULT STDMETHODCALLTYPE SetPitch(int16_t pitch) override;
   HRESULT STDMETHODCALLTYPE SetVolume(float volume) override;
-  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
-      uint32_t srcCh, uint32_t dstCh, float* mat) override;
+  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t srcCh, uint32_t dstCh,
+                                                  float* mat) override;
   HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) override;
 
   void pollState();
@@ -56,7 +50,7 @@ class DxcaXactWave final : public IXact3WaveCom {
   bool isStopped() const noexcept { return state_ == kXactStateStopped; }
   void detachWaveBank() noexcept { waveBank_ = nullptr; }
 
- private:
+private:
   DxcaXactEngine* engine_ = nullptr;
   DxcaXactWaveBank* waveBank_ = nullptr;
   uint16_t waveIndex_ = 0u;
@@ -78,7 +72,7 @@ class DxcaXactWave final : public IXact3WaveCom {
 };
 
 class DxcaXactWaveBank final : public IXact3WaveBankCom {
- public:
+public:
   DxcaXactWaveBank(DxcaXactEngine* engine, std::vector<uint8_t> raw, ParsedWaveBank parsed)
       : engine_(engine), raw_(std::move(raw)), parsed_(std::move(parsed)) {}
 
@@ -102,16 +96,16 @@ class DxcaXactWaveBank final : public IXact3WaveBankCom {
     return 0xFFFFu;
   }
   HRESULT STDMETHODCALLTYPE GetWaveProperties(uint16_t nWaveIndex, void* pWaveProperties) override;
-  HRESULT STDMETHODCALLTYPE Prepare(
-      uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) override;
-  HRESULT STDMETHODCALLTYPE Play(
-      uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) override;
+  HRESULT STDMETHODCALLTYPE Prepare(uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount,
+                                    IXact3WaveCom** ppWave) override;
+  HRESULT STDMETHODCALLTYPE Play(uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount,
+                                 IXact3WaveCom** ppWave) override;
   HRESULT STDMETHODCALLTYPE Stop(uint16_t nWaveIndex, DWORD dwFlags) override;
 #else
-  HRESULT STDMETHODCALLTYPE Prepare(
-      uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave);
-  HRESULT STDMETHODCALLTYPE Play(
-      uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave);
+  HRESULT STDMETHODCALLTYPE Prepare(uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount,
+                                    IXact3WaveCom** ppWave);
+  HRESULT STDMETHODCALLTYPE Play(uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount,
+                                 IXact3WaveCom** ppWave);
 #endif
   HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) override {
     if (!pdwState) return E_POINTER;
@@ -119,7 +113,7 @@ class DxcaXactWaveBank final : public IXact3WaveBankCom {
     return S_OK;
   }
 
- private:
+private:
   DxcaXactEngine* engine_ = nullptr;
   std::vector<uint8_t> raw_{};
   ParsedWaveBank parsed_{};
@@ -128,10 +122,8 @@ class DxcaXactWaveBank final : public IXact3WaveBankCom {
 class DxcaXactSoundBank;
 
 class DxcaXactCue final : public IXact3CueCom {
- public:
-  DxcaXactCue(DxcaXactEngine* engine,
-              DxcaXactSoundBank* soundBank,
-              uint16_t cueIndex,
+public:
+  DxcaXactCue(DxcaXactEngine* engine, DxcaXactSoundBank* soundBank, uint16_t cueIndex,
               ParsedCue meta)
       : engine_(engine), soundBank_(soundBank), cueIndex_(cueIndex), meta_(std::move(meta)) {}
 
@@ -158,8 +150,8 @@ class DxcaXactCue final : public IXact3CueCom {
   HRESULT STDMETHODCALLTYPE GetChannelVolume(void*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE SetChannelVolume(const void*) override { return S_OK; }
 #endif
-  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
-      uint32_t srcCh, uint32_t dstCh, float* mat) override;
+  HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t srcCh, uint32_t dstCh,
+                                                  float* mat) override;
   uint16_t STDMETHODCALLTYPE GetVariableIndex(const char* szFriendlyName) override;
   HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) override;
   HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) override;
@@ -167,8 +159,8 @@ class DxcaXactCue final : public IXact3CueCom {
 #if !DXCA_XACT_LEGACY20
   HRESULT STDMETHODCALLTYPE GetProperties(XactCueInstanceProperties** ppProperties) override {
     if (!ppProperties) return E_POINTER;
-    auto* props = static_cast<XactCueInstanceProperties*>(
-        CoTaskMemAlloc(sizeof(XactCueInstanceProperties)));
+    auto* props =
+        static_cast<XactCueInstanceProperties*>(CoTaskMemAlloc(sizeof(XactCueInstanceProperties)));
     if (!props) {
       *ppProperties = nullptr;
       return E_OUTOFMEMORY;
@@ -185,8 +177,8 @@ class DxcaXactCue final : public IXact3CueCom {
 #endif
 #if DXCA_XACT_V3_HAS_OUTPUT_VOICES
   HRESULT STDMETHODCALLTYPE SetOutputVoices(const void*) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE SetOutputVoiceMatrix(
-      const void*, uint32_t, uint32_t, const float*) override {
+  HRESULT STDMETHODCALLTYPE SetOutputVoiceMatrix(const void*, uint32_t, uint32_t,
+                                                 const float*) override {
     return S_OK;
   }
 #endif
@@ -198,7 +190,7 @@ class DxcaXactCue final : public IXact3CueCom {
   bool isStopped() const noexcept { return state_ == kXactStateStopped; }
   void detachSoundBank() noexcept { soundBank_ = nullptr; }
 
- private:
+private:
   DxcaXactEngine* engine_ = nullptr;
   DxcaXactSoundBank* soundBank_ = nullptr;
   uint16_t cueIndex_ = 0u;
@@ -214,7 +206,7 @@ class DxcaXactCue final : public IXact3CueCom {
 };
 
 class DxcaXactSoundBank final : public IXact3SoundBankCom {
- public:
+public:
   DxcaXactSoundBank(DxcaXactEngine* engine, ParsedSoundBank parsed)
       : engine_(engine), parsed_(std::move(parsed)) {}
 
@@ -248,10 +240,8 @@ class DxcaXactSoundBank final : public IXact3SoundBankCom {
     return S_OK;
   }
 #endif
-  HRESULT STDMETHODCALLTYPE Prepare(
-      uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) override;
-  HRESULT STDMETHODCALLTYPE Play(
-      uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) override;
+  HRESULT STDMETHODCALLTYPE Prepare(uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) override;
+  HRESULT STDMETHODCALLTYPE Play(uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) override;
   HRESULT STDMETHODCALLTYPE Stop(uint16_t nCueIndex, DWORD dwFlags) override;
   HRESULT STDMETHODCALLTYPE Destroy() override;
   HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) override {
@@ -260,13 +250,13 @@ class DxcaXactSoundBank final : public IXact3SoundBankCom {
     return S_OK;
   }
 
- private:
+private:
   DxcaXactEngine* engine_ = nullptr;
   ParsedSoundBank parsed_{};
 };
 
 class DxcaXactEngine final : public IXact3EngineCom {
- public:
+public:
   DxcaXactEngine() {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
@@ -346,9 +336,9 @@ class DxcaXactEngine final : public IXact3EngineCom {
     categoryVolumes_.fill(1.0f);
     globalVars_.fill(0.0f);
     if (pParams && pParams->pGlobalSettingsBuffer && pParams->globalSettingsBufferSize > 0u) {
-      const auto bytes = std::span<const uint8_t>(
-          static_cast<const uint8_t*>(pParams->pGlobalSettingsBuffer),
-          pParams->globalSettingsBufferSize);
+      const auto bytes =
+          std::span<const uint8_t>(static_cast<const uint8_t*>(pParams->pGlobalSettingsBuffer),
+                                   pParams->globalSettingsBufferSize);
       if (parseGlobalSettings(bytes, xgs_)) {
         for (size_t i = 0u; i < xgs_.categories.size() && i < kMaxCategories; ++i) {
           categoryVolumes_[i] = xactDbToLinear(xgs_.categories[i].volumeDb);
@@ -377,13 +367,17 @@ class DxcaXactEngine final : public IXact3EngineCom {
       winedxca_session_close();
       sessionOpen_ = false;
     }
-    for (auto* w : waves_) delete w;
+    for (auto* w : waves_)
+      delete w;
     waves_.clear();
-    for (auto* c : cues_) delete c;
+    for (auto* c : cues_)
+      delete c;
     cues_.clear();
-    for (auto* sb : soundBanks_) delete sb;
+    for (auto* sb : soundBanks_)
+      delete sb;
     soundBanks_.clear();
-    for (auto* wb : waveBanks_) delete wb;
+    for (auto* wb : waveBanks_)
+      delete wb;
     waveBanks_.clear();
     notifHooks_.clear();
     initialized_ = false;
@@ -454,10 +448,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE CreateSoundBank(const void* pvBuffer,
-                                            DWORD dwSize,
-                                            DWORD,
-                                            DWORD,
+  HRESULT STDMETHODCALLTYPE CreateSoundBank(const void* pvBuffer, DWORD dwSize, DWORD, DWORD,
                                             IXact3SoundBankCom** ppSoundBank) override {
     if (!pvBuffer || !ppSoundBank || dwSize == 0u) return E_INVALIDARG;
     ParsedSoundBank parsed{};
@@ -473,10 +464,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE CreateInMemoryWaveBank(const void* pvBuffer,
-                                                   DWORD dwSize,
-                                                   DWORD,
-                                                   DWORD,
+  HRESULT STDMETHODCALLTYPE CreateInMemoryWaveBank(const void* pvBuffer, DWORD dwSize, DWORD, DWORD,
                                                    IXact3WaveBankCom** ppWaveBank) override {
     if (!pvBuffer || !ppWaveBank || dwSize == 0u) return E_INVALIDARG;
     std::vector<uint8_t> raw(static_cast<const uint8_t*>(pvBuffer),
@@ -511,7 +499,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
         LARGE_INTEGER fileSz{};
         if (GetFileSizeEx(sp.file, &fileSz) && fileSz.QuadPart > static_cast<LONGLONG>(sp.offset)) {
           const uint64_t avail = static_cast<uint64_t>(fileSz.QuadPart) - sp.offset;
-          const size_t readLen = static_cast<size_t>(std::min<uint64_t>(avail, 64ull * 1024u * 1024u));
+          const size_t readLen =
+              static_cast<size_t>(std::min<uint64_t>(avail, 64ull * 1024u * 1024u));
           raw.resize(readLen);
           LARGE_INTEGER origPos{};
           LARGE_INTEGER zero{};
@@ -568,8 +557,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
   }
 
 #if !DXCA_XACT_LEGACY20
-  HRESULT STDMETHODCALLTYPE PrepareWave(
-      DWORD, const char*, WORD, DWORD, DWORD, uint8_t, IXact3WaveCom** ppWave) override {
+  HRESULT STDMETHODCALLTYPE PrepareWave(DWORD, const char*, WORD, DWORD, DWORD, uint8_t,
+                                        IXact3WaveCom** ppWave) override {
     if (!ppWave) return E_POINTER;
     WaveFormatInfo defFmt{};
     defFmt.channels = 2u;
@@ -583,19 +572,14 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(
-      DWORD, XactWaveBankEntryArg, DWORD*, uint8_t*, DWORD, uint8_t, IXact3WaveCom**) override {
+  HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(DWORD, XactWaveBankEntryArg, DWORD*, uint8_t*,
+                                                DWORD, uint8_t, IXact3WaveCom**) override {
     return E_NOTIMPL;
   }
 
-  HRESULT STDMETHODCALLTYPE PrepareStreamingWave(DWORD,
-                                                 XactWaveBankEntryArg,
-                                                 XactStreamingParamsArg,
-                                                 DWORD,
-                                                 DWORD*,
-                                                 DWORD,
-                                                 uint8_t,
-                                                 IXact3WaveCom**) override {
+  HRESULT STDMETHODCALLTYPE PrepareStreamingWave(DWORD, XactWaveBankEntryArg,
+                                                 XactStreamingParamsArg, DWORD, DWORD*, DWORD,
+                                                 uint8_t, IXact3WaveCom**) override {
     return E_NOTIMPL;
   }
 #endif
@@ -612,8 +596,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     EnterCriticalSection(&cs_);
     notifHooks_.erase(std::remove_if(notifHooks_.begin(), notifHooks_.end(),
                                      [desc](const XactNotificationDesc& d) {
-                                       return d.type == desc->type &&
-                                              d.pCue == desc->pCue &&
+                                       return d.type == desc->type && d.pCue == desc->pCue &&
                                               d.pSoundBank == desc->pSoundBank &&
                                               d.pWaveBank == desc->pWaveBank &&
                                               d.pWave == desc->pWave &&
@@ -753,8 +736,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
     for (uint32_t i = 0u; i < kXactMaxVoices; ++i) {
       if (!voiceUsed_[i]) {
         voiceUsed_[i] = true;
-        const uint32_t vid = dxca::generated::id_space::slotLeaseId(
-            true, i, kXactVoiceBase, kXactMaxVoices);
+        const uint32_t vid =
+            dxca::generated::id_space::slotLeaseId(true, i, kXactVoiceBase, kXactMaxVoices);
         winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
         LeaveCriticalSection(&cs_);
         return vid;
@@ -775,13 +758,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
     LeaveCriticalSection(&cs_);
   }
 
-  bool submitPcmToVoice(uint32_t voiceId,
-                        const int16_t* pcm16,
-                        size_t sampleCount,
-                        uint16_t channels,
-                        uint32_t sampleRate,
-                        float gain,
-                        float pitchRatio,
+  bool submitPcmToVoice(uint32_t voiceId, const int16_t* pcm16, size_t sampleCount,
+                        uint16_t channels, uint32_t sampleRate, float gain, float pitchRatio,
                         bool looping) {
     if (voiceId == 0u || !pcm16 || sampleCount == 0u || !sessionOpen_) {
       return false;
@@ -832,18 +810,17 @@ class DxcaXactEngine final : public IXact3EngineCom {
           l = sAt(0u) * 0.58578644f + c;
           r = sAt(1u) * 0.58578644f + c;
         }
-        stereoDownmix[f * 2u] =
-            static_cast<int16_t>(std::clamp(std::lround(std::clamp(l, -1.0f, 1.0f) * 32767.0f),
-                                            -32768l, 32767l));
-        stereoDownmix[f * 2u + 1u] =
-            static_cast<int16_t>(std::clamp(std::lround(std::clamp(r, -1.0f, 1.0f) * 32767.0f),
-                                            -32768l, 32767l));
+        stereoDownmix[f * 2u] = static_cast<int16_t>(
+            std::clamp(std::lround(std::clamp(l, -1.0f, 1.0f) * 32767.0f), -32768l, 32767l));
+        stereoDownmix[f * 2u + 1u] = static_cast<int16_t>(
+            std::clamp(std::lround(std::clamp(r, -1.0f, 1.0f) * 32767.0f), -32768l, 32767l));
       }
       uploadSamples = stereoDownmix.data();
       uploadSampleCount = stereoDownmix.size();
     }
     const uint32_t bufId =
-        kXactBufferBase + (nextBufferSeq_.fetch_add(1u, std::memory_order_relaxed) % kXactBufferPoolCount);
+        kXactBufferBase +
+        (nextBufferSeq_.fetch_add(1u, std::memory_order_relaxed) % kXactBufferPoolCount);
     const uint32_t fmt = (channels >= 2u) ? DXCA_FMT_STEREO16 : DXCA_FMT_MONO16;
     const uint32_t byteSize = static_cast<uint32_t>(uploadSampleCount * sizeof(int16_t));
     uint32_t poolOff = 0u;
@@ -874,8 +851,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
     vp.maxGain = 4.0f;
     vp.looping = looping ? 1u : 0u;
     vp.sourceRelative = 1u;
-    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
-                   DXCA_VPARAM_SOURCE_REL;
+    vp.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId, &vp, sizeof(vp), 0, nullptr);
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId, nullptr, 0u, 1, nullptr);
     return true;
@@ -889,8 +866,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     return globalMaster * catVol;
   }
 
-  void computeRpcDeltas(float& outVolDb,
-                        float& outPitchCents,
+  void computeRpcDeltas(float& outVolDb, float& outPitchCents,
                         const std::array<float, kMaxVariables>* localVars = nullptr,
                         const std::array<bool, kMaxVariables>* localSet = nullptr) {
     outVolDb = 0.0f;
@@ -912,12 +888,8 @@ class DxcaXactEngine final : public IXact3EngineCom {
     LeaveCriticalSection(&cs_);
   }
 
-  bool decodeWaveFromBanks(const std::string& preferredBankName,
-                           uint8_t wbIdx,
-                           uint16_t waveIdx,
-                           std::vector<int16_t>& outPcm,
-                           uint16_t* outChannels,
-                           uint32_t* outRate,
+  bool decodeWaveFromBanks(const std::string& preferredBankName, uint8_t wbIdx, uint16_t waveIdx,
+                           std::vector<int16_t>& outPcm, uint16_t* outChannels, uint32_t* outRate,
                            bool* outHasLoop = nullptr) {
     EnterCriticalSection(&cs_);
     DxcaXactWaveBank* wb = nullptr;
@@ -1003,9 +975,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     cues_.push_back(c);
     LeaveCriticalSection(&cs_);
   }
-  bool acquireCueCategorySlot(uint16_t category,
-                              uint32_t cueInstanceId,
-                              float gainLinear,
+  bool acquireCueCategorySlot(uint16_t category, uint32_t cueInstanceId, float gainLinear,
                               DxcaXactCue*& outVictim) {
     outVictim = nullptr;
     if (category >= kMaxCategories) {
@@ -1094,22 +1064,17 @@ class DxcaXactEngine final : public IXact3EngineCom {
     }
   }
 
-  void emitNotification(uint8_t type,
-                        uint16_t cueIndex,
-                        void* pSoundBank,
-                        void* pWaveBank,
-                        void* pCue,
-                        void* pWave) {
+  void emitNotification(uint8_t type, uint16_t cueIndex, void* pSoundBank, void* pWaveBank,
+                        void* pCue, void* pWave) {
     if (!notifyCb_) return;
     std::vector<void*> matchedContexts;
     EnterCriticalSection(&cs_);
     for (auto it = notifHooks_.begin(); it != notifHooks_.end();) {
       const auto& h = *it;
       if (dxca::generated::peripheral_guards::matchXactNotification(
-              h.type, type, h.cueIndex, cueIndex,
-              h.pCue != nullptr, h.pCue == pCue,
-              h.pSoundBank != nullptr, h.pSoundBank == pSoundBank,
-              h.pWaveBank != nullptr, h.pWaveBank == pWaveBank) &&
+              h.type, type, h.cueIndex, cueIndex, h.pCue != nullptr, h.pCue == pCue,
+              h.pSoundBank != nullptr, h.pSoundBank == pSoundBank, h.pWaveBank != nullptr,
+              h.pWaveBank == pWaveBank) &&
           (!h.pWave || h.pWave == pWave)) {
         matchedContexts.push_back(h.pvContext);
         if ((h.flags & 0x01u) == 0u) {
@@ -1126,13 +1091,13 @@ class DxcaXactEngine final : public IXact3EngineCom {
     notif.type = type;
     notif.timeStamp = static_cast<int32_t>(GetTickCount());
     if (pCue != nullptr || type == kNotifyCueStop || type == kNotifyCueDestroyed) {
-      #pragma pack(push, 1)
+#pragma pack(push, 1)
       struct CueNotifPayload {
         uint16_t cueIndex;
         void* pSoundBank;
         void* pCue;
       };
-      #pragma pack(pop)
+#pragma pack(pop)
       CueNotifPayload cp{cueIndex, pSoundBank, pCue};
       std::memcpy(notif.payload, &cp, std::min(sizeof(cp), sizeof(notif.payload)));
     } else if (pWaveBank != nullptr) {
@@ -1149,7 +1114,7 @@ class DxcaXactEngine final : public IXact3EngineCom {
     }
   }
 
- private:
+private:
   LONG refCount_ = 1;
   CRITICAL_SECTION cs_{};
   bool initialized_ = false;

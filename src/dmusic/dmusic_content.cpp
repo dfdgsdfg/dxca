@@ -6,7 +6,7 @@
 namespace dxca::dmusic::com {
 
 class DxcaCollection final : public IDirectMusicCollection8Com {
- public:
+public:
   explicit DxcaCollection(std::vector<uint8_t> dlsBytes) : dlsBytes_(std::move(dlsBytes)) {
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
     if (!dlsBytes_.empty()) {
@@ -42,13 +42,13 @@ class DxcaCollection final : public IDirectMusicCollection8Com {
     return S_FALSE;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   std::vector<uint8_t> dlsBytes_{};
 };
 
 class DxcaDirectMusic8 final : public IDirectMusic8Com {
- public:
+public:
   DxcaDirectMusic8() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaDirectMusic8() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -99,12 +99,12 @@ class DxcaDirectMusic8 final : public IDirectMusic8Com {
   HRESULT STDMETHODCALLTYPE SetDirectSound(IUnknown*, HWND) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE SetExternalMasterClock(IUnknown*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaLoader final : public IDirectMusicLoader8Com {
- public:
+public:
   DxcaLoader() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaLoader() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -156,7 +156,8 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
 
     std::vector<uint8_t> bytes;
     if (srcKind == 2u) {
-      const size_t sz = static_cast<size_t>(std::min<int64_t>(pDesc->llMemLength, 64LL * 1024 * 1024));
+      const size_t sz =
+          static_cast<size_t>(std::min<int64_t>(pDesc->llMemLength, 64LL * 1024 * 1024));
       bytes.assign(pDesc->pbMemData, pDesc->pbMemData + sz);
     } else if (srcKind == 3u) {
       uint8_t chunk[8192];
@@ -211,13 +212,12 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
   HRESULT STDMETHODCALLTYPE ReleaseObject(IUnknown*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE ClearCache(REFGUID) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE EnableCache(REFGUID, BOOL) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE EnumObject(REFGUID, DWORD, DmusObjectDesc*) override {
-    return S_FALSE;
-  }
+  HRESULT STDMETHODCALLTYPE EnumObject(REFGUID, DWORD, DmusObjectDesc*) override { return S_FALSE; }
   void STDMETHODCALLTYPE CollectGarbage() override {}
   HRESULT STDMETHODCALLTYPE ReleaseObjectByUnknown(IUnknown*) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE LoadObjectFromFile(
-      REFGUID rguidClassID, REFIID iidInterfaceID, const wchar_t* pwzFilePath, void** ppObject) override {
+  HRESULT STDMETHODCALLTYPE LoadObjectFromFile(REFGUID rguidClassID, REFIID iidInterfaceID,
+                                               const wchar_t* pwzFilePath,
+                                               void** ppObject) override {
     if (!pwzFilePath || !ppObject) return E_INVALIDARG;
     DmusObjectDesc desc{};
     desc.dwSize = sizeof(desc);
@@ -227,7 +227,7 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
     return GetObject(&desc, iidInterfaceID, ppObject);
   }
 
- private:
+private:
   bool readFileBytes(const wchar_t* filePath, std::vector<uint8_t>& out) const {
     std::wstring candidate = filePath;
     HANDLE hFile = CreateFileW(candidate.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
@@ -255,7 +255,6 @@ class DxcaLoader final : public IDirectMusicLoader8Com {
   LONG refCount_ = 1;
   std::wstring searchDir_{};
 };
-
 
 IDirectMusicSegment8Com* newDmusEmptySegment() {
   return new (std::nothrow) DxcaSegment(DmusSegmentData{});

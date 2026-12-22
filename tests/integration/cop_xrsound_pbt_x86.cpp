@@ -18,7 +18,7 @@ constexpr uint32_t kNumTargets = 32u;
 constexpr uint32_t kBufsPerTarget = 3u;
 
 class SplitMix64 {
- public:
+public:
   explicit SplitMix64(uint64_t seed) noexcept : state_(seed) {}
   uint64_t nextU64() noexcept {
     uint64_t z = (state_ += 0x9E3779B97F4A7C15ull);
@@ -29,11 +29,9 @@ class SplitMix64 {
   uint32_t range(uint32_t lo, uint32_t hiExcl) noexcept {
     return (hiExcl <= lo) ? lo : (lo + static_cast<uint32_t>(nextU64() % (hiExcl - lo)));
   }
-  bool coin(uint32_t num, uint32_t den) noexcept {
-    return den > 0u && (nextU64() % den) < num;
-  }
+  bool coin(uint32_t num, uint32_t den) noexcept { return den > 0u && (nextU64() % den) < num; }
 
- private:
+private:
   uint64_t state_;
 };
 
@@ -174,9 +172,9 @@ int main() {
                "EAXTestSupport immediate EAXSet failed")) {
       return 1;
     }
-    if (!check(eaxSetFn(&kEax20ListenerGuid, prop | 0x80000000u, 0u, &val, sizeof(val)) ==
-                   AL_NO_ERROR,
-               "EAXTestSupport deferred EAXSet failed")) {
+    if (!check(
+            eaxSetFn(&kEax20ListenerGuid, prop | 0x80000000u, 0u, &val, sizeof(val)) == AL_NO_ERROR,
+            "EAXTestSupport deferred EAXSet failed")) {
       return 1;
     }
   }
@@ -339,8 +337,12 @@ int main() {
       ++eaxCommits;
     }
 
-    const ALfloat ori[6] = {std::sin(static_cast<float>(tick) * 0.05f), 0.0f,
-                            -std::cos(static_cast<float>(tick) * 0.05f), 0.0f, 1.0f, 0.0f};
+    const ALfloat ori[6] = {std::sin(static_cast<float>(tick) * 0.05f),
+                            0.0f,
+                            -std::cos(static_cast<float>(tick) * 0.05f),
+                            0.0f,
+                            1.0f,
+                            0.0f};
     alListener3f(AL_POSITION, 0.0f, 0.0f, 0.0f);
     alListener3f(AL_VELOCITY, 0.0f, 0.0f, 0.0f);
     alListenerfv(AL_ORIENTATION, ori);

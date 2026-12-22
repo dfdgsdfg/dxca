@@ -176,7 +176,7 @@ int main() {
   dxca::test::TraceRecorder trace;
 
   const uint32_t formats[] = {
-      DXCA_FMT_MONO8,   DXCA_FMT_MONO16, DXCA_FMT_MONO24,  DXCA_FMT_MONO32, DXCA_FMT_MONO_F32,
+      DXCA_FMT_MONO8,    DXCA_FMT_MONO16, DXCA_FMT_MONO24,  DXCA_FMT_MONO32,  DXCA_FMT_MONO_F32,
       DXCA_FMT_STEREO16, DXCA_FMT_QUAD16, DXCA_FMT_51CHN16, DXCA_FMT_71CHN16,
   };
   const uint32_t sampleRates[] = {22050u, 44100u, 48000u, 96000u};
@@ -344,11 +344,11 @@ int main() {
             vp.voiceParams.gain = 0.25f;
             vp.voiceParams.pitch = 0.75f + 0.5f * static_cast<float>(rng.range(0u, 5u)) * 0.25f;
             vp.voiceParams.looping = 1u;
-            vp.voiceParams.pos[0] = static_cast<float>(static_cast<int32_t>(rng.range(0u, 11u)) - 5);
+            vp.voiceParams.pos[0] =
+                static_cast<float>(static_cast<int32_t>(rng.range(0u, 11u)) - 5);
             vp.voiceParams.vel[0] = rng.coin(1, 3) ? 120.0f : 0.0f;
-            vp.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH |
-                                       DXCA_VPARAM_LOOPING | DXCA_VPARAM_POSITION |
-                                       DXCA_VPARAM_VELOCITY;
+            vp.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
+                                       DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY;
             mixer->tryPushCommand(vp);
             voiceLooping[vid] = true;
             totalQueuedByVoice[vid] = 0u;
@@ -367,8 +367,8 @@ int main() {
           ve.voiceEfx.coneOuterGainHf = 0.6f;
           ve.voiceEfx.airAbsorptionFactor = 1.5f;
           ve.voiceEfx.roomRolloffFactor = 0.5f;
-          ve.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_AUX_SEND |
-                                   DXCA_VEFX_CONE | DXCA_VEFX_DIRECTION | DXCA_VEFX_AIR_ROOM;
+          ve.voiceEfx.updateMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_AUX_SEND | DXCA_VEFX_CONE |
+                                   DXCA_VEFX_DIRECTION | DXCA_VEFX_AIR_ROOM;
           mixer->tryPushCommand(ve);
 
           dxca::dsp::RtCommand pl{};
@@ -518,7 +518,8 @@ int main() {
         mixer->renderBlock(buf.data(), kBlockFrames, 48000u, dc.data(), kCursorSlots);
         activeRms = std::max(activeRms, computeRms(buf));
         if (dc[1].buffersProcessed > 2u) {
-          std::fprintf(stderr, "mixer_efx_prop_spec failure: buffersProcessed exceeded queued count\n");
+          std::fprintf(stderr,
+                       "mixer_efx_prop_spec failure: buffersProcessed exceeded queued count\n");
           return 1;
         }
       }

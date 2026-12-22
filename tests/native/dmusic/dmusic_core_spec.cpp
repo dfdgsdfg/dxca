@@ -36,13 +36,16 @@ void appendU32Le(std::vector<uint8_t>& buf, uint32_t v) {
 
 void testSmfParsingAndTimelinePlayer() {
   // Format 0 SMF: 1 track, ppq=480, tempo=120 BPM (500000 us), NoteOn @ 0, NoteOff @ 480.
-  const std::vector<uint8_t> smf = {
-      'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0,
-      'M', 'T', 'r', 'k', 0, 0, 0, 20,
-      0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20,  // Set tempo 500000 us
-      0x00, 0x90, 0x3C, 0x64,                    // NoteOn C4
-      0x83, 0x60, 0x80, 0x3C, 0x00,              // dt=480 NoteOff C4
-      0x00, 0xFF, 0x2F, 0x00,                    // End of track
+  const std::
+      vector<uint8_t>
+          smf =
+              {
+                  'M',  'T',  'h',  'd',  0,    0,    0,    6,    0,    0,
+                  0,    1,    0x01, 0xE0, 'M',  'T',  'r',  'k',  0,    0,
+                  0,    20,   0x00, 0xFF, 0x51, 0x03, 0x07, 0xA1, 0x20,  // Set tempo 500000 us
+                  0x00, 0x90, 0x3C, 0x64,                                // NoteOn C4
+                  0x83, 0x60, 0x80, 0x3C, 0x00,                          // dt=480 NoteOff C4
+                  0x00, 0xFF, 0x2F, 0x00,                                // End of track
   };
 
   DmusSegmentData seg{};
@@ -82,9 +85,9 @@ void testRiffDmsgWaveDlsAndConversions() {
 
   dmsg.insert(dmsg.end(), {'s', 'e', 'q', 't'});
   appendU32Le(dmsg, 16u);
-  appendU32Le(dmsg, 12u);    // itemSize
-  appendU32Le(dmsg, 768u);   // mtTime = 1 beat = 500ms @ 120 BPM
-  appendU32Le(dmsg, 240u);   // dur
+  appendU32Le(dmsg, 12u);   // itemSize
+  appendU32Le(dmsg, 768u);  // mtTime = 1 beat = 500ms @ 120 BPM
+  appendU32Le(dmsg, 240u);  // dur
   dmsg.push_back(0x91u);
   dmsg.push_back(0x40u);
   dmsg.push_back(0x50u);
@@ -118,7 +121,7 @@ void testRiffDmsgWaveDlsAndConversions() {
   DmusSegmentData wavSeg{};
   DXCA_REQUIRE(parseSegmentContent(wav, wavSeg));
   DXCA_REQUIRE(wavSeg.kind == SegmentKind::RiffWave && wavSeg.waveChannels == 2u &&
-         wavSeg.waveSampleRate == 48000u && wavSeg.durationUs == 100000ull);
+               wavSeg.waveSampleRate == 48000u && wavSeg.durationUs == 100000ull);
 
   // 3. RIFF DLS bank parsing + DlsSynthMidi validation bounds.
   std::vector<uint8_t> dls = {'R', 'I', 'F', 'F', 16, 0, 0, 0, 'D', 'L', 'S', ' ',

@@ -60,8 +60,7 @@ inline int32_t readI24Le(const uint8_t* p) noexcept {
 
 inline int32_t readI32Le(const uint8_t* p) noexcept {
   const uint32_t u = static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8u) |
-                     (static_cast<uint32_t>(p[2]) << 16u) |
-                     (static_cast<uint32_t>(p[3]) << 24u);
+                     (static_cast<uint32_t>(p[2]) << 16u) | (static_cast<uint32_t>(p[3]) << 24u);
   return static_cast<int32_t>(u);
 }
 

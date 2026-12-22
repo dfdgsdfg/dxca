@@ -24,14 +24,14 @@ inline uint32_t stepAttachRef(uint32_t attachedCount, bool isAttach) noexcept {
   return dxca::generated::frontend_math::stepOalAttachRef(attachedCount, isAttach);
 }
 
-inline uint32_t validateDeleteBuffer(
-    uint32_t bid, uint32_t base, uint32_t count, uint32_t attachedCount, bool allocated) noexcept {
+inline uint32_t validateDeleteBuffer(uint32_t bid, uint32_t base, uint32_t count,
+                                     uint32_t attachedCount, bool allocated) noexcept {
   return dxca::generated::frontend_math::validateOalDeleteBuffer(bid, base, count, attachedCount,
                                                                  allocated);
 }
 
-inline uint32_t validateDeleteResource(
-    uint32_t id, uint32_t base, uint32_t count, bool allocated, bool inUse) noexcept {
+inline uint32_t validateDeleteResource(uint32_t id, uint32_t base, uint32_t count, bool allocated,
+                                       bool inUse) noexcept {
   return dxca::generated::frontend_math::validateOalDeleteResource(id, base, count, allocated,
                                                                    inUse);
 }
@@ -40,19 +40,19 @@ inline uint32_t latchError(uint32_t currentErr, uint32_t newErr) noexcept {
   return dxca::generated::frontend_math::latchOalError(currentErr, newErr);
 }
 
-inline dxca::generated::frontend_math::OalDeviceOpenFlat stepDeviceOpen(
-    bool alreadyOpen, bool openOk) noexcept {
+inline dxca::generated::frontend_math::OalDeviceOpenFlat stepDeviceOpen(bool alreadyOpen,
+                                                                        bool openOk) noexcept {
   return dxca::generated::frontend_math::stepOalDeviceOpen(alreadyOpen, openOk);
 }
 
-inline bool validateCaptureOpen(
-    int32_t freq, int32_t bufferSize, bool formatValid, bool nameValid) noexcept {
+inline bool validateCaptureOpen(int32_t freq, int32_t bufferSize, bool formatValid,
+                                bool nameValid) noexcept {
   return dxca::generated::frontend_math::validateOalCaptureOpen(freq, bufferSize, formatValid,
                                                                 nameValid);
 }
 
-inline uint32_t computeCaptureAvailableSamples(
-    uint64_t writeOff, uint64_t readOff, uint32_t ringCap, uint32_t bpf) noexcept {
+inline uint32_t computeCaptureAvailableSamples(uint64_t writeOff, uint64_t readOff,
+                                               uint32_t ringCap, uint32_t bpf) noexcept {
   return dxca::generated::frontend_math::computeOalCaptureAvailableSamples(writeOff, readOff,
                                                                            ringCap, bpf);
 }
@@ -82,14 +82,14 @@ inline dxca::generated::frontend_math::OalAdpcmFrameFlat validateAdpcmBlockAlign
                                                                     unpackAlign);
 }
 
-inline uint32_t validateBufferDataArgs(
-    int32_t size, int32_t freq, bool hasData, bool formatValid, uint32_t bpf) noexcept {
-  return dxca::generated::frontend_math::validateOalBufferDataArgs(size, freq, hasData,
-                                                                   formatValid, bpf);
+inline uint32_t validateBufferDataArgs(int32_t size, int32_t freq, bool hasData, bool formatValid,
+                                       uint32_t bpf) noexcept {
+  return dxca::generated::frontend_math::validateOalBufferDataArgs(size, freq, hasData, formatValid,
+                                                                   bpf);
 }
 
-inline uint32_t validateLoopPoints(
-    uint32_t attachedCount, int32_t loopStart, int32_t loopEnd, uint32_t frameCount) noexcept {
+inline uint32_t validateLoopPoints(uint32_t attachedCount, int32_t loopStart, int32_t loopEnd,
+                                   uint32_t frameCount) noexcept {
   return dxca::generated::frontend_math::validateOalLoopPoints(attachedCount, loopStart, loopEnd,
                                                                frameCount);
 }
@@ -107,37 +107,29 @@ inline uint32_t stepSourceState(uint32_t curState, uint32_t op, bool hasAudio) n
   return dxca::generated::frontend_math::stepOalSourceState(curState, op, hasAudio);
 }
 
-inline uint32_t validateSourceBufferBind(
-    uint32_t curState, uint32_t bid, uint32_t base, uint32_t count, bool allocated) noexcept {
+inline uint32_t validateSourceBufferBind(uint32_t curState, uint32_t bid, uint32_t base,
+                                         uint32_t count, bool allocated) noexcept {
   return dxca::generated::frontend_math::validateOalSourceBufferBind(curState, bid, base, count,
                                                                      allocated);
 }
 
-inline uint32_t validateQueueBuffers(
-    bool queueMode, uint32_t staticBid, uint32_t fifoCount, uint32_t nb, uint32_t cap) noexcept {
+inline uint32_t validateQueueBuffers(bool queueMode, uint32_t staticBid, uint32_t fifoCount,
+                                     uint32_t nb, uint32_t cap) noexcept {
   return dxca::generated::frontend_math::validateOalQueueBuffers(queueMode, staticBid, fifoCount,
                                                                  nb, cap);
 }
 
-inline uint32_t computeProcessedCount(bool isLoopback,
-                                      uint32_t loopbackQueueIdx,
-                                      uint32_t fifoCount,
-                                      uint32_t doneSeq,
-                                      uint32_t lastSeq,
-                                      uint32_t rtProcessed,
-                                      bool optimisticStop,
-                                      uint32_t optStopSeq,
-                                      uint32_t unqueuedTotal) noexcept {
+inline uint32_t computeProcessedCount(bool isLoopback, uint32_t loopbackQueueIdx,
+                                      uint32_t fifoCount, uint32_t doneSeq, uint32_t lastSeq,
+                                      uint32_t rtProcessed, bool optimisticStop,
+                                      uint32_t optStopSeq, uint32_t unqueuedTotal) noexcept {
   return dxca::generated::frontend_math::computeOalProcessedCount(
       isLoopback, loopbackQueueIdx, fifoCount, doneSeq, lastSeq, rtProcessed, optimisticStop,
       optStopSeq, unqueuedTotal);
 }
 
-inline uint32_t resolveSourceState(bool isLoopback,
-                                   uint32_t expectedState,
-                                   uint32_t doneSeq,
-                                   uint32_t lastSeq,
-                                   uint32_t rtVoiceState) noexcept {
+inline uint32_t resolveSourceState(bool isLoopback, uint32_t expectedState, uint32_t doneSeq,
+                                   uint32_t lastSeq, uint32_t rtVoiceState) noexcept {
   return dxca::generated::frontend_math::resolveOalSourceState(isLoopback, expectedState, doneSeq,
                                                                lastSeq, rtVoiceState);
 }
@@ -153,12 +145,9 @@ inline dxca::generated::frontend_math::OalReadPairFlat stepLoopbackReadIndices(
   return dxca::generated::frontend_math::stepOalLoopbackReadIndices(framePos, frameCount);
 }
 
-inline dxca::generated::frontend_math::OalLoopbackStepFlat stepLoopback(uint32_t fifoCount,
-                                                                        uint32_t queueIdx,
-                                                                        uint64_t framePos,
-                                                                        bool seekPending,
-                                                                        uint32_t op,
-                                                                        uint64_t arg) noexcept {
+inline dxca::generated::frontend_math::OalLoopbackStepFlat stepLoopback(
+    uint32_t fifoCount, uint32_t queueIdx, uint64_t framePos, bool seekPending, uint32_t op,
+    uint64_t arg) noexcept {
   return dxca::generated::frontend_math::oalLoopbackStep(fifoCount, queueIdx, framePos, seekPending,
                                                          op, arg);
 }
@@ -240,8 +229,8 @@ inline bool validateBoolInt(int32_t v) noexcept {
   return dxca::generated::frontend_math::validateOalBoolInt(v);
 }
 
-inline uint32_t validateEffectFloatParamMicro(
-    uint32_t effType, uint32_t param, int64_t valMicro) noexcept {
+inline uint32_t validateEffectFloatParamMicro(uint32_t effType, uint32_t param,
+                                              int64_t valMicro) noexcept {
   return dxca::generated::frontend_math::validateOalEffectFloatParamMicro(effType, param, valMicro);
 }
 
@@ -278,31 +267,28 @@ inline bool validateLoopbackRenderArgs(uint32_t samples, uint32_t dstCh) noexcep
   return dxca::generated::frontend_math::validateOalLoopbackRenderArgs(samples, dstCh);
 }
 
-inline dxca::generated::frontend_math::OalLoopAdvFlat stepLoopbackAdvance(
-    uint64_t posMilli, uint64_t stepMilli, uint64_t loopStartMilli, uint64_t loopEndMilli,
-    bool looping) noexcept {
-  return dxca::generated::frontend_math::stepOalLoopbackAdvance(
-      posMilli, stepMilli, loopStartMilli, loopEndMilli, looping);
+inline dxca::generated::frontend_math::OalLoopAdvFlat stepLoopbackAdvance(uint64_t posMilli,
+                                                                          uint64_t stepMilli,
+                                                                          uint64_t loopStartMilli,
+                                                                          uint64_t loopEndMilli,
+                                                                          bool looping) noexcept {
+  return dxca::generated::frontend_math::stepOalLoopbackAdvance(posMilli, stepMilli, loopStartMilli,
+                                                                loopEndMilli, looping);
 }
 
-inline dxca::generated::frontend_math::OalDevicePauseFlat stepDevicePause(
-    bool paused, bool pauseOp) noexcept {
+inline dxca::generated::frontend_math::OalDevicePauseFlat stepDevicePause(bool paused,
+                                                                          bool pauseOp) noexcept {
   return dxca::generated::frontend_math::stepOalDevicePause(paused, pauseOp);
 }
 
-inline bool validateLoopbackContextAttrs(
-    bool hasFreq, bool hasCh, bool hasType, int32_t freq, uint32_t chEnum,
-    uint32_t typeEnum) noexcept {
-  return dxca::generated::frontend_math::validateOalLoopbackContextAttrs(
-      hasFreq, hasCh, hasType, freq, chEnum, typeEnum);
+inline bool validateLoopbackContextAttrs(bool hasFreq, bool hasCh, bool hasType, int32_t freq,
+                                         uint32_t chEnum, uint32_t typeEnum) noexcept {
+  return dxca::generated::frontend_math::validateOalLoopbackContextAttrs(hasFreq, hasCh, hasType,
+                                                                         freq, chEnum, typeEnum);
 }
 
-inline uint32_t validateSourceBufferBindStream(uint32_t curState,
-                                               uint32_t bid,
-                                               uint32_t base,
-                                               uint32_t count,
-                                               bool allocated,
-                                               bool queueMode,
+inline uint32_t validateSourceBufferBindStream(uint32_t curState, uint32_t bid, uint32_t base,
+                                               uint32_t count, bool allocated, bool queueMode,
                                                uint32_t fifoCount) noexcept {
   return dxca::generated::frontend_math::validateOalSourceBufferBindStream(
       curState, bid, base, count, allocated, queueMode, fifoCount);
@@ -326,14 +312,14 @@ inline bool validateAdpcmDecodedBytes(uint64_t sampleCount) noexcept {
 }
 
 inline dxca::generated::frontend_math::OalQueueShadowFlat stepQueueShadow(
-    uint32_t op, uint32_t fifoCount, uint32_t nextSeq, uint32_t unqueuedTotal,
-    bool optimisticStop, uint32_t optStopSeq, bool unixQueueCleared, uint32_t arg) noexcept {
+    uint32_t op, uint32_t fifoCount, uint32_t nextSeq, uint32_t unqueuedTotal, bool optimisticStop,
+    uint32_t optStopSeq, bool unixQueueCleared, uint32_t arg) noexcept {
   return dxca::generated::frontend_math::stepOalQueueShadow(
       op, fifoCount, nextSeq, unqueuedTotal, optimisticStop, optStopSeq, unixQueueCleared, arg);
 }
 
-inline uint32_t validateEax45SlotSubOp(
-    uint32_t sub, bool locked, bool sameEffect, int32_t lockVal) noexcept {
+inline uint32_t validateEax45SlotSubOp(uint32_t sub, bool locked, bool sameEffect,
+                                       int32_t lockVal) noexcept {
   return dxca::generated::frontend_math::validateOalEax45SlotSubOp(sub, locked, sameEffect,
                                                                    lockVal);
 }

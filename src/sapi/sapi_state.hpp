@@ -128,42 +128,41 @@ struct SpEventWin32 {
 
 struct ISpNotifySourceCom : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE SetNotifySink(void* pNotifySink) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(
-      HWND hWnd, UINT Msg, WPARAM wParam, LPARAM lParam) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetNotifyCallbackFunction(
-      void* pfnCallback, WPARAM wParam, LPARAM lParam) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(
-      void* pSpCallback, WPARAM wParam, LPARAM lParam) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetNotifyWindowMessage(HWND hWnd, UINT Msg, WPARAM wParam,
+                                                           LPARAM lParam) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetNotifyCallbackFunction(void* pfnCallback, WPARAM wParam,
+                                                              LPARAM lParam) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetNotifyCallbackInterface(void* pSpCallback, WPARAM wParam,
+                                                               LPARAM lParam) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetNotifyWin32Event() = 0;
   virtual HRESULT STDMETHODCALLTYPE WaitForNotifyEvent(DWORD dwMilliseconds) = 0;
   virtual HANDLE STDMETHODCALLTYPE GetNotifyEventHandle() = 0;
 };
 
 struct ISpEventSourceCom : public ISpNotifySourceCom {
-  virtual HRESULT STDMETHODCALLTYPE SetInterest(
-      ULONGLONG ullEventInterest, ULONGLONG ullQueuedInterest) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetEvents(
-      ULONG ulCount, SpEventWin32* pEventArray, ULONG* pulFetched) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetInterest(ULONGLONG ullEventInterest,
+                                                ULONGLONG ullQueuedInterest) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetEvents(ULONG ulCount, SpEventWin32* pEventArray,
+                                              ULONG* pulFetched) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetInfo(void* pInfo) = 0;
 };
 
 struct ISpVoiceCom : public ISpEventSourceCom {
-  virtual HRESULT STDMETHODCALLTYPE SetOutput(
-      IUnknown* pUnkOutput, BOOL fAllowFormatChanges) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutput(IUnknown* pUnkOutput, BOOL fAllowFormatChanges) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetOutputObjectToken(void** ppObjectToken) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetOutputStream(void** ppStream) = 0;
   virtual HRESULT STDMETHODCALLTYPE Pause() = 0;
   virtual HRESULT STDMETHODCALLTYPE Resume() = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVoice(void* pToken) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetVoice(void** ppToken) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Speak(
-      const wchar_t* pwcs, DWORD dwFlags, ULONG* pulStreamNumber) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SpeakStream(
-      IStream* pStream, DWORD dwFlags, ULONG* pulStreamNumber) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetStatus(
-      SpVoiceStatusWin32* pStatus, wchar_t** ppszLastBookmark) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Skip(
-      const wchar_t* pItemType, LONG lNumItems, ULONG* pulNumSkipped) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Speak(const wchar_t* pwcs, DWORD dwFlags,
+                                          ULONG* pulStreamNumber) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SpeakStream(IStream* pStream, DWORD dwFlags,
+                                                ULONG* pulStreamNumber) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStatus(SpVoiceStatusWin32* pStatus,
+                                              wchar_t** ppszLastBookmark) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Skip(const wchar_t* pItemType, LONG lNumItems,
+                                         ULONG* pulNumSkipped) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetPriority(int ePriority) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetPriority(int* pePriority) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetAlertBoundary(int eBoundary) = 0;
@@ -176,88 +175,69 @@ struct ISpVoiceCom : public ISpEventSourceCom {
   virtual HRESULT STDMETHODCALLTYPE SetSyncSpeakTimeout(ULONG msTimeout) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetSyncSpeakTimeout(ULONG* pmsTimeout) = 0;
   virtual HANDLE STDMETHODCALLTYPE SpeakCompleteEvent() = 0;
-  virtual HRESULT STDMETHODCALLTYPE IsUISupported(
-      const wchar_t* pszTypeOfUI, void* pvExtraData, ULONG cbExtraData, BOOL* pfSupported) = 0;
-  virtual HRESULT STDMETHODCALLTYPE DisplayUI(
-      HWND hwndParent,
-      const wchar_t* pszTitle,
-      const wchar_t* pszTypeOfUI,
-      void* pvExtraData,
-      ULONG cbExtraData) = 0;
+  virtual HRESULT STDMETHODCALLTYPE IsUISupported(const wchar_t* pszTypeOfUI, void* pvExtraData,
+                                                  ULONG cbExtraData, BOOL* pfSupported) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DisplayUI(HWND hwndParent, const wchar_t* pszTitle,
+                                              const wchar_t* pszTypeOfUI, void* pvExtraData,
+                                              ULONG cbExtraData) = 0;
 };
 
 struct ISpDataKeyCom : public IUnknown {
-  virtual HRESULT STDMETHODCALLTYPE SetData(
-      const wchar_t* pszValueName, ULONG cbData, const BYTE* pData) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetData(
-      const wchar_t* pszValueName, ULONG* pcbData, BYTE* pData) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetStringValue(
-      const wchar_t* pszValueName, const wchar_t* pszValue) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetStringValue(
-      const wchar_t* pszValueName, wchar_t** ppszValue) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetDWORD(
-      const wchar_t* pszValueName, DWORD dwValue) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetDWORD(
-      const wchar_t* pszValueName, DWORD* pdwValue) = 0;
-  virtual HRESULT STDMETHODCALLTYPE OpenKey(
-      const wchar_t* pszSubKeyName, void** ppSubKey) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateKey(
-      const wchar_t* pszSubKey, void** ppSubKey) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
+                                            const BYTE* pData) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
+                                            BYTE* pData) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
+                                                   const wchar_t* pszValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
+                                                   wchar_t** ppszValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetDWORD(const wchar_t* pszValueName, DWORD dwValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetDWORD(const wchar_t* pszValueName, DWORD* pdwValue) = 0;
+  virtual HRESULT STDMETHODCALLTYPE OpenKey(const wchar_t* pszSubKeyName, void** ppSubKey) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateKey(const wchar_t* pszSubKey, void** ppSubKey) = 0;
   virtual HRESULT STDMETHODCALLTYPE DeleteKey(const wchar_t* pszSubKey) = 0;
   virtual HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t* pszValueName) = 0;
-  virtual HRESULT STDMETHODCALLTYPE EnumKeys(
-      ULONG Index, wchar_t** ppszSubKeyName) = 0;
-  virtual HRESULT STDMETHODCALLTYPE EnumValues(
-      ULONG Index, wchar_t** ppszValueName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumKeys(ULONG Index, wchar_t** ppszSubKeyName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumValues(ULONG Index, wchar_t** ppszValueName) = 0;
 };
 
 struct ISpObjectTokenCategoryCom : public ISpDataKeyCom {
-  virtual HRESULT STDMETHODCALLTYPE SetId(
-      const wchar_t* pszCategoryId, BOOL fCreateIfNotExist) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetId(const wchar_t* pszCategoryId, BOOL fCreateIfNotExist) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetId(wchar_t** ppszCoMemCategoryId) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetDataKey(int spdkl, void** ppDataKey) = 0;
-  virtual HRESULT STDMETHODCALLTYPE EnumTokens(
-      const wchar_t* pszReqAttribs, const wchar_t* pszOptAttribs, void** ppEnum) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumTokens(const wchar_t* pszReqAttribs,
+                                               const wchar_t* pszOptAttribs, void** ppEnum) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetDefaultTokenId(const wchar_t* pszTokenId) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetDefaultTokenId(wchar_t** ppszTokenId) = 0;
 };
 
 struct ISpObjectTokenCom : public ISpDataKeyCom {
-  virtual HRESULT STDMETHODCALLTYPE SetId(
-      const wchar_t* pszCategoryId, const wchar_t* pszTokenId, BOOL fCreateIfNotExist) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetId(const wchar_t* pszCategoryId, const wchar_t* pszTokenId,
+                                          BOOL fCreateIfNotExist) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetId(wchar_t** ppszCoMemTokenId) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetCategory(void** ppTokenCategory) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateInstance(
-      IUnknown* pUnkOuter, DWORD dwClsContext, REFIID riid, void** ppvObject) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetStorageFileName(
-      REFCLSID clsidCaller,
-      const wchar_t* pszValueName,
-      const wchar_t* pszFileNameSpecifier,
-      ULONG nFolder,
-      wchar_t** ppszFilePath) = 0;
-  virtual HRESULT STDMETHODCALLTYPE RemoveStorageFileName(
-      REFCLSID clsidCaller, const wchar_t* pszKeyName, BOOL fDeleteFile) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, DWORD dwClsContext,
+                                                   REFIID riid, void** ppvObject) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStorageFileName(REFCLSID clsidCaller,
+                                                       const wchar_t* pszValueName,
+                                                       const wchar_t* pszFileNameSpecifier,
+                                                       ULONG nFolder, wchar_t** ppszFilePath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemoveStorageFileName(REFCLSID clsidCaller,
+                                                          const wchar_t* pszKeyName,
+                                                          BOOL fDeleteFile) = 0;
   virtual HRESULT STDMETHODCALLTYPE Remove(const CLSID* pclsidCaller) = 0;
-  virtual HRESULT STDMETHODCALLTYPE IsUISupported(
-      const wchar_t* pszTypeOfUI,
-      void* pvExtraData,
-      ULONG cbExtraData,
-      IUnknown* pUnkObject,
-      BOOL* pfSupported) = 0;
-  virtual HRESULT STDMETHODCALLTYPE DisplayUI(
-      HWND hwndParent,
-      const wchar_t* pszTitle,
-      const wchar_t* pszTypeOfUI,
-      void* pvExtraData,
-      ULONG cbExtraData,
-      IUnknown* pUnkObject) = 0;
-  virtual HRESULT STDMETHODCALLTYPE MatchesAttributes(
-      const wchar_t* pszAttributes, BOOL* pfMatches) = 0;
+  virtual HRESULT STDMETHODCALLTYPE IsUISupported(const wchar_t* pszTypeOfUI, void* pvExtraData,
+                                                  ULONG cbExtraData, IUnknown* pUnkObject,
+                                                  BOOL* pfSupported) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DisplayUI(HWND hwndParent, const wchar_t* pszTitle,
+                                              const wchar_t* pszTypeOfUI, void* pvExtraData,
+                                              ULONG cbExtraData, IUnknown* pUnkObject) = 0;
+  virtual HRESULT STDMETHODCALLTYPE MatchesAttributes(const wchar_t* pszAttributes,
+                                                      BOOL* pfMatches) = 0;
 };
 
 struct IEnumSpObjectTokensCom : public IUnknown {
-  virtual HRESULT STDMETHODCALLTYPE Next(
-      ULONG celt, void** pelt, ULONG* pceltFetched) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Next(ULONG celt, void** pelt, ULONG* pceltFetched) = 0;
   virtual HRESULT STDMETHODCALLTYPE Skip(ULONG celt) = 0;
   virtual HRESULT STDMETHODCALLTYPE Reset() = 0;
   virtual HRESULT STDMETHODCALLTYPE Clone(void** ppEnum) = 0;
@@ -266,8 +246,8 @@ struct IEnumSpObjectTokensCom : public IUnknown {
 };
 
 struct ISpStreamFormatCom : public IStream {
-  virtual HRESULT STDMETHODCALLTYPE GetFormat(
-      GUID* pguidFormatId, WAVEFORMATEX** ppCoMemWaveFormatEx) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetFormat(GUID* pguidFormatId,
+                                              WAVEFORMATEX** ppCoMemWaveFormatEx) = 0;
 };
 
 class SpVoice;

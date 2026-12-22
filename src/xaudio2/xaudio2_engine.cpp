@@ -80,9 +80,7 @@ void EngineCore::pruneDeferredOpsForVoice(const VoiceCore* v) {
   if (st.clearsStaged) {
     deferredOps_.erase(
         std::remove_if(deferredOps_.begin(), deferredOps_.end(),
-                       [v](const Xa2DeferredOp& op) {
-                         return op.voice == v || op.dstVoice == v;
-                       }),
+                       [v](const Xa2DeferredOp& op) { return op.voice == v || op.dstVoice == v; }),
         deferredOps_.end());
   }
 }
@@ -101,8 +99,8 @@ HRESULT EngineCore::commitChanges(uint32_t opSet) {
     }
     const uint32_t evtKind = dxca::generated::xa2_guards::selectXa2OpSetCommitEvent(
         !deferredOps_.empty(), opSet == kXaCommitAll, hasMatch);
-    const char* evt = (evtKind == 1u) ? "CommitAll"
-                                      : ((evtKind == 2u) ? "CommitMatch" : "CommitMismatch");
+    const char* evt =
+        (evtKind == 1u) ? "CommitAll" : ((evtKind == 2u) ? "CommitMatch" : "CommitMismatch");
     const auto st = stepXa2OpSet(!deferredOps_.empty(), evt);
     if (!st.publishesLive) {
       return S_OK;
@@ -197,7 +195,8 @@ void EngineCore::unregisterSourceVoice(SourceVoiceCore* v) {
   std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
   std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
   std::lock_guard<std::mutex> lock(mu_);
-  sourceVoices_.erase(std::remove(sourceVoices_.begin(), sourceVoices_.end(), v), sourceVoices_.end());
+  sourceVoices_.erase(std::remove(sourceVoices_.begin(), sourceVoices_.end(), v),
+                      sourceVoices_.end());
 }
 
 void EngineCore::registerVoice(VoiceCore* v) {
@@ -234,8 +233,7 @@ void EngineCore::unregisterVoice(VoiceCore* v) {
     bool reqUnrouted;
   };
   static constexpr Xa2VoiceGraphRow kGraphRows[] = {
-#define DXCA_XA2_VOICE_GRAPH_TRANSITION(FromSt, Evt, NextSt, ReqUnr) \
-  {FromSt, Evt, NextSt, ReqUnr},
+#define DXCA_XA2_VOICE_GRAPH_TRANSITION(FromSt, Evt, NextSt, ReqUnr) {FromSt, Evt, NextSt, ReqUnr},
 #include "generated/xa2_voice_graph_table.generated.inc"
 #undef DXCA_XA2_VOICE_GRAPH_TRANSITION
   };
@@ -337,10 +335,8 @@ void EngineCore::stopEngine() {
   }
 }
 
-void EngineCore::getPerformanceCounts(uint32_t& activeSrc,
-                                             uint32_t& totalSrc,
-                                             uint32_t& activeSubmix,
-                                             uint32_t& latencySamples) const {
+void EngineCore::getPerformanceCounts(uint32_t& activeSrc, uint32_t& totalSrc,
+                                      uint32_t& activeSubmix, uint32_t& latencySamples) const {
   std::lock_guard<std::recursive_mutex> gLock(lifecycleMu_);
   std::vector<SourceVoiceCore*> srcs;
   std::vector<VoiceCore*> all;
@@ -409,7 +405,8 @@ void EngineCore::runWatcherTick() {
   }
   auto isEngCbAlive = [this](EngineCallbackSink* cb) -> bool {
     std::lock_guard<std::mutex> lock(mu_);
-    return std::find(engineCallbacks_.begin(), engineCallbacks_.end(), cb) != engineCallbacks_.end();
+    return std::find(engineCallbacks_.begin(), engineCallbacks_.end(), cb) !=
+           engineCallbacks_.end();
   };
   for (EngineCallbackSink* ecb : engCbs) {
     if (ecb && isEngCbAlive(ecb)) {

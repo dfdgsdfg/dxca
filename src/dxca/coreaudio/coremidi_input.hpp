@@ -14,7 +14,7 @@ namespace dxca::coreaudio {
 
 // Clean-room CoreMIDI input endpoint manager bridging MIDI 1.0 sources to a bounded FIFO queue.
 class CoreMidiInput {
- public:
+public:
   CoreMidiInput() = default;
   ~CoreMidiInput();
 
@@ -41,7 +41,7 @@ class CoreMidiInput {
 
   void ingestPacketList(const MIDIPacketList* pktList);
 
- private:
+private:
   struct DetachedMidiHandles {
     MIDIPortRef inputPort = 0u;
     MIDIEndpointRef connectedSource = 0u;
@@ -56,8 +56,7 @@ class CoreMidiInput {
   void pushEventLocked(const DxcaMidiInEvent& ev);
   uint32_t elapsedMsLocked() const noexcept;
 
-  static void midiReadCallback(const MIDIPacketList* pktlist,
-                               void* readProcRefCon,
+  static void midiReadCallback(const MIDIPacketList* pktlist, void* readProcRefCon,
                                void* srcConnRefCon);
 
   mutable std::mutex mu_;

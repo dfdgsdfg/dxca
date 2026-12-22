@@ -34,14 +34,13 @@ double gSampleRate = 48000.0;
 std::atomic<uint32_t> gSwitchCount{0u};
 std::atomic<uint64_t> gPhaseFrame{0ull};
 
-dxca::asio::AsioTime* __cdecl onBufferSwitchTimeInfo(dxca::asio::AsioTime*,
-                                                     long doubleBufferIndex,
+dxca::asio::AsioTime* __cdecl onBufferSwitchTimeInfo(dxca::asio::AsioTime*, long doubleBufferIndex,
                                                      long) {
   const uint32_t idx = (doubleBufferIndex != 0) ? 1u : 0u;
   auto* outL = static_cast<int32_t*>(gBufInfos[2].buffers[idx]);
   auto* outR = static_cast<int32_t*>(gBufInfos[3].buffers[idx]);
-  const uint64_t baseFrame = gPhaseFrame.fetch_add(static_cast<uint64_t>(gBufFrames),
-                                                   std::memory_order_acq_rel);
+  const uint64_t baseFrame =
+      gPhaseFrame.fetch_add(static_cast<uint64_t>(gBufFrames), std::memory_order_acq_rel);
   constexpr double kTwoPi = 6.28318530717958647692;
   for (long i = 0; i < gBufFrames; ++i) {
     const double t = static_cast<double>(baseFrame + static_cast<uint64_t>(i)) / gSampleRate;
@@ -111,9 +110,8 @@ int main() {
 
   wchar_t regClsid[128]{};
   DWORD regBytes = sizeof(regClsid);
-  const LSTATUS regSt = RegGetValueW(
-      HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\dxca ASIO", L"CLSID", RRF_RT_REG_SZ, nullptr,
-      regClsid, &regBytes);
+  const LSTATUS regSt = RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\ASIO\\dxca ASIO", L"CLSID",
+                                     RRF_RT_REG_SZ, nullptr, regClsid, &regBytes);
   if (!check(regSt == ERROR_SUCCESS &&
                  std::wcscmp(regClsid, L"{D9CA4510-7A21-4E8B-9C31-445843410101}") == 0,
              "HKLM\\SOFTWARE\\ASIO\\dxca ASIO registry entry mismatch")) {
@@ -126,8 +124,8 @@ int main() {
   if (FAILED(hr)) {
     auto pDgc = reinterpret_cast<FnDllGetClassObject>(GetProcAddress(modAsio, "DllGetClassObject"));
     IClassFactory* fac = nullptr;
-    if (pDgc && SUCCEEDED(pDgc(kClsidDxcaAsio, IID_IClassFactory, reinterpret_cast<void**>(&fac))) &&
-        fac) {
+    if (pDgc &&
+        SUCCEEDED(pDgc(kClsidDxcaAsio, IID_IClassFactory, reinterpret_cast<void**>(&fac))) && fac) {
       hr = fac->CreateInstance(nullptr, kClsidDxcaAsio, reinterpret_cast<void**>(&drv));
       fac->Release();
     }
@@ -186,8 +184,8 @@ int main() {
       &onBufferSwitchTimeInfo,
   };
   if (!check(drv->createBuffers(gBufInfos, 4, gBufFrames, &cbs) == dxca::asio::kAsioOk &&
-                 gBufInfos[2].buffers[0] && gBufInfos[2].buffers[1] &&
-                 gBufInfos[3].buffers[0] && gBufInfos[3].buffers[1],
+                 gBufInfos[2].buffers[0] && gBufInfos[2].buffers[1] && gBufInfos[3].buffers[0] &&
+                 gBufInfos[3].buffers[1],
              "ASIO createBuffers failed")) {
     return 1;
   }
@@ -232,8 +230,7 @@ int main() {
     return 1;
   }
 
-  if (!check(drv->stop() == dxca::asio::kAsioOk &&
-                 drv->disposeBuffers() == dxca::asio::kAsioOk,
+  if (!check(drv->stop() == dxca::asio::kAsioOk && drv->disposeBuffers() == dxca::asio::kAsioOk,
              "ASIO stop/disposeBuffers failed")) {
     return 1;
   }
@@ -245,12 +242,7 @@ int main() {
 
   std::printf(
       "[asio-harness] PASS name=\"%s\" rate=%.0f buf=%ld lat=%ld/%ld switches=%u samples=%llu\n",
-      drvName,
-      sr,
-      gBufFrames,
-      inLat,
-      outLat,
-      static_cast<unsigned>(switches),
+      drvName, sr, gBufFrames, inLat, outLat, static_cast<unsigned>(switches),
       static_cast<unsigned long long>(prevSamplePos));
   return 0;
 }

@@ -48,7 +48,9 @@ bool LeanOracleClient::start(const std::string& binPath) {
   return query("ping") == "pong";
 }
 
-LeanOracleClient::~LeanOracleClient() { stop(); }
+LeanOracleClient::~LeanOracleClient() {
+  stop();
+}
 
 std::string LeanOracleClient::query(const std::string& cmd) {
   if (!in_ || !out_) return {};
@@ -105,8 +107,8 @@ std::string fmtCtrl(bool ok, const dxca::protocol::ControlRingModel& m) {
 
 std::string fmtCur(bool ok, const dxca::protocol::CircularCursorModel& m) {
   std::ostringstream os;
-  os << (ok ? "ok" : "err") << ' ' << m.playPos << ' ' << m.lockedStart << ' ' << m.lockedLen
-     << ' ' << (m.isLocked ? 1u : 0u) << ' ' << m.cursorWraps << ' ' << m.safeLockCommits;
+  os << (ok ? "ok" : "err") << ' ' << m.playPos << ' ' << m.lockedStart << ' ' << m.lockedLen << ' '
+     << (m.isLocked ? 1u : 0u) << ' ' << m.cursorWraps << ' ' << m.safeLockCommits;
   return os.str();
 }
 
@@ -120,8 +122,8 @@ std::string fmtEp(bool ok, const dxca::protocol::EpochLifetimeModel& m) {
 
 std::string fmtCap(bool ok, const dxca::protocol::CaptureRingModel& m) {
   std::ostringstream os;
-  os << (ok ? "ok" : "err") << ' ' << m.writeOffset << ' ' << m.readOffset << ' '
-     << m.overrunCount << ' ' << m.producedBytes;
+  os << (ok ? "ok" : "err") << ' ' << m.writeOffset << ' ' << m.readOffset << ' ' << m.overrunCount
+     << ' ' << m.producedBytes;
   return os.str();
 }
 
@@ -143,8 +145,8 @@ std::string fmtHs(bool ok, const dxca::protocol::HotSwitchModel& m) {
 
 std::string fmtWasapi(bool ok, const dxca::protocol::WasapiEventRingModel& m) {
   std::ostringstream os;
-  os << (ok ? "ok" : "err") << ' ' << m.written << ' ' << m.played << ' '
-     << (m.running ? 1u : 0u) << ' ' << (m.eventSignaled ? 1u : 0u) << ' ' << m.eventsSignaled;
+  os << (ok ? "ok" : "err") << ' ' << m.written << ' ' << m.played << ' ' << (m.running ? 1u : 0u)
+     << ' ' << (m.eventSignaled ? 1u : 0u) << ' ' << m.eventsSignaled;
   return os.str();
 }
 

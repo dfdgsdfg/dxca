@@ -67,7 +67,7 @@ double percentileSorted(const std::vector<double>& v, double q) {
 
 // Custom user-authored IXAPO COM processor verifying submix/source chain invocation.
 class CustomGainXapo final : public IXAPO {
- public:
+public:
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
     if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAPO) ||
@@ -79,13 +79,16 @@ class CustomGainXapo final : public IXAPO {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&ref_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&ref_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&ref_);
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
-  HRESULT STDMETHODCALLTYPE GetRegistrationProperties(XAPO_REGISTRATION_PROPERTIES** props) override {
+  HRESULT STDMETHODCALLTYPE
+  GetRegistrationProperties(XAPO_REGISTRATION_PROPERTIES** props) override {
     if (!props) return E_POINTER;
     auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(
         CoTaskMemAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
@@ -103,13 +106,11 @@ class CustomGainXapo final : public IXAPO {
     *props = p;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE IsInputFormatSupported(const WAVEFORMATEX*,
-                                                   const WAVEFORMATEX* inFmt,
+  HRESULT STDMETHODCALLTYPE IsInputFormatSupported(const WAVEFORMATEX*, const WAVEFORMATEX* inFmt,
                                                    WAVEFORMATEX**) override {
     return inFmt ? S_OK : E_POINTER;
   }
-  HRESULT STDMETHODCALLTYPE IsOutputFormatSupported(const WAVEFORMATEX*,
-                                                    const WAVEFORMATEX* outFmt,
+  HRESULT STDMETHODCALLTYPE IsOutputFormatSupported(const WAVEFORMATEX*, const WAVEFORMATEX* outFmt,
                                                     WAVEFORMATEX**) override {
     return outFmt ? S_OK : E_POINTER;
   }
@@ -125,9 +126,7 @@ class CustomGainXapo final : public IXAPO {
     return S_OK;
   }
   void STDMETHODCALLTYPE UnlockForProcess() override {}
-  void STDMETHODCALLTYPE Process(UINT32,
-                                 const XAPO_PROCESS_BUFFER_PARAMETERS* inParams,
-                                 UINT32,
+  void STDMETHODCALLTYPE Process(UINT32, const XAPO_PROCESS_BUFFER_PARAMETERS* inParams, UINT32,
                                  XAPO_PROCESS_BUFFER_PARAMETERS* outParams,
                                  WINBOOL enabled) override {
     processCalls.fetch_add(1u, std::memory_order_acq_rel);
@@ -140,7 +139,8 @@ class CustomGainXapo final : public IXAPO {
     if (!dst) {
       return;
     }
-    const size_t total = static_cast<size_t>(inParams->ValidFrameCount) * std::max<uint32_t>(ch_, 1u);
+    const size_t total =
+        static_cast<size_t>(inParams->ValidFrameCount) * std::max<uint32_t>(ch_, 1u);
     for (size_t i = 0; i < total; ++i) {
       dst[i] = src[i] * 0.90f;
     }
@@ -152,24 +152,27 @@ class CustomGainXapo final : public IXAPO {
 
   std::atomic<uint32_t> processCalls{0u};
 
- private:
+private:
   ~CustomGainXapo() = default;
   LONG ref_ = 1;
   uint32_t ch_ = 2u;
 };
 
-void buildSineS16(std::vector<int16_t>& dst, uint32_t frames, double freqHz, uint32_t sr, double amp) {
+void buildSineS16(std::vector<int16_t>& dst, uint32_t frames, double freqHz, uint32_t sr,
+                  double amp) {
   dst.resize(static_cast<size_t>(frames) * 2u);
   constexpr double kTwoPi = 6.28318530717958647692;
   for (uint32_t i = 0u; i < frames; ++i) {
     const double t = static_cast<double>(i) / static_cast<double>(sr);
-    const int16_t s = static_cast<int16_t>(std::lround(std::sin(kTwoPi * freqHz * t) * amp * 32767.0));
+    const int16_t s =
+        static_cast<int16_t>(std::lround(std::sin(kTwoPi * freqHz * t) * amp * 32767.0));
     dst[i * 2u] = s;
     dst[i * 2u + 1u] = s;
   }
 }
 
-void buildSineFloat(std::vector<float>& dst, uint32_t frames, double freqHz, uint32_t sr, float amp) {
+void buildSineFloat(std::vector<float>& dst, uint32_t frames, double freqHz, uint32_t sr,
+                    float amp) {
   dst.resize(static_cast<size_t>(frames) * 2u);
   constexpr double kTwoPi = 6.28318530717958647692;
   for (uint32_t i = 0u; i < frames; ++i) {
@@ -181,10 +184,8 @@ void buildSineFloat(std::vector<float>& dst, uint32_t frames, double freqHz, uin
 }
 
 // Synthesize valid mono MS-ADPCM data (256-byte blockAlign, 500 samples/block).
-void buildMsAdpcmMono(std::vector<uint8_t>& outBytes,
-                      std::vector<uint8_t>& wfxBytes,
-                      uint32_t numBlocks,
-                      uint32_t sampleRate) {
+void buildMsAdpcmMono(std::vector<uint8_t>& outBytes, std::vector<uint8_t>& wfxBytes,
+                      uint32_t numBlocks, uint32_t sampleRate) {
   static constexpr int16_t kCoefs[7][2] = {
       {256, 0}, {512, -256}, {0, 0}, {192, 64}, {240, 0}, {460, -208}, {392, -232},
   };
@@ -227,17 +228,11 @@ void buildMsAdpcmMono(std::vector<uint8_t>& outBytes,
 using FnXAudio2Create = HRESULT(WINAPI*)(IXAudio2**, UINT32, XAUDIO2_PROCESSOR);
 using FnCreateFX2Arg = HRESULT(__cdecl*)(REFCLSID, IUnknown**);
 using FnX3dInitCdecl = HRESULT(__cdecl*)(UINT32, float, X3DAUDIO_HANDLE);
-using FnX3dCalcCdecl = void(__cdecl*)(const X3DAUDIO_HANDLE,
-                                      const X3DAUDIO_LISTENER*,
-                                      const X3DAUDIO_EMITTER*,
-                                      UINT32,
-                                      X3DAUDIO_DSP_SETTINGS*);
+using FnX3dCalcCdecl = void(__cdecl*)(const X3DAUDIO_HANDLE, const X3DAUDIO_LISTENER*,
+                                      const X3DAUDIO_EMITTER*, UINT32, X3DAUDIO_DSP_SETTINGS*);
 using FnX3dInitStd = HRESULT(WINAPI*)(UINT32, float, X3DAUDIO_HANDLE);
-using FnX3dCalcStd = void(WINAPI*)(const X3DAUDIO_HANDLE,
-                                   const X3DAUDIO_LISTENER*,
-                                   const X3DAUDIO_EMITTER*,
-                                   UINT32,
-                                   X3DAUDIO_DSP_SETTINGS*);
+using FnX3dCalcStd = void(WINAPI*)(const X3DAUDIO_HANDLE, const X3DAUDIO_LISTENER*,
+                                   const X3DAUDIO_EMITTER*, UINT32, X3DAUDIO_DSP_SETTINGS*);
 
 using FnCreateAudioXapo = HRESULT(WINAPI*)(IUnknown**);
 using FnGetClassObject = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
@@ -250,30 +245,35 @@ struct IXAudio2Voice20Com {
   virtual HRESULT STDMETHODCALLTYPE EnableEffect(UINT32 EffectIndex, UINT32 OperationSet) = 0;
   virtual HRESULT STDMETHODCALLTYPE DisableEffect(UINT32 EffectIndex, UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetEffectState(UINT32 EffectIndex, BOOL* pEnabled) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetEffectParameters(
-      UINT32 EffectIndex, const void* pParameters, UINT32 ParametersByteSize, UINT32 OperationSet) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetEffectParameters(
-      UINT32 EffectIndex, void* pParameters, UINT32 ParametersByteSize) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetFilterParameters(const void* pParameters, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetEffectParameters(UINT32 EffectIndex, const void* pParameters,
+                                                        UINT32 ParametersByteSize,
+                                                        UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetEffectParameters(UINT32 EffectIndex, void* pParameters,
+                                                        UINT32 ParametersByteSize) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetFilterParameters(const void* pParameters,
+                                                        UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetFilterParameters(void* pParameters) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVolume(float Volume, UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetVolume(float* pVolume) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetChannelVolumes(
-      UINT32 Channels, const float* pVolumes, UINT32 OperationSet) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32 Channels, const float* pVolumes,
+                                                      UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetChannelVolumes(UINT32 Channels, float* pVolumes) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetOutputMatrix(
-      IXAudio2Voice20Com* pDestinationVoice, UINT32 SourceChannels, UINT32 DestinationChannels,
-      const float* pLevelMatrix, UINT32 OperationSet) = 0;
-  virtual void STDMETHODCALLTYPE GetOutputMatrix(
-      IXAudio2Voice20Com* pDestinationVoice, UINT32 SourceChannels, UINT32 DestinationChannels,
-      float* pLevelMatrix) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputMatrix(IXAudio2Voice20Com* pDestinationVoice,
+                                                    UINT32 SourceChannels,
+                                                    UINT32 DestinationChannels,
+                                                    const float* pLevelMatrix,
+                                                    UINT32 OperationSet) = 0;
+  virtual void STDMETHODCALLTYPE GetOutputMatrix(IXAudio2Voice20Com* pDestinationVoice,
+                                                 UINT32 SourceChannels, UINT32 DestinationChannels,
+                                                 float* pLevelMatrix) = 0;
   virtual void STDMETHODCALLTYPE DestroyVoice() = 0;
 };
 
 struct IXAudio2SourceVoice20Com : public IXAudio2Voice20Com {
   virtual HRESULT STDMETHODCALLTYPE Start(UINT32 Flags, UINT32 OperationSet) = 0;
   virtual HRESULT STDMETHODCALLTYPE Stop(UINT32 Flags, UINT32 OperationSet) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const void* pBuffer, const void* pBufferWMA) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SubmitSourceBuffer(const void* pBuffer,
+                                                       const void* pBufferWMA) = 0;
   virtual HRESULT STDMETHODCALLTYPE FlushSourceBuffers() = 0;
   virtual HRESULT STDMETHODCALLTYPE Discontinuity() = 0;
   virtual HRESULT STDMETHODCALLTYPE ExitLoop(UINT32 OperationSet) = 0;
@@ -288,20 +288,27 @@ struct IXAudio2_20Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Initialize(UINT32 Flags, UINT32 XAudio2Processor) = 0;
   virtual HRESULT STDMETHODCALLTYPE RegisterForCallbacks(void* pCallback) = 0;
   virtual void STDMETHODCALLTYPE UnregisterForCallbacks(void* pCallback) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateSourceVoice(
-      IXAudio2SourceVoice20Com** ppSourceVoice, const WAVEFORMATEX* pSourceFormat, UINT32 Flags,
-      float MaxFrequencyRatio, void* pCallback, const void* pSendList, const void* pEffectChain) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateSubmixVoice(
-      IXAudio2Voice20Com** ppSubmixVoice, UINT32 InputChannels, UINT32 InputSampleRate, UINT32 Flags,
-      UINT32 ProcessingStage, const void* pSendList, const void* pEffectChain) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateMasteringVoice(
-      IXAudio2Voice20Com** ppMasteringVoice, UINT32 InputChannels, UINT32 InputSampleRate,
-      UINT32 Flags, UINT32 DeviceIndex, const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSourceVoice(IXAudio2SourceVoice20Com** ppSourceVoice,
+                                                      const WAVEFORMATEX* pSourceFormat,
+                                                      UINT32 Flags, float MaxFrequencyRatio,
+                                                      void* pCallback, const void* pSendList,
+                                                      const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSubmixVoice(IXAudio2Voice20Com** ppSubmixVoice,
+                                                      UINT32 InputChannels, UINT32 InputSampleRate,
+                                                      UINT32 Flags, UINT32 ProcessingStage,
+                                                      const void* pSendList,
+                                                      const void* pEffectChain) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateMasteringVoice(IXAudio2Voice20Com** ppMasteringVoice,
+                                                         UINT32 InputChannels,
+                                                         UINT32 InputSampleRate, UINT32 Flags,
+                                                         UINT32 DeviceIndex,
+                                                         const void* pEffectChain) = 0;
   virtual HRESULT STDMETHODCALLTYPE StartEngine() = 0;
   virtual void STDMETHODCALLTYPE StopEngine() = 0;
   virtual HRESULT STDMETHODCALLTYPE CommitChanges(UINT32 OperationSet) = 0;
   virtual void STDMETHODCALLTYPE GetPerformanceData(void* pPerfData) = 0;
-  virtual void STDMETHODCALLTYPE SetDebugConfiguration(const void* pDebugConfiguration, void* pReserved) = 0;
+  virtual void STDMETHODCALLTYPE SetDebugConfiguration(const void* pDebugConfiguration,
+                                                       void* pReserved) = 0;
 };
 
 bool verifyXapoRegClsid(IUnknown* obj, const GUID& expected) {
@@ -323,8 +330,8 @@ int main() {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   char envBuf[16] = {};
-  const bool expectDxca = (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 &&
-                           envBuf[0] == '1');
+  const bool expectDxca =
+      (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 && envBuf[0] == '1');
 
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (!check(SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE, "CoInitializeEx failed")) {
@@ -369,15 +376,39 @@ int main() {
         GUID clsidMeter;
       } xa20Cases[] = {
           {"xaudio2_0.dll",
-           {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xaau}},
-           {0xfac23f48u, 0x31f5u, 0x45a8u, {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xdbu}},
-           {0x6f6ea3a9u, 0x2cf5u, 0x41cfu, {0x91u, 0xc1u, 0x21u, 0x70u, 0xb1u, 0x54u, 0x00u, 0x63u}},
-           {0xc0c56f46u, 0x29b1u, 0x44e9u, {0x99u, 0x39u, 0xa3u, 0x2cu, 0xe8u, 0x68u, 0x67u, 0xe2u}}},
+           {0xfac23f48u,
+            0x31f5u,
+            0x45a8u,
+            {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xaau}},
+           {0xfac23f48u,
+            0x31f5u,
+            0x45a8u,
+            {0xb4u, 0x9bu, 0x52u, 0x25u, 0xd6u, 0x14u, 0x01u, 0xdbu}},
+           {0x6f6ea3a9u,
+            0x2cf5u,
+            0x41cfu,
+            {0x91u, 0xc1u, 0x21u, 0x70u, 0xb1u, 0x54u, 0x00u, 0x63u}},
+           {0xc0c56f46u,
+            0x29b1u,
+            0x44e9u,
+            {0x99u, 0x39u, 0xa3u, 0x2cu, 0xe8u, 0x68u, 0x67u, 0xe2u}}},
           {"xaudio2_3.dll",
-           {0x4c5e637au, 0x16c7u, 0x4de3u, {0x9cu, 0x46u, 0x5eu, 0xd2u, 0x21u, 0x81u, 0x96u, 0x2du}},
-           {0xef0aa05du, 0x8075u, 0x4e5du, {0xbeu, 0xadu, 0x45u, 0xbeu, 0x0cu, 0x3cu, 0xcbu, 0xb3u}},
-           {0x9cab402cu, 0x1d37u, 0x44b4u, {0x88u, 0x6du, 0xfau, 0x4fu, 0x36u, 0x17u, 0x0au, 0x4cu}},
-           {0xe180344bu, 0xac83u, 0x4483u, {0x95u, 0x9eu, 0x18u, 0xa5u, 0xc5u, 0x6au, 0x5eu, 0x19u}}},
+           {0x4c5e637au,
+            0x16c7u,
+            0x4de3u,
+            {0x9cu, 0x46u, 0x5eu, 0xd2u, 0x21u, 0x81u, 0x96u, 0x2du}},
+           {0xef0aa05du,
+            0x8075u,
+            0x4e5du,
+            {0xbeu, 0xadu, 0x45u, 0xbeu, 0x0cu, 0x3cu, 0xcbu, 0xb3u}},
+           {0x9cab402cu,
+            0x1d37u,
+            0x44b4u,
+            {0x88u, 0x6du, 0xfau, 0x4fu, 0x36u, 0x17u, 0x0au, 0x4cu}},
+           {0xe180344bu,
+            0xac83u,
+            0x4483u,
+            {0x95u, 0x9eu, 0x18u, 0xa5u, 0xc5u, 0x6au, 0x5eu, 0x19u}}},
       };
       for (const auto& c : xa20Cases) {
         HMODULE hm = LoadLibraryA(c.dll);
@@ -409,12 +440,16 @@ int main() {
             SUCCEEDED(gco(c.clsidDbg, IID_IClassFactory, reinterpret_cast<void**>(&cfDbg))) &&
             SUCCEEDED(gco(c.clsidRev, IID_IClassFactory, reinterpret_cast<void**>(&cfRev))) &&
             SUCCEEDED(gco(c.clsidMeter, IID_IClassFactory, reinterpret_cast<void**>(&cfMeter))) &&
-            SUCCEEDED(cfRev->CreateInstance(nullptr, IID_IUnknown, reinterpret_cast<void**>(&revObj))) &&
-            SUCCEEDED(cfMeter->CreateInstance(nullptr, IID_IUnknown, reinterpret_cast<void**>(&meterObj))) &&
+            SUCCEEDED(
+                cfRev->CreateInstance(nullptr, IID_IUnknown, reinterpret_cast<void**>(&revObj))) &&
+            SUCCEEDED(cfMeter->CreateInstance(nullptr, IID_IUnknown,
+                                              reinterpret_cast<void**>(&meterObj))) &&
             verifyXapoRegClsid(revObj, c.clsidRev) && verifyXapoRegClsid(meterObj, c.clsidMeter) &&
-            SUCCEEDED(cfDbg->CreateInstance(nullptr, kIidIXAudio2_27, reinterpret_cast<void**>(&engDbg))) &&
+            SUCCEEDED(cfDbg->CreateInstance(nullptr, kIidIXAudio2_27,
+                                            reinterpret_cast<void**>(&engDbg))) &&
             engDbg != nullptr &&
-            SUCCEEDED(cfEng->CreateInstance(nullptr, kIidIXAudio2_27, reinterpret_cast<void**>(&eng))) &&
+            SUCCEEDED(
+                cfEng->CreateInstance(nullptr, kIidIXAudio2_27, reinterpret_cast<void**>(&eng))) &&
             eng != nullptr && SUCCEEDED(eng->Initialize(0u, 1u)) &&
             SUCCEEDED(eng->CreateMasteringVoice(&mv, 2u, 48000u, 0u, 0u, nullptr)) &&
             SUCCEEDED(mv->SetVolume(0.75f, 0u)) &&
@@ -445,13 +480,14 @@ int main() {
           reinterpret_cast<FnCreateAudioXapo>(GetProcAddress(mod9, "CreateAudioVolumeMeter"));
       IUnknown* rev9 = nullptr;
       IUnknown* meter9 = nullptr;
-      const bool ok29Clsid =
-          fnRev9 != nullptr && fnMeter9 != nullptr &&
-          SUCCEEDED(fnRev9(&rev9)) && verifyXapoRegClsid(rev9, kClsidAudioReverb29) &&
-          SUCCEEDED(fnMeter9(&meter9)) && verifyXapoRegClsid(meter9, kClsidAudioVolumeMeter29);
+      const bool ok29Clsid = fnRev9 != nullptr && fnMeter9 != nullptr && SUCCEEDED(fnRev9(&rev9)) &&
+                             verifyXapoRegClsid(rev9, kClsidAudioReverb29) &&
+                             SUCCEEDED(fnMeter9(&meter9)) &&
+                             verifyXapoRegClsid(meter9, kClsidAudioVolumeMeter29);
       if (meter9) meter9->Release();
       if (rev9) rev9->Release();
-      if (!check(ok29Clsid, "xaudio2_9 CreateAudioReverb / CreateAudioVolumeMeter CLSID check failed")) {
+      if (!check(ok29Clsid,
+                 "xaudio2_9 CreateAudioReverb / CreateAudioVolumeMeter CLSID check failed")) {
         return 1;
       }
 
@@ -464,8 +500,8 @@ int main() {
         IXAudio2MasteringVoice* mvRedist = nullptr;
         float gotVol = 0.0f;
         bool okRedist =
-            fnCr != nullptr &&
-            SUCCEEDED(fnCr(&xaRedist, 0u, XAUDIO2_DEFAULT_PROCESSOR)) && xaRedist != nullptr &&
+            fnCr != nullptr && SUCCEEDED(fnCr(&xaRedist, 0u, XAUDIO2_DEFAULT_PROCESSOR)) &&
+            xaRedist != nullptr &&
             SUCCEEDED(xaRedist->CreateMasteringVoice(&mvRedist, 2u, 48000u, 0u, nullptr, nullptr,
                                                      AudioCategory_GameEffects)) &&
             mvRedist != nullptr && SUCCEEDED(mvRedist->SetVolume(0.8f, XAUDIO2_COMMIT_NOW)) &&
@@ -500,8 +536,9 @@ int main() {
       }
       auto pCreateFX = reinterpret_cast<FnCreateFX2Arg>(GetProcAddress(hm, "CreateFX"));
       IUnknown* fx = nullptr;
-      if (!check(pCreateFX != nullptr && SUCCEEDED(pCreateFX(kClsidFXReverb29, &fx)) && fx != nullptr,
-                 "xapofx CreateFX(FXReverb) failed")) {
+      if (!check(
+              pCreateFX != nullptr && SUCCEEDED(pCreateFX(kClsidFXReverb29, &fx)) && fx != nullptr,
+              "xapofx CreateFX(FXReverb) failed")) {
         return 1;
       }
       fx->Release();
@@ -650,8 +687,8 @@ int main() {
     const bool useFloat = (i >= 24 && i < 28);
     const bool useAdpcm = (i >= 28);
     const WAVEFORMATEX* fmt = useFloat ? &wfxFloat : (useAdpcm ? wfxAdpcm : &wfxPcm);
-    if (!check(SUCCEEDED(xa->CreateSourceVoice(&voices[i], fmt, 0u, 2.0f, nullptr, &sendList,
-                                               nullptr)) &&
+    if (!check(SUCCEEDED(
+                   xa->CreateSourceVoice(&voices[i], fmt, 0u, 2.0f, nullptr, &sendList, nullptr)) &&
                    voices[i] != nullptr,
                "CreateSourceVoice failed")) {
       return 1;
@@ -687,7 +724,8 @@ int main() {
     wfxWma.nBlockAlign = 512u;
     wfxWma.nAvgBytesPerSec = 16000u;
     wfxWma.wBitsPerSample = 16u;
-    if (SUCCEEDED(xa->CreateSourceVoice(&wmaVoice, &wfxWma, 0u, 2.0f, nullptr, &sendList, nullptr)) &&
+    if (SUCCEEDED(
+            xa->CreateSourceVoice(&wmaVoice, &wfxWma, 0u, 2.0f, nullptr, &sendList, nullptr)) &&
         wmaVoice) {
       std::vector<uint8_t> wmaData(1024u, 0x5Au);
       UINT32 cumBytes[2] = {48000u, 96000u};
@@ -711,10 +749,12 @@ int main() {
 
   // Load x3daudio1_7 for live 60Hz scene panning + Doppler simulation (~2.2 seconds = 135 ticks).
   HMODULE mod3d7 = LoadLibraryA("x3daudio1_7.dll");
-  auto fn3dInit7 = mod3d7 ? reinterpret_cast<FnX3dInitCdecl>(GetProcAddress(mod3d7, "X3DAudioInitialize"))
-                          : nullptr;
-  auto fn3dCalc7 = mod3d7 ? reinterpret_cast<FnX3dCalcCdecl>(GetProcAddress(mod3d7, "X3DAudioCalculate"))
-                          : nullptr;
+  auto fn3dInit7 =
+      mod3d7 ? reinterpret_cast<FnX3dInitCdecl>(GetProcAddress(mod3d7, "X3DAudioInitialize"))
+             : nullptr;
+  auto fn3dCalc7 =
+      mod3d7 ? reinterpret_cast<FnX3dCalcCdecl>(GetProcAddress(mod3d7, "X3DAudioCalculate"))
+             : nullptr;
   X3DAUDIO_HANDLE h3d7{};
   if (fn3dInit7) {
     (void)fn3dInit7(SPEAKER_STEREO, X3DAUDIO_SPEED_OF_SOUND, h3d7);
@@ -739,7 +779,8 @@ int main() {
     listener.Position = {0.4f * std::sin(phase * 0.2f), 0.0f, 0.4f * std::cos(phase * 0.2f)};
 
     for (int i = 0; i < kVoices; ++i) {
-      const float ang = (6.2831853f * static_cast<float>(i)) / static_cast<float>(kVoices) + phase * 0.4f;
+      const float ang =
+          (6.2831853f * static_cast<float>(i)) / static_cast<float>(kVoices) + phase * 0.4f;
       const float r = 2.5f + 0.1f * static_cast<float>(i);
       float mat[4]{0.7f, 0.7f, 0.7f, 0.7f};
       float doppler = 1.0f;
@@ -763,8 +804,8 @@ int main() {
         dsp.pDelayTimes = delays;
         dsp.SrcChannelCount = srcCh;
         dsp.DstChannelCount = dstCh;
-        fn3dCalc7(h3d7, &listener, &em,
-                  X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_DOPPLER, &dsp);
+        fn3dCalc7(h3d7, &listener, &em, X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_DOPPLER,
+                  &dsp);
         doppler = std::clamp(dsp.DopplerFactor, 0.5f, 2.0f);
       }
 
@@ -816,10 +857,10 @@ int main() {
     IUnknown* fxRev27 = nullptr;
     IUnknown* fxEcho = nullptr;
     IUnknown* fxLim = nullptr;
-    if (!check(fnCreateFx4 != nullptr &&
-                   SUCCEEDED(fnCreateFx4(kClsidFXReverb27, &fxRev27)) && fxRev27 != nullptr &&
-                   SUCCEEDED(fnCreateFx4(kClsidFXEcho27, &fxEcho)) && fxEcho != nullptr &&
-                   SUCCEEDED(fnCreateFx4(kClsidFXLimiter27, &fxLim)) && fxLim != nullptr,
+    if (!check(fnCreateFx4 != nullptr && SUCCEEDED(fnCreateFx4(kClsidFXReverb27, &fxRev27)) &&
+                   fxRev27 != nullptr && SUCCEEDED(fnCreateFx4(kClsidFXEcho27, &fxEcho)) &&
+                   fxEcho != nullptr && SUCCEEDED(fnCreateFx4(kClsidFXLimiter27, &fxLim)) &&
+                   fxLim != nullptr,
                "xapofx1_4 2.7 Reverb/Echo/Limiter CreateFX failed")) {
       return 1;
     }
@@ -835,12 +876,8 @@ int main() {
   std::printf(
       "[xaudio2-scene-harness] PASS dxca=%d voices=%d samples_v0=%llu custom_xapo_calls=%u "
       "tick_p50=%.1fus tick_p99=%.1fus tick_max=%.1fus\n",
-      isDxca ? 1 : 0,
-      kVoices,
-      static_cast<unsigned long long>(vState.SamplesPlayed),
-      static_cast<unsigned>(customXapoCalls),
-      percentileSorted(tickUs, 0.50),
-      percentileSorted(tickUs, 0.99),
-      tickUs.empty() ? 0.0 : tickUs.back());
+      isDxca ? 1 : 0, kVoices, static_cast<unsigned long long>(vState.SamplesPlayed),
+      static_cast<unsigned>(customXapoCalls), percentileSorted(tickUs, 0.50),
+      percentileSorted(tickUs, 0.99), tickUs.empty() ? 0.0 : tickUs.back());
   return 0;
 }

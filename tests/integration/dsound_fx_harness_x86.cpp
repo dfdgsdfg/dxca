@@ -71,12 +71,8 @@ double percentileSorted(const std::vector<double>& v, double q) {
   return v[idx];
 }
 
-void fillSineStereo16(int16_t* dst,
-                      uint32_t frames,
-                      uint32_t startPhaseFrame,
-                      double hz,
-                      uint32_t sr,
-                      double amp) {
+void fillSineStereo16(int16_t* dst, uint32_t frames, uint32_t startPhaseFrame, double hz,
+                      uint32_t sr, double amp) {
   constexpr double kTwoPi = 6.28318530717958647692;
   for (uint32_t i = 0u; i < frames; ++i) {
     const double t = static_cast<double>(startPhaseFrame + i) / static_cast<double>(sr);
@@ -87,7 +83,7 @@ void fillSineStereo16(int16_t* dst,
 }
 
 class CustomInProcDmo final : public IMediaObject, public IMediaObjectInPlace {
- public:
+public:
   explicit CustomInProcDmo(std::atomic<uint32_t>* counter) : counter_(counter) {}
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
@@ -105,7 +101,9 @@ class CustomInProcDmo final : public IMediaObject, public IMediaObjectInPlace {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&ref_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&ref_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&ref_);
     if (next == 0) delete this;
@@ -126,11 +124,21 @@ class CustomInProcDmo final : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputType(DWORD, DWORD, DMO_MEDIA_TYPE*) override { return S_FALSE; }
-  HRESULT STDMETHODCALLTYPE GetOutputType(DWORD, DWORD, DMO_MEDIA_TYPE*) override { return S_FALSE; }
-  HRESULT STDMETHODCALLTYPE SetInputType(DWORD, const DMO_MEDIA_TYPE*, DWORD) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE SetOutputType(DWORD, const DMO_MEDIA_TYPE*, DWORD) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE GetInputCurrentType(DWORD, DMO_MEDIA_TYPE*) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE GetOutputCurrentType(DWORD, DMO_MEDIA_TYPE*) override { return E_NOTIMPL; }
+  HRESULT STDMETHODCALLTYPE GetOutputType(DWORD, DWORD, DMO_MEDIA_TYPE*) override {
+    return S_FALSE;
+  }
+  HRESULT STDMETHODCALLTYPE SetInputType(DWORD, const DMO_MEDIA_TYPE*, DWORD) override {
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE SetOutputType(DWORD, const DMO_MEDIA_TYPE*, DWORD) override {
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE GetInputCurrentType(DWORD, DMO_MEDIA_TYPE*) override {
+    return E_NOTIMPL;
+  }
+  HRESULT STDMETHODCALLTYPE GetOutputCurrentType(DWORD, DMO_MEDIA_TYPE*) override {
+    return E_NOTIMPL;
+  }
   HRESULT STDMETHODCALLTYPE GetInputSizeInfo(DWORD, DWORD* a, DWORD* b, DWORD* c) override {
     if (a) *a = 4u;
     if (b) *b = 0u;
@@ -155,7 +163,8 @@ class CustomInProcDmo final : public IMediaObject, public IMediaObjectInPlace {
     if (flags) *flags = 1u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE ProcessInput(DWORD, IMediaBuffer*, DWORD, REFERENCE_TIME, REFERENCE_TIME) override {
+  HRESULT STDMETHODCALLTYPE ProcessInput(DWORD, IMediaBuffer*, DWORD, REFERENCE_TIME,
+                                         REFERENCE_TIME) override {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ProcessOutput(DWORD, DWORD, DMO_OUTPUT_DATA_BUFFER*, DWORD*) override {
@@ -186,14 +195,14 @@ class CustomInProcDmo final : public IMediaObject, public IMediaObjectInPlace {
     return S_OK;
   }
 
- private:
+private:
   ~CustomInProcDmo() = default;
   LONG ref_ = 1;
   std::atomic<uint32_t>* counter_ = nullptr;
 };
 
 class CustomDmoFactory final : public IClassFactory {
- public:
+public:
   explicit CustomDmoFactory(std::atomic<uint32_t>* counter) : counter_(counter) {}
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
@@ -206,8 +215,12 @@ class CustomDmoFactory final : public IClassFactory {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&ref_)); }
-  ULONG STDMETHODCALLTYPE Release() override { return static_cast<ULONG>(InterlockedDecrement(&ref_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&ref_));
+  }
+  ULONG STDMETHODCALLTYPE Release() override {
+    return static_cast<ULONG>(InterlockedDecrement(&ref_));
+  }
   HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
@@ -219,7 +232,7 @@ class CustomDmoFactory final : public IClassFactory {
   }
   HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
 
- private:
+private:
   LONG ref_ = 1;
   std::atomic<uint32_t>* counter_ = nullptr;
 };
@@ -233,8 +246,8 @@ int main() {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   char envBuf[16] = {};
-  const bool expectDxca = (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 &&
-                           envBuf[0] == '1');
+  const bool expectDxca =
+      (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 && envBuf[0] == '1');
 
   HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
   if (!check(SUCCEEDED(hr) || hr == RPC_E_CHANGED_MODE, "CoInitializeEx failed")) {
@@ -272,9 +285,9 @@ int main() {
 
   // 1. Standalone dsdmo.dll instantiation & IMediaObjectInPlace DSP across all 9 DMOs.
   static const GUID kAllDmoClsids[9] = {
-      GUID_DSFX_STANDARD_GARGLE,   GUID_DSFX_STANDARD_CHORUS,     GUID_DSFX_STANDARD_FLANGER,
-      GUID_DSFX_STANDARD_ECHO,     GUID_DSFX_STANDARD_DISTORTION, GUID_DSFX_STANDARD_COMPRESSOR,
-      GUID_DSFX_STANDARD_PARAMEQ,  GUID_DSFX_WAVES_REVERB,        GUID_DSFX_STANDARD_I3DL2REVERB,
+      GUID_DSFX_STANDARD_GARGLE,  GUID_DSFX_STANDARD_CHORUS,     GUID_DSFX_STANDARD_FLANGER,
+      GUID_DSFX_STANDARD_ECHO,    GUID_DSFX_STANDARD_DISTORTION, GUID_DSFX_STANDARD_COMPRESSOR,
+      GUID_DSFX_STANDARD_PARAMEQ, GUID_DSFX_WAVES_REVERB,        GUID_DSFX_STANDARD_I3DL2REVERB,
   };
   HMODULE modDmo = LoadLibraryA("dsdmo.dll");
   if (modDmo) {
@@ -306,12 +319,16 @@ int main() {
         }
         IMediaObject* dmo = nullptr;
         IMediaObjectInPlace* ip = nullptr;
-        if (SUCCEEDED(fac->CreateInstance(nullptr, IID_IMediaObject, reinterpret_cast<void**>(&dmo))) &&
-            dmo && SUCCEEDED(dmo->QueryInterface(IID_IMediaObjectInPlace, reinterpret_cast<void**>(&ip))) &&
+        if (SUCCEEDED(
+                fac->CreateInstance(nullptr, IID_IMediaObject, reinterpret_cast<void**>(&dmo))) &&
+            dmo &&
+            SUCCEEDED(
+                dmo->QueryInterface(IID_IMediaObjectInPlace, reinterpret_cast<void**>(&ip))) &&
             ip) {
           std::vector<float> buf(1024u * 2u, 0.0f);
           for (uint32_t f = 0u; f < 1024u; ++f) {
-            const float s = 0.25f * std::sin(6.2831853f * 440.0f * static_cast<float>(f) / 48000.0f);
+            const float s =
+                0.25f * std::sin(6.2831853f * 440.0f * static_cast<float>(f) / 48000.0f);
             buf[f * 2u] = s;
             buf[f * 2u + 1u] = s;
           }
@@ -372,12 +389,14 @@ int main() {
 
   LPKSPROPERTYSET ksPrimary = nullptr;
   bool eax5Supported = false;
-  if (SUCCEEDED(primBuf->QueryInterface(IID_IKsPropertySet, reinterpret_cast<void**>(&ksPrimary))) &&
+  if (SUCCEEDED(
+          primBuf->QueryInterface(IID_IKsPropertySet, reinterpret_cast<void**>(&ksPrimary))) &&
       ksPrimary) {
     ULONG sup = 0u;
     if (SUCCEEDED(ksPrimary->QuerySupport(kEax50SlotGuids[0], 0x10002u, &sup)) &&
         (sup & KSPROPERTY_SUPPORT_SET) != 0u) {
-      const GUID slotEffs[4] = {kEaxEffectReverb, kEaxEffectEcho, kEaxEffectChorus, kEaxEffectFlanger};
+      const GUID slotEffs[4] = {kEaxEffectReverb, kEaxEffectEcho, kEaxEffectChorus,
+                                kEaxEffectFlanger};
       HRESULT eaxHr = DS_OK;
       for (int s = 0; s < 4; ++s) {
         eaxHr |= ksPrimary->Set(kEax50SlotGuids[s], 0x10002u, nullptr, 0u,
@@ -420,7 +439,8 @@ int main() {
   LPDIRECTSOUNDBUFFER fxBase = nullptr;
   LPDIRECTSOUNDBUFFER8 fxBuf8 = nullptr;
   if (SUCCEEDED(ds->CreateSoundBuffer(&fxDesc, &fxBase, nullptr)) && fxBase &&
-      SUCCEEDED(fxBase->QueryInterface(IID_IDirectSoundBuffer8, reinterpret_cast<void**>(&fxBuf8))) &&
+      SUCCEEDED(
+          fxBase->QueryInterface(IID_IDirectSoundBuffer8, reinterpret_cast<void**>(&fxBuf8))) &&
       fxBuf8) {
     LPVOID p1 = nullptr;
     DWORD n1 = 0u;
@@ -486,7 +506,8 @@ int main() {
     if (SUCCEEDED(hrSet2)) {
       IDirectSoundFXParamEq* fxEq = nullptr;
       IDirectSoundFXI3DL2Reverb* fxI3d = nullptr;
-      if (SUCCEEDED(fxBuf8->GetObjectInPath(GUID_DSFX_STANDARD_PARAMEQ, 0u, IID_IDirectSoundFXParamEq,
+      if (SUCCEEDED(fxBuf8->GetObjectInPath(GUID_DSFX_STANDARD_PARAMEQ, 0u,
+                                            IID_IDirectSoundFXParamEq,
                                             reinterpret_cast<void**>(&fxEq))) &&
           fxEq) {
         DSFXParamEq eqP{1200.0f, 12.0f, 2.5f};
@@ -529,7 +550,8 @@ int main() {
           std::memcpy(cp1, baseTone.data(), cn1);
           (void)fxBuf8->Unlock(cp1, cn1, nullptr, 0u);
         }
-        if (isDxca && !check(customDmoCalls.load() >= 1u, "Custom COM DMO Process was not called")) {
+        if (isDxca &&
+            !check(customDmoCalls.load() >= 1u, "Custom COM DMO Process was not called")) {
           CoRevokeClassObject(regCookie);
           return 1;
         }
@@ -597,8 +619,8 @@ int main() {
     LPVOID p1 = nullptr;
     DWORD n1 = 0u;
     if (SUCCEEDED(streams[i].buf->Lock(0u, kStreamBytes, &p1, &n1, nullptr, nullptr, 0u)) && p1) {
-      fillSineStereo16(static_cast<int16_t*>(p1), kStreamFrames, streams[i].phase,
-                       streams[i].freq, kRate, 0.08);
+      fillSineStereo16(static_cast<int16_t*>(p1), kStreamFrames, streams[i].phase, streams[i].freq,
+                       kRate, 0.08);
       streams[i].phase += kStreamFrames;
       (void)streams[i].buf->Unlock(p1, n1, nullptr, 0u);
     }
@@ -613,7 +635,8 @@ int main() {
   std::vector<int16_t> monoTone(kBufFrames, 0);
   for (uint32_t f = 0u; f < kBufFrames; ++f) {
     const double t = static_cast<double>(f) / static_cast<double>(kRate);
-    monoTone[f] = static_cast<int16_t>(std::lround(std::sin(6.283185307179586 * 440.0 * t) * 4000.0));
+    monoTone[f] =
+        static_cast<int16_t>(std::lround(std::sin(6.283185307179586 * 440.0 * t) * 4000.0));
   }
 
   LPDIRECTSOUNDBUFFER ds3dBufs[k3dCount]{};
@@ -641,7 +664,7 @@ int main() {
     }
     if (eax5Supported &&
         SUCCEEDED(ds3dBufs[i]->QueryInterface(IID_IKsPropertySet,
-                                            reinterpret_cast<void**>(&ds3dKs[i]))) &&
+                                              reinterpret_cast<void**>(&ds3dKs[i]))) &&
         ds3dKs[i]) {
       (void)ds3dKs[i]->Set(kEax50SourceGuid, 0x1Bu, nullptr, 0u,
                            const_cast<GUID*>(&kEax50SlotGuids[i % 4u]), sizeof(GUID));
@@ -672,8 +695,8 @@ int main() {
       (void)ksPrimary->Set(kEax50SlotGuids[0], 5u, nullptr, 0u, const_cast<int32_t*>(&roomMb),
                            sizeof(roomMb));
       const float echoDelay = 0.08f + 0.02f * static_cast<float>((tick / 15) % 5);
-      (void)ksPrimary->Set(kEax50SlotGuids[1], 2u, nullptr, 0u,
-                           const_cast<float*>(&echoDelay), sizeof(echoDelay));
+      (void)ksPrimary->Set(kEax50SlotGuids[1], 2u, nullptr, 0u, const_cast<float*>(&echoDelay),
+                           sizeof(echoDelay));
     }
 
     // Service circular Notify streaming buffers.
@@ -686,8 +709,8 @@ int main() {
           DWORD n1 = 0u;
           if (SUCCEEDED(streams[i].buf->Lock(offset, kHalfBytes, &p1, &n1, nullptr, nullptr, 0u)) &&
               p1) {
-            fillSineStereo16(static_cast<int16_t*>(p1), n1 / 4u, streams[i].phase,
-                             streams[i].freq, kRate, 0.08);
+            fillSineStereo16(static_cast<int16_t*>(p1), n1 / 4u, streams[i].phase, streams[i].freq,
+                             kRate, 0.08);
             streams[i].phase += n1 / 4u;
             (void)streams[i].buf->Unlock(p1, n1, nullptr, 0u);
           }
@@ -710,7 +733,8 @@ int main() {
     CloseHandle(streams[i].events[0]);
     CloseHandle(streams[i].events[1]);
   }
-  if (!check(totalNotifies >= 8u, "DirectSound circular IDirectSoundNotify events did not advance")) {
+  if (!check(totalNotifies >= 8u,
+             "DirectSound circular IDirectSoundNotify events did not advance")) {
     return 1;
   }
 
@@ -731,11 +755,8 @@ int main() {
   std::printf(
       "[dsound-fx-harness] PASS dxca=%d eax5=%d notifies=%u tick_p50=%.1fus "
       "tick_p99=%.1fus tick_max=%.1fus\n",
-      isDxca ? 1 : 0,
-      eax5Supported ? 1 : 0,
-      static_cast<unsigned>(totalNotifies),
-      percentileSorted(tickUs, 0.50),
-      percentileSorted(tickUs, 0.99),
+      isDxca ? 1 : 0, eax5Supported ? 1 : 0, static_cast<unsigned>(totalNotifies),
+      percentileSorted(tickUs, 0.50), percentileSorted(tickUs, 0.99),
       tickUs.empty() ? 0.0 : tickUs.back());
   return 0;
 }

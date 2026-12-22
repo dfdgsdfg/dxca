@@ -59,7 +59,8 @@ void configurePeakEq(BiquadFilter& flt, float fc, float q, float gainLin, float 
   flt.a2 = (1.0f - alpha / A) * a0Inv;
 }
 
-void configureShelfEq(BiquadFilter& flt, bool highShelf, float fc, float gainLin, float sr) noexcept {
+void configureShelfEq(BiquadFilter& flt, bool highShelf, float fc, float gainLin,
+                      float sr) noexcept {
   const float g = clampFloat(gainLin, 0.05f, 8.0f);
   if (std::fabs(g - 1.0f) < 0.005f) {
     flt.active = false;
@@ -90,7 +91,8 @@ void configureShelfEq(BiquadFilter& flt, bool highShelf, float fc, float gainLin
   flt.active = true;
 }
 
-float readDelayLinear(const float* buf, uint32_t mask, uint32_t writeIdx, float delaySamples) noexcept {
+float readDelayLinear(const float* buf, uint32_t mask, uint32_t writeIdx,
+                      float delaySamples) noexcept {
   const float clamped = clampFloat(delaySamples, 1.0f, static_cast<float>(mask - 1u));
   const uint32_t d0 = static_cast<uint32_t>(clamped);
   const float frac = clamped - static_cast<float>(d0);
@@ -98,7 +100,6 @@ float readDelayLinear(const float* buf, uint32_t mask, uint32_t writeIdx, float 
   const float s1 = buf[(writeIdx - d0 - 1u) & mask];
   return s0 + (s1 - s0) * frac;
 }
-
 
 }  // namespace
 
@@ -109,10 +110,7 @@ void BiquadFilter::resetState() noexcept {
   z2R = 0.0f;
 }
 
-void BiquadFilter::configure(uint32_t filterType,
-                             float gain,
-                             float gainHf,
-                             float gainLf,
+void BiquadFilter::configure(uint32_t filterType, float gain, float gainHf, float gainLf,
                              float sampleRate) noexcept {
   const float g = clampFloat(gain, 0.0f, 1.0f);
   const float ghf = clampFloat(gainHf, 0.001f, 1.0f);
@@ -247,17 +245,14 @@ void FdnReverbState::reset() noexcept {
   lineIdx.fill(0u);
 }
 
-void FdnReverbState::processBlock(const float* inStereo,
-                                  float* outStereo,
-                                  uint32_t frameCount,
-                                  uint32_t sampleRate,
-                                  const DxcaCmdEfxEffectPayload& effect,
+void FdnReverbState::processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
+                                  uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
                                   float slotGain) noexcept {
   const auto ir = dxca::efx_ir::unpackReverbPayload(effect);
   const uint32_t slotMilli = static_cast<uint32_t>(
       std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(slotGain, 1000.0, 0)));
-  const uint32_t effGainMilli = dxca::efx_ir::computeFdnEffGainMilli(
-      static_cast<uint32_t>(ir.gainMilli), slotMilli);
+  const uint32_t effGainMilli =
+      dxca::efx_ir::computeFdnEffGainMilli(static_cast<uint32_t>(ir.gainMilli), slotMilli);
   const float effGain = static_cast<float>(effGainMilli) * 0.001f;
   if (effGain <= 1.0e-5f || sampleRate == 0u) {
     return;
@@ -275,10 +270,10 @@ void FdnReverbState::processBlock(const float* inStereo,
   const float hfAlpha = (baseHfAlpha > 1.0e-4f) ? std::pow(baseHfAlpha, srScale) : 0.0f;
   const float apCoeff = 0.35f + 0.35f * diffusion;
   const float lfScale = 0.5f + 0.5f * clampFloat(gainLf, 0.0f, 1.0f);
-  const float lateGain =
-      clampFloat(static_cast<float>(ir.lateGainMilli) * 0.001f, 0.0f, 4.0f) * effGain * lfScale * 0.45f;
-  const float earlyGain =
-      clampFloat(static_cast<float>(ir.reflGainMilli) * 0.001f, 0.0f, 3.0f) * effGain * lfScale * 0.30f;
+  const float lateGain = clampFloat(static_cast<float>(ir.lateGainMilli) * 0.001f, 0.0f, 4.0f) *
+                         effGain * lfScale * 0.45f;
+  const float earlyGain = clampFloat(static_cast<float>(ir.reflGainMilli) * 0.001f, 0.0f, 3.0f) *
+                          effGain * lfScale * 0.30f;
 
   const uint32_t delaySamples = dxca::efx_ir::computeFdnPreDelaySamples(
       static_cast<uint32_t>(ir.reflDelayUs), static_cast<uint32_t>(ir.lateDelayUs), sampleRate,
@@ -287,8 +282,8 @@ void FdnReverbState::processBlock(const float* inStereo,
   uint32_t effLens[4] = {};
   float g[4] = {};
   for (uint32_t i = 0u; i < 4u; ++i) {
-    const uint32_t len = dxca::efx_ir::computeFdnLineLen(
-        kDelayLens[i], static_cast<uint32_t>(ir.densityMilli));
+    const uint32_t len =
+        dxca::efx_ir::computeFdnLineLen(kDelayLens[i], static_cast<uint32_t>(ir.densityMilli));
     effLens[i] = len;
     if (lineIdx[i] >= len) {
       lineIdx[i] = 0u;
@@ -297,8 +292,8 @@ void FdnReverbState::processBlock(const float* inStereo,
     const float lin = std::pow(10.0f, (-3.0f * delaySec) / decayTime);
     g[i] = clampFloat(lin, 0.0f, 0.992f);
   }
-  const float damp = clampFloat(0.65f * (1.0f - clampFloat(decayHfRatio * 0.5f, 0.05f, 0.95f)),
-                                0.02f, 0.75f);
+  const float damp =
+      clampFloat(0.65f * (1.0f - clampFloat(decayHfRatio * 0.5f, 0.05f, 0.95f)), 0.02f, 0.75f);
   const float oneMinusDamp = 1.0f - damp;
 
   float* lines[4] = {line0.data(), line1.data(), line2.data(), line3.data()};
@@ -320,12 +315,10 @@ void FdnReverbState::processBlock(const float* inStereo,
     preDelayR[preDelayIdx] = flushDenormal(inR);
     preDelayIdx = (preDelayIdx + 1u) % kPreDelayLen;
 
-    const float diffL = processAllPass(
-        ap2L.data(), kAp2Len, ap2Idx, apCoeff,
-        processAllPass(ap1L.data(), kAp1Len, ap1Idx, apCoeff, pdL));
-    const float diffR = processAllPass(
-        ap4R.data(), kAp4Len, ap4Idx, apCoeff,
-        processAllPass(ap3R.data(), kAp3Len, ap3Idx, apCoeff, pdR));
+    const float diffL = processAllPass(ap2L.data(), kAp2Len, ap2Idx, apCoeff,
+                                       processAllPass(ap1L.data(), kAp1Len, ap1Idx, apCoeff, pdL));
+    const float diffR = processAllPass(ap4R.data(), kAp4Len, ap4Idx, apCoeff,
+                                       processAllPass(ap3R.data(), kAp3Len, ap3Idx, apCoeff, pdR));
 
     float taps[4] = {};
     for (uint32_t k = 0u; k < 4u; ++k) {
@@ -380,11 +373,8 @@ void AuxEffectState::reset() noexcept {
   eqHigh = BiquadFilter{};
 }
 
-void AuxEffectState::processBlock(const float* inStereo,
-                                  float* outStereo,
-                                  uint32_t frameCount,
-                                  uint32_t sampleRate,
-                                  const DxcaCmdEfxEffectPayload& effect,
+void AuxEffectState::processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
+                                  uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
                                   float slotGain) noexcept {
   const float sr = (sampleRate >= 8000u) ? static_cast<float>(sampleRate) : 48000.0f;
   const float sGain = clampFloat(slotGain, 0.0f, 1.0f);
@@ -459,10 +449,10 @@ void AuxEffectState::processBlock(const float* inStereo,
         const float inR = inStereo[i * 2u + 1u];
         const float modL = 0.5f * (1.0f + evalWave(lfoPhase));
         const float modR = 0.5f * (1.0f + evalWave(lfoPhase + phaseRad / (2.0f * kPi)));
-        const float dL = clampFloat((baseDelay + modRange * modL) * sr, 1.0f,
-                                    static_cast<float>(kMask - 1u));
-        const float dR = clampFloat((baseDelay + modRange * modR) * sr, 1.0f,
-                                    static_cast<float>(kMask - 1u));
+        const float dL =
+            clampFloat((baseDelay + modRange * modL) * sr, 1.0f, static_cast<float>(kMask - 1u));
+        const float dR =
+            clampFloat((baseDelay + modRange * modR) * sr, 1.0f, static_cast<float>(kMask - 1u));
         const float tapL = readDelayLinear(delayL.data(), kMask, writeIdx, dL);
         const float tapR = readDelayLinear(delayR.data(), kMask, writeIdx, dR);
         delayL[writeIdx] = flushDenormal(inL + tapL * feedback);
@@ -639,10 +629,12 @@ void AuxEffectState::processBlock(const float* inStereo,
       const auto ir = dxca::efx_ir::unpackFreqShifterPayload(effect);
       const float freqHz = static_cast<float>(ir.freqMilliHz) * 0.001f;
       const float phaseInc = freqHz / sr;
-      const uint32_t dirL = dxca::efx_ir::unpackFreqShifterDirL(static_cast<uint32_t>(ir.packedDirs));
-      const uint32_t dirR = dxca::efx_ir::unpackFreqShifterDirR(static_cast<uint32_t>(ir.packedDirs));
-      auto shiftSample = [](float in, float cosC, float sinC, uint32_t dir,
-                            float& s0, float& s1) noexcept -> float {
+      const uint32_t dirL =
+          dxca::efx_ir::unpackFreqShifterDirL(static_cast<uint32_t>(ir.packedDirs));
+      const uint32_t dirR =
+          dxca::efx_ir::unpackFreqShifterDirR(static_cast<uint32_t>(ir.packedDirs));
+      auto shiftSample = [](float in, float cosC, float sinC, uint32_t dir, float& s0,
+                            float& s1) noexcept -> float {
         if (dir == 2u) {
           return in;
         }
@@ -720,8 +712,8 @@ void AuxEffectState::processBlock(const float* inStereo,
 
     case DXCA_EFX_EFFECT_PITCH_SHIFTER: {
       const auto ir = dxca::efx_ir::unpackPitchShiftPayload(effect);
-      const float semitones = static_cast<float>(ir.coarseSemitones) +
-                              static_cast<float>(ir.fineCents) * 0.01f;
+      const float semitones =
+          static_cast<float>(ir.coarseSemitones) + static_cast<float>(ir.fineCents) * 0.01f;
       const float ratio = std::pow(2.0f, semitones / 12.0f);
       constexpr float kGrainLen = 1024.0f;
       const float phaseInc = (1.0f - ratio) / kGrainLen;

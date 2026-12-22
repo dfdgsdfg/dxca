@@ -6,7 +6,7 @@
 namespace dxca::dmusic::com {
 
 class DxcaStubSynth final : public IDirectMusicSynth8Com, public IDirectMusicObjectCom {
- public:
+public:
   DxcaStubSynth() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaStubSynth() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -107,8 +107,8 @@ class DxcaStubSynth final : public IDirectMusicSynth8Com, public IDirectMusicObj
     *pdwAppend = 0u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE PlayVoice(
-      int64_t, DWORD, DWORD, DWORD, DWORD, LONG, LONG, int64_t, int64_t, int64_t) override {
+  HRESULT STDMETHODCALLTYPE PlayVoice(int64_t, DWORD, DWORD, DWORD, DWORD, LONG, LONG, int64_t,
+                                      int64_t, int64_t) override {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE StopVoice(int64_t, DWORD) override { return S_OK; }
@@ -134,12 +134,12 @@ class DxcaStubSynth final : public IDirectMusicSynth8Com, public IDirectMusicObj
   HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaStubBand final : public IDirectMusicBandCom, public IDirectMusicObjectCom {
- public:
+public:
   DxcaStubBand() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaStubBand() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -182,12 +182,12 @@ class DxcaStubBand final : public IDirectMusicBandCom, public IDirectMusicObject
   HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaStubChordMap final : public IDirectMusicChordMapCom, public IDirectMusicObjectCom {
- public:
+public:
   DxcaStubChordMap() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaStubChordMap() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -227,12 +227,12 @@ class DxcaStubChordMap final : public IDirectMusicChordMapCom, public IDirectMus
   HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaStubStyle final : public IDirectMusicStyle8Com, public IDirectMusicObjectCom {
- public:
+public:
   DxcaStubStyle() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaStubStyle() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -299,8 +299,8 @@ class DxcaStubStyle final : public IDirectMusicStyle8Com, public IDirectMusicObj
     std::memcpy(pTimeSig, &ts, sizeof(ts));
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetEmbellishmentLength(
-      DWORD, DWORD, DWORD* pdwMin, DWORD* pdwMax) override {
+  HRESULT STDMETHODCALLTYPE GetEmbellishmentLength(DWORD, DWORD, DWORD* pdwMin,
+                                                   DWORD* pdwMax) override {
     if (pdwMin) *pdwMin = 0u;
     if (pdwMax) *pdwMax = 0u;
     return S_OK;
@@ -319,12 +319,12 @@ class DxcaStubStyle final : public IDirectMusicStyle8Com, public IDirectMusicObj
   HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaStubScript final : public IDirectMusicScriptCom, public IDirectMusicObjectCom {
- public:
+public:
   DxcaStubScript() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaStubScript() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -383,7 +383,7 @@ class DxcaStubScript final : public IDirectMusicScriptCom, public IDirectMusicOb
   HRESULT STDMETHODCALLTYPE SetDescriptor(DmusObjectDesc*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE ParseDescriptor(IStream*, DmusObjectDesc*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 

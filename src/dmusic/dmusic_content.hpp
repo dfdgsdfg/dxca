@@ -5,9 +5,8 @@
 
 namespace dxca::dmusic::com {
 
-
 class DxcaSegment final : public IDirectMusicSegment8Com {
- public:
+public:
   explicit DxcaSegment(DmusSegmentData data) : data_(std::move(data)) {
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
@@ -119,13 +118,13 @@ class DxcaSegment final : public IDirectMusicSegment8Com {
   }
   HRESULT STDMETHODCALLTYPE Unload(IUnknown*) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
   DmusSegmentData data_{};
 };
 
 class DxcaSegmentState final : public IDirectMusicSegmentState8Com {
- public:
+public:
   explicit DxcaSegmentState(DxcaSegment* seg) : segment_(seg) {
     if (segment_) segment_->AddRef();
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
@@ -183,8 +182,8 @@ class DxcaSegmentState final : public IDirectMusicSegmentState8Com {
   HRESULT STDMETHODCALLTYPE SetTrackConfig(REFGUID, DWORD, DWORD, DWORD, DWORD) override {
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetObjectInPath(
-      DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID riid, void** pp) override {
+  HRESULT STDMETHODCALLTYPE GetObjectInPath(DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID riid,
+                                            void** pp) override {
     return createDsoundObjectForPath(riid, pp);
   }
 
@@ -195,7 +194,7 @@ class DxcaSegmentState final : public IDirectMusicSegmentState8Com {
   uint32_t voiceId() const noexcept { return voiceId_; }
   uint32_t bufferId() const noexcept { return bufferId_; }
 
- private:
+private:
   LONG refCount_ = 1;
   DxcaSegment* segment_ = nullptr;
   std::atomic<bool> playing_{true};
@@ -204,7 +203,7 @@ class DxcaSegmentState final : public IDirectMusicSegmentState8Com {
 };
 
 class DxcaAudioPath final : public IDirectMusicAudioPath8Com {
- public:
+public:
   DxcaAudioPath() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaAudioPath() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -227,8 +226,8 @@ class DxcaAudioPath final : public IDirectMusicAudioPath8Com {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE GetObjectInPath(
-      DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID riid, void** pp) override {
+  HRESULT STDMETHODCALLTYPE GetObjectInPath(DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID riid,
+                                            void** pp) override {
     return createDsoundObjectForPath(riid, pp);
   }
   HRESULT STDMETHODCALLTYPE Activate(BOOL fActivate) override {
@@ -247,12 +246,11 @@ class DxcaAudioPath final : public IDirectMusicAudioPath8Com {
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   bool active_ = true;
   LONG volumeMb_ = 0;
 };
-
 
 IDirectMusicSegment8Com* newDmusEmptySegment();
 HRESULT createDmusLoaderObject(IUnknown** out);

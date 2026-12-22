@@ -53,9 +53,8 @@ std::vector<DxcaLiveStatusSnapshot> collectActiveSnapshots(const std::filesystem
     if (fd < 0) {
       continue;
     }
-    struct stat st {};
-    if (::fstat(fd, &st) != 0 ||
-        st.st_size < static_cast<off_t>(sizeof(DxcaLiveStatusSnapshot))) {
+    struct stat st{};
+    if (::fstat(fd, &st) != 0 || st.st_size < static_cast<off_t>(sizeof(DxcaLiveStatusSnapshot))) {
       ::close(fd);
       continue;
     }
@@ -65,8 +64,7 @@ std::vector<DxcaLiveStatusSnapshot> collectActiveSnapshots(const std::filesystem
       continue;
     }
     DxcaLiveStatusSnapshot snap{};
-    const bool ok =
-        dxcaLiveStatusRead(static_cast<const DxcaLiveStatusSnapshot*>(mapped), &snap);
+    const bool ok = dxcaLiveStatusRead(static_cast<const DxcaLiveStatusSnapshot*>(mapped), &snap);
     ::munmap(mapped, sizeof(DxcaLiveStatusSnapshot));
     ::close(fd);
     if (ok && isPidAlive(snap.pid)) {
@@ -112,8 +110,7 @@ void printJson(const std::vector<DxcaLiveStatusSnapshot>& snaps) {
         (s.flags & DXCA_STATUS_FLAG_HRTF_ACTIVE) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_HEADPHONE) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_BLUETOOTH) ? "true" : "false",
-        (s.flags & DXCA_STATUS_FLAG_HEAD_TRACKING) ? "true" : "false",
-        s.headTrackingMode,
+        (s.flags & DXCA_STATUS_FLAG_HEAD_TRACKING) ? "true" : "false", s.headTrackingMode,
         (s.flags & DXCA_STATUS_FLAG_FOCUS_MUTED) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_FALLBACK_CLK) ? "true" : "false",
         (s.flags & DXCA_STATUS_FLAG_CAPTURE_ACTIVE) ? "true" : "false",
@@ -142,16 +139,15 @@ void printTable(const std::filesystem::path& dir,
     const char* devTag = (s.flags & DXCA_STATUS_FLAG_BLUETOOTH)
                              ? "BT"
                              : ((s.flags & DXCA_STATUS_FLAG_HEADPHONE) ? "HP" : "SPK");
-    const char* hrtfTag = (s.flags & DXCA_STATUS_FLAG_HRTF_ACTIVE)
-                              ? "on"
-                              : (s.hrtfConfigMode == 2u ? "auto" : "off");
+    const char* hrtfTag =
+        (s.flags & DXCA_STATUS_FLAG_HRTF_ACTIVE) ? "on" : (s.hrtfConfigMode == 2u ? "auto" : "off");
     const char* htrkTag = (s.flags & DXCA_STATUS_FLAG_HEAD_TRACKING)
                               ? (s.headTrackingMode == 3u ? "ipc" : "on")
                               : "off";
     const char* muteTag = (s.flags & DXCA_STATUS_FLAG_FOCUS_MUTED) ? "bg" : "fg";
     const double maxUs = static_cast<double>(s.renderBlockNsMax) / 1000.0;
-    std::printf("%-8u %-16.16s %-7u %-5u %3u/%-5u %-6s %-4s %-5s %-4s %-4llu %-8.1f %llu\n",
-                s.pid, s.processName[0] ? s.processName : "dxca", s.sampleRate, s.periodFrames,
+    std::printf("%-8u %-16.16s %-7u %-5u %3u/%-5u %-6s %-4s %-5s %-4s %-4llu %-8.1f %llu\n", s.pid,
+                s.processName[0] ? s.processName : "dxca", s.sampleRate, s.periodFrames,
                 s.activeVoices, s.maxVoices, devTag, hrtfTag, htrkTag, muteTag,
                 static_cast<unsigned long long>(s.rtUnderruns), maxUs,
                 static_cast<unsigned long long>(s.completedRenderEpoch));

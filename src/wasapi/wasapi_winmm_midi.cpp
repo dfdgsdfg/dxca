@@ -18,9 +18,7 @@ struct MidiOpenState {
   uint32_t coreMidiSlot = 0u;
 };
 
-void invokeMidiCallback(const MidiOpenState* state,
-                        UINT msg,
-                        DWORD_PTR param1,
+void invokeMidiCallback(const MidiOpenState* state, UINT msg, DWORD_PTR param1,
                         DWORD_PTR param2) noexcept {
   if (!state || state->callback == 0u) {
     return;
@@ -105,13 +103,10 @@ DWORD WINAPI midiInPollThreadProc(LPVOID param) {
   return 0u;
 }
 
-DWORD WINAPI midMessage(UINT uDeviceID,
-                        UINT uMsg,
-                        DWORD_PTR dwUser,
-                        DWORD_PTR dwParam1,
+DWORD WINAPI midMessage(UINT uDeviceID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR dwParam1,
                         DWORD_PTR dwParam2) {
-  if (uMsg == MIDM_INIT || uMsg == MIDM_INIT_EX || uMsg == DRVM_EXIT ||
-      uMsg == DRVM_ENABLE || uMsg == DRVM_DISABLE) {
+  if (uMsg == MIDM_INIT || uMsg == MIDM_INIT_EX || uMsg == DRVM_EXIT || uMsg == DRVM_ENABLE ||
+      uMsg == DRVM_DISABLE) {
     return MMSYSERR_NOERROR;
   }
   if (uMsg == MIDM_GETNUMDEVS) {
@@ -133,8 +128,8 @@ DWORD WINAPI midMessage(UINT uDeviceID,
         return MMSYSERR_BADDEVICEID;
       }
       char nameUtf8[128] = "dxca CoreMIDI In";
-      (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_GET_NAME, uDeviceID, nameUtf8,
-                                  sizeof(nameUtf8), nullptr);
+      (void)winedxca_midi_command(DXCA_MIDI_ACT_IN_GET_NAME, uDeviceID, nameUtf8, sizeof(nameUtf8),
+                                  nullptr);
       const auto plan = dxca::generated::frontend_math::selectWinmmCapsWrite(
           static_cast<uint32_t>(std::min<DWORD_PTR>(dwParam2, UINT32_MAX)),
           static_cast<uint32_t>(sizeof(MIDIINCAPSA)), static_cast<uint32_t>(sizeof(MIDIINCAPSW)));
@@ -179,8 +174,7 @@ DWORD WINAPI midMessage(UINT uDeviceID,
       state->cb.instance = desc->dwInstance;
       state->cb.flags = static_cast<DWORD>(dwParam2);
       InitializeCriticalSection(&state->cs);
-      state->pollThread =
-          CreateThread(nullptr, 0u, midiInPollThreadProc, state, 0u, nullptr);
+      state->pollThread = CreateThread(nullptr, 0u, midiInPollThreadProc, state, 0u, nullptr);
       if (!state->pollThread) {
         DeleteCriticalSection(&state->cs);
         delete state;
@@ -220,9 +214,9 @@ DWORD WINAPI midMessage(UINT uDeviceID,
 
     case MIDM_PREPARE: {
       auto* hdr = reinterpret_cast<MIDIHDR*>(dwParam1);
-      if (dxca::generated::wasapi_guards::validateWinmmMidiHdrOp(
-              0u, true, hdr != nullptr, hdr && hdr->lpData != nullptr, 0u,
-              hdr ? hdr->dwFlags : 0u) != 0u) {
+      if (dxca::generated::wasapi_guards::validateWinmmMidiHdrOp(0u, true, hdr != nullptr,
+                                                                 hdr && hdr->lpData != nullptr, 0u,
+                                                                 hdr ? hdr->dwFlags : 0u) != 0u) {
         return MMSYSERR_INVALPARAM;
       }
       hdr->dwBytesRecorded = 0u;
@@ -313,10 +307,7 @@ DWORD WINAPI midMessage(UINT uDeviceID,
   }
 }
 
-DWORD WINAPI modMessage(UINT uDeviceID,
-                        UINT uMsg,
-                        DWORD_PTR dwUser,
-                        DWORD_PTR dwParam1,
+DWORD WINAPI modMessage(UINT uDeviceID, UINT uMsg, DWORD_PTR dwUser, DWORD_PTR dwParam1,
                         DWORD_PTR dwParam2) {
   const DxcaRuntimeConfig* cfg = winedxca_get_config();
   const bool midiEnabled = (!cfg || cfg->midiSynthEnabled != 0u);
@@ -328,9 +319,8 @@ DWORD WINAPI modMessage(UINT uDeviceID,
   if (uMsg == MODM_GETNUMDEVS) {
     return totalDevs;
   }
-  if (uMsg == MODM_INIT || uMsg == MODM_INIT_EX || uMsg == DRVM_EXIT ||
-      uMsg == DRVM_ENABLE || uMsg == DRVM_DISABLE ||
-      uMsg == MODM_CACHEPATCHES || uMsg == MODM_CACHEDRUMPATCHES) {
+  if (uMsg == MODM_INIT || uMsg == MODM_INIT_EX || uMsg == DRVM_EXIT || uMsg == DRVM_ENABLE ||
+      uMsg == DRVM_DISABLE || uMsg == MODM_CACHEPATCHES || uMsg == MODM_CACHEDRUMPATCHES) {
     return MMSYSERR_NOERROR;
   }
 
@@ -350,8 +340,8 @@ DWORD WINAPI modMessage(UINT uDeviceID,
         std::snprintf(nameUtf8, sizeof(nameUtf8), "dxca macOS DLSSynth");
       } else {
         const uint32_t coreIdx = static_cast<uint32_t>(dev.coreIdx);
-        if (!winedxca_midi_command(DXCA_MIDI_ACT_OUT_GET_NAME, coreIdx, nameUtf8,
-                                   sizeof(nameUtf8), nullptr)) {
+        if (!winedxca_midi_command(DXCA_MIDI_ACT_OUT_GET_NAME, coreIdx, nameUtf8, sizeof(nameUtf8),
+                                   nullptr)) {
           std::snprintf(nameUtf8, sizeof(nameUtf8), "CoreMIDI Output %u", coreIdx);
         }
       }
@@ -514,13 +504,12 @@ DWORD WINAPI modMessage(UINT uDeviceID,
       auto* state = reinterpret_cast<MidiOpenState*>(dwUser);
       if (state && state->isCoreMidiOut) {
         return winedxca_midi_command(DXCA_MIDI_ACT_OUT_RESET, state->coreMidiSlot, nullptr, 0u,
-                                    nullptr)
+                                     nullptr)
                    ? MMSYSERR_NOERROR
                    : MMSYSERR_ERROR;
       }
-      return winedxca_midi_command(DXCA_MIDI_ACT_RESET, 0u, nullptr, 0u, nullptr)
-                 ? MMSYSERR_NOERROR
-                 : MMSYSERR_ERROR;
+      return winedxca_midi_command(DXCA_MIDI_ACT_RESET, 0u, nullptr, 0u, nullptr) ? MMSYSERR_NOERROR
+                                                                                  : MMSYSERR_ERROR;
     }
 
     case MODM_SETVOLUME: {

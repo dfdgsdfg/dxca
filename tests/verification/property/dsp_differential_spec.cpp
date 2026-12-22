@@ -69,30 +69,18 @@ struct RefFormatMeta {
 };
 
 constexpr std::array<RefFormatMeta, 25u> kAllFormats = {{
-    {DXCA_FMT_MONO8, 1u, 1u, 8u, false, false},
-    {DXCA_FMT_MONO16, 1u, 1u, 16u, false, false},
-    {DXCA_FMT_STEREO8, 2u, 2u, 8u, false, false},
-    {DXCA_FMT_STEREO16, 2u, 2u, 16u, false, false},
-    {DXCA_FMT_MONO_F32, 1u, 1u, 32u, true, false},
-    {DXCA_FMT_STEREO_F32, 2u, 2u, 32u, true, false},
-    {DXCA_FMT_MONO24, 1u, 1u, 24u, false, false},
-    {DXCA_FMT_STEREO24, 2u, 2u, 24u, false, false},
-    {DXCA_FMT_MONO32, 1u, 1u, 32u, false, false},
-    {DXCA_FMT_STEREO32, 2u, 2u, 32u, false, false},
-    {DXCA_FMT_QUAD8, 4u, 2u, 8u, false, false},
-    {DXCA_FMT_QUAD16, 4u, 2u, 16u, false, false},
-    {DXCA_FMT_QUAD_F32, 4u, 2u, 32u, true, false},
-    {DXCA_FMT_REAR8, 2u, 2u, 8u, false, true},
-    {DXCA_FMT_REAR16, 2u, 2u, 16u, false, true},
-    {DXCA_FMT_REAR_F32, 2u, 2u, 32u, true, true},
-    {DXCA_FMT_51CHN8, 6u, 2u, 8u, false, false},
-    {DXCA_FMT_51CHN16, 6u, 2u, 16u, false, false},
-    {DXCA_FMT_51CHN_F32, 6u, 2u, 32u, true, false},
-    {DXCA_FMT_61CHN8, 7u, 2u, 8u, false, false},
-    {DXCA_FMT_61CHN16, 7u, 2u, 16u, false, false},
-    {DXCA_FMT_61CHN_F32, 7u, 2u, 32u, true, false},
-    {DXCA_FMT_71CHN8, 8u, 2u, 8u, false, false},
-    {DXCA_FMT_71CHN16, 8u, 2u, 16u, false, false},
+    {DXCA_FMT_MONO8, 1u, 1u, 8u, false, false},     {DXCA_FMT_MONO16, 1u, 1u, 16u, false, false},
+    {DXCA_FMT_STEREO8, 2u, 2u, 8u, false, false},   {DXCA_FMT_STEREO16, 2u, 2u, 16u, false, false},
+    {DXCA_FMT_MONO_F32, 1u, 1u, 32u, true, false},  {DXCA_FMT_STEREO_F32, 2u, 2u, 32u, true, false},
+    {DXCA_FMT_MONO24, 1u, 1u, 24u, false, false},   {DXCA_FMT_STEREO24, 2u, 2u, 24u, false, false},
+    {DXCA_FMT_MONO32, 1u, 1u, 32u, false, false},   {DXCA_FMT_STEREO32, 2u, 2u, 32u, false, false},
+    {DXCA_FMT_QUAD8, 4u, 2u, 8u, false, false},     {DXCA_FMT_QUAD16, 4u, 2u, 16u, false, false},
+    {DXCA_FMT_QUAD_F32, 4u, 2u, 32u, true, false},  {DXCA_FMT_REAR8, 2u, 2u, 8u, false, true},
+    {DXCA_FMT_REAR16, 2u, 2u, 16u, false, true},    {DXCA_FMT_REAR_F32, 2u, 2u, 32u, true, true},
+    {DXCA_FMT_51CHN8, 6u, 2u, 8u, false, false},    {DXCA_FMT_51CHN16, 6u, 2u, 16u, false, false},
+    {DXCA_FMT_51CHN_F32, 6u, 2u, 32u, true, false}, {DXCA_FMT_61CHN8, 7u, 2u, 8u, false, false},
+    {DXCA_FMT_61CHN16, 7u, 2u, 16u, false, false},  {DXCA_FMT_61CHN_F32, 7u, 2u, 32u, true, false},
+    {DXCA_FMT_71CHN8, 8u, 2u, 8u, false, false},    {DXCA_FMT_71CHN16, 8u, 2u, 16u, false, false},
     {DXCA_FMT_71CHN_F32, 8u, 2u, 32u, true, false},
 }};
 
@@ -128,9 +116,7 @@ float refDecodeSample(const uint8_t* p, uint32_t bits, bool isFloat) noexcept {
   }
 }
 
-void refDecodePcm(const uint8_t* src,
-                  uint32_t frames,
-                  const RefFormatMeta& meta,
+void refDecodePcm(const uint8_t* src, uint32_t frames, const RefFormatMeta& meta,
                   std::vector<float>& out) {
   const uint32_t bps = meta.bits / 8u;
   const uint32_t bpf = meta.inCh * bps;
@@ -163,7 +149,8 @@ void refDecodePcm(const uint8_t* src,
     } else {
       const float norm = 1.0f / (1.0f + kInvSqrt2 + 0.35f + kInvSqrt2 + 0.5f);
       const float shared = kInvSqrt2 * ch[2] + 0.35f * ch[3];
-      out[f * 2u] = refClampF((ch[0] + shared + kInvSqrt2 * ch[4] + 0.5f * ch[6]) * norm, -1.0f, 1.0f);
+      out[f * 2u] =
+          refClampF((ch[0] + shared + kInvSqrt2 * ch[4] + 0.5f * ch[6]) * norm, -1.0f, 1.0f);
       out[f * 2u + 1u] =
           refClampF((ch[1] + shared + kInvSqrt2 * ch[5] + 0.5f * ch[7]) * norm, -1.0f, 1.0f);
     }
@@ -214,12 +201,18 @@ bool runPcm25FormatDifferential(dxca::test::SplitMix64& rng, dxca::test::Scenari
         uint8_t* p = raw.data() + (f * bpf) + (c * bps);
         if (meta.isFloat) {
           float fv = static_cast<float>(std::sin(2.0 * kPiD * (f + c) / 17.0));
-          if (f == 0u) fv = std::numeric_limits<float>::quiet_NaN();
-          else if (f == 1u) fv = std::numeric_limits<float>::infinity();
-          else if (f == 2u) fv = -std::numeric_limits<float>::infinity();
-          else if (f == 3u) fv = std::numeric_limits<float>::denorm_min();
-          else if (f == 4u) fv = 1.5f;
-          else if (f == 5u) fv = -1.5f;
+          if (f == 0u)
+            fv = std::numeric_limits<float>::quiet_NaN();
+          else if (f == 1u)
+            fv = std::numeric_limits<float>::infinity();
+          else if (f == 2u)
+            fv = -std::numeric_limits<float>::infinity();
+          else if (f == 3u)
+            fv = std::numeric_limits<float>::denorm_min();
+          else if (f == 4u)
+            fv = 1.5f;
+          else if (f == 5u)
+            fv = -1.5f;
           std::memcpy(p, &fv, sizeof(float));
         } else if (meta.bits == 8u) {
           int64_t v = (f == 0u) ? 0 : (f == 1u) ? 255 : (f == 2u) ? 128 : rng.range(0u, 256u);
@@ -272,8 +265,7 @@ bool runPcm25FormatDifferential(dxca::test::SplitMix64& rng, dxca::test::Scenari
       maxErr = std::max(maxErr, std::fabs(got[i] - ref[i]));
     }
     if (maxErr > 1.0e-6f) {
-      std::fprintf(stderr,
-                   "dsp_differential_spec: PCM25 mismatch fmt=%u maxErr=%.9g\n",
+      std::fprintf(stderr, "dsp_differential_spec: PCM25 mismatch fmt=%u maxErr=%.9g\n",
                    meta.format, static_cast<double>(maxErr));
       return false;
     }
@@ -400,22 +392,17 @@ float refDoppler(const RefMixerScene& sc, const RefVoice& v) {
                    ny * (v.sourceRelative ? 0.0f : sc.listenerVel[1]) +
                    nz * (v.sourceRelative ? 0.0f : sc.listenerVel[2]);
   const float vS = nx * v.vel[0] + ny * v.vel[1] + nz * v.vel[2];
-  const float maxV = (sc.speedOfSound / (sc.dopplerFactor > 0.01f ? sc.dopplerFactor : 0.01f)) * 0.95f;
+  const float maxV =
+      (sc.speedOfSound / (sc.dopplerFactor > 0.01f ? sc.dopplerFactor : 0.01f)) * 0.95f;
   const float num = sc.speedOfSound - sc.dopplerFactor * refClampF(vL, -maxV, maxV);
   const float den = sc.speedOfSound - sc.dopplerFactor * refClampF(vS, -maxV, maxV);
   if (den <= 1.0e-3f) return 4.0f;
   return refClampF(num / den, 0.125f, 4.0f);
 }
 
-void evalMixerRef(RefMixerScene& sc,
-                  float* outStereo,
-                  uint32_t frameCount,
-                  float& dcEstL,
-                  float& dcEstR,
-                  float& focusCur,
-                  std::vector<uint32_t>& outStates,
-                  std::vector<uint32_t>& outProcessed,
-                  std::vector<uint64_t>& outPlayBytes) {
+void evalMixerRef(RefMixerScene& sc, float* outStereo, uint32_t frameCount, float& dcEstL,
+                  float& dcEstR, float& focusCur, std::vector<uint32_t>& outStates,
+                  std::vector<uint32_t>& outProcessed, std::vector<uint64_t>& outPlayBytes) {
   float fwd[3] = {sc.listenerAt[0], sc.listenerAt[1], sc.listenerAt[2]};
   float up[3] = {sc.listenerUp[0], sc.listenerUp[1], sc.listenerUp[2]};
   refNorm3(fwd, 0.0f, 0.0f, -1.0f);
@@ -510,10 +497,9 @@ void evalMixerRef(RefMixerScene& sc,
           v.lastL = s * gL;
           v.lastR = s * gR;
         } else {
-          const float sL =
-              b->samples[i0 * 2u] + (b->samples[i1 * 2u] - b->samples[i0 * 2u]) * frac;
-          const float sR =
-              b->samples[i0 * 2u + 1u] + (b->samples[i1 * 2u + 1u] - b->samples[i0 * 2u + 1u]) * frac;
+          const float sL = b->samples[i0 * 2u] + (b->samples[i1 * 2u] - b->samples[i0 * 2u]) * frac;
+          const float sR = b->samples[i0 * 2u + 1u] +
+                           (b->samples[i1 * 2u + 1u] - b->samples[i0 * 2u + 1u]) * frac;
           v.lastL = sL * stGL;
           v.lastR = sR * stGR;
         }
@@ -553,8 +539,10 @@ void evalMixerRef(RefMixerScene& sc,
         dst[i * 2u] = refSoftClip(vL);
         dst[i * 2u + 1u] = refSoftClip(vR);
       } else {
-        if (focusCur < sc.focusTarget) focusCur = std::min(sc.focusTarget, focusCur + rampStep);
-        else if (focusCur > sc.focusTarget) focusCur = std::max(sc.focusTarget, focusCur - rampStep);
+        if (focusCur < sc.focusTarget)
+          focusCur = std::min(sc.focusTarget, focusCur + rampStep);
+        else if (focusCur > sc.focusTarget)
+          focusCur = std::max(sc.focusTarget, focusCur - rampStep);
         dst[i * 2u] = refSoftClip(vL * focusCur);
         dst[i * 2u + 1u] = refSoftClip(vR * focusCur);
       }
@@ -582,10 +570,7 @@ float randF(dxca::test::SplitMix64& rng, float lo, float hi) {
   return lo + (static_cast<float>(rng.range(0u, 10001u)) / 10000.0f) * (hi - lo);
 }
 
-RefBuf makeSineBuf(dxca::test::SplitMix64& rng,
-                   uint32_t frames,
-                   uint32_t ch,
-                   uint32_t sr,
+RefBuf makeSineBuf(dxca::test::SplitMix64& rng, uint32_t frames, uint32_t ch, uint32_t sr,
                    float dcOffset = 0.0f) {
   RefBuf b{};
   b.frameCount = frames;
@@ -742,9 +727,8 @@ bool runEvalMixerRefDifferential(dxca::test::SplitMix64& rng, dxca::test::Scenar
       vp.voiceParams.sourceRelative = rv.sourceRelative;
       vp.voiceParams.paramMask =
           DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_MIN_GAIN | DXCA_VPARAM_MAX_GAIN |
-          DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF |
-          DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY | DXCA_VPARAM_LOOPING |
-          DXCA_VPARAM_SOURCE_REL | DXCA_VPARAM_PAN;
+          DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION |
+          DXCA_VPARAM_VELOCITY | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL | DXCA_VPARAM_PAN;
       mixer->tryPushCommand(vp);
 
       if (!rv.queueMode) {
@@ -809,20 +793,18 @@ bool runEvalMixerRefDifferential(dxca::test::SplitMix64& rng, dxca::test::Scenar
     }
     if (maxErr > 1.0e-4f) {
       trace.dumpFailure(kBaseSeed, c, 0u, "pcm_oracle_mismatch");
-      std::fprintf(stderr, "  maxErr=%.9g distModel=%u focus=%.3f\n",
-                   static_cast<double>(maxErr), sc.distModel, static_cast<double>(sc.focusTarget));
+      std::fprintf(stderr, "  maxErr=%.9g distModel=%u focus=%.3f\n", static_cast<double>(maxErr),
+                   sc.distModel, static_cast<double>(sc.focusTarget));
       return false;
     }
 
     for (uint32_t v = 1u; v <= voiceCount; ++v) {
-      if (cursors[v].voiceState != refStates[v] ||
-          cursors[v].buffersProcessed != refProc[v] ||
+      if (cursors[v].voiceState != refStates[v] || cursors[v].buffersProcessed != refProc[v] ||
           cursors[v].playByteOffset != refPlay[v]) {
         trace.dumpFailure(kBaseSeed, c, v, "cursor_state_mismatch");
-        std::fprintf(stderr,
-                     "  voice=%u state %u vs %u, proc %u vs %u, play %llu vs %llu\n",
-                     v, cursors[v].voiceState, refStates[v], cursors[v].buffersProcessed,
-                     refProc[v], static_cast<unsigned long long>(cursors[v].playByteOffset),
+        std::fprintf(stderr, "  voice=%u state %u vs %u, proc %u vs %u, play %llu vs %llu\n", v,
+                     cursors[v].voiceState, refStates[v], cursors[v].buffersProcessed, refProc[v],
+                     static_cast<unsigned long long>(cursors[v].playByteOffset),
                      static_cast<unsigned long long>(refPlay[v]));
         return false;
       }
@@ -968,8 +950,8 @@ bool runBlockSizeMetamorphic(dxca::test::SplitMix64& rng, dxca::test::ScenarioHi
       vp.voiceParams.pos[0] = (v == 1u) ? 2.0f : -1.5f;
       vp.voiceParams.pos[2] = -2.0f;
       vp.voiceParams.looping = (v == 1u) ? 1u : 0u;
-      vp.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION |
-                                 DXCA_VPARAM_LOOPING;
+      vp.voiceParams.paramMask =
+          DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION | DXCA_VPARAM_LOOPING;
       sc.cmds.push_back(vp);
 
       if (v == 1u) {
@@ -1040,9 +1022,8 @@ bool runBlockSizeMetamorphic(dxca::test::SplitMix64& rng, dxca::test::ScenarioHi
       maxAlignedErr = std::max(maxAlignedErr, std::fabs(outWhole[i] - outAligned[i]));
     }
     if (maxAlignedErr > 1.0e-5f) {
-      std::fprintf(stderr,
-                   "dsp_differential_spec: aligned chunk mismatch case=%u maxErr=%.9g\n",
-                   c, static_cast<double>(maxAlignedErr));
+      std::fprintf(stderr, "dsp_differential_spec: aligned chunk mismatch case=%u maxErr=%.9g\n", c,
+                   static_cast<double>(maxAlignedErr));
       return false;
     }
     for (uint32_t v = 1u; v <= sc.voiceCount; ++v) {
@@ -1093,9 +1074,10 @@ bool runBlockSizeMetamorphic(dxca::test::SplitMix64& rng, dxca::test::ScenarioHi
     // gently; without DC offset, divergence remains bounded even across nonlinear effects.
     const float tol = sc.useDcOffset ? 0.15f : 0.05f;
     if (maxPrimeErr > tol) {
-      std::fprintf(stderr,
-                   "dsp_differential_spec: prime split PCM exceeded bound case=%u err=%.6f tol=%.6f\n",
-                   c, static_cast<double>(maxPrimeErr), static_cast<double>(tol));
+      std::fprintf(
+          stderr,
+          "dsp_differential_spec: prime split PCM exceeded bound case=%u err=%.6f tol=%.6f\n", c,
+          static_cast<double>(maxPrimeErr), static_cast<double>(tol));
       return false;
     }
     hits.hit("meta_prime_split");
@@ -1111,16 +1093,22 @@ int16_t refReadLeI16(const uint8_t* p) {
   return static_cast<int16_t>(static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8u));
 }
 
-void refDecodeMsAdpcm(std::span<const uint8_t> src,
-                      const dxca::xaudio2::MsAdpcmConfig& cfg,
+void refDecodeMsAdpcm(std::span<const uint8_t> src, const dxca::xaudio2::MsAdpcmConfig& cfg,
                       std::vector<int16_t>& out) {
   out.clear();
   static constexpr std::array<std::array<int32_t, 2>, 7> kDefCoefs = {{
-      {256, 0}, {512, -256}, {0, 0}, {192, 64}, {240, 0}, {460, -208}, {392, -232},
+      {256, 0},
+      {512, -256},
+      {0, 0},
+      {192, 64},
+      {240, 0},
+      {460, -208},
+      {392, -232},
   }};
-  static constexpr std::array<int32_t, 16> kAdapt = {
-      230, 230, 230, 230, 307, 409, 512, 614, 768, 614, 512, 409, 307, 230, 230, 230};
-  const auto coefs = cfg.coefs.empty() ? std::span<const std::array<int32_t, 2>>(kDefCoefs) : cfg.coefs;
+  static constexpr std::array<int32_t, 16> kAdapt = {230, 230, 230, 230, 307, 409, 512, 614,
+                                                     768, 614, 512, 409, 307, 230, 230, 230};
+  const auto coefs =
+      cfg.coefs.empty() ? std::span<const std::array<int32_t, 2>>(kDefCoefs) : cfg.coefs;
   const size_t hdr = static_cast<size_t>(cfg.channels) * 7u;
   const uint32_t maxSpb =
       cfg.samplesPerBlock > 0u
@@ -1167,8 +1155,8 @@ void refDecodeMsAdpcm(std::span<const uint8_t> src,
       const int64_t sn = (nib & 8u) ? (static_cast<int64_t>(nib) - 16) : static_cast<int64_t>(nib);
       const int64_t pred =
           (static_cast<int64_t>(s1[ch]) * c1[ch] + static_cast<int64_t>(s2[ch]) * c2[ch]) / 256;
-      const int32_t samp = static_cast<int32_t>(
-          std::clamp<int64_t>(pred + sn * d[ch], -32768, 32767));
+      const int32_t samp =
+          static_cast<int32_t>(std::clamp<int64_t>(pred + sn * d[ch], -32768, 32767));
       s2[ch] = s1[ch];
       s1[ch] = samp;
       const int64_t nextD = (static_cast<int64_t>(d[ch]) * kAdapt[nib & 0xFu]) >> 8;
@@ -1193,17 +1181,16 @@ void refDecodeMsAdpcm(std::span<const uint8_t> src,
   }
 }
 
-void refDecodeImaAdpcm(std::span<const uint8_t> src,
-                       const dxca::xaudio2::ImaAdpcmConfig& cfg,
+void refDecodeImaAdpcm(std::span<const uint8_t> src, const dxca::xaudio2::ImaAdpcmConfig& cfg,
                        std::vector<int16_t>& out) {
   out.clear();
   static constexpr std::array<int32_t, 89> kStep = {
-      7,     8,     9,     10,    11,    12,    13,    14,    16,    17,    19,    21,    23,
-      25,    28,    31,    34,    37,    41,    45,    50,    55,    60,    66,    73,    80,
-      88,    97,    107,   118,   130,   143,   157,   173,   190,   209,   230,   253,   279,
-      307,   337,   371,   408,   449,   494,   544,   598,   658,   724,   796,   876,   963,
-      1060,  1166,  1282,  1411,  1552,  1707,  1878,  2066,  2272,  2499,  2749,  3024,  3327,
-      3660,  4026,  4428,  4871,  5358,  5894,  6484,  7132,  7845,  8630,  9493,  10442, 11487,
+      7,     8,     9,     10,    11,    12,    13,    14,    16,    17,    19,   21,    23,
+      25,    28,    31,    34,    37,    41,    45,    50,    55,    60,    66,   73,    80,
+      88,    97,    107,   118,   130,   143,   157,   173,   190,   209,   230,  253,   279,
+      307,   337,   371,   408,   449,   494,   544,   598,   658,   724,   796,  876,   963,
+      1060,  1166,  1282,  1411,  1552,  1707,  1878,  2066,  2272,  2499,  2749, 3024,  3327,
+      3660,  4026,  4428,  4871,  5358,  5894,  6484,  7132,  7845,  8630,  9493, 10442, 11487,
       12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
   static constexpr std::array<int32_t, 16> kIdx = {-1, -1, -1, -1, 2, 4, 6, 8,
                                                    -1, -1, -1, -1, 2, 4, 6, 8};
@@ -1272,7 +1259,10 @@ void refDecodeImaAdpcm(std::span<const uint8_t> src,
 
 bool runAdpcmDifferential(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hits) {
   static constexpr std::array<std::array<int32_t, 2>, 4> kCustomCoefs = {{
-      {256, 0}, {400, -144}, {128, 128}, {512, -256},
+      {256, 0},
+      {400, -144},
+      {128, 128},
+      {512, -256},
   }};
   for (uint32_t c = 0u; c < 256u; ++c) {
     const uint16_t ch = (c & 1u) ? 2u : 1u;
@@ -1307,8 +1297,8 @@ bool runAdpcmDifferential(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits&
     }
     refDecodeMsAdpcm(data, msCfg, msRef);
     if (msGot != msRef) {
-      std::fprintf(stderr, "dsp_differential_spec: MS-ADPCM mismatch case=%u got=%zu ref=%zu\n",
-                   c, msGot.size(), msRef.size());
+      std::fprintf(stderr, "dsp_differential_spec: MS-ADPCM mismatch case=%u got=%zu ref=%zu\n", c,
+                   msGot.size(), msRef.size());
       return false;
     }
     hits.hit(ch == 1u ? "adpcm_ms_mono" : "adpcm_ms_stereo");
@@ -1324,8 +1314,8 @@ bool runAdpcmDifferential(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits&
     }
     refDecodeImaAdpcm(data, imaCfg, imaRef);
     if (imaGot != imaRef) {
-      std::fprintf(stderr, "dsp_differential_spec: IMA-ADPCM mismatch case=%u got=%zu ref=%zu\n",
-                   c, imaGot.size(), imaRef.size());
+      std::fprintf(stderr, "dsp_differential_spec: IMA-ADPCM mismatch case=%u got=%zu ref=%zu\n", c,
+                   imaGot.size(), imaRef.size());
       return false;
     }
     hits.hit(ch == 1u ? "adpcm_ima_mono" : "adpcm_ima_stereo");

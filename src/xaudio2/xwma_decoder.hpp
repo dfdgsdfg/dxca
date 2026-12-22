@@ -40,24 +40,21 @@ struct XwmaBufferMeta {
   uint32_t packetCount = 0u;
 };
 
-using XwmaPacketDecodeFn = bool (*)(std::span<const uint8_t> packet,
-                                    const XwmaFormatConfig& cfg,
-                                    std::vector<int16_t>& outS16,
-                                    void* user);
+using XwmaPacketDecodeFn = bool (*)(std::span<const uint8_t> packet, const XwmaFormatConfig& cfg,
+                                    std::vector<int16_t>& outS16, void* user);
 
 inline uint16_t matchWmaSubformatTag(std::span<const uint8_t> subformat16) noexcept {
   if (subformat16.size() < 16u) {
     return 0u;
   }
-  static constexpr std::array<uint8_t, 12> kBaseTail = {
-      0x00u, 0x00u, 0x10u, 0x00u, 0x80u, 0x00u, 0x00u, 0xaau, 0x00u, 0x38u, 0x9bu, 0x71u};
+  static constexpr std::array<uint8_t, 12> kBaseTail = {0x00u, 0x00u, 0x10u, 0x00u, 0x80u, 0x00u,
+                                                        0x00u, 0xaau, 0x00u, 0x38u, 0x9bu, 0x71u};
   if (!std::equal(kBaseTail.begin(), kBaseTail.end(), subformat16.begin() + 4)) {
     return 0u;
   }
-  const uint32_t data1 = static_cast<uint32_t>(subformat16[0]) |
-                         (static_cast<uint32_t>(subformat16[1]) << 8) |
-                         (static_cast<uint32_t>(subformat16[2]) << 16) |
-                         (static_cast<uint32_t>(subformat16[3]) << 24);
+  const uint32_t data1 =
+      static_cast<uint32_t>(subformat16[0]) | (static_cast<uint32_t>(subformat16[1]) << 8) |
+      (static_cast<uint32_t>(subformat16[2]) << 16) | (static_cast<uint32_t>(subformat16[3]) << 24);
   if (data1 == kWaveFormatWmaAudio2) {
     return kWaveFormatWmaAudio2;
   }
@@ -67,13 +64,9 @@ inline uint16_t matchWmaSubformatTag(std::span<const uint8_t> subformat16) noexc
   return 0u;
 }
 
-inline bool parseXwmaWaveFormatRaw(uint16_t formatTag,
-                                   uint16_t channels,
-                                   uint32_t sampleRate,
-                                   uint32_t avgBytesPerSec,
-                                   uint16_t blockAlign,
-                                   uint16_t bitsPerSample,
-                                   std::span<const uint8_t> extraBytes,
+inline bool parseXwmaWaveFormatRaw(uint16_t formatTag, uint16_t channels, uint32_t sampleRate,
+                                   uint32_t avgBytesPerSec, uint16_t blockAlign,
+                                   uint16_t bitsPerSample, std::span<const uint8_t> extraBytes,
                                    XwmaFormatConfig& out) {
   uint16_t resolvedTag = formatTag;
   std::span<const uint8_t> codecExtra = extraBytes;
@@ -108,23 +101,18 @@ inline bool parseXwmaWaveFormat(const WaveFmtT& wfx, XwmaFormatConfig& out) {
 
 inline constexpr uint32_t kMaxXwmaDecodedBytes = 64u * 1024u * 1024u;
 
-inline bool validateXwmaBuffer(const XwmaBufferMeta* meta,
-                               uint32_t audioBytes,
-                               uint16_t blockAlign,
+inline bool validateXwmaBuffer(const XwmaBufferMeta* meta, uint32_t audioBytes, uint16_t blockAlign,
                                uint32_t* outExpectedDecodedBytes) noexcept {
   if (!dxca::generated::system_guards::validateXwmaBufferHeader(
-          meta != nullptr,
-          meta != nullptr && meta->decodedPacketCumulativeBytes != nullptr,
-          meta ? meta->packetCount : 0u,
-          blockAlign,
-          audioBytes)) {
+          meta != nullptr, meta != nullptr && meta->decodedPacketCumulativeBytes != nullptr,
+          meta ? meta->packetCount : 0u, blockAlign, audioBytes)) {
     return false;
   }
   uint32_t prev = 0u;
   for (uint32_t i = 0u; i < meta->packetCount; ++i) {
     const uint32_t cur = meta->decodedPacketCumulativeBytes[i];
-    const auto step = dxca::generated::system_guards::stepXwmaCumulativeBytes(
-        prev, cur, kMaxXwmaDecodedBytes);
+    const auto step =
+        dxca::generated::system_guards::stepXwmaCumulativeBytes(prev, cur, kMaxXwmaDecodedBytes);
     if (!step.valid) {
       return false;
     }
@@ -143,10 +131,8 @@ inline bool validateXwmaBuffer(const XwmaBufferMeta* meta,
 namespace detail {
 
 // Optional runtime MediaFoundation CWMAudioDecoder probe with zero hard link dependency.
-inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
-                                 const XwmaFormatConfig& cfg,
-                                 const XwmaBufferMeta& meta,
-                                 std::vector<int16_t>& outPcm) {
+inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload, const XwmaFormatConfig& cfg,
+                               const XwmaBufferMeta& meta, std::vector<int16_t>& outPcm) {
   if (payload.empty() || cfg.blockAlign == 0u || cfg.channels == 0u || cfg.sampleRate == 0u ||
       meta.packetCount == 0u) {
     return false;
@@ -166,11 +152,14 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
 
   auto pMFStartup = reinterpret_cast<FnMFStartup>(GetProcAddress(mfplat, "MFStartup"));
   auto pMFShutdown = reinterpret_cast<FnMFShutdown>(GetProcAddress(mfplat, "MFShutdown"));
-  auto pMFCreateMediaType = reinterpret_cast<FnMFCreateMediaType>(GetProcAddress(mfplat, "MFCreateMediaType"));
-  auto pMFCreateSample = reinterpret_cast<FnMFCreateSample>(GetProcAddress(mfplat, "MFCreateSample"));
+  auto pMFCreateMediaType =
+      reinterpret_cast<FnMFCreateMediaType>(GetProcAddress(mfplat, "MFCreateMediaType"));
+  auto pMFCreateSample =
+      reinterpret_cast<FnMFCreateSample>(GetProcAddress(mfplat, "MFCreateSample"));
   auto pMFCreateMemoryBuffer =
       reinterpret_cast<FnMFCreateMemoryBuffer>(GetProcAddress(mfplat, "MFCreateMemoryBuffer"));
-  if (!pMFStartup || !pMFShutdown || !pMFCreateMediaType || !pMFCreateSample || !pMFCreateMemoryBuffer) {
+  if (!pMFStartup || !pMFShutdown || !pMFCreateMediaType || !pMFCreateSample ||
+      !pMFCreateMemoryBuffer) {
     return false;
   }
 
@@ -224,15 +213,13 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
   IMFMediaType* inType = nullptr;
   IMFMediaType* outType = nullptr;
 
-  if (SUCCEEDED(CoCreateInstance(
-          kClsidWmaDecMediaObject, nullptr, CLSCTX_INPROC_SERVER, kIidIMFTransform,
-          reinterpret_cast<void**>(&mft))) &&
+  if (SUCCEEDED(CoCreateInstance(kClsidWmaDecMediaObject, nullptr, CLSCTX_INPROC_SERVER,
+                                 kIidIMFTransform, reinterpret_cast<void**>(&mft))) &&
       mft) {
     if (SUCCEEDED(pMFCreateMediaType(&inType)) && inType) {
       inType->SetGUID(kMfMtMajorType, kMfMediaTypeAudio);
-      inType->SetGUID(
-          kMfMtSubtype,
-          cfg.formatTag == kWaveFormatWmaAudio3 ? kMfAudioFormatWma9 : kMfAudioFormatWma8);
+      inType->SetGUID(kMfMtSubtype, cfg.formatTag == kWaveFormatWmaAudio3 ? kMfAudioFormatWma9
+                                                                          : kMfAudioFormatWma8);
       inType->SetUINT32(kMfMtAudioNumChannels, cfg.channels);
       inType->SetUINT32(kMfMtAudioSamplesPerSec, cfg.sampleRate);
       if (cfg.avgBytesPerSec > 0u) {
@@ -241,7 +228,8 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
       inType->SetUINT32(kMfMtAudioBlockAlignment, cfg.blockAlign);
       inType->SetUINT32(kMfMtAudioBitsPerSample, cfg.bitsPerSample > 0u ? cfg.bitsPerSample : 16u);
       if (!cfg.extraData.empty()) {
-        inType->SetBlob(kMfMtUserData, cfg.extraData.data(), static_cast<UINT32>(cfg.extraData.size()));
+        inType->SetBlob(kMfMtUserData, cfg.extraData.data(),
+                        static_cast<UINT32>(cfg.extraData.size()));
       }
 
       if (SUCCEEDED(mft->SetInputType(0, inType, 0))) {
@@ -274,9 +262,9 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
           MFT_OUTPUT_STREAM_INFO outInfo{};
           mft->GetOutputStreamInfo(0, &outInfo);
           const bool providesSamples = (outInfo.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES) != 0u;
-          const DWORD outBufBytes = std::max<DWORD>(
-              outInfo.cbSize,
-              static_cast<DWORD>(cfg.channels) * 16384u * std::max<DWORD>(1u, selectedOutBits / 8u));
+          const DWORD outBufBytes =
+              std::max<DWORD>(outInfo.cbSize, static_cast<DWORD>(cfg.channels) * 16384u *
+                                                  std::max<DWORD>(1u, selectedOutBits / 8u));
 
           mft->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0);
           mft->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0);
@@ -322,7 +310,8 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
                     } else if (selectedOutBits == 8u) {
                       outPcm.reserve(outPcm.size() + curLen);
                       for (DWORD k = 0; k < curLen; ++k) {
-                        outPcm.push_back(static_cast<int16_t>((static_cast<int32_t>(raw[k]) - 128) << 8));
+                        outPcm.push_back(
+                            static_cast<int16_t>((static_cast<int32_t>(raw[k]) - 128) << 8));
                       }
                     }
                     contig->Unlock();
@@ -348,7 +337,8 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
             if (off >= payload.size()) {
               break;
             }
-            const DWORD pktLen = static_cast<DWORD>(std::min<size_t>(cfg.blockAlign, payload.size() - off));
+            const DWORD pktLen =
+                static_cast<DWORD>(std::min<size_t>(cfg.blockAlign, payload.size() - off));
             IMFSample* inSample = nullptr;
             IMFMediaBuffer* inBuf = nullptr;
             if (FAILED(pMFCreateSample(&inSample)) || !inSample ||
@@ -407,10 +397,8 @@ inline bool tryDecodeXwmaViaMf(std::span<const uint8_t> payload,
 }  // namespace detail
 #endif
 
-inline bool decodeXwmaToS16(std::span<const uint8_t> payload,
-                            const XwmaFormatConfig& cfg,
-                            const XwmaBufferMeta& meta,
-                            std::vector<int16_t>& outPcm,
+inline bool decodeXwmaToS16(std::span<const uint8_t> payload, const XwmaFormatConfig& cfg,
+                            const XwmaBufferMeta& meta, std::vector<int16_t>& outPcm,
                             XwmaPacketDecodeFn customDecoder = nullptr,
                             void* customUser = nullptr) {
   if (payload.size() > kMaxXwmaDecodedBytes) {

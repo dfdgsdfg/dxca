@@ -72,8 +72,7 @@ inline uint16_t readU16Le(std::span<const uint8_t> s, size_t off) noexcept {
 inline uint32_t readU32Le(std::span<const uint8_t> s, size_t off) noexcept {
   if (off + 4u > s.size()) return 0u;
   return static_cast<uint32_t>(s[off]) | (static_cast<uint32_t>(s[off + 1u]) << 8u) |
-         (static_cast<uint32_t>(s[off + 2u]) << 16u) |
-         (static_cast<uint32_t>(s[off + 3u]) << 24u);
+         (static_cast<uint32_t>(s[off + 2u]) << 16u) | (static_cast<uint32_t>(s[off + 3u]) << 24u);
 }
 
 inline int32_t readI32Le(std::span<const uint8_t> s, size_t off) noexcept {
@@ -84,8 +83,8 @@ inline uint64_t musicTimeToMicros(int64_t musicTime, double bpm) noexcept {
   if (musicTime <= 0) return 0ull;
   const double safeBpm = std::clamp(std::isfinite(bpm) ? bpm : 120.0, 10.0, 1000.0);
   const uint64_t bpmMilli = static_cast<uint64_t>(std::llround(safeBpm * 1000.0));
-  return dxca::generated::peripheral_sem::dmusMusicTimeToMicros(
-      static_cast<uint64_t>(musicTime), bpmMilli);
+  return dxca::generated::peripheral_sem::dmusMusicTimeToMicros(static_cast<uint64_t>(musicTime),
+                                                                bpmMilli);
 }
 
 inline int64_t microsToMusicTime(int64_t micros, double bpm) noexcept {
@@ -99,7 +98,8 @@ inline int64_t microsToMusicTime(int64_t micros, double bpm) noexcept {
 inline float dmusAttenuationMbToLinear(int32_t millibels) noexcept {
   // Windows DirectMusic uses 1/100 dB (millibels) where 0 = 0 dB, -9600 = -96 dB.
   if (millibels <= -9600) return 0.0f;
-  return static_cast<float>(dxca::generated::efx_schema::mbToGainMicro(millibels, 4000000u)) * 1.0e-6f;
+  return static_cast<float>(dxca::generated::efx_schema::mbToGainMicro(millibels, 4000000u)) *
+         1.0e-6f;
 }
 
 inline uint32_t dmusAttenuationMbToWinmmVol(int32_t millibels) noexcept {
@@ -127,8 +127,7 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
   const uint16_t format = readU16Be(data, 8u);
   const uint16_t numTracks = readU16Be(data, 10u);
   const uint16_t division = readU16Be(data, 12u);
-  if (!dxca::protocol::validateSmfHeader(magic, data.size(), hdrLen, format, numTracks,
-                                         division)) {
+  if (!dxca::protocol::validateSmfHeader(magic, data.size(), hdrLen, format, numTracks, division)) {
     return false;
   }
 
@@ -226,10 +225,9 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
     }
   }
 
-  std::sort(rawEvents.begin(), rawEvents.end(),
-            [](const RawTickEvent& a, const RawTickEvent& b) {
-              return (a.tick != b.tick) ? (a.tick < b.tick) : (a.order < b.order);
-            });
+  std::sort(rawEvents.begin(), rawEvents.end(), [](const RawTickEvent& a, const RawTickEvent& b) {
+    return (a.tick != b.tick) ? (a.tick < b.tick) : (a.order < b.order);
+  });
 
   auto ticksToMusicTime = [division](uint64_t ticks) noexcept -> int64_t {
     const uint64_t q = ticks / division;
@@ -238,8 +236,7 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
                             ? static_cast<uint64_t>(INT64_MAX)
                             : (q * static_cast<uint64_t>(kDmusPpq));
     const uint64_t lo = (r * static_cast<uint64_t>(kDmusPpq)) / division;
-    return (hi > static_cast<uint64_t>(INT64_MAX) - lo) ? INT64_MAX
-                                                        : static_cast<int64_t>(hi + lo);
+    return (hi > static_cast<uint64_t>(INT64_MAX) - lo) ? INT64_MAX : static_cast<int64_t>(hi + lo);
   };
 
   out.kind = SegmentKind::Smf;
@@ -250,8 +247,8 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
   uint32_t curUspq = 500000u;  // 120 BPM
   for (const auto& ev : rawEvents) {
     const uint64_t dt = ev.tick - lastTick;
-    curUs += (static_cast<double>(dt) * static_cast<double>(curUspq)) /
-             static_cast<double>(division);
+    curUs +=
+        (static_cast<double>(dt) * static_cast<double>(curUspq)) / static_cast<double>(division);
     lastTick = ev.tick;
     if (ev.isTempo) {
       curUspq = ev.usPerQuarter;
@@ -274,7 +271,8 @@ inline bool parseSmfEvents(std::span<const uint8_t> data, DmusSegmentData& out) 
   return true;
 }
 
-inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out, uint32_t depth = 0u) {
+inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out,
+                           uint32_t depth = 0u) {
   if (depth >= 16u) {
     return;
   }
@@ -295,7 +293,8 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out, 
     if (!step.valid) {
       break;
     }
-    const auto body = span.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
+    const auto body =
+        span.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
     if (std::memcmp(span.data() + pos, "LIST", 4u) == 0 && body.size() >= 4u) {
       scanDmsgChunks(body.subspan(4u), out, depth + 1u);
     } else if (std::memcmp(span.data() + pos, "segh", 4u) == 0 && body.size() >= 16u) {
@@ -318,7 +317,8 @@ inline void scanDmsgChunks(std::span<const uint8_t> span, DmusSegmentData& out, 
       // (mtTime i32, duration i32, bStatus u8, bByte1 u8, bByte2 u8, bPad u8).
       const uint32_t itemSize = readU32Le(body, 0u);
       if (itemSize == 12u || itemSize == 16u) {
-        for (size_t off = 4u; off + itemSize <= body.size() && out.midiEvents.size() < kMaxSegmentEvents;
+        for (size_t off = 4u;
+             off + itemSize <= body.size() && out.midiEvents.size() < kMaxSegmentEvents;
              off += itemSize) {
           const int32_t mt = readI32Le(body, off + 0u);
           const size_t msgOff = off + (itemSize - 4u);
@@ -359,7 +359,8 @@ inline bool parseRiffContent(std::span<const uint8_t> data, DmusSegmentData& out
       const uint32_t cSize = readU32Le(data, pos + 4u);
       const auto step = dxca::protocol::stepRiffChunk(total, pos, cSize);
       if (!step.valid) break;
-      const auto body = data.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
+      const auto body =
+          data.subspan(static_cast<size_t>(step.bodyStart), static_cast<size_t>(step.bodyLen));
       if (std::memcmp(data.data() + pos, "fmt ", 4u) == 0 && body.size() >= 16u) {
         const uint16_t tag = readU16Le(body, 0u);
         if (tag == 1u) {
@@ -415,7 +416,7 @@ inline bool parseSegmentContent(std::span<const uint8_t> data, DmusSegmentData& 
 }
 
 class DmusTimelinePlayer {
- public:
+public:
   void load(const DmusSegmentData* seg, uint32_t repeatOverride) {
     seg_ = seg;
     repeatsMax_ = repeatOverride;
@@ -449,11 +450,10 @@ class DmusTimelinePlayer {
       const uint64_t loopDur =
           (seg_->durationUs > 0ull)
               ? seg_->durationUs
-              : (seg_->midiEvents.empty()
-                     ? 0ull
-                     : (seg_->midiEvents.back().timeUs < UINT64_MAX
-                            ? seg_->midiEvents.back().timeUs + 1ull
-                            : 0ull));
+              : (seg_->midiEvents.empty() ? 0ull
+                                          : (seg_->midiEvents.back().timeUs < UINT64_MAX
+                                                 ? seg_->midiEvents.back().timeUs + 1ull
+                                                 : 0ull));
       if (loopDur > 0ull && repeatsMax_ == kDmusRepeatInfinite && cursorUs_ >= loopDur * 8ull) {
         // Bound infinite-repeat catch-up on extreme delta jumps while emitting the final pass.
         const uint64_t skipLoops = (cursorUs_ / loopDur) - 1ull;
@@ -472,7 +472,7 @@ class DmusTimelinePlayer {
     }
   }
 
- private:
+private:
   const DmusSegmentData* seg_ = nullptr;
   uint32_t repeatsMax_ = 0u;
   uint32_t completedRepeats_ = 0u;

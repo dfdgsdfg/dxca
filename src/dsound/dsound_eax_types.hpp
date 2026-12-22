@@ -75,7 +75,6 @@ inline constexpr GUID kEaxEffectVocalMorpher = {
 inline constexpr GUID kEaxEffectPitchShifter = {
     0xe7905100u, 0xafb2u, 0x11d2u, {0x88u, 0xddu, 0x00u, 0xa0u, 0x24u, 0xd1u, 0x3cu, 0xe1u}};
 
-
 struct Eax10ListenerProps {
   uint32_t environment = 0u;
   float fVolume = 0.0f;
@@ -291,7 +290,8 @@ static_assert(sizeof(Eax45Source2dWire) == 20u);
 
 inline uint32_t resolvePrimaryFxSlotIdx(REFGUID primaryGuid) noexcept {
   for (uint32_t i = 0u; i < 4u; ++i) {
-    if (IsEqualGUID(primaryGuid, kEax40SlotGuids[i]) || IsEqualGUID(primaryGuid, kEax50SlotGuids[i])) {
+    if (IsEqualGUID(primaryGuid, kEax40SlotGuids[i]) ||
+        IsEqualGUID(primaryGuid, kEax50SlotGuids[i])) {
       return dxca::dsound::resolveEax45PrimarySlot(i);
     }
   }

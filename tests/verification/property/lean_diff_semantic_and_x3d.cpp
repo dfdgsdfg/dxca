@@ -10,8 +10,18 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
   namespace ps = dxca::generated::peripheral_sem;
 
   // 1. EfxSchema & EaxLowering differential checks (randomized + extreme boundaries).
-  const int32_t mbCases[] = {std::numeric_limits<int32_t>::min(), -10000, -9600, -6000, -2000,
-                             -600, -100, 0, 600, 2000, 10000, std::numeric_limits<int32_t>::max()};
+  const int32_t mbCases[] = {std::numeric_limits<int32_t>::min(),
+                             -10000,
+                             -9600,
+                             -6000,
+                             -2000,
+                             -600,
+                             -100,
+                             0,
+                             600,
+                             2000,
+                             10000,
+                             std::numeric_limits<int32_t>::max()};
   for (int32_t mb : mbCases) {
     const uint32_t g = efx::mbToGainMilli(mb, 10000u);
     std::ostringstream q;
@@ -29,63 +39,68 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const int64_t dt = static_cast<int64_t>(rng.range(0u, 30000u)) - 500;
     const int64_t rd = static_cast<int64_t>(rng.range(0u, 500000u)) - 5000;
     const int64_t ld = static_cast<int64_t>(rng.range(0u, 200000u)) - 5000;
-    const auto ir = efx::sanitizeReverbIr(d, df, g, 890, 1000, dt, 830, 50, rd, 1260, ld, 994, 0, i & 3u);
+    const auto ir =
+        efx::sanitizeReverbIr(d, df, g, 890, 1000, dt, 830, 50, rd, 1260, ld, 994, 0, i & 3u);
     std::ostringstream cpp, q;
     cpp << ir.densityMilli << ' ' << ir.diffusionMilli << ' ' << ir.gainMilli << ' '
         << ir.gainHfMilli << ' ' << ir.gainLfMilli << ' ' << ir.decayTimeMs << ' '
         << ir.decayHfRatioMilli << ' ' << ir.reflGainMilli << ' ' << ir.reflDelayUs << ' '
         << ir.lateGainMilli << ' ' << ir.lateDelayUs << ' ' << ir.airAbsMilli << ' '
         << ir.roomRolloffMilli << ' ' << ir.decayHfLimit;
-    q << "efx_sanitize_reverb " << d << ' ' << df << ' ' << g << " 890 1000 " << dt
-      << " 830 50 " << rd << " 1260 " << ld << " 994 0 " << (i & 3u);
+    q << "efx_sanitize_reverb " << d << ' ' << df << ' ' << g << " 890 1000 " << dt << " 830 50 "
+      << rd << " 1260 " << ld << " 994 0 " << (i & 3u);
     if (!expectEq("efx_sanitize_reverb", cpp.str(), oracle.query(q.str()))) return false;
 
     const auto ec = efx::sanitizeEchoIr(rd, ld, df, g, d - 1000, g);
     std::ostringstream ecCpp, ecQ;
     ecCpp << ec.delayUs << ' ' << ec.lrDelayUs << ' ' << ec.dampingMilli << ' ' << ec.feedbackMilli
           << ' ' << ec.spreadMilli << ' ' << ec.gainMilli;
-    ecQ << "efx_sanitize_echo " << rd << ' ' << ld << ' ' << df << ' ' << g << ' ' << (d - 1000) << ' ' << g;
+    ecQ << "efx_sanitize_echo " << rd << ' ' << ld << ' ' << df << ' ' << g << ' ' << (d - 1000)
+        << ' ' << g;
     if (!expectEq("efx_sanitize_echo", ecCpp.str(), oracle.query(ecQ.str()))) return false;
 
     const auto md = efx::sanitizeModIr((i & 1) != 0, i & 3u, d - 500, dt, df, g - 1000, rd, g);
     std::ostringstream mdCpp, mdQ;
-    mdCpp << md.triangleWave << ' ' << md.phaseDeg << ' ' << md.rateMilliHz << ' '
-          << md.depthMilli << ' ' << md.feedbackMilli << ' ' << md.delayUs << ' ' << md.gainMilli;
-    mdQ << "efx_sanitize_mod " << (i & 1) << ' ' << (i & 3u) << ' ' << (d - 500) << ' ' << dt
-        << ' ' << df << ' ' << (g - 1000) << ' ' << rd << ' ' << g;
+    mdCpp << md.triangleWave << ' ' << md.phaseDeg << ' ' << md.rateMilliHz << ' ' << md.depthMilli
+          << ' ' << md.feedbackMilli << ' ' << md.delayUs << ' ' << md.gainMilli;
+    mdQ << "efx_sanitize_mod " << (i & 1) << ' ' << (i & 3u) << ' ' << (d - 500) << ' ' << dt << ' '
+        << df << ' ' << (g - 1000) << ' ' << rd << ' ' << g;
     if (!expectEq("efx_sanitize_mod", mdCpp.str(), oracle.query(mdQ.str()))) return false;
 
     const int64_t rawThr = -static_cast<int64_t>(rng.range(0u, 8000u));
     const int64_t rawRat = static_cast<int64_t>(rng.range(0u, 4000u));
     const auto cp2 = efx::sanitizeCompressorIr(i & 3u, rd, ld, rawThr, rawRat, g);
     std::ostringstream cpCpp, cpQ;
-    cpCpp << cp2.onOff << ' ' << cp2.attackUs << ' ' << cp2.releaseUs << ' '
-          << cp2.threshCentiDb << ' ' << cp2.ratioCenti << ' ' << cp2.makeupMilli;
-    cpQ << "efx_sanitize_comp " << (i & 3u) << ' ' << rd << ' ' << ld << ' ' << rawThr
-        << ' ' << rawRat << ' ' << g;
+    cpCpp << cp2.onOff << ' ' << cp2.attackUs << ' ' << cp2.releaseUs << ' ' << cp2.threshCentiDb
+          << ' ' << cp2.ratioCenti << ' ' << cp2.makeupMilli;
+    cpQ << "efx_sanitize_comp " << (i & 3u) << ' ' << rd << ' ' << ld << ' ' << rawThr << ' '
+        << rawRat << ' ' << g;
     if (!expectEq("efx_sanitize_comp", cpCpp.str(), oracle.query(cpQ.str()))) return false;
 
     const int32_t lRoom = -static_cast<int32_t>(rng.range(0u, 11000u));
-    const auto er = efx::lowerEaxReverbIr(lRoom, -400, 0, -1000, -200, -5, 5000, 850, 2000, 800, 7000, 11000, 0, 0x20u, (i & 1) != 0, 900);
+    const auto er = efx::lowerEaxReverbIr(lRoom, -400, 0, -1000, -200, -5, 5000, 850, 2000, 800,
+                                          7000, 11000, 0, 0x20u, (i & 1) != 0, 900);
     std::ostringstream erCpp, erQ;
     erCpp << er.densityMilli << ' ' << er.diffusionMilli << ' ' << er.gainMilli << ' '
           << er.gainHfMilli << ' ' << er.gainLfMilli << ' ' << er.decayTimeMs << ' '
           << er.decayHfRatioMilli << ' ' << er.reflGainMilli << ' ' << er.reflDelayUs << ' '
           << er.lateGainMilli << ' ' << er.lateDelayUs << ' ' << er.airAbsMilli << ' '
           << er.roomRolloffMilli << ' ' << er.decayHfLimit;
-    erQ << "eax_lower_reverb " << lRoom << " -400 0 -1000 -200 -5 5000 850 2000 800 7000 11000 0 32 "
-        << (i & 1) << " 900";
+    erQ << "eax_lower_reverb " << lRoom
+        << " -400 0 -1000 -200 -5 5000 850 2000 800 7000 11000 0 32 " << (i & 1) << " 900";
     if (!expectEq("eax_lower_reverb", erCpp.str(), oracle.query(erQ.str()))) return false;
 
     const int64_t wdRaw = static_cast<int64_t>(rng.range(0u, 120000u));
-    const auto xr2 = efx::lowerXa2ReverbIr(wdRaw, 80000, 10, 8, lRoom, -300, -500, 0, 10, 20, 2000, 5000, (i & 1) != 0);
+    const auto xr2 = efx::lowerXa2ReverbIr(wdRaw, 80000, 10, 8, lRoom, -300, -500, 0, 10, 20, 2000,
+                                           5000, (i & 1) != 0);
     std::ostringstream xrCpp, xrQ;
     xrCpp << xr2.reverb.densityMilli << ' ' << xr2.reverb.diffusionMilli << ' '
-          << xr2.reverb.gainMilli << ' ' << xr2.reverb.gainHfMilli << ' ' << xr2.reverb.decayTimeMs << ' '
-          << xr2.reverb.decayHfRatioMilli << ' ' << xr2.reverb.reflGainMilli << ' '
+          << xr2.reverb.gainMilli << ' ' << xr2.reverb.gainHfMilli << ' ' << xr2.reverb.decayTimeMs
+          << ' ' << xr2.reverb.decayHfRatioMilli << ' ' << xr2.reverb.reflGainMilli << ' '
           << xr2.reverb.reflDelayUs << ' ' << xr2.reverb.lateGainMilli << ' '
           << xr2.reverb.lateDelayUs << ' ' << xr2.hfRefHz << ' ' << xr2.wetGainMilli;
-    xrQ << "xa2_reverb " << wdRaw << " 80000 10 8 " << lRoom << " -300 -500 0 10 20 2000 5000 " << (i & 1);
+    xrQ << "xa2_reverb " << wdRaw << " 80000 10 8 " << lRoom << " -300 -500 0 10 20 2000 5000 "
+        << (i & 1);
     if (!expectEq("xa2_reverb", xrCpp.str(), oracle.query(xrQ.str()))) return false;
   }
 
@@ -96,17 +111,22 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       return false;
     }
   }
-  const uint64_t extremeDists[] = {0u, 500u, 1000u, 5000u, 1000000u, std::numeric_limits<uint64_t>::max()};
+  const uint64_t extremeDists[] = {0u,    500u,     1000u,
+                                   5000u, 1000000u, std::numeric_limits<uint64_t>::max()};
   for (uint32_t m = 0u; m <= 6u; ++m) {
     for (uint64_t d : extremeDists) {
-      const uint64_t r = (d == std::numeric_limits<uint64_t>::max()) ? std::numeric_limits<uint64_t>::max() : 1000000u;
+      const uint64_t r = (d == std::numeric_limits<uint64_t>::max())
+                             ? std::numeric_limits<uint64_t>::max()
+                             : 1000000u;
       const uint32_t g = sp::computeDistanceGainMicro(m, d, 1000u, 10000u, r);
       std::ostringstream q;
       q << "sp_dist_gain " << m << ' ' << d << " 1000 10000 " << r;
       if (!expectEq("sp_dist_gain", std::to_string(g), oracle.query(q.str()))) return false;
     }
   }
-  const int64_t dopplerVels[] = {std::numeric_limits<int64_t>::min() + 1, -50000000, -5000000, 0, 5000000, 50000000, std::numeric_limits<int64_t>::max()};
+  const int64_t dopplerVels[] = {
+      std::numeric_limits<int64_t>::min() + 1, -50000000, -5000000, 0, 5000000, 50000000,
+      std::numeric_limits<int64_t>::max()};
   for (int64_t vl : dopplerVels) {
     const int64_t vs = (vl == std::numeric_limits<int64_t>::max()) ? -50000000 : -vl;
     const uint64_t p = sp::computeDopplerPitchNano(34330000, 1000000, vl, vs);
@@ -117,20 +137,22 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
   for (uint32_t ch : {1u, 2u, 4u, 6u, 7u, 8u}) {
     const auto w = sp::lookupDownmixWeights(ch);
     std::ostringstream cpp;
-    cpp << w.frontNano << ' ' << w.centerNano << ' ' << w.lfeNano << ' '
-        << w.rearNano << ' ' << w.sideNano << ' ' << w.backCenterNano;
-    if (!expectEq("sp_downmix", cpp.str(), oracle.query("sp_downmix " + std::to_string(ch)))) return false;
+    cpp << w.frontNano << ' ' << w.centerNano << ' ' << w.lfeNano << ' ' << w.rearNano << ' '
+        << w.sideNano << ' ' << w.backCenterNano;
+    if (!expectEq("sp_downmix", cpp.str(), oracle.query("sp_downmix " + std::to_string(ch))))
+      return false;
   }
   for (int i = 0; i < 30; ++i) {
     const uint32_t m = rng.range(0u, 1500u);
     const uint32_t p = rng.range(0u, 1500u);
     const uint32_t l = rng.range(0u, 1500u);
     const uint32_t r = rng.range(0u, 1500u);
-    const auto gp = sp::computeWasapiGainPanMilli(m, p, l, r, (i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
+    const auto gp =
+        sp::computeWasapiGainPanMilli(m, p, l, r, (i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
     std::ostringstream cpp, q;
     cpp << gp.gainMilli << ' ' << gp.panMilli;
-    q << "sp_wasapi_gp " << m << ' ' << p << ' ' << l << ' ' << r << ' '
-      << ((i & 1) != 0 ? 1 : 0) << ' ' << ((i & 2) != 0 ? 1 : 0) << ' ' << ((i & 4) != 0 ? 1 : 0);
+    q << "sp_wasapi_gp " << m << ' ' << p << ' ' << l << ' ' << r << ' ' << ((i & 1) != 0 ? 1 : 0)
+      << ' ' << ((i & 2) != 0 ? 1 : 0) << ' ' << ((i & 4) != 0 ? 1 : 0);
     if (!expectEq("sp_wasapi_gp", cpp.str(), oracle.query(q.str()))) return false;
   }
   for (uint64_t l : {0ull, 200ull, 1000ull, 2500ull, 200000000ull}) {
@@ -150,7 +172,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
   }
 
   // 3. PeripheralSemantics differential checks (including INT32_MIN/MAX & UINT64_MAX overflow edges).
-  const int32_t dlsEdges[] = {std::numeric_limits<int32_t>::min(), -12000, -1000, 0, 1200, std::numeric_limits<int32_t>::max()};
+  const int32_t dlsEdges[] = {std::numeric_limits<int32_t>::min(), -12000, -1000, 0, 1200,
+                              std::numeric_limits<int32_t>::max()};
   for (int32_t w : dlsEdges) {
     for (int32_t g : dlsEdges) {
       const int32_t v = ps::clampDlsSynthVolumeCenti(w, g);
@@ -159,7 +182,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       if (!expectEq("periph_dls_vol", std::to_string(v), oracle.query(q.str()))) return false;
     }
   }
-  const uint64_t mtEdges[] = {0u, 768u, 1000000u, 200000000000ull, std::numeric_limits<uint64_t>::max()};
+  const uint64_t mtEdges[] = {0u, 768u, 1000000u, 200000000000ull,
+                              std::numeric_limits<uint64_t>::max()};
   for (uint64_t mt : mtEdges) {
     const uint64_t us = ps::dmusMusicTimeToMicros(mt, 120000u);
     std::ostringstream q;
@@ -168,10 +192,13 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t back = ps::dmusMicrosToMusicTime(us, 120000u);
     std::ostringstream qb;
     qb << "periph_dmus_inv_time " << us << " 120000";
-    if (!expectEq("periph_dmus_inv_time", std::to_string(back), oracle.query(qb.str()))) return false;
+    if (!expectEq("periph_dmus_inv_time", std::to_string(back), oracle.query(qb.str())))
+      return false;
   }
-  for (int32_t base : {std::numeric_limits<int32_t>::min(), -10, 0, 10, std::numeric_limits<int32_t>::max()}) {
-    for (int32_t delta : {std::numeric_limits<int32_t>::min(), -5, 5, std::numeric_limits<int32_t>::max()}) {
+  for (int32_t base :
+       {std::numeric_limits<int32_t>::min(), -10, 0, 10, std::numeric_limits<int32_t>::max()}) {
+    for (int32_t delta :
+         {std::numeric_limits<int32_t>::min(), -5, 5, std::numeric_limits<int32_t>::max()}) {
       const int32_t res = ps::applySapiXmlDelta(base, delta, -10, 10);
       std::ostringstream q;
       q << "periph_sapi_delta " << base << ' ' << delta << " -10 10";
@@ -180,7 +207,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
   }
   for (int32_t mb : {-12000, -9600, -6000, -2000, -600, 0, 1000}) {
     const uint32_t vw = ps::dmusAttenMbToWinmmVol(mb);
-    if (!expectEq("periph_dmus_atten", std::to_string(vw), oracle.query("periph_dmus_atten " + std::to_string(mb)))) {
+    if (!expectEq("periph_dmus_atten", std::to_string(vw),
+                  oracle.query("periph_dmus_atten " + std::to_string(mb)))) {
       return false;
     }
   }
@@ -190,8 +218,14 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       return false;
     }
   }
-  const int64_t asioEdges[] = {std::numeric_limits<int64_t>::min() + 1, -2000000000ll, -1000000000ll,
-                               -500000000ll, 0ll, 500000000ll, 1000000000ll, 2000000000ll,
+  const int64_t asioEdges[] = {std::numeric_limits<int64_t>::min() + 1,
+                               -2000000000ll,
+                               -1000000000ll,
+                               -500000000ll,
+                               0ll,
+                               500000000ll,
+                               1000000000ll,
+                               2000000000ll,
                                std::numeric_limits<int64_t>::max()};
   for (int64_t s : asioEdges) {
     if (!expectEq("periph_asio_sample", std::to_string(ps::asioScaleSampleNanoToInt32(s)),
@@ -206,7 +240,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     std::ostringstream cpp;
     cpp << p.roomMb << ' ' << p.roomHfMb << ' ' << p.envSizeMilli << ' ' << p.diffusionMilli << ' '
         << p.decayTimeMs << ' ' << p.decayHfRatioMilli << ' ' << p.reflMb << ' ' << p.reflDelayUs
-        << ' ' << p.reverbMb << ' ' << p.reverbDelayUs << ' ' << p.airAbsMb << ' ' << p.densityMilli;
+        << ' ' << p.reverbMb << ' ' << p.reverbDelayUs << ' ' << p.airAbsMb << ' '
+        << p.densityMilli;
     if (!expectEq("eax_env_preset", cpp.str(),
                   oracle.query("eax_env_preset " + std::to_string(env)))) {
       return false;
@@ -219,7 +254,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     }
   }
   for (int i = 0; i < 40; ++i) {
-    const int32_t ld = (i == 0) ? 0 : (i == 1 ? -10000 : static_cast<int32_t>(rng.range(0u, 14000u)) - 12000);
+    const int32_t ld =
+        (i == 0) ? 0 : (i == 1 ? -10000 : static_cast<int32_t>(rng.range(0u, 14000u)) - 12000);
     const int32_t ldh = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
     const int32_t lr = (i == 2) ? -10000 : static_cast<int32_t>(rng.range(0u, 14000u)) - 12000;
     const int32_t lrh = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
@@ -231,7 +267,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const int32_t ovh = static_cast<int32_t>(rng.range(0u, 12000u)) - 11000;
     const int64_t aa = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
     const int64_t rr = static_cast<int64_t>(rng.range(0u, 12000u)) - 500;
-    const auto r = efx::lowerEaxSourceParams(ld, ldh, lr, lrh, lob, loc, lex, odr, orr, ovh, aa, rr);
+    const auto r =
+        efx::lowerEaxSourceParams(ld, ldh, lr, lrh, lob, loc, lex, odr, orr, ovh, aa, rr);
     std::ostringstream cpp, q;
     cpp << r.directGainMicro << ' ' << r.roomSendGainMilli << ' ' << r.directHfGainMilli << ' '
         << r.roomHfGainMilli << ' ' << r.coneOuterGainHfMilli << ' ' << r.airAbsMilli << ' '
@@ -244,7 +281,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     for (int64_t ms : {-1ll, 0ll, 1ll, 2ll, 3ll, 4ll, 8ll}) {
       const auto s = efx::sanitizeEax45Session(v, ms, ms * 300ll);
       std::ostringstream cpp, q;
-      cpp << (s.valid ? 1 : 0) << ' ' << s.version << ' ' << s.maxActiveSends << ' ' << s.macroFxMilli;
+      cpp << (s.valid ? 1 : 0) << ' ' << s.version << ' ' << s.maxActiveSends << ' '
+          << s.macroFxMilli;
       q << "eax45_session " << v << ' ' << ms << ' ' << (ms * 300ll);
       if (!expectEq("eax45_session", cpp.str(), oracle.query(q.str()))) return false;
     }
@@ -260,8 +298,7 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
       for (int32_t le : {-10000, -600, 0}) {
         std::ostringstream qs;
         qs << "eax45_send_gain " << lv << ' ' << lo << ' ' << le;
-        if (!expectEq("eax45_send_gain",
-                      std::to_string(efx::computeEax45SendGainMilli(lv, lo, le)),
+        if (!expectEq("eax45_send_gain", std::to_string(efx::computeEax45SendGainMilli(lv, lo, le)),
                       oracle.query(qs.str()))) {
           return false;
         }
@@ -284,8 +321,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     cpp << r.lowGainMilli << ' ' << r.lowCutHz << ' ' << r.mid1GainMilli << ' ' << r.mid1CenterHz
         << ' ' << r.mid1WidthMilli << ' ' << r.mid2GainMilli << ' ' << r.mid2CenterHz << ' '
         << r.mid2WidthMilli << ' ' << r.highGainMilli << ' ' << r.highCutHz;
-    q << "eax_lower_eq " << lg << ' ' << lc << ' ' << m1g << ' ' << m1c << ' ' << m1w << ' '
-      << m2g << ' ' << m2c << ' ' << m2w << ' ' << hg << ' ' << hc;
+    q << "eax_lower_eq " << lg << ' ' << lc << ' ' << m1g << ' ' << m1c << ' ' << m1w << ' ' << m2g
+      << ' ' << m2c << ' ' << m2w << ' ' << hg << ' ' << hc;
     if (!expectEq("eax_lower_eq", cpp.str(), oracle.query(q.str()))) return false;
   }
   for (int32_t res : {-500, 200, 600, 1999, 2000, 3500, 4000, 5999, 6000, 9000}) {
@@ -307,7 +344,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const auto fs = efx::lowerEaxFreqShifterIr(100000ll * static_cast<int64_t>(wv), wv, 4u - wv);
     std::ostringstream cppF, qF;
     cppF << fs.freqMilliHz << ' ' << fs.packedDirs;
-    qF << "eax_lower_fshift " << (100000ll * static_cast<int64_t>(wv)) << ' ' << wv << ' ' << (4u - wv);
+    qF << "eax_lower_fshift " << (100000ll * static_cast<int64_t>(wv)) << ' ' << wv << ' '
+       << (4u - wv);
     if (!expectEq("eax_lower_fshift", cppF.str(), oracle.query(qF.str()))) return false;
   }
 
@@ -323,8 +361,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t fl = rng.range(0u, 63u);
     const auto sc = efx::scaleEaxReverbByEnvSize(oldSz, newSz, dm, rd, vd, rm, vm, fl);
     std::ostringstream cpp, q;
-    cpp << sc.decayTimeMs << ' ' << sc.reflDelayUs << ' ' << sc.reverbDelayUs << ' '
-        << sc.reflMb << ' ' << sc.reverbMb;
+    cpp << sc.decayTimeMs << ' ' << sc.reflDelayUs << ' ' << sc.reverbDelayUs << ' ' << sc.reflMb
+        << ' ' << sc.reverbMb;
     q << "eax_env_scale " << oldSz << ' ' << newSz << ' ' << dm << ' ' << rd << ' ' << vd << ' '
       << rm << ' ' << vm << ' ' << fl;
     if (!expectEq("eax_env_scale", cpp.str(), oracle.query(q.str()))) return false;
@@ -347,14 +385,13 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const int64_t md = static_cast<int64_t>(rng.range(0u, 1200u));
     const int64_t rr = static_cast<int64_t>(rng.range(0u, 12000u));
     const uint32_t fl = rng.range(0u, 63u);
-    const auto r = efx::lowerEax30ReverbIr(lr, lrh, lrl, lrf, lrv, aa, es, df, dt, dhf, dlf,
-                                           rd, ld, ed, md, rr, fl);
+    const auto r = efx::lowerEax30ReverbIr(lr, lrh, lrl, lrf, lrv, aa, es, df, dt, dhf, dlf, rd, ld,
+                                           ed, md, rr, fl);
     std::ostringstream cpp, q;
     cpp << r.densityMilli << ' ' << r.diffusionMilli << ' ' << r.gainMilli << ' ' << r.gainHfMilli
         << ' ' << r.gainLfMilli << ' ' << r.decayTimeMs << ' ' << r.decayHfRatioMilli << ' '
-        << r.reflGainMilli << ' ' << r.reflDelayUs << ' ' << r.lateGainMilli << ' '
-        << r.lateDelayUs << ' ' << r.airAbsMilli << ' ' << r.roomRolloffMilli << ' '
-        << r.decayHfLimit;
+        << r.reflGainMilli << ' ' << r.reflDelayUs << ' ' << r.lateGainMilli << ' ' << r.lateDelayUs
+        << ' ' << r.airAbsMilli << ' ' << r.roomRolloffMilli << ' ' << r.decayHfLimit;
     q << "eax30_lower_reverb " << lr << ' ' << lrh << ' ' << lrl << ' ' << lrf << ' ' << lrv << ' '
       << aa << ' ' << es << ' ' << df << ' ' << dt << ' ' << dhf << ' ' << dlf << ' ' << rd << ' '
       << ld << ' ' << ed << ' ' << md << ' ' << rr << ' ' << fl;
@@ -372,8 +409,8 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
     const auto f = efx::computeEaxSourceFilterParams(dhf, rhf, lob, obl, loc, ocl, lex, exl);
     std::ostringstream cpp, q;
     cpp << f.directLpGainHfMilli << ' ' << f.roomLpGainHfMilli;
-    q << "eax_src_filter " << dhf << ' ' << rhf << ' ' << lob << ' ' << obl << ' '
-      << loc << ' ' << ocl << ' ' << lex << ' ' << exl;
+    q << "eax_src_filter " << dhf << ' ' << rhf << ' ' << lob << ' ' << obl << ' ' << loc << ' '
+      << ocl << ' ' << lex << ' ' << exl;
     if (!expectEq("eax_src_filter", cpp.str(), oracle.query(q.str()))) return false;
   }
   for (uint32_t lk = 0u; lk <= 1u; ++lk) {
@@ -400,14 +437,16 @@ bool checkSemanticLoweringOracle(LeanOracleClient& oracle, SplitMix64& rng) {
   for (int i = 0; i < 24; ++i) {
     int32_t sp[8]{};
     for (int k = 0; k < 8; ++k) {
-      sp[k] = (i == 0) ? -10000 : ((i == 1) ? 0 : static_cast<int32_t>(rng.range(0u, 11000u)) - 10500);
+      sp[k] =
+          (i == 0) ? -10000 : ((i == 1) ? 0 : static_cast<int32_t>(rng.range(0u, 11000u)) - 10500);
     }
-    const auto m = efx::computeEax50SpeakerGainPanMilli(
-        sp[0], sp[1], sp[2], sp[3], sp[4], sp[5], sp[6], sp[7]);
+    const auto m = efx::computeEax50SpeakerGainPanMilli(sp[0], sp[1], sp[2], sp[3], sp[4], sp[5],
+                                                        sp[6], sp[7]);
     std::ostringstream cpp, q;
     cpp << m.gainMilli << ' ' << m.panMilli;
     q << "eax50_speaker_mix";
-    for (int k = 0; k < 8; ++k) q << ' ' << sp[k];
+    for (int k = 0; k < 8; ++k)
+      q << ' ' << sp[k];
     if (!expectEq("eax50_speaker_mix", cpp.str(), oracle.query(q.str()))) return false;
   }
 
@@ -465,7 +504,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   namespace xa2 = dxca::xaudio2;
 
   // 1. Default X3DAudio distance curves (Volume, LFE, LPFDirect, LPFReverb, Reverb).
-  for (uint64_t nd : {0ull, 1ull, 250ull, 500ull, 999ull, 1000ull, 1001ull, 2000ull, 10000ull, 1000000ull}) {
+  for (uint64_t nd :
+       {0ull, 1ull, 250ull, 500ull, 999ull, 1000ull, 1001ull, 2000ull, 10000ull, 1000000ull}) {
     std::ostringstream cpp, q;
     cpp << sp::x3dDefaultVolumeGainMilli(nd) << ' ' << sp::x3dDefaultLfeGainMilli(nd) << ' '
         << sp::x3dDefaultLpfDirectMilli(nd) << ' ' << sp::x3dDefaultLpfReverbMilli(nd) << ' '
@@ -499,9 +539,11 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   {
     const xa2::X3dDistancePoint pts[2] = {{0.2f, 1.0f}, {0.8f, 0.25f}};
     const float live = xa2::evalCurve(pts, 2u, 0.5f, 0.0f, 2000u);
-    const uint32_t expected = static_cast<uint32_t>(std::stoul(oracle.query("x3d_lerp_seg 200 1000 800 250 500 2000")));
+    const uint32_t expected =
+        static_cast<uint32_t>(std::stoul(oracle.query("x3d_lerp_seg 200 1000 800 250 500 2000")));
     if (std::llround(static_cast<double>(live) * 1000.0) != static_cast<long long>(expected)) {
-      std::fprintf(stderr, "x3d_evalCurve live mismatch: got=%f expectedMilli=%u\n", live, expected);
+      std::fprintf(stderr, "x3d_evalCurve live mismatch: got=%f expectedMilli=%u\n", live,
+                   expected);
       return false;
     }
   }
@@ -510,7 +552,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   for (uint64_t c : {0ull, 100ull, 500ull, 900ull, 1000ull, 2000ull}) {
     std::ostringstream q;
     q << "x3d_cone_lpf " << c;
-    if (!expectEq("x3d_cone_lpf", std::to_string(sp::x3dCombineConeLpfMilli(c)), oracle.query(q.str()))) {
+    if (!expectEq("x3d_cone_lpf", std::to_string(sp::x3dCombineConeLpfMilli(c)),
+                  oracle.query(q.str()))) {
       return false;
     }
   }
@@ -520,7 +563,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint64_t m = (i % 2 == 0) ? 2000ull : 1000ull;
     std::ostringstream q;
     q << "x3d_combine_gain " << b << ' ' << f << ' ' << m;
-    if (!expectEq("x3d_combine_gain", std::to_string(sp::x3dCombineGainMilli(b, f, m)), oracle.query(q.str()))) {
+    if (!expectEq("x3d_combine_gain", std::to_string(sp::x3dCombineGainMilli(b, f, m)),
+                  oracle.query(q.str()))) {
       return false;
     }
   }
@@ -535,20 +579,23 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint64_t mv = (i % 2 == 0) ? 2000ull : 1000ull;
     std::ostringstream q;
     q << "x3d_eval_cone " << a << ' ' << inA << ' ' << outA << ' ' << iv << ' ' << ov << ' ' << mv;
-    if (!expectEq("x3d_eval_cone", std::to_string(sp::x3dEvalConeMilli(a, inA, outA, iv, ov, mv)), oracle.query(q.str()))) {
+    if (!expectEq("x3d_eval_cone", std::to_string(sp::x3dEvalConeMilli(a, inA, outA, iv, ov, mv)),
+                  oracle.query(q.str()))) {
       return false;
     }
   }
 
   // 5. Doppler factor & ITD relative delay.
   for (int i = 0; i < 32; ++i) {
-    const int64_t c = (i == 0) ? 0ll : ((i == 1) ? -343500ll : static_cast<int64_t>(rng.range(1000u, 1000000u)));
+    const int64_t c =
+        (i == 0) ? 0ll : ((i == 1) ? -343500ll : static_cast<int64_t>(rng.range(1000u, 1000000u)));
     const int64_t ds = (i == 2) ? 0ll : static_cast<int64_t>(rng.range(0u, 5000u)) - 500;
     const int64_t vl = static_cast<int64_t>(rng.range(0u, 400000u)) - 200000;
     const int64_t ve = static_cast<int64_t>(rng.range(0u, 400000u)) - 200000;
     std::ostringstream q;
     q << "x3d_doppler " << c << ' ' << ds << ' ' << vl << ' ' << ve;
-    if (!expectEq("x3d_doppler", std::to_string(sp::x3dComputeDopplerMilli(c, ds, vl, ve)), oracle.query(q.str()))) {
+    if (!expectEq("x3d_doppler", std::to_string(sp::x3dComputeDopplerMilli(c, ds, vl, ve)),
+                  oracle.query(q.str()))) {
       return false;
     }
   }
@@ -567,13 +614,13 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   }
 
   // 6. Speaker role decoder across all standard Windows speaker masks.
-  for (uint32_t mask : {0x0u, 0x4u, 0x3u, 0xBu, 0x33u, 0x3Bu, 0x37u, 0x3Fu, 0x13Fu, 0x60Fu, 0x63Fu}) {
+  for (uint32_t mask :
+       {0x0u, 0x4u, 0x3u, 0xBu, 0x33u, 0x3Bu, 0x37u, 0x3Fu, 0x13Fu, 0x60Fu, 0x63Fu}) {
     for (uint32_t dstCh : {1u, 2u, 3u, 5u, 6u, 8u}) {
       for (uint32_t slot = 0u; slot < dstCh; ++slot) {
         std::ostringstream q;
         q << "x3d_role " << mask << ' ' << slot << ' ' << dstCh;
-        if (!expectEq("x3d_role",
-                      std::to_string(sp::x3dSpeakerRoleForSlot(mask, slot, dstCh)),
+        if (!expectEq("x3d_role", std::to_string(sp::x3dSpeakerRoleForSlot(mask, slot, dstCh)),
                       oracle.query(q.str()))) {
           return false;
         }
@@ -588,8 +635,7 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint64_t ia = rng.range(0u, 6500u);
     std::ostringstream q;
     q << "x3d_inner_spread " << d << ' ' << ir << ' ' << ia;
-    if (!expectEq("x3d_inner_spread",
-                  std::to_string(sp::x3dComputeInnerSpreadMilli(d, ir, ia)),
+    if (!expectEq("x3d_inner_spread", std::to_string(sp::x3dComputeInnerSpreadMilli(d, ir, ia)),
                   oracle.query(q.str()))) {
       return false;
     }
@@ -597,8 +643,7 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   for (uint64_t az : {0ull, 1571ull, 3142ull, 6279ull, 6280ull, 6283ull, 9000ull}) {
     std::ostringstream q;
     q << "x3d_lfe_az " << az;
-    if (!expectEq("x3d_lfe_az",
-                  sp::x3dIsDedicatedLfeAzimuth(az) ? "1" : "0",
+    if (!expectEq("x3d_lfe_az", sp::x3dIsDedicatedLfeAzimuth(az) ? "1" : "0",
                   oracle.query(q.str()))) {
       return false;
     }
@@ -608,8 +653,7 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint64_t r = (i == 1) ? 0ull : rng.range(0u, 5000u);
     std::ostringstream q;
     q << "x3d_ch_rad_w " << d << ' ' << r;
-    if (!expectEq("x3d_ch_rad_w",
-                  std::to_string(sp::x3dComputeChannelRadiusWeightMilli(d, r)),
+    if (!expectEq("x3d_ch_rad_w", std::to_string(sp::x3dComputeChannelRadiusWeightMilli(d, r)),
                   oracle.query(q.str()))) {
       return false;
     }
@@ -627,8 +671,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       const uint64_t lfe = rng.range(0u, 2200u);
       const int64_t pan = static_cast<int64_t>(rng.range(0u, 2400u)) - 1200;
       const int64_t fdot = static_cast<int64_t>(rng.range(0u, 2400u)) - 1200;
-      const uint32_t got = sp::x3dComputeSpeakerSlotGainMilli(
-          role, fl, hLfe, hSur, dg, lb, rb, lfe, pan, fdot);
+      const uint32_t got =
+          sp::x3dComputeSpeakerSlotGainMilli(role, fl, hLfe, hSur, dg, lb, rb, lfe, pan, fdot);
       std::ostringstream q;
       q << "x3d_slot_gain " << role << ' ' << fl << ' ' << (hLfe ? 1 : 0) << ' ' << (hSur ? 1 : 0)
         << ' ' << dg << ' ' << lb << ' ' << rb << ' ' << lfe << ' ' << pan << ' ' << fdot;
@@ -647,8 +691,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
       xa2::X3dHandleState st{};
       const bool ok = xa2::x3dAudioInit(mask, static_cast<float>(spd) * 0.001f, st);
       if (ok != (got != 0u) || (ok && st.speakerChannelMask != got)) {
-        std::fprintf(stderr, "x3d_init live mismatch: mask=%u spd=%lld ok=%d got=%u st=%u\n",
-                     mask, static_cast<long long>(spd), ok ? 1 : 0, got, st.speakerChannelMask);
+        std::fprintf(stderr, "x3d_init live mismatch: mask=%u spd=%lld ok=%d got=%u st=%u\n", mask,
+                     static_cast<long long>(spd), ok ? 1 : 0, got, st.speakerChannelMask);
         return false;
       }
     }
@@ -671,20 +715,22 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   // 10. Remaining X3DAudio glue helpers (surround mask, ITD L/R roles, dedicated LFE slot,
   //     flagged scalar outputs, curve segment matching, speed sanitization, init/calc pointer guards).
   for (int i = 0; i < 64; ++i) {
-    const uint32_t mask = (i < 8) ? std::array<uint32_t, 8>{0u, 0x3u, 0xBu, 0x33u, 0x3Fu, 0x13Fu, 0x60Fu, 0x63Fu}[i]
-                                  : rng.range(0u, 0x7FFu);
+    const uint32_t mask =
+        (i < 8) ? std::array<uint32_t, 8>{0u, 0x3u, 0xBu, 0x33u, 0x3Fu, 0x13Fu, 0x60Fu, 0x63Fu}[i]
+                : rng.range(0u, 0x7FFu);
     const uint32_t role = static_cast<uint32_t>(i % 12);
     const uint64_t lfeM = (i == 0) ? 0ull : rng.range(0u, 2500u);
     const uint32_t fl = rng.range(0u, 0x7Fu);
     const uint32_t kind = static_cast<uint32_t>(i % 5);
     const uint64_t nd = rng.range(0u, 2500u);
-    const int64_t spd = (i % 4 == 0) ? 0ll : ((i % 4 == 1) ? -343500ll : static_cast<int64_t>(rng.range(1u, 500000u)));
+    const int64_t spd =
+        (i % 4 == 0) ? 0ll
+                     : ((i % 4 == 1) ? -343500ll : static_cast<int64_t>(rng.range(1u, 500000u)));
     const uint32_t ptrBits = static_cast<uint32_t>(i % 16);
     std::ostringstream cpp, q;
     cpp << (sp::x3dHasSurroundSpeakers(mask) ? "1" : "0") << ' '
-        << (sp::x3dRoleIsLeft(role) ? "1" : "0") << ' '
-        << (sp::x3dRoleIsRight(role) ? "1" : "0") << ' '
-        << sp::x3dComputeDedicatedLfeSlotGainMilli(role, lfeM) << ' '
+        << (sp::x3dRoleIsLeft(role) ? "1" : "0") << ' ' << (sp::x3dRoleIsRight(role) ? "1" : "0")
+        << ' ' << sp::x3dComputeDedicatedLfeSlotGainMilli(role, lfeM) << ' '
         << (sp::x3dShouldWriteFlaggedOutput(fl, kind) ? "1" : "0") << ' '
         << (sp::x3dCurveSegmentMatches(nd, lfeM) ? "1" : "0") << ' '
         << sp::x3dSanitizeSpeedOfSoundMm(spd) << ' '
@@ -693,8 +739,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
                                     (ptrBits & 4u) != 0u, (ptrBits & 8u) != 0u)
                 ? "1"
                 : "0");
-    q << "x3d_glue " << mask << ' ' << role << ' ' << lfeM << ' ' << fl << ' ' << kind << ' '
-      << nd << ' ' << spd << ' ' << ptrBits;
+    q << "x3d_glue " << mask << ' ' << role << ' ' << lfeM << ' ' << fl << ' ' << kind << ' ' << nd
+      << ' ' << spd << ' ' << ptrBits;
     if (!expectEq("x3d_glue", cpp.str(), oracle.query(q.str()))) return false;
   }
 
@@ -721,8 +767,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const bool lp = (i & 1) != 0;
     const bool pl = (i & 2) != 0;
     std::ostringstream q;
-    q << "ds_notify_safe " << prev << ' ' << cur << ' ' << tgt << ' ' << buf << ' '
-      << (lp ? 1 : 0) << ' ' << (pl ? 1 : 0);
+    q << "ds_notify_safe " << prev << ' ' << cur << ' ' << tgt << ' ' << buf << ' ' << (lp ? 1 : 0)
+      << ' ' << (pl ? 1 : 0);
     if (!expectEq("ds_notify_safe",
                   dxca::dsound::notifyOffsetCrossedSafe(prev, cur, tgt, buf, lp, pl) ? "1" : "0",
                   oracle.query(q.str()))) {
@@ -759,8 +805,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t ba = (i == 0) ? 0u : 4u;
     const uint32_t bps = 192000u;
     std::ostringstream q;
-    q << "ds_p1_buf_flags " << (d8 ? 1 : 0) << ' ' << (pr ? 1 : 0) << ' ' << fl << ' ' << bb
-      << ' ' << ba << ' ' << bps;
+    q << "ds_p1_buf_flags " << (d8 ? 1 : 0) << ' ' << (pr ? 1 : 0) << ' ' << fl << ' ' << bb << ' '
+      << ba << ' ' << bps;
     if (!expectEq("ds_p1_buf_flags",
                   std::to_string(dxca::dsound::validateDsBufferDescFlags(d8, pr, fl, bb, ba, bps)),
                   oracle.query(q.str()))) {
@@ -801,8 +847,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     cpp << (dxca::dsound::validateDs3dApply(ap) ? "1" : "0") << ' '
         << (dxca::dsound::validateDs3dBufferScalars(ic, oc, md, mn, mx, cv) ? "1" : "0") << ' '
         << (dxca::dsound::validateDs3dListenerScalars(df, dp, ro) ? "1" : "0");
-    q << "ds_p1_3d " << ap << ' ' << ic << ' ' << oc << ' ' << md << ' ' << mn << ' ' << mx
-      << ' ' << cv << ' ' << df << ' ' << dp << ' ' << ro;
+    q << "ds_p1_3d " << ap << ' ' << ic << ' ' << oc << ' ' << md << ' ' << mn << ' ' << mx << ' '
+      << cv << ' ' << df << ' ' << dp << ' ' << ro;
     if (!expectEq("ds_p1_3d", cpp.str(), oracle.query(q.str()))) return false;
   }
   for (int i = 0; i < 40; ++i) {
@@ -817,12 +863,12 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t fxc = static_cast<uint32_t>(i % 3);
     const bool kd = (i % 2) == 0;
     std::ostringstream cpp, q;
-    cpp << dxca::dsound::validateSetFxPreconditions(
-               (bm & 1u) != 0u, (bm & 2u) != 0u, (bm & 4u) != 0u, (bm & 8u) != 0u,
-               ec, (bm & 16u) != 0u, (bm & 32u) != 0u)
+    cpp << dxca::dsound::validateSetFxPreconditions((bm & 1u) != 0u, (bm & 2u) != 0u,
+                                                    (bm & 4u) != 0u, (bm & 8u) != 0u, ec,
+                                                    (bm & 16u) != 0u, (bm & 32u) != 0u)
         << ' ' << dxca::dsound::classifyDsEffectDesc(sz, 36u, fl, r1, 0u, kd) << ' '
-        << dxca::dsound::validateAcquireResources(
-               (bm & 1u) != 0u, (bm & 2u) != 0u, (bm & 64u) != 0u, fl, ec, cl, (bm & 32u) != 0u)
+        << dxca::dsound::validateAcquireResources((bm & 1u) != 0u, (bm & 2u) != 0u,
+                                                  (bm & 64u) != 0u, fl, ec, cl, (bm & 32u) != 0u)
         << ' ' << dxca::dsound::validateDsCaptureCreate(fl, bb, ba, fxc, (bm & 16u) != 0u);
     q << "ds_p1_fx_cap " << bm << ' ' << ec << ' ' << cl << ' ' << sz << ' ' << fl << ' ' << r1
       << ' ' << bb << ' ' << ba << ' ' << fxc << ' ' << (kd ? 1 : 0);
@@ -900,10 +946,10 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const auto pe = dxca::efx_ir::lowerDsfxParamEqIr(1000, peBw, wIn);
     std::ostringstream cpp, q;
     cpp << ec.delayUs << ' ' << ec.lrDelayUs << ' ' << ec.spreadMilli << ' ' << ga.rateHz << ' '
-        << ga.waveform << ' ' << wr.gainMilli << ' ' << wr.lateGainMilli << ' '
-        << pe.mid1WidthMilli << ' ' << pe.mid1GainMilli;
-    q << "dsfx_lower_new " << lUs << ' ' << rUs << ' ' << fb << ' ' << pan << ' ' << wd << ' '
-      << gr << ' ' << gw << ' ' << wIn << ' ' << wMix << ' ' << peBw;
+        << ga.waveform << ' ' << wr.gainMilli << ' ' << wr.lateGainMilli << ' ' << pe.mid1WidthMilli
+        << ' ' << pe.mid1GainMilli;
+    q << "dsfx_lower_new " << lUs << ' ' << rUs << ' ' << fb << ' ' << pan << ' ' << wd << ' ' << gr
+      << ' ' << gw << ' ' << wIn << ' ' << wMix << ' ' << peBw;
     if (!expectEq("dsfx_lower_new", cpp.str(), oracle.query(q.str()))) return false;
   }
 
@@ -917,8 +963,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t playP = rng.range(0u, sz + 64u);
     const uint32_t fl = static_cast<uint32_t>(i % 8);
     const uint32_t pKind = static_cast<uint32_t>(i % 11);
-    const uint32_t pId = (i % 4 == 0) ? (0x10000u + static_cast<uint32_t>(i % 10))
-                                      : static_cast<uint32_t>(i % 35);
+    const uint32_t pId =
+        (i % 4 == 0) ? (0x10000u + static_cast<uint32_t>(i % 10)) : static_cast<uint32_t>(i % 35);
     const auto ta = dxca::dsound::stepDsoundTryAddRef(1u, spk, (bm & 1u) != 0u);
     const auto ir = dxca::dsound::stepDsoundInternalRelease(spk);
     const auto dv = dxca::dsound::validateDsVolume((bm & 2u) != 0u, vMb);
@@ -926,18 +972,19 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const auto fr = dxca::dsound::resolveDsFrequency((bm & 4u) != 0u, (bm & 8u) != 0u,
                                                      (bm & 2u) != 0u, freq, 44100u);
     const auto wl = dxca::dsound::computeFallbackWriteLead(playP, sz, 4u, (bm & 16u) != 0u);
-    const auto st = dxca::dsound::composeDsStatusFlags((bm & 4u) != 0u, (bm & 16u) != 0u,
-                                                       (bm & 32u) != 0u);
+    const auto st =
+        dxca::dsound::composeDsStatusFlags((bm & 4u) != 0u, (bm & 16u) != 0u, (bm & 32u) != 0u);
     const auto lk = dxca::dsound::validateDsLockArgs((bm & 4u) != 0u, (bm & 8u) != 0u, fl, true,
                                                      true, (bm & 1u) != 0u, (bm & 2u) != 0u);
-    const auto sk = dxca::dsound::validateDsSeekPos((bm & 4u) != 0u, (bm & 8u) != 0u, playP, sz, 4u);
+    const auto sk =
+        dxca::dsound::validateDsSeekPos((bm & 4u) != 0u, (bm & 8u) != 0u, playP, sz, 4u);
     const auto qs = dxca::dsound::queryEaxPropSupport(pKind, pId);
     const auto ax = dxca::dsound::planVoiceAuxSendSlot(pKind % 5u, 4u, freq % 1500u, sz % 1500u);
     std::ostringstream cpp, q;
     cpp << (ta.ok ? "1" : "0") << ' ' << ta.nextTotalRef << ' ' << ir.nextTotalRef << ' '
         << (ir.shouldDestroy ? "1" : "0") << ' '
-        << (dxca::dsound::validateDsSpeakerConfig(spk) ? "1" : "0") << ' ' << dv << ' ' << dp
-        << ' ' << fr.status << ' ' << fr.nextFreq << ' ' << wl << ' ' << st << ' ' << lk << ' '
+        << (dxca::dsound::validateDsSpeakerConfig(spk) ? "1" : "0") << ' ' << dv << ' ' << dp << ' '
+        << fr.status << ' ' << fr.nextFreq << ' ' << wl << ' ' << st << ' ' << lk << ' '
         << sk.status << ' ' << sk.frameOffset << ' ' << qs << ' ' << (ax.emit ? "1" : "0") << ' '
         << ax.nextSendIdx << ' ' << ax.inlineFlagBit;
     q << "ds_b123_ctrl " << bm << ' ' << spk << ' ' << vMb << ' ' << freq << ' ' << playP << ' '
@@ -962,16 +1009,16 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const auto di = dxca::dsound::planDmoInPlaceProcess((bm & 32u) != 0u, stg, fl, (bm & 2u) != 0u,
                                                         (bm & 4u) != 0u, bpf);
     const bool dw = dxca::dsound::validateDmoWaveFormat(
-        (bm & 1u) != 0u ? 3u : 1u, (bm & 2u) != 0u ? 2u : 1u, 48000u,
-        (bm & 1u) != 0u ? 32u : 16u, bpf, 48000u * bpf, false, (bm & 1u) != 0u);
+        (bm & 1u) != 0u ? 3u : 1u, (bm & 2u) != 0u ? 2u : 1u, 48000u, (bm & 1u) != 0u ? 32u : 16u,
+        bpf, 48000u * bpf, false, (bm & 1u) != 0u);
     std::ostringstream cpp, q;
     cpp << (cc.valid ? "1" : "0") << ' ' << cc.alignedReadOff << ' ' << cc.toReadBytes << ' '
-        << dt.code << ' ' << (dt.commitFormat ? "1" : "0") << ' ' << ds.code << ' '
-        << ds.copyBytes << ' ' << ds.nextStagedBytes << ' ' << ds.outStatus << ' '
+        << dt.code << ' ' << (dt.commitFormat ? "1" : "0") << ' ' << ds.code << ' ' << ds.copyBytes
+        << ' ' << ds.nextStagedBytes << ' ' << ds.outStatus << ' '
         << (ds.discardInPlace ? "1" : "0") << ' ' << di.code << ' ' << di.frames << ' '
         << (dw ? "1" : "0");
-    q << "ds_b123_cap_dmo " << w << ' ' << r << ' ' << cap << ' ' << bpf << ' ' << bm << ' '
-      << sIdx << ' ' << fl << ' ' << stg << ' ' << maxO;
+    q << "ds_b123_cap_dmo " << w << ' ' << r << ' ' << cap << ' ' << bpf << ' ' << bm << ' ' << sIdx
+      << ' ' << fl << ' ' << stg << ' ' << maxO;
     if (!expectEq("ds_b123_cap_dmo", cpp.str(), oracle.query(q.str()))) return false;
   }
 
@@ -979,8 +1026,7 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
   for (int i = 0; i < 64; ++i) {
     const uint32_t bm = rng.range(0u, 31u);
     const uint32_t fl = (i == 0) ? 0u : ((i == 1) ? 1u : ((i == 2) ? 2u : rng.range(0u, 20u)));
-    const uint32_t dfMicro =
-        (i == 0) ? 0u : ((i == 1) ? 1000000u : rng.range(0u, 5000000u));
+    const uint32_t dfMicro = (i == 0) ? 0u : ((i == 1) ? 1000000u : rng.range(0u, 5000000u));
     const uint32_t freq = (i == 0) ? 0u : rng.range(1u, 4000000u);
     const int32_t spkId = static_cast<int32_t>(rng.range(0u, 14u)) - 3;
     const uint32_t prop = static_cast<uint32_t>(i % 18);
@@ -996,8 +1042,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
                                                     (bm & 4u) != 0u, (bm & 8u) != 0u)
                 ? "1"
                 : "0")
-        << ' ' << dxca::dsound::composeDsCaptureStatusFlags((bm & 1u) != 0u, (bm & 2u) != 0u)
-        << ' ' << (dxca::dsound::validateDsCaptureFxAecMode(fl) ? "1" : "0") << ' '
+        << ' ' << dxca::dsound::composeDsCaptureStatusFlags((bm & 1u) != 0u, (bm & 2u) != 0u) << ' '
+        << (dxca::dsound::validateDsCaptureFxAecMode(fl) ? "1" : "0") << ' '
         << dxca::dsound::resolveDsCaptureFxAecStatus((bm & 1u) != 0u) << ' '
         << (dxca::dsound::validateDsEnumeratedGuidSlot(fl, 16u) ? "1" : "0") << ' '
         << dxca::dsound::computeDsSpeedOfSoundMm(dfMicro) << ' '
@@ -1030,15 +1076,15 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint64_t st = rng.range(0u, 5000u);
     const uint64_t now = (i % 4 == 0) ? rng.range(0u, 128u) : rng.range(0u, 10000u);
     const uint32_t pKind = static_cast<uint32_t>(i % 11);
-    const uint32_t pId = (i % 5 == 0) ? (0x10000u + static_cast<uint32_t>(i % 10))
-                                      : static_cast<uint32_t>(i % 34);
+    const uint32_t pId =
+        (i % 5 == 0) ? (0x10000u + static_cast<uint32_t>(i % 10)) : static_cast<uint32_t>(i % 34);
     const auto acq = dxca::dsound::stepDsSessionAcquire(refs, (bm & 1u) != 0u);
     const auto rel = dxca::dsound::stepDsSessionRelease(refs);
     const auto pp = dxca::dsound::resolvePrimaryClockOnPlay(acc, st, now, (bm & 4u) != 0u);
     const auto lk = dxca::dsound::stepDmoLock((bm & 8u) != 0u, refs);
     std::ostringstream cpp, q;
-    cpp << (acq.ok ? "1" : "0") << ' ' << acq.nextRefs << ' ' << (acq.resetPools ? "1" : "0")
-        << ' ' << rel.nextRefs << ' ' << (rel.callClose ? "1" : "0") << ' '
+    cpp << (acq.ok ? "1" : "0") << ' ' << acq.nextRefs << ' ' << (acq.resetPools ? "1" : "0") << ' '
+        << rel.nextRefs << ' ' << (rel.callClose ? "1" : "0") << ' '
         << (dxca::dsound::validateDsPoolTransition((bm & 1u) != 0u, (bm & 2u) != 0u) ? "1" : "0")
         << ' ' << (dxca::dsound::shouldAcceptCursorSlotState(ep, seq) ? "1" : "0") << ' '
         << dxca::dsound::stepPrimaryClockAccum(acc, st, now, (bm & 4u) != 0u) << ' '
@@ -1048,9 +1094,8 @@ bool checkX3dAudio(LeanOracleClient& oracle, SplitMix64& rng) {
         << dxca::dsound::validateDmoCurrentTypeQuery(refs % 3u, (bm & 1u) != 0u, (bm & 2u) != 0u)
         << ' ' << (lk.shouldEnter ? "1" : "0") << ' ' << (lk.shouldLeave ? "1" : "0") << ' '
         << lk.nextDepth << ' ' << dxca::dsound::eaxPropMinPayloadBytes(pKind, pId) << ' '
-        << (dxca::dsound::validateEaxPropPayloadSize(pKind, pId, static_cast<uint32_t>(now))
-                ? "1"
-                : "0");
+        << (dxca::dsound::validateEaxPropPayloadSize(pKind, pId, static_cast<uint32_t>(now)) ? "1"
+                                                                                             : "0");
     q << "ds_b5_final " << bm << ' ' << refs << ' ' << ep << ' ' << seq << ' ' << acc << ' ' << st
       << ' ' << now << ' ' << pKind << ' ' << pId;
     if (!expectEq("ds_b5_final", cpp.str(), oracle.query(q.str()))) return false;

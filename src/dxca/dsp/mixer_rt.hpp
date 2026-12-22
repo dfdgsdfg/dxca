@@ -38,16 +38,10 @@ struct RtBufferView {
 };
 
 // Pure RT-safe PCM layout query and decode-to-float conversion with ITU-R downmix.
-bool computeDecodedLayout(uint32_t format,
-                          uint32_t byteLength,
-                          uint32_t* outChannels,
-                          uint32_t* outFrames,
-                          uint32_t* outBytesPerFrame) noexcept;
+bool computeDecodedLayout(uint32_t format, uint32_t byteLength, uint32_t* outChannels,
+                          uint32_t* outFrames, uint32_t* outBytesPerFrame) noexcept;
 
-bool decodePcmToFloat(const void* srcBytes,
-                      uint32_t byteLength,
-                      uint32_t format,
-                      float* outFloat,
+bool decodePcmToFloat(const void* srcBytes, uint32_t byteLength, uint32_t format, float* outFloat,
                       uint32_t outFloatCap) noexcept;
 
 enum class RtOp : uint16_t {
@@ -104,7 +98,8 @@ struct BiquadFilter {
   float z2R = 0.0f;
 
   void resetState() noexcept;
-  void configure(uint32_t filterType, float gain, float gainHf, float gainLf, float sampleRate) noexcept;
+  void configure(uint32_t filterType, float gain, float gainHf, float gainLf,
+                 float sampleRate) noexcept;
 };
 
 struct FdnReverbState {
@@ -137,11 +132,8 @@ struct FdnReverbState {
   std::array<uint32_t, 4u> lineIdx{};
 
   void reset() noexcept;
-  void processBlock(const float* inStereo,
-                    float* outStereo,
-                    uint32_t frameCount,
-                    uint32_t sampleRate,
-                    const DxcaCmdEfxEffectPayload& effect,
+  void processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
+                    uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
                     float slotGain) noexcept;
 };
 
@@ -168,11 +160,8 @@ struct AuxEffectState {
   BiquadFilter eqHigh{};
 
   void reset() noexcept;
-  void processBlock(const float* inStereo,
-                    float* outStereo,
-                    uint32_t frameCount,
-                    uint32_t sampleRate,
-                    const DxcaCmdEfxEffectPayload& effect,
+  void processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
+                    uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
                     float slotGain) noexcept;
 };
 
@@ -181,11 +170,8 @@ struct MixerRt {
 
   bool tryPushCommand(const RtCommand& cmd) noexcept;
 
-  void renderBlock(float* outStereo,
-                   uint32_t frameCount,
-                   uint32_t outputSampleRate,
-                   DxcaSharedCursorSlot* cursorTable,
-                   uint32_t cursorSlotCount) noexcept;
+  void renderBlock(float* outStereo, uint32_t frameCount, uint32_t outputSampleRate,
+                   DxcaSharedCursorSlot* cursorTable, uint32_t cursorSlotCount) noexcept;
 
   uint64_t completedRenderEpoch() const noexcept;
   uint64_t underrunCount() const noexcept;
@@ -217,9 +203,7 @@ struct MixerRt {
   void setHeadTrackQuaternion(float w, float x, float y, float z) noexcept;
 
   void setFocusGain(float gain) noexcept;
-  float focusGain() const noexcept {
-    return focusTargetGain_.load(std::memory_order_acquire);
-  }
+  float focusGain() const noexcept { return focusTargetGain_.load(std::memory_order_acquire); }
 
   void triggerDeclickFadeIn(uint32_t frames) noexcept {
     if (frames > 0u) {
@@ -227,7 +211,7 @@ struct MixerRt {
     }
   }
 
- private:
+private:
   struct ListenerState {
     float pos[3] = {0.0f, 0.0f, 0.0f};
     float vel[3] = {0.0f, 0.0f, 0.0f};
@@ -312,18 +296,11 @@ struct MixerRt {
   void applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept;
   float computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept;
   float computeDopplerPitch(const VoiceSlot& voice) const noexcept;
-  void sampleVoice(const RtBufferView* buf,
-                   double cursor,
-                   bool wrapLoop,
-                   float* outL,
+  void sampleVoice(const RtBufferView* buf, double cursor, bool wrapLoop, float* outL,
                    float* outR) const noexcept;
-  void mixVoiceChunk(VoiceSlot& voice,
-                     uint32_t chunkFrames,
-                     uint32_t outputSampleRate,
-                     const float* listenerForward,
-                     const float* listenerUp,
-                     const float* listenerRight,
-                     float* dryStereo,
+  void mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t outputSampleRate,
+                     const float* listenerForward, const float* listenerUp,
+                     const float* listenerRight, float* dryStereo,
                      std::array<float*, kMaxAuxSlots>& auxPtrs,
                      const std::array<bool, kMaxAuxSlots>& auxActive) noexcept;
   void writeTapStereo(const float* stereo, uint32_t frameCount) noexcept;

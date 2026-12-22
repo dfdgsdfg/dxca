@@ -37,9 +37,9 @@ inline constexpr uint16_t kSpeiEndInputStream = 2u;
 struct SapiSegment {
   bool isSilence = false;
   uint32_t silenceMs = 0u;
-  int32_t rate = 0;       // -10 .. +10
-  int32_t pitch = 0;      // -10 .. +10
-  uint32_t volume = 100u; // 0 .. 100
+  int32_t rate = 0;        // -10 .. +10
+  int32_t pitch = 0;       // -10 .. +10
+  uint32_t volume = 100u;  // 0 .. 100
   std::string textUtf8;
 };
 
@@ -94,13 +94,11 @@ inline std::u16string utf8ToUtf16(std::string_view utf8) {
       cp = ((b0 & 0x1Fu) << 6u) | (static_cast<uint8_t>(utf8[i + 1u]) & 0x3Fu);
       i += 2u;
     } else if ((b0 & 0xF0u) == 0xE0u && (i + 2u) < utf8.size()) {
-      cp = ((b0 & 0x0Fu) << 12u) |
-           ((static_cast<uint8_t>(utf8[i + 1u]) & 0x3Fu) << 6u) |
+      cp = ((b0 & 0x0Fu) << 12u) | ((static_cast<uint8_t>(utf8[i + 1u]) & 0x3Fu) << 6u) |
            (static_cast<uint8_t>(utf8[i + 2u]) & 0x3Fu);
       i += 3u;
     } else if ((b0 & 0xF8u) == 0xF0u && (i + 3u) < utf8.size()) {
-      cp = ((b0 & 0x07u) << 18u) |
-           ((static_cast<uint8_t>(utf8[i + 1u]) & 0x3Fu) << 12u) |
+      cp = ((b0 & 0x07u) << 18u) | ((static_cast<uint8_t>(utf8[i + 1u]) & 0x3Fu) << 12u) |
            ((static_cast<uint8_t>(utf8[i + 2u]) & 0x3Fu) << 6u) |
            (static_cast<uint8_t>(utf8[i + 3u]) & 0x3Fu);
       i += 4u;
@@ -248,8 +246,7 @@ inline bool shouldParseXml(std::string_view utf8, uint32_t speakFlags) {
   return false;
 }
 
-inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
-                                                uint32_t speakFlags,
+inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8, uint32_t speakFlags,
                                                 const SapiParseContext& ctx) {
   std::vector<SapiSegment> out;
   const auto initParams = dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(
@@ -332,10 +329,13 @@ inline std::vector<SapiSegment> parseSapiMarkup(std::string_view utf8,
            bodyTrim[nameEnd] != '/') {
       ++nameEnd;
     }
-    const std::string tagName = detail::toLowerAscii(std::string_view(bodyTrim).substr(nameStart, nameEnd - nameStart));
-    const std::string_view attrs = (nameEnd < bodyTrim.size())
-                                       ? std::string_view(bodyTrim).substr(nameEnd, bodyTrim.size() - nameEnd - (selfClosing ? 1u : 0u))
-                                       : std::string_view{};
+    const std::string tagName =
+        detail::toLowerAscii(std::string_view(bodyTrim).substr(nameStart, nameEnd - nameStart));
+    const std::string_view attrs =
+        (nameEnd < bodyTrim.size())
+            ? std::string_view(bodyTrim).substr(nameEnd,
+                                                bodyTrim.size() - nameEnd - (selfClosing ? 1u : 0u))
+            : std::string_view{};
 
     if (closing) {
       for (size_t i = stack.size(); i > 1u; --i) {
@@ -426,15 +426,14 @@ struct QueuedUtterance {
 };
 
 class SapiQueueState {
- public:
-  uint32_t enqueue(std::vector<SapiSegment> segments,
-                   std::string voiceNameOrId,
+public:
+  uint32_t enqueue(std::vector<SapiSegment> segments, std::string voiceNameOrId,
                    bool purgeBeforeSpeak) {
     if (purgeBeforeSpeak) {
       queue_.clear();
     }
-    const auto g = dxca::generated::frontend_math::sapiEnqueue(
-        nextStreamNumber_, generation_, purgeBeforeSpeak);
+    const auto g = dxca::generated::frontend_math::sapiEnqueue(nextStreamNumber_, generation_,
+                                                               purgeBeforeSpeak);
     nextStreamNumber_ = static_cast<uint32_t>(g.nextStreamNumber);
     generation_ = static_cast<uint32_t>(g.nextGeneration);
     const uint32_t streamNo = static_cast<uint32_t>(g.streamNo);
@@ -460,8 +459,8 @@ class SapiQueueState {
   }
 
   void finishCurrent(uint32_t streamNo) {
-    speaking_ = dxca::generated::frontend_math::sapiFinishCurrentSpeaking(
-        currentStream_, streamNo, speaking_);
+    speaking_ = dxca::generated::frontend_math::sapiFinishCurrentSpeaking(currentStream_, streamNo,
+                                                                          speaking_);
   }
 
   void purgeAll() {
@@ -476,15 +475,14 @@ class SapiQueueState {
     return !dxca::generated::frontend_math::sapiIsRunning(speaking_, queue_.size());
   }
   uint32_t runningState() const noexcept {
-    return dxca::generated::frontend_math::sapiIsRunning(speaking_, queue_.size())
-               ? kSprsIsSpeaking
-               : kSprsDone;
+    return dxca::generated::frontend_math::sapiIsRunning(speaking_, queue_.size()) ? kSprsIsSpeaking
+                                                                                   : kSprsDone;
   }
   uint32_t currentStream() const noexcept { return currentStream_; }
   uint32_t lastStreamQueued() const noexcept { return lastStreamQueued_; }
   size_t pendingCount() const noexcept { return queue_.size(); }
 
- private:
+private:
   std::deque<QueuedUtterance> queue_;
   uint32_t nextStreamNumber_ = 1u;
   uint32_t currentStream_ = 0u;

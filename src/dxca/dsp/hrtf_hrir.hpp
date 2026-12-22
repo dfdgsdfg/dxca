@@ -31,9 +31,7 @@ void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept;
 
 // Bilinearly interpolates an HRIR pair for azimuth [-180..180] deg (0 = front, +90 = right)
 // and elevation [-40..+40] deg.
-void sampleHrirPair(const HrirTable& table,
-                    float azDeg,
-                    float elDeg,
+void sampleHrirPair(const HrirTable& table, float azDeg, float elDeg,
                     HrirEntry& outInterp) noexcept;
 
 }  // namespace dxca::dsp

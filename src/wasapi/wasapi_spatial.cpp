@@ -4,7 +4,7 @@
 namespace dxca::wasapi::detail {
 
 class DxcaAudioFormatEnumerator final : public IAudioFormatEnumerator {
- public:
+public:
   DxcaAudioFormatEnumerator() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaAudioFormatEnumerator() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
@@ -17,7 +17,9 @@ class DxcaAudioFormatEnumerator final : public IAudioFormatEnumerator {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -44,12 +46,12 @@ class DxcaAudioFormatEnumerator final : public IAudioFormatEnumerator {
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaSpatialAudioObject final : public ISpatialAudioObject {
- public:
+public:
   DxcaSpatialAudioObject(AudioObjectType type, uint32_t sampleRate, uint32_t periodFrames)
       : type_(type), sampleRate_(sampleRate), periodFrames_(periodFrames) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
@@ -90,7 +92,9 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -176,7 +180,7 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
     }
   }
 
- private:
+private:
   void pushParamsLocked() const {
     if (voiceId_ == 0u) return;
     DxcaCmdVoiceParamsPayload vp{};
@@ -186,7 +190,8 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
     vp.pos[1] = posY_;
     vp.pos[2] = posZ_;
     vp.sourceRelative = 0u;
-    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION | DXCA_VPARAM_SOURCE_REL;
+    vp.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION | DXCA_VPARAM_SOURCE_REL;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
   }
 
@@ -209,9 +214,9 @@ class DxcaSpatialAudioObject final : public ISpatialAudioObject {
 };
 
 class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRenderStream {
- public:
+public:
   class SpatialClockTearoff final : public IAudioClock, public IAudioClock2 {
-   public:
+  public:
     explicit SpatialClockTearoff(DxcaSpatialAudioObjectRenderStream* owner) : owner_(owner) {
       owner_->AddRef();
       gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
@@ -263,18 +268,14 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
       return GetPosition(pos, qpc);
     }
 
-   private:
+  private:
     LONG refCount_ = 1;
     DxcaSpatialAudioObjectRenderStream* owner_;
   };
 
-  DxcaSpatialAudioObjectRenderStream(uint32_t sampleRate,
-                                     uint32_t periodFrames,
-                                     uint32_t maxDynamic,
-                                     HANDLE eventHandle)
-      : sampleRate_(sampleRate),
-        periodFrames_(periodFrames),
-        maxDynamic_(maxDynamic) {
+  DxcaSpatialAudioObjectRenderStream(uint32_t sampleRate, uint32_t periodFrames,
+                                     uint32_t maxDynamic, HANDLE eventHandle)
+      : sampleRate_(sampleRate), periodFrames_(periodFrames), maxDynamic_(maxDynamic) {
     InitializeCriticalSection(&cs_);
     if (eventHandle) {
       HANDLE dup = nullptr;
@@ -319,7 +320,9 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -480,7 +483,7 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   CRITICAL_SECTION cs_{};
   bool sessionOpen_ = false;
@@ -498,7 +501,7 @@ class DxcaSpatialAudioObjectRenderStream final : public ISpatialAudioObjectRende
 };
 
 class DxcaSpatialAudioMetadataItems final : public ISpatialAudioMetadataItems {
- public:
+public:
   struct Command {
     BYTE id = 0u;
     std::vector<uint8_t> data{};
@@ -528,7 +531,9 @@ class DxcaSpatialAudioMetadataItems final : public ISpatialAudioMetadataItems {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -576,7 +581,7 @@ class DxcaSpatialAudioMetadataItems final : public ISpatialAudioMetadataItems {
 };
 
 class DxcaSpatialAudioMetadataWriter final : public ISpatialAudioMetadataWriter {
- public:
+public:
   explicit DxcaSpatialAudioMetadataWriter(SpatialAudioMetadataWriterOverflowMode mode)
       : overflowMode_(mode) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
@@ -596,7 +601,9 @@ class DxcaSpatialAudioMetadataWriter final : public ISpatialAudioMetadataWriter 
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -628,8 +635,7 @@ class DxcaSpatialAudioMetadataWriter final : public ISpatialAudioMetadataWriter 
     LeaveCriticalSection(&items_->cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE WriteNextItemCommand(BYTE commandID,
-                                                 const void* valueBuffer,
+  HRESULT STDMETHODCALLTYPE WriteNextItemCommand(BYTE commandID, const void* valueBuffer,
                                                  UINT32 valueBufferLength) override {
     if (!items_) return E_UNEXPECTED;
     EnterCriticalSection(&items_->cs_);
@@ -656,15 +662,17 @@ class DxcaSpatialAudioMetadataWriter final : public ISpatialAudioMetadataWriter 
     return S_OK;
   }
 
- private:
+private:
   SpatialAudioMetadataWriterOverflowMode overflowMode_;
   DxcaSpatialAudioMetadataItems* items_ = nullptr;
   LONG refCount_ = 1;
 };
 
 class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader {
- public:
-  DxcaSpatialAudioMetadataReader() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
+public:
+  DxcaSpatialAudioMetadataReader() {
+    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
+  }
   ~DxcaSpatialAudioMetadataReader() {
     if (items_) items_->Release();
     gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
@@ -680,7 +688,9 @@ class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader 
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -706,9 +716,8 @@ class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader 
     if (!items_) return E_UNEXPECTED;
     if (!itemCount) return E_POINTER;
     EnterCriticalSection(&items_->cs_);
-    const size_t remaining = (itemIdx_ < items_->items_.size())
-                                 ? (items_->items_.size() - itemIdx_)
-                                 : 0u;
+    const size_t remaining =
+        (itemIdx_ < items_->items_.size()) ? (items_->items_.size() - itemIdx_) : 0u;
     *itemCount = static_cast<UINT16>(std::min<size_t>(remaining, 0xFFFFu));
     LeaveCriticalSection(&items_->cs_);
     return S_OK;
@@ -728,8 +737,7 @@ class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader 
     LeaveCriticalSection(&items_->cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE ReadNextItemCommand(BYTE* commandID,
-                                                void* valueBuffer,
+  HRESULT STDMETHODCALLTYPE ReadNextItemCommand(BYTE* commandID, void* valueBuffer,
                                                 UINT32 maxValueBufferLength,
                                                 UINT32* valueBufferLength) override {
     if (!items_) return E_UNEXPECTED;
@@ -755,7 +763,7 @@ class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader 
     return S_OK;
   }
 
- private:
+private:
   DxcaSpatialAudioMetadataItems* items_ = nullptr;
   size_t itemIdx_ = 0u;
   size_t cmdIdx_ = 0u;
@@ -763,7 +771,7 @@ class DxcaSpatialAudioMetadataReader final : public ISpatialAudioMetadataReader 
 };
 
 class DxcaSpatialAudioMetadataItemsBuffer final : public ISpatialAudioMetadataItemsBuffer {
- public:
+public:
   DxcaSpatialAudioMetadataItemsBuffer() {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
@@ -781,7 +789,9 @@ class DxcaSpatialAudioMetadataItemsBuffer final : public ISpatialAudioMetadataIt
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -795,13 +805,15 @@ class DxcaSpatialAudioMetadataItemsBuffer final : public ISpatialAudioMetadataIt
   }
   HRESULT STDMETHODCALLTYPE DetachBuffer() override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaSpatialAudioMetadataCopier final : public ISpatialAudioMetadataCopier {
- public:
-  DxcaSpatialAudioMetadataCopier() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
+public:
+  DxcaSpatialAudioMetadataCopier() {
+    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
+  }
   ~DxcaSpatialAudioMetadataCopier() {
     if (src_) src_->Release();
     gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
@@ -816,7 +828,9 @@ class DxcaSpatialAudioMetadataCopier final : public ISpatialAudioMetadataCopier 
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -829,8 +843,7 @@ class DxcaSpatialAudioMetadataCopier final : public ISpatialAudioMetadataCopier 
     src_->AddRef();
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE CopyMetadataForFrames(UINT16,
-                                                  SpatialAudioMetadataCopyMode copyMode,
+  HRESULT STDMETHODCALLTYPE CopyMetadataForFrames(UINT16, SpatialAudioMetadataCopyMode copyMode,
                                                   ISpatialAudioMetadataItems* dstMetadataItems,
                                                   UINT16* itemsCopied) override {
     if (!src_) return E_UNEXPECTED;
@@ -858,15 +871,19 @@ class DxcaSpatialAudioMetadataCopier final : public ISpatialAudioMetadataCopier 
     return S_OK;
   }
 
- private:
+private:
   DxcaSpatialAudioMetadataItems* src_ = nullptr;
   LONG refCount_ = 1;
 };
 
 class DxcaSpatialAudioMetadataClient final : public ISpatialAudioMetadataClient {
- public:
-  DxcaSpatialAudioMetadataClient() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
-  ~DxcaSpatialAudioMetadataClient() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
+public:
+  DxcaSpatialAudioMetadataClient() {
+    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
+  }
+  ~DxcaSpatialAudioMetadataClient() {
+    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
+  }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -878,24 +895,24 @@ class DxcaSpatialAudioMetadataClient final : public ISpatialAudioMetadataClient 
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
-  HRESULT STDMETHODCALLTYPE GetSpatialAudioMetadataItemsBufferLength(
-      UINT16 maxItemCount,
-      UINT32* bufferLength) override {
+  HRESULT STDMETHODCALLTYPE
+  GetSpatialAudioMetadataItemsBufferLength(UINT16 maxItemCount, UINT32* bufferLength) override {
     if (!bufferLength) return E_POINTER;
     *bufferLength = static_cast<UINT32>(maxItemCount) * 80u + 64u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataItems(
-      UINT16 maxItemCount,
-      UINT16 frameCount,
-      ISpatialAudioMetadataItemsBuffer** metadataItemsBuffer,
-      ISpatialAudioMetadataItems** metadataItems) override {
+  HRESULT STDMETHODCALLTYPE
+  ActivateSpatialAudioMetadataItems(UINT16 maxItemCount, UINT16 frameCount,
+                                    ISpatialAudioMetadataItemsBuffer** metadataItemsBuffer,
+                                    ISpatialAudioMetadataItems** metadataItems) override {
     if (!metadataItems) return E_POINTER;
     auto* items = new (std::nothrow) DxcaSpatialAudioMetadataItems(maxItemCount, frameCount, 64u);
     if (!items) return E_OUTOFMEMORY;
@@ -905,32 +922,32 @@ class DxcaSpatialAudioMetadataClient final : public ISpatialAudioMetadataClient 
     *metadataItems = items;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataWriter(
-      SpatialAudioMetadataWriterOverflowMode overflowMode,
-      ISpatialAudioMetadataWriter** metadataWriter) override {
+  HRESULT STDMETHODCALLTYPE
+  ActivateSpatialAudioMetadataWriter(SpatialAudioMetadataWriterOverflowMode overflowMode,
+                                     ISpatialAudioMetadataWriter** metadataWriter) override {
     if (!metadataWriter) return E_POINTER;
     *metadataWriter = new (std::nothrow) DxcaSpatialAudioMetadataWriter(overflowMode);
     return *metadataWriter ? S_OK : E_OUTOFMEMORY;
   }
-  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataReader(
-      ISpatialAudioMetadataReader** metadataReader) override {
+  HRESULT STDMETHODCALLTYPE
+  ActivateSpatialAudioMetadataReader(ISpatialAudioMetadataReader** metadataReader) override {
     if (!metadataReader) return E_POINTER;
     *metadataReader = new (std::nothrow) DxcaSpatialAudioMetadataReader();
     return *metadataReader ? S_OK : E_OUTOFMEMORY;
   }
-  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioMetadataCopier(
-      ISpatialAudioMetadataCopier** metadataCopier) override {
+  HRESULT STDMETHODCALLTYPE
+  ActivateSpatialAudioMetadataCopier(ISpatialAudioMetadataCopier** metadataCopier) override {
     if (!metadataCopier) return E_POINTER;
     *metadataCopier = new (std::nothrow) DxcaSpatialAudioMetadataCopier();
     return *metadataCopier ? S_OK : E_OUTOFMEMORY;
   }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
- public:
+public:
   DxcaSpatialAudioClient() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaSpatialAudioClient() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -951,8 +968,7 @@ class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
     *isOffloadCapable = FALSE;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetMaxFrameCountForCategory(AUDIO_STREAM_CATEGORY,
-                                                        WINBOOL,
+  HRESULT STDMETHODCALLTYPE GetMaxFrameCountForCategory(AUDIO_STREAM_CATEGORY, WINBOOL,
                                                         const WAVEFORMATEX* objectFormat,
                                                         UINT32* frameCountPerBuffer) override {
     if (!objectFormat || !frameCountPerBuffer) return E_POINTER;
@@ -960,15 +976,15 @@ class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
     *frameCountPerBuffer = std::max<uint32_t>(sr / 100u, 64u);
     return S_OK;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
-  HRESULT STDMETHODCALLTYPE GetStaticObjectPosition(AudioObjectType type,
-                                                    float* x,
-                                                    float* y,
+  HRESULT STDMETHODCALLTYPE GetStaticObjectPosition(AudioObjectType type, float* x, float* y,
                                                     float* z) override {
     if (!x || !y || !z) return E_POINTER;
     dxca::wasapi::spatialObjectTypeToPosition(static_cast<uint32_t>(type), *x, *y, *z);
@@ -987,8 +1003,8 @@ class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
     *value = DXCA_WASAPI_VOICE_COUNT;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetSupportedAudioObjectFormatEnumerator(
-      IAudioFormatEnumerator** enumerator) override {
+  HRESULT STDMETHODCALLTYPE
+  GetSupportedAudioObjectFormatEnumerator(IAudioFormatEnumerator** enumerator) override {
     if (!enumerator) return E_POINTER;
     auto* e = new (std::nothrow) DxcaAudioFormatEnumerator();
     *enumerator = e;
@@ -1020,8 +1036,7 @@ class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
                ? S_OK
                : SPTLAUDCLNT_E_STREAM_NOT_AVAILABLE;
   }
-  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioStream(const PROPVARIANT* params,
-                                                       REFIID riid,
+  HRESULT STDMETHODCALLTYPE ActivateSpatialAudioStream(const PROPVARIANT* params, REFIID riid,
                                                        void** stream) override {
     if (!stream || !params) return E_POINTER;
     *stream = nullptr;
@@ -1030,22 +1045,21 @@ class DxcaSpatialAudioClient final : public DxcaISpatialAudioClient2 {
         !params->blob.pBlobData) {
       return E_INVALIDARG;
     }
-    const auto* ap =
-        reinterpret_cast<const SpatialAudioObjectRenderStreamActivationParams*>(params->blob.pBlobData);
+    const auto* ap = reinterpret_cast<const SpatialAudioObjectRenderStreamActivationParams*>(
+        params->blob.pBlobData);
     const uint32_t sr = (ap->ObjectFormat && ap->ObjectFormat->nSamplesPerSec > 0u)
                             ? ap->ObjectFormat->nSamplesPerSec
                             : kDefaultMixRate;
     const uint32_t pf = std::max<uint32_t>(dxca::wasapi::hnsToFrames(kDefaultPeriodHns, sr), 64u);
-    auto* rs = new (std::nothrow)
-        DxcaSpatialAudioObjectRenderStream(sr, pf, std::max<UINT32>(ap->MaxDynamicObjectCount, 1u),
-                                           ap->EventHandle);
+    auto* rs = new (std::nothrow) DxcaSpatialAudioObjectRenderStream(
+        sr, pf, std::max<UINT32>(ap->MaxDynamicObjectCount, 1u), ap->EventHandle);
     if (!rs) return E_OUTOFMEMORY;
     const HRESULT hr = rs->QueryInterface(riid, stream);
     rs->Release();
     return hr;
   }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 

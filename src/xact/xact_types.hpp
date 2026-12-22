@@ -67,14 +67,38 @@ inline constexpr GUID kClsidXact3Debug = {
     0x02860630u, 0xbf3bu, 0x42a8u, {0xb1u, 0x4eu, 0x91u, 0xedu, 0xa2u, 0xf5u, 0x1eu, 0xa5u}};
 
 inline constexpr GUID kClsidXact3[8] = {
-    {0x3b80ee2au, 0xb0f5u, 0x4780u, {0x9eu, 0x30u, 0x90u, 0xcbu, 0x39u, 0x68u, 0x5bu, 0x03u}},  // 3_0
-    {0x962f5027u, 0x99beu, 0x4692u, {0xa4u, 0x68u, 0x85u, 0x80u, 0x2cu, 0xf8u, 0xdeu, 0x61u}},  // 3_1
-    {0xd3332f02u, 0x3dd0u, 0x4de9u, {0x9au, 0xecu, 0x20u, 0xd8u, 0x5cu, 0x41u, 0x11u, 0xb6u}},  // 3_2
-    {0x94c1affau, 0x66e7u, 0x4961u, {0x95u, 0x21u, 0xcfu, 0xdeu, 0xf3u, 0x12u, 0x8du, 0x4fu}},  // 3_3
-    {0x0977d092u, 0x2d95u, 0x4e43u, {0x8du, 0x42u, 0x9du, 0xdcu, 0xc2u, 0x54u, 0x5eu, 0xd5u}},  // 3_4
-    {0x074b110fu, 0x7f58u, 0x4743u, {0xaeu, 0xa5u, 0x12u, 0xf1u, 0x5bu, 0x50u, 0x74u, 0xedu}},  // 3_5
-    {0x248d8a3bu, 0x6256u, 0x44d3u, {0xa0u, 0x18u, 0x2au, 0xc9u, 0x6cu, 0x45u, 0x9fu, 0x47u}},  // 3_6
-    {0xbcc782bcu, 0x6492u, 0x4c22u, {0x8cu, 0x35u, 0xf5u, 0xd7u, 0x2fu, 0xe7u, 0x3cu, 0x6eu}},  // 3_7
+    {0x3b80ee2au,
+     0xb0f5u,
+     0x4780u,
+     {0x9eu, 0x30u, 0x90u, 0xcbu, 0x39u, 0x68u, 0x5bu, 0x03u}},  // 3_0
+    {0x962f5027u,
+     0x99beu,
+     0x4692u,
+     {0xa4u, 0x68u, 0x85u, 0x80u, 0x2cu, 0xf8u, 0xdeu, 0x61u}},  // 3_1
+    {0xd3332f02u,
+     0x3dd0u,
+     0x4de9u,
+     {0x9au, 0xecu, 0x20u, 0xd8u, 0x5cu, 0x41u, 0x11u, 0xb6u}},  // 3_2
+    {0x94c1affau,
+     0x66e7u,
+     0x4961u,
+     {0x95u, 0x21u, 0xcfu, 0xdeu, 0xf3u, 0x12u, 0x8du, 0x4fu}},  // 3_3
+    {0x0977d092u,
+     0x2d95u,
+     0x4e43u,
+     {0x8du, 0x42u, 0x9du, 0xdcu, 0xc2u, 0x54u, 0x5eu, 0xd5u}},  // 3_4
+    {0x074b110fu,
+     0x7f58u,
+     0x4743u,
+     {0xaeu, 0xa5u, 0x12u, 0xf1u, 0x5bu, 0x50u, 0x74u, 0xedu}},  // 3_5
+    {0x248d8a3bu,
+     0x6256u,
+     0x44d3u,
+     {0xa0u, 0x18u, 0x2au, 0xc9u, 0x6cu, 0x45u, 0x9fu, 0x47u}},  // 3_6
+    {0xbcc782bcu,
+     0x6492u,
+     0x4c22u,
+     {0x8cu, 0x35u, 0xf5u, 0xd7u, 0x2fu, 0xe7u, 0x3cu, 0x6eu}},  // 3_7
 };
 
 inline constexpr XactVersionIds kXact2Ids[11] = {
@@ -271,8 +295,9 @@ struct IXact3WaveCom {
   virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetPitch(int16_t pitch) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVolume(float volume) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
-      uint32_t uSrcChannelCount, uint32_t uDstChannelCount, float* pMatrixCoefficients) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t uSrcChannelCount,
+                                                          uint32_t uDstChannelCount,
+                                                          float* pMatrixCoefficients) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) = 0;
 };
 
@@ -290,15 +315,15 @@ struct IXact3CueCom {
   virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
 #if !DXCA_XACT_IS_V3
-  virtual HRESULT STDMETHODCALLTYPE GetChannelMap(void* pChannelMap,
-                                                  DWORD bufferSize,
+  virtual HRESULT STDMETHODCALLTYPE GetChannelMap(void* pChannelMap, DWORD bufferSize,
                                                   DWORD* pRequiredSize) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelMap(const void* pChannelMap) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetChannelVolume(void* pVolume) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelVolume(const void* pVolume) = 0;
 #endif
-  virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(
-      uint32_t uSrcChannelCount, uint32_t uDstChannelCount, float* pMatrixCoefficients) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetMatrixCoefficients(uint32_t uSrcChannelCount,
+                                                          uint32_t uDstChannelCount,
+                                                          float* pMatrixCoefficients) = 0;
   virtual uint16_t STDMETHODCALLTYPE GetVariableIndex(const char* szFriendlyName) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVariable(uint16_t nIndex, float nValue) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetVariable(uint16_t nIndex, float* nValue) = 0;
@@ -321,14 +346,11 @@ struct IXact3WaveBankCom {
   virtual HRESULT STDMETHODCALLTYPE GetNumWaves(uint16_t* pnNumWaves) = 0;
   virtual uint16_t STDMETHODCALLTYPE GetWaveIndex(const char* szFriendlyName) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetWaveProperties(uint16_t nWaveIndex, void* pWaveProps) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Prepare(
-      uint16_t nWaveIndex, DWORD dwFlags, DWORD dwPlayOffset, uint8_t nLoopCount,
-      IXact3WaveCom** ppWave) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Play(
-      uint16_t nWaveIndex, DWORD dwFlags, DWORD dwPlayOffset, uint8_t nLoopCount,
-      IXact3WaveCom** ppWave) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Stop(
-      uint16_t nWaveIndex, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Prepare(uint16_t nWaveIndex, DWORD dwFlags, DWORD dwPlayOffset,
+                                            uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Play(uint16_t nWaveIndex, DWORD dwFlags, DWORD dwPlayOffset,
+                                         uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nWaveIndex, DWORD dwFlags) = 0;
 #endif
   virtual HRESULT STDMETHODCALLTYPE GetState(DWORD* pdwState) = 0;
 };
@@ -340,13 +362,9 @@ struct IXact3SoundBankCom {
   virtual HRESULT STDMETHODCALLTYPE GetCueProperties(uint16_t nCueIndex,
                                                      XactCueProperties* pProperties) = 0;
 #endif
-  virtual HRESULT STDMETHODCALLTYPE Prepare(uint16_t nCueIndex,
-                                            DWORD dwFlags,
-                                            LONG timeOffset,
+  virtual HRESULT STDMETHODCALLTYPE Prepare(uint16_t nCueIndex, DWORD dwFlags, LONG timeOffset,
                                             IXact3CueCom** ppCue) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Play(uint16_t nCueIndex,
-                                         DWORD dwFlags,
-                                         LONG timeOffset,
+  virtual HRESULT STDMETHODCALLTYPE Play(uint16_t nCueIndex, DWORD dwFlags, LONG timeOffset,
                                          IXact3CueCom** ppCue) = 0;
   virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nCueIndex, DWORD dwFlags) = 0;
   virtual HRESULT STDMETHODCALLTYPE Destroy() = 0;
@@ -363,30 +381,33 @@ struct IXact3EngineCom : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Initialize(const XactRuntimeParams* pParams) = 0;
   virtual HRESULT STDMETHODCALLTYPE ShutDown() = 0;
   virtual HRESULT STDMETHODCALLTYPE DoWork() = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateSoundBank(
-      const void* pvBuffer, DWORD dwSize, DWORD dwFlags, DWORD dwAllocAttributes,
-      IXact3SoundBankCom** ppSoundBank) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateInMemoryWaveBank(
-      const void* pvBuffer, DWORD dwSize, DWORD dwFlags, DWORD dwAllocAttributes,
-      IXact3WaveBankCom** ppWaveBank) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(
-      const void* pvParms, IXact3WaveBankCom** ppWaveBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSoundBank(const void* pvBuffer, DWORD dwSize,
+                                                    DWORD dwFlags, DWORD dwAllocAttributes,
+                                                    IXact3SoundBankCom** ppSoundBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateInMemoryWaveBank(const void* pvBuffer, DWORD dwSize,
+                                                           DWORD dwFlags, DWORD dwAllocAttributes,
+                                                           IXact3WaveBankCom** ppWaveBank) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateStreamingWaveBank(const void* pvParms,
+                                                            IXact3WaveBankCom** ppWaveBank) = 0;
 #if !DXCA_XACT_LEGACY20
-  virtual HRESULT STDMETHODCALLTYPE PrepareWave(
-      DWORD dwFlags, const char* szWavePath, WORD wStreamingPacketAlignment, DWORD dwAlignment,
-      DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
-  virtual HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(
-      DWORD dwFlags, XactWaveBankEntryArg entry, DWORD* pdwSeekTable, uint8_t* pbWaveData,
-      DWORD dwPlayOffset, uint8_t nLoopCount, IXact3WaveCom** ppWave) = 0;
-  virtual HRESULT STDMETHODCALLTYPE PrepareStreamingWave(
-      DWORD dwFlags, XactWaveBankEntryArg entry, XactStreamingParamsArg streamingParams,
-      DWORD dwAlignment, DWORD* pdwSeekTable, DWORD dwPlayOffset, uint8_t nLoopCount,
-      IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareWave(DWORD dwFlags, const char* szWavePath,
+                                                WORD wStreamingPacketAlignment, DWORD dwAlignment,
+                                                DWORD dwPlayOffset, uint8_t nLoopCount,
+                                                IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareInMemoryWave(DWORD dwFlags, XactWaveBankEntryArg entry,
+                                                        DWORD* pdwSeekTable, uint8_t* pbWaveData,
+                                                        DWORD dwPlayOffset, uint8_t nLoopCount,
+                                                        IXact3WaveCom** ppWave) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PrepareStreamingWave(DWORD dwFlags, XactWaveBankEntryArg entry,
+                                                         XactStreamingParamsArg streamingParams,
+                                                         DWORD dwAlignment, DWORD* pdwSeekTable,
+                                                         DWORD dwPlayOffset, uint8_t nLoopCount,
+                                                         IXact3WaveCom** ppWave) = 0;
 #endif
-  virtual HRESULT STDMETHODCALLTYPE RegisterNotification(
-      const XactNotificationDesc* pNotificationDesc) = 0;
-  virtual HRESULT STDMETHODCALLTYPE UnRegisterNotification(
-      const XactNotificationDesc* pNotificationDesc) = 0;
+  virtual HRESULT STDMETHODCALLTYPE
+  RegisterNotification(const XactNotificationDesc* pNotificationDesc) = 0;
+  virtual HRESULT STDMETHODCALLTYPE
+  UnRegisterNotification(const XactNotificationDesc* pNotificationDesc) = 0;
   virtual uint16_t STDMETHODCALLTYPE GetCategory(const char* szFriendlyName) = 0;
   virtual HRESULT STDMETHODCALLTYPE Stop(uint16_t nCategory, DWORD dwFlags) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVolume(uint16_t nCategory, float nVolume) = 0;

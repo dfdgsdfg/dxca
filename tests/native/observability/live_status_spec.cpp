@@ -35,11 +35,8 @@ bool writeSnapshotFile(const std::filesystem::path& path, const DxcaLiveStatusSn
   return wrote == static_cast<ssize_t>(sizeof(disk));
 }
 
-bool runCommandCapture(const char* exePath,
-                       const char* dirArg,
-                       const char* modeFlag,
-                       int* outExitCode,
-                       std::string* outStdout) {
+bool runCommandCapture(const char* exePath, const char* dirArg, const char* modeFlag,
+                       int* outExitCode, std::string* outStdout) {
   int pipefd[2]{-1, -1};
   if (::pipe(pipefd) != 0) {
     return false;
@@ -124,8 +121,8 @@ int main(int argc, char** argv) {
     live.periodFrames = 512u;
     live.activeVoices = 12u;
     live.maxVoices = 128u;
-    live.flags = DXCA_STATUS_FLAG_HRTF_ACTIVE | DXCA_STATUS_FLAG_HEADPHONE |
-                 DXCA_STATUS_FLAG_BT_POP_GUARD;
+    live.flags =
+        DXCA_STATUS_FLAG_HRTF_ACTIVE | DXCA_STATUS_FLAG_HEADPHONE | DXCA_STATUS_FLAG_BT_POP_GUARD;
     live.headTrackingMode = 2u;
     live.completedRenderEpoch = 88u;
     std::snprintf(live.processName, sizeof(live.processName), "dxca_game");
@@ -197,7 +194,8 @@ int main(int argc, char** argv) {
     });
 
     std::thread reader([&]() {
-      while (!done.load(std::memory_order_acquire) || readsOk.load(std::memory_order_relaxed) == 0u) {
+      while (!done.load(std::memory_order_acquire) ||
+             readsOk.load(std::memory_order_relaxed) == 0u) {
         DxcaLiveStatusSnapshot out{};
         if (dxcaLiveStatusRead(&shm, &out)) {
           readsOk.fetch_add(1u, std::memory_order_relaxed);

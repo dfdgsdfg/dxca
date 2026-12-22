@@ -195,9 +195,9 @@ inline size_t nearestSampleRateOptionIndex(double rate) noexcept {
 inline AsioPanelSettings sanitizePanelSettings(long bufferFrames, double sampleRate) noexcept {
   AsioPanelSettings out{};
   out.bufferFrames = kPanelBufferOptions[nearestBufferOptionIndex(bufferFrames)];
-  out.sampleRate =
-      isSupportedSampleRate(sampleRate) ? kPanelSampleRateOptions[nearestSampleRateOptionIndex(sampleRate)]
-                                        : 48000.0;
+  out.sampleRate = isSupportedSampleRate(sampleRate)
+                       ? kPanelSampleRateOptions[nearestSampleRateOptionIndex(sampleRate)]
+                       : 48000.0;
   return out;
 }
 
@@ -212,10 +212,8 @@ inline void computeLatencies(long bufferFrames, long* outInputLat, long* outOutp
   }
 }
 
-inline void interleaveOutputPlanarInt32ToFloat32(const int32_t* ch0,
-                                                 const int32_t* ch1,
-                                                 float* outInterleaved,
-                                                 uint32_t frames) noexcept {
+inline void interleaveOutputPlanarInt32ToFloat32(const int32_t* ch0, const int32_t* ch1,
+                                                 float* outInterleaved, uint32_t frames) noexcept {
   constexpr float kInvScale = 1.0f / 2147483648.0f;
   for (uint32_t i = 0u; i < frames; ++i) {
     const float l = ch0 ? std::clamp(static_cast<float>(ch0[i]) * kInvScale, -1.0f, 1.0f) : 0.0f;
@@ -232,9 +230,7 @@ inline int32_t scaleFloatSampleToInt32Bounded(float sample) noexcept {
   return dxca::generated::peripheral_sem::asioScaleSampleNanoToInt32(sampleNano);
 }
 
-inline void deinterleaveFloat32ToPlanarInt32(const float* inInterleaved,
-                                             int32_t* ch0,
-                                             int32_t* ch1,
+inline void deinterleaveFloat32ToPlanarInt32(const float* inInterleaved, int32_t* ch0, int32_t* ch1,
                                              uint32_t frames) noexcept {
   for (uint32_t i = 0u; i < frames; ++i) {
     const float fl = inInterleaved ? inInterleaved[i * 2u] : 0.0f;
@@ -265,20 +261,19 @@ struct IAsioDriverCom : public IUnknown {
   virtual long DXCA_ASIO_THISCALL stop() = 0;
   virtual long DXCA_ASIO_THISCALL getChannels(long* numInputChannels, long* numOutputChannels) = 0;
   virtual long DXCA_ASIO_THISCALL getLatencies(long* inputLatency, long* outputLatency) = 0;
-  virtual long DXCA_ASIO_THISCALL getBufferSize(
-      long* minSize, long* maxSize, long* preferredSize, long* granularity) = 0;
+  virtual long DXCA_ASIO_THISCALL getBufferSize(long* minSize, long* maxSize, long* preferredSize,
+                                                long* granularity) = 0;
   virtual long DXCA_ASIO_THISCALL canSampleRate(double sampleRate) = 0;
   virtual long DXCA_ASIO_THISCALL getSampleRate(double* sampleRate) = 0;
   virtual long DXCA_ASIO_THISCALL setSampleRate(double sampleRate) = 0;
   virtual long DXCA_ASIO_THISCALL getClockSources(dxca::asio::AsioClockSource* clocks,
-                                                 long* numSources) = 0;
+                                                  long* numSources) = 0;
   virtual long DXCA_ASIO_THISCALL setClockSource(long reference) = 0;
   virtual long DXCA_ASIO_THISCALL getSamplePosition(dxca::asio::AsioSplit64* sPos,
-                                                   dxca::asio::AsioSplit64* tStamp) = 0;
+                                                    dxca::asio::AsioSplit64* tStamp) = 0;
   virtual long DXCA_ASIO_THISCALL getChannelInfo(dxca::asio::AsioChannelInfo* info) = 0;
   virtual long DXCA_ASIO_THISCALL createBuffers(dxca::asio::AsioBufferInfo* bufferInfos,
-                                                long numChannels,
-                                                long bufferSize,
+                                                long numChannels, long bufferSize,
                                                 dxca::asio::AsioCallbacks* callbacks) = 0;
   virtual long DXCA_ASIO_THISCALL disposeBuffers() = 0;
   virtual long DXCA_ASIO_THISCALL controlPanel() = 0;

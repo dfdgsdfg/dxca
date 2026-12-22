@@ -88,7 +88,8 @@ struct OalProcs {
   const ALCchar*(__cdecl* alcGetStringiSOFT)(ALCdevice*, ALCenum, ALCsizei) = nullptr;
   ALCboolean(__cdecl* alcResetDeviceSOFT)(ALCdevice*, const ALCint*) = nullptr;
   ALCdevice*(__cdecl* alcLoopbackOpenDeviceSOFT)(const ALCchar*) = nullptr;
-  ALCboolean(__cdecl* alcIsRenderFormatSupportedSOFT)(ALCdevice*, ALCsizei, ALCenum, ALCenum) = nullptr;
+  ALCboolean(__cdecl* alcIsRenderFormatSupportedSOFT)(ALCdevice*, ALCsizei, ALCenum,
+                                                      ALCenum) = nullptr;
   void(__cdecl* alcRenderSamplesSOFT)(ALCdevice*, ALCvoid*, ALCsizei) = nullptr;
 
   template <typename T>
@@ -217,8 +218,8 @@ int main() {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   char envBuf[16] = {};
-  const bool expectDxca = (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 &&
-                           envBuf[0] == '1');
+  const bool expectDxca =
+      (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 && envBuf[0] == '1');
 
   LARGE_INTEGER freqLi{};
   QueryPerformanceFrequency(&freqLi);
@@ -255,10 +256,9 @@ int main() {
   std::vector<int16_t> pcm(kFrames, 0);
   for (uint32_t i = 0u; i < kFrames; ++i) {
     const double t = static_cast<double>(i) / static_cast<double>(kRate);
-    pcm[i] = static_cast<int16_t>(
-        std::lround((0.40 * std::sin(6.283185307179586 * 349.23 * t) +
-                     0.20 * std::sin(6.283185307179586 * 523.25 * t)) *
-                    16000.0));
+    pcm[i] = static_cast<int16_t>(std::lround((0.40 * std::sin(6.283185307179586 * 349.23 * t) +
+                                               0.20 * std::sin(6.283185307179586 * 523.25 * t)) *
+                                              16000.0));
   }
 
   ALuint bufs[3]{};
@@ -365,9 +365,8 @@ int main() {
     const ALCchar* hrtfName = al.alcGetStringiSOFT(dev, ALC_HRTF_SPECIFIER_SOFT, 0);
     const ALCint attrs[] = {ALC_HRTF_SOFT, ALC_TRUE, 0};
     const ALCboolean resetOk = al.alcResetDeviceSOFT(dev, attrs);
-    if (isDxca &&
-        !check(numHrtf >= 1 && hrtfName && hrtfName[0] != '\0' && resetOk == ALC_TRUE,
-               "ALC_SOFT_HRTF query/reset failed")) {
+    if (isDxca && !check(numHrtf >= 1 && hrtfName && hrtfName[0] != '\0' && resetOk == ALC_TRUE,
+                         "ALC_SOFT_HRTF query/reset failed")) {
       return 1;
     }
   } else if (isDxca) {
@@ -387,8 +386,8 @@ int main() {
     QueryPerformanceCounter(&t0);
 
     const float phase = static_cast<float>(tick) * 0.045f;
-    const ALfloat ori[6] = {std::sin(phase * 0.2f), 0.0f, -std::cos(phase * 0.2f), 0.0f, 1.0f,
-                            0.0f};
+    const ALfloat ori[6] = {
+        std::sin(phase * 0.2f), 0.0f, -std::cos(phase * 0.2f), 0.0f, 1.0f, 0.0f};
     al.alListener3f(AL_POSITION, 0.2f * std::sin(phase), 0.0f, 0.2f * std::cos(phase));
     al.alListenerfv(AL_ORIENTATION, ori);
 
@@ -401,7 +400,8 @@ int main() {
 
     if (hasEfx && (tick % 10) == 0) {
       const int effIdx = (tick / 10) % 14;
-      al.alAuxiliaryEffectSloti(slots[0], AL_EFFECTSLOT_EFFECT, static_cast<ALint>(effects[effIdx]));
+      al.alAuxiliaryEffectSloti(slots[0], AL_EFFECTSLOT_EFFECT,
+                                static_cast<ALint>(effects[effIdx]));
     }
 
     if (al.alGetSourcei64vSOFT && al.alGetSourcedvSOFT && tick == 100) {
@@ -456,13 +456,8 @@ int main() {
       return 1;
     }
     const ALCint lbAttrs[] = {
-        ALC_FREQUENCY,
-        48000,
-        ALC_FORMAT_CHANNELS_SOFT,
-        ALC_STEREO_SOFT,
-        ALC_FORMAT_TYPE_SOFT,
-        ALC_SHORT_SOFT,
-        0,
+        ALC_FREQUENCY,  48000, ALC_FORMAT_CHANNELS_SOFT, ALC_STEREO_SOFT, ALC_FORMAT_TYPE_SOFT,
+        ALC_SHORT_SOFT, 0,
     };
     ALCcontext* lbCtx = al.alcCreateContext(lbDev, lbAttrs);
     if (!check(lbCtx != nullptr && al.alcMakeContextCurrent(lbCtx) == ALC_TRUE,
@@ -507,11 +502,7 @@ int main() {
   std::printf(
       "[openal-ext-harness] PASS dxca=%d efx=14 loopback_rms=%.4f sec_off=%.3f "
       "tick_p50=%.1fus tick_p99=%.1fus tick_max=%.1fus\n",
-      isDxca ? 1 : 0,
-      loopbackRms,
-      secPair[0],
-      percentileSorted(tickUs, 0.50),
-      percentileSorted(tickUs, 0.99),
-      tickUs.empty() ? 0.0 : tickUs.back());
+      isDxca ? 1 : 0, loopbackRms, secPair[0], percentileSorted(tickUs, 0.50),
+      percentileSorted(tickUs, 0.99), tickUs.empty() ? 0.0 : tickUs.back());
   return 0;
 }

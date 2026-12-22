@@ -336,14 +336,12 @@ std::string evalEpochEfx(const std::vector<std::string>& sched, const std::vecto
   const size_t leaked = session->pendingRetiredSlabCount();
   const uint64_t finalR = __atomic_load_n(&hdr->readOffset, __ATOMIC_ACQUIRE);
   const uint64_t finalW = __atomic_load_n(&hdr->writeOffset, __ATOMIC_ACQUIRE);
-  const bool valid =
-      submitOk && allFinite && (rtViol == 0u) && (dropped == 0u) && (leaked == 0u) &&
-      (finalR == finalW);
+  const bool valid = submitOk && allFinite && (rtViol == 0u) && (dropped == 0u) && (leaked == 0u) &&
+                     (finalR == finalW);
 
   std::ostringstream oss;
   oss << "{\"valid\":" << (valid ? "true" : "false") << ",\"excess\":" << peakRetired
-      << ",\"peak_retired\":" << peakRetired
-      << ",\"reclaimed\":" << session->reclaimedSlabCount()
+      << ",\"peak_retired\":" << peakRetired << ",\"reclaimed\":" << session->reclaimedSlabCount()
       << ",\"epoch\":" << session->completedRenderEpoch() << ",\"leaked\":" << leaked
       << ",\"dropped\":" << dropped << ",\"peak_abs\":" << peakAbs << "}\n";
   return oss.str();
@@ -403,8 +401,8 @@ std::string evalAsioPump(const std::vector<std::string>& sched, const std::vecto
       const uint32_t byteLen = kRenderFrames * 2u * sizeof(float);
       const uint32_t poolOffset = slot * byteLen;
       dxca::asio::interleaveOutputPlanarInt32ToFloat32(
-          planarL.data(), planarR.data(),
-          reinterpret_cast<float*>(mutablePool.data() + poolOffset), kRenderFrames);
+          planarL.data(), planarR.data(), reinterpret_cast<float*>(mutablePool.data() + poolOffset),
+          kRenderFrames);
       DxcaCmdBufferDataPayload bp{};
       bp.bufferId = bufId;
       bp.format = DXCA_FMT_STEREO_F32;

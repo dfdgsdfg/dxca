@@ -124,12 +124,8 @@ struct ConfigIniTierSnapshot {
   uint32_t appMask = 0u;
 };
 
-inline void applyKeyValue(
-    std::string_view rawKey,
-    std::string_view rawVal,
-    std::string_view origin,
-    ResolvedConfig& out,
-    uint32_t* touchedMask = nullptr) {
+inline void applyKeyValue(std::string_view rawKey, std::string_view rawVal, std::string_view origin,
+                          ResolvedConfig& out, uint32_t* touchedMask = nullptr) {
   const std::string key = toLowerCopy(trimCopy(rawKey));
   const std::string val = trimCopy(rawVal);
   const std::string low = toLowerCopy(val);
@@ -153,7 +149,8 @@ inline void applyKeyValue(
     return fallback;
   };
 
-  auto parseU32Clamped = [&](uint32_t fallback, uint32_t minVal, uint32_t maxVal, uint32_t bit) -> uint32_t {
+  auto parseU32Clamped = [&](uint32_t fallback, uint32_t minVal, uint32_t maxVal,
+                             uint32_t bit) -> uint32_t {
     if (val.empty()) {
       return fallback;
     }
@@ -165,18 +162,17 @@ inline void applyKeyValue(
     }
     const auto clamped = dxca::generated::peripheral_guards::clampConfigU32(parsed, minVal, maxVal);
     if (clamped.status == 1u) {
-      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min " + std::to_string(minVal));
+      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to min " +
+                             std::to_string(minVal));
     } else if (clamped.status == 2u) {
-      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max " + std::to_string(maxVal));
+      out.warnings.push_back(std::string(origin) + ": clamped " + key + " to max " +
+                             std::to_string(maxVal));
     }
     markTouched(bit);
     return static_cast<uint32_t>(clamped.clamped);
   };
 
-  auto parseScaledI32Clamped = [&](int32_t fallback,
-                                   double scale,
-                                   int32_t minVal,
-                                   int32_t maxVal,
+  auto parseScaledI32Clamped = [&](int32_t fallback, double scale, int32_t minVal, int32_t maxVal,
                                    uint32_t bit = 0u) -> int32_t {
     if (val.empty()) {
       return fallback;
@@ -295,13 +291,13 @@ inline void applyKeyValue(
   } else if (key == "mute_on_focus_lost" || key == "dxca_mute_on_focus_lost") {
     out.pod.muteOnFocusLost = parseBool(out.pod.muteOnFocusLost, kCfgBitMuteOnFocusLost);
   } else if (key == "bg_volume" || key == "dxca_bg_volume") {
-    out.pod.bgVolumeMilli = static_cast<uint32_t>(
-        parseScaledI32Clamped(static_cast<int32_t>(out.pod.bgVolumeMilli), 1000.0, 0, 1000,
-                              kCfgBitBgVolumeMilli));
+    out.pod.bgVolumeMilli = static_cast<uint32_t>(parseScaledI32Clamped(
+        static_cast<int32_t>(out.pod.bgVolumeMilli), 1000.0, 0, 1000, kCfgBitBgVolumeMilli));
   } else if (key == "midi_gain_db" || key == "dxca_midi_gain_db") {
     out.pod.midiGainCentiDb = parseScaledI32Clamped(out.pod.midiGainCentiDb, 100.0, -4800, 1200);
   } else if (key == "soundfont_auto" || key == "dxca_soundfont_auto") {
-    out.pod.soundFontAutoEnabled = parseBool(out.pod.soundFontAutoEnabled, kCfgBitSoundFontAutoEnabled);
+    out.pod.soundFontAutoEnabled =
+        parseBool(out.pod.soundFontAutoEnabled, kCfgBitSoundFontAutoEnabled);
   } else if (key == "bt_pop_guard" || key == "dxca_bt_pop_guard") {
     out.pod.btPopGuardEnabled = parseBool(out.pod.btPopGuardEnabled, kCfgBitBtPopGuardEnabled);
   } else if (key == "tts_backend" || key == "dxca_tts_backend") {
@@ -377,16 +373,11 @@ struct EnvLookup {
 };
 
 struct ProcessEnvLookup final : EnvLookup {
-  const char* get(const char* name) const override {
-    return getenvNonEmpty(name);
-  }
+  const char* get(const char* name) const override { return getenvNonEmpty(name); }
 };
 
-inline void parseIniString(
-    std::string_view content,
-    std::string_view exeBasenameLower,
-    ResolvedConfig& out,
-    ConfigIniTierSnapshot* tiersOut = nullptr) {
+inline void parseIniString(std::string_view content, std::string_view exeBasenameLower,
+                           ResolvedConfig& out, ConfigIniTierSnapshot* tiersOut = nullptr) {
   std::vector<std::pair<std::string, std::string>> defaultPairs;
   std::vector<std::pair<std::string, std::string>> appPairs;
   std::string section = "default";
@@ -454,10 +445,8 @@ inline void parseIniString(
   }
 }
 
-inline ResolvedConfig resolveRuntimeConfig(
-    std::string_view exePath,
-    std::string_view userConfigRoot,
-    const EnvLookup& env) {
+inline ResolvedConfig resolveRuntimeConfig(std::string_view exePath,
+                                           std::string_view userConfigRoot, const EnvLookup& env) {
   ResolvedConfig out{};
   out.pod.abiVersion = DXCA_ABI_VERSION;
   out.pod.periodFrames = 256u;
@@ -578,34 +567,72 @@ inline ResolvedConfig resolveRuntimeConfig(
     }
   }
   const DxcaRuntimeConfig envPod = out.pod;
-  auto resolveTier = [&](uint32_t bit, uint32_t envV, uint32_t appV, uint32_t globV, uint32_t defV) {
+  auto resolveTier = [&](uint32_t bit, uint32_t envV, uint32_t appV, uint32_t globV,
+                         uint32_t defV) {
     return dxca::generated::peripheral_guards::resolveConfigTierU32(
-        (envMask & bit) != 0u, envV,
-        (iniTiers.appMask & bit) != 0u, appV,
-        (iniTiers.globalMask & bit) != 0u, globV,
-        defV);
+        (envMask & bit) != 0u, envV, (iniTiers.appMask & bit) != 0u, appV,
+        (iniTiers.globalMask & bit) != 0u, globV, defV);
   };
-  out.pod.periodFrames = resolveTier(kCfgBitPeriodFrames, envPod.periodFrames, iniTiers.appPod.periodFrames, iniTiers.globalPod.periodFrames, defPod.periodFrames);
-  out.pod.sampleRate = resolveTier(kCfgBitSampleRate, envPod.sampleRate, iniTiers.appPod.sampleRate, iniTiers.globalPod.sampleRate, defPod.sampleRate);
-  out.pod.resamplerMode = resolveTier(kCfgBitResamplerMode, envPod.resamplerMode, iniTiers.appPod.resamplerMode, iniTiers.globalPod.resamplerMode, defPod.resamplerMode);
-  out.pod.hrtfMode = resolveTier(kCfgBitHrtfMode, envPod.hrtfMode, iniTiers.appPod.hrtfMode, iniTiers.globalPod.hrtfMode, defPod.hrtfMode);
-  out.pod.maxVoices = resolveTier(kCfgBitMaxVoices, envPod.maxVoices, iniTiers.appPod.maxVoices, iniTiers.globalPod.maxVoices, defPod.maxVoices);
-  out.pod.eaxEnabled = resolveTier(kCfgBitEaxEnabled, envPod.eaxEnabled, iniTiers.appPod.eaxEnabled, iniTiers.globalPod.eaxEnabled, defPod.eaxEnabled);
-  out.pod.forceStereo = resolveTier(kCfgBitForceStereo, envPod.forceStereo, iniTiers.appPod.forceStereo, iniTiers.globalPod.forceStereo, defPod.forceStereo);
-  out.pod.captureMode = resolveTier(kCfgBitCaptureMode, envPod.captureMode, iniTiers.appPod.captureMode, iniTiers.globalPod.captureMode, defPod.captureMode);
-  out.pod.midiSynthEnabled = resolveTier(kCfgBitMidiSynthEnabled, envPod.midiSynthEnabled, iniTiers.appPod.midiSynthEnabled, iniTiers.globalPod.midiSynthEnabled, defPod.midiSynthEnabled);
-  out.pod.logLevel = resolveTier(kCfgBitLogLevel, envPod.logLevel, iniTiers.appPod.logLevel, iniTiers.globalPod.logLevel, defPod.logLevel);
-  out.pod.metricsEnabled = resolveTier(kCfgBitMetricsEnabled, envPod.metricsEnabled, iniTiers.appPod.metricsEnabled, iniTiers.globalPod.metricsEnabled, defPod.metricsEnabled);
-  out.pod.asyncSubmitEnabled = resolveTier(kCfgBitAsyncSubmitEnabled, envPod.asyncSubmitEnabled, iniTiers.appPod.asyncSubmitEnabled, iniTiers.globalPod.asyncSubmitEnabled, defPod.asyncSubmitEnabled);
-  out.pod.muteOnFocusLost = resolveTier(kCfgBitMuteOnFocusLost, envPod.muteOnFocusLost, iniTiers.appPod.muteOnFocusLost, iniTiers.globalPod.muteOnFocusLost, defPod.muteOnFocusLost);
-  out.pod.bgVolumeMilli = resolveTier(kCfgBitBgVolumeMilli, envPod.bgVolumeMilli, iniTiers.appPod.bgVolumeMilli, iniTiers.globalPod.bgVolumeMilli, defPod.bgVolumeMilli);
-  out.pod.soundFontAutoEnabled = resolveTier(kCfgBitSoundFontAutoEnabled, envPod.soundFontAutoEnabled, iniTiers.appPod.soundFontAutoEnabled, iniTiers.globalPod.soundFontAutoEnabled, defPod.soundFontAutoEnabled);
-  out.pod.btPopGuardEnabled = resolveTier(kCfgBitBtPopGuardEnabled, envPod.btPopGuardEnabled, iniTiers.appPod.btPopGuardEnabled, iniTiers.globalPod.btPopGuardEnabled, defPod.btPopGuardEnabled);
-  out.pod.ttsBackend = resolveTier(kCfgBitTtsBackend, envPod.ttsBackend, iniTiers.appPod.ttsBackend, iniTiers.globalPod.ttsBackend, defPod.ttsBackend);
-  out.pod.headTrackingMode = resolveTier(kCfgBitHeadTrackingMode, envPod.headTrackingMode, iniTiers.appPod.headTrackingMode, iniTiers.globalPod.headTrackingMode, defPod.headTrackingMode);
-  out.pod.hrtfProfile = resolveTier(kCfgBitHrtfProfile, envPod.hrtfProfile, iniTiers.appPod.hrtfProfile, iniTiers.globalPod.hrtfProfile, defPod.hrtfProfile);
-  out.pod.captureVoiceProcessing = resolveTier(kCfgBitCaptureVoiceProcessing, envPod.captureVoiceProcessing, iniTiers.appPod.captureVoiceProcessing, iniTiers.globalPod.captureVoiceProcessing, defPod.captureVoiceProcessing);
-  out.pod.coreMidiVirtualPorts = resolveTier(kCfgBitCoreMidiVirtualPorts, envPod.coreMidiVirtualPorts, iniTiers.appPod.coreMidiVirtualPorts, iniTiers.globalPod.coreMidiVirtualPorts, defPod.coreMidiVirtualPorts);
+  out.pod.periodFrames =
+      resolveTier(kCfgBitPeriodFrames, envPod.periodFrames, iniTiers.appPod.periodFrames,
+                  iniTiers.globalPod.periodFrames, defPod.periodFrames);
+  out.pod.sampleRate = resolveTier(kCfgBitSampleRate, envPod.sampleRate, iniTiers.appPod.sampleRate,
+                                   iniTiers.globalPod.sampleRate, defPod.sampleRate);
+  out.pod.resamplerMode =
+      resolveTier(kCfgBitResamplerMode, envPod.resamplerMode, iniTiers.appPod.resamplerMode,
+                  iniTiers.globalPod.resamplerMode, defPod.resamplerMode);
+  out.pod.hrtfMode = resolveTier(kCfgBitHrtfMode, envPod.hrtfMode, iniTiers.appPod.hrtfMode,
+                                 iniTiers.globalPod.hrtfMode, defPod.hrtfMode);
+  out.pod.maxVoices = resolveTier(kCfgBitMaxVoices, envPod.maxVoices, iniTiers.appPod.maxVoices,
+                                  iniTiers.globalPod.maxVoices, defPod.maxVoices);
+  out.pod.eaxEnabled = resolveTier(kCfgBitEaxEnabled, envPod.eaxEnabled, iniTiers.appPod.eaxEnabled,
+                                   iniTiers.globalPod.eaxEnabled, defPod.eaxEnabled);
+  out.pod.forceStereo =
+      resolveTier(kCfgBitForceStereo, envPod.forceStereo, iniTiers.appPod.forceStereo,
+                  iniTiers.globalPod.forceStereo, defPod.forceStereo);
+  out.pod.captureMode =
+      resolveTier(kCfgBitCaptureMode, envPod.captureMode, iniTiers.appPod.captureMode,
+                  iniTiers.globalPod.captureMode, defPod.captureMode);
+  out.pod.midiSynthEnabled = resolveTier(
+      kCfgBitMidiSynthEnabled, envPod.midiSynthEnabled, iniTiers.appPod.midiSynthEnabled,
+      iniTiers.globalPod.midiSynthEnabled, defPod.midiSynthEnabled);
+  out.pod.logLevel = resolveTier(kCfgBitLogLevel, envPod.logLevel, iniTiers.appPod.logLevel,
+                                 iniTiers.globalPod.logLevel, defPod.logLevel);
+  out.pod.metricsEnabled =
+      resolveTier(kCfgBitMetricsEnabled, envPod.metricsEnabled, iniTiers.appPod.metricsEnabled,
+                  iniTiers.globalPod.metricsEnabled, defPod.metricsEnabled);
+  out.pod.asyncSubmitEnabled = resolveTier(
+      kCfgBitAsyncSubmitEnabled, envPod.asyncSubmitEnabled, iniTiers.appPod.asyncSubmitEnabled,
+      iniTiers.globalPod.asyncSubmitEnabled, defPod.asyncSubmitEnabled);
+  out.pod.muteOnFocusLost =
+      resolveTier(kCfgBitMuteOnFocusLost, envPod.muteOnFocusLost, iniTiers.appPod.muteOnFocusLost,
+                  iniTiers.globalPod.muteOnFocusLost, defPod.muteOnFocusLost);
+  out.pod.bgVolumeMilli =
+      resolveTier(kCfgBitBgVolumeMilli, envPod.bgVolumeMilli, iniTiers.appPod.bgVolumeMilli,
+                  iniTiers.globalPod.bgVolumeMilli, defPod.bgVolumeMilli);
+  out.pod.soundFontAutoEnabled =
+      resolveTier(kCfgBitSoundFontAutoEnabled, envPod.soundFontAutoEnabled,
+                  iniTiers.appPod.soundFontAutoEnabled, iniTiers.globalPod.soundFontAutoEnabled,
+                  defPod.soundFontAutoEnabled);
+  out.pod.btPopGuardEnabled = resolveTier(
+      kCfgBitBtPopGuardEnabled, envPod.btPopGuardEnabled, iniTiers.appPod.btPopGuardEnabled,
+      iniTiers.globalPod.btPopGuardEnabled, defPod.btPopGuardEnabled);
+  out.pod.ttsBackend = resolveTier(kCfgBitTtsBackend, envPod.ttsBackend, iniTiers.appPod.ttsBackend,
+                                   iniTiers.globalPod.ttsBackend, defPod.ttsBackend);
+  out.pod.headTrackingMode = resolveTier(
+      kCfgBitHeadTrackingMode, envPod.headTrackingMode, iniTiers.appPod.headTrackingMode,
+      iniTiers.globalPod.headTrackingMode, defPod.headTrackingMode);
+  out.pod.hrtfProfile =
+      resolveTier(kCfgBitHrtfProfile, envPod.hrtfProfile, iniTiers.appPod.hrtfProfile,
+                  iniTiers.globalPod.hrtfProfile, defPod.hrtfProfile);
+  out.pod.captureVoiceProcessing =
+      resolveTier(kCfgBitCaptureVoiceProcessing, envPod.captureVoiceProcessing,
+                  iniTiers.appPod.captureVoiceProcessing, iniTiers.globalPod.captureVoiceProcessing,
+                  defPod.captureVoiceProcessing);
+  out.pod.coreMidiVirtualPorts =
+      resolveTier(kCfgBitCoreMidiVirtualPorts, envPod.coreMidiVirtualPorts,
+                  iniTiers.appPod.coreMidiVirtualPorts, iniTiers.globalPod.coreMidiVirtualPorts,
+                  defPod.coreMidiVirtualPorts);
   return out;
 }
 

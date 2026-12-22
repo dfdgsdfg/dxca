@@ -14,7 +14,7 @@
 namespace dxca::test {
 
 class SplitMix64 {
- public:
+public:
   explicit SplitMix64(uint64_t seed) noexcept : state_(seed) {}
 
   uint64_t nextU64() noexcept {
@@ -31,9 +31,7 @@ class SplitMix64 {
     return lo + static_cast<uint32_t>(nextU64() % (hiExclusive - lo));
   }
 
-  bool coin(uint32_t num, uint32_t den) noexcept {
-    return (den > 0u) && ((nextU64() % den) < num);
-  }
+  bool coin(uint32_t num, uint32_t den) noexcept { return (den > 0u) && ((nextU64() % den) < num); }
 
   float genAdversarialFloat(float lo, float hi) noexcept {
     switch (range(0u, 12u)) {
@@ -82,16 +80,15 @@ class SplitMix64 {
   }
 
   uint64_t genAdversarialU64(uint64_t hintMax = 1000000ull) noexcept {
-    static constexpr std::array<uint64_t, 9u> kEdges = {
-        0ull,
-        1ull,
-        7ull,
-        8ull,
-        0xFFFFFFFFull,
-        0x100000000ull,
-        0x7FFFFFFFFFFFFFFFull,
-        0xFFFFFFFFFFFFFFFEull,
-        0xFFFFFFFFFFFFFFFFull};
+    static constexpr std::array<uint64_t, 9u> kEdges = {0ull,
+                                                        1ull,
+                                                        7ull,
+                                                        8ull,
+                                                        0xFFFFFFFFull,
+                                                        0x100000000ull,
+                                                        0x7FFFFFFFFFFFFFFFull,
+                                                        0xFFFFFFFFFFFFFFFEull,
+                                                        0xFFFFFFFFFFFFFFFFull};
     const uint32_t mode = range(0u, 16u);
     if (mode < kEdges.size()) {
       return kEdges[mode];
@@ -166,15 +163,14 @@ class SplitMix64 {
     return out;
   }
 
- private:
+private:
   uint64_t state_;
 };
 
 // Deterministic 2-phase counterexample trace minimizer (prefix bisect + 1-minimal ddmin).
 template <typename ActionT, typename PredFn>
 inline std::vector<ActionT> shrinkTrace(const std::vector<ActionT>& failingTrace,
-                                        PredFn&& reproducesFailure,
-                                        size_t maxAttempts = 512u) {
+                                        PredFn&& reproducesFailure, size_t maxAttempts = 512u) {
   std::vector<ActionT> best = failingTrace;
   if (best.size() <= 1u || !reproducesFailure(best)) {
     return best;
@@ -219,7 +215,7 @@ inline std::vector<ActionT> shrinkTrace(const std::vector<ActionT>& failingTrace
 }
 
 class ScenarioHits {
- public:
+public:
   void hit(const char* scenario) { ++counts_[scenario]; }
 
   uint64_t count(const char* scenario) const {
@@ -248,7 +244,7 @@ class ScenarioHits {
     return false;
   }
 
- private:
+private:
   std::unordered_map<std::string, uint64_t> counts_;
 };
 
@@ -260,7 +256,7 @@ struct TraceStep {
 };
 
 class TraceRecorder {
- public:
+public:
   void clear() { steps_.clear(); }
 
   void record(uint32_t step, const char* action, uint32_t arg0 = 0u, uint32_t arg1 = 0u) {
@@ -269,8 +265,7 @@ class TraceRecorder {
 
   void dumpFailure(uint64_t seed, uint32_t caseIndex, uint32_t failStep,
                    const char* firstMismatch) const {
-    std::fprintf(stderr,
-                 "# dxca-v1 failure seed=%llu case=%u step=%u mismatch=%s\n",
+    std::fprintf(stderr, "# dxca-v1 failure seed=%llu case=%u step=%u mismatch=%s\n",
                  static_cast<unsigned long long>(seed), caseIndex, failStep, firstMismatch);
     for (const auto& s : steps_) {
       std::fprintf(stderr, "  step=%u action=%s arg0=%u arg1=%u\n", s.step, s.action, s.arg0,
@@ -278,7 +273,7 @@ class TraceRecorder {
     }
   }
 
- private:
+private:
   std::vector<TraceStep> steps_;
 };
 

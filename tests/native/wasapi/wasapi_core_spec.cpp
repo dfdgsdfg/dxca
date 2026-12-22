@@ -47,9 +47,8 @@ int main() {
     const auto wPlan = dxca::generated::frontend_math::selectWinmmCapsWrite(4096u, 52u, 84u);
     const auto aPlan = dxca::generated::frontend_math::selectWinmmCapsWrite(64u, 52u, 84u);
     const auto badPlan = dxca::generated::frontend_math::selectWinmmCapsWrite(16u, 52u, 84u);
-    if (!check(wPlan.mode == 2u && wPlan.writeBytes == 84u &&
-                   aPlan.mode == 1u && aPlan.writeBytes == 52u &&
-                   badPlan.mode == 0u && badPlan.writeBytes == 0u &&
+    if (!check(wPlan.mode == 2u && wPlan.writeBytes == 84u && aPlan.mode == 1u &&
+                   aPlan.writeBytes == 52u && badPlan.mode == 0u && badPlan.writeBytes == 0u &&
                    dxca::generated::frontend_math::boundedOutCopyBytes(1024u, 24u) == 24u &&
                    dxca::generated::frontend_math::boundedOutCopyBytes(8u, 24u) == 8u &&
                    dxca::generated::frontend_math::validateWaveFormatEx(
@@ -211,7 +210,8 @@ int main() {
             }
           }
         } else {
-          tracker.observeCursor(static_cast<uint64_t>(simPlayFrame) * blockAlign, seqCounter, false);
+          tracker.observeCursor(static_cast<uint64_t>(simPlayFrame) * blockAlign, seqCounter,
+                                false);
         }
         rec.record(step, "cursor", simPlayFrame, tracker.currentPaddingFrames());
       }
@@ -238,11 +238,12 @@ int main() {
 
   // 3. Endpoint volume math & loopback endpoint-flow validation.
   {
-    if (!check(std::fabs(dxca::wasapi::scalarToDb(0.0f) - dxca::wasapi::kEndpointMinDb) < 1e-4f &&
-                   std::fabs(dxca::wasapi::scalarToDb(1.0f) - dxca::wasapi::kEndpointMaxDb) < 1e-4f &&
-                   std::fabs(dxca::wasapi::dbToScalar(dxca::wasapi::kEndpointMinDb)) < 1e-5f &&
-                   std::fabs(dxca::wasapi::dbToScalar(0.0f) - 1.0f) < 1e-5f,
-               "endpoint volume boundary dB/scalar mismatch")) {
+    if (!check(
+            std::fabs(dxca::wasapi::scalarToDb(0.0f) - dxca::wasapi::kEndpointMinDb) < 1e-4f &&
+                std::fabs(dxca::wasapi::scalarToDb(1.0f) - dxca::wasapi::kEndpointMaxDb) < 1e-4f &&
+                std::fabs(dxca::wasapi::dbToScalar(dxca::wasapi::kEndpointMinDb)) < 1e-5f &&
+                std::fabs(dxca::wasapi::dbToScalar(0.0f) - 1.0f) < 1e-5f,
+            "endpoint volume boundary dB/scalar mismatch")) {
       return 1;
     }
     for (float s : {0.0f, 0.05f, 0.25f, 0.5f, 0.75f, 0.9f, 1.0f}) {
@@ -257,16 +258,20 @@ int main() {
     const uint32_t s0 = dxca::wasapi::scalarToVolumeStep(0.0f, dxca::wasapi::kEndpointStepCount);
     const uint32_t smax = dxca::wasapi::scalarToVolumeStep(1.0f, dxca::wasapi::kEndpointStepCount);
     const uint32_t shalf = dxca::wasapi::scalarToVolumeStep(0.5f, dxca::wasapi::kEndpointStepCount);
-    if (!check(s0 == 0u && smax == dxca::wasapi::kEndpointStepCount - 1u &&
-                   shalf == (dxca::wasapi::kEndpointStepCount - 1u) / 2u &&
-                   std::fabs(dxca::wasapi::volumeStepToScalar(smax, dxca::wasapi::kEndpointStepCount) - 1.0f) < 1e-5f,
-               "volume step conversion mismatch")) {
+    if (!check(
+            s0 == 0u && smax == dxca::wasapi::kEndpointStepCount - 1u &&
+                shalf == (dxca::wasapi::kEndpointStepCount - 1u) / 2u &&
+                std::fabs(dxca::wasapi::volumeStepToScalar(smax, dxca::wasapi::kEndpointStepCount) -
+                          1.0f) < 1e-5f,
+            "volume step conversion mismatch")) {
       return 1;
     }
-    if (!check(dxca::wasapi::isValidLoopbackRequest(true, dxca::wasapi::kAudClntStreamFlagsLoopback) &&
-                   !dxca::wasapi::isValidLoopbackRequest(false, dxca::wasapi::kAudClntStreamFlagsLoopback) &&
-                   !dxca::wasapi::isValidLoopbackRequest(true, 0u),
-               "loopback flow validation mismatch")) {
+    if (!check(
+            dxca::wasapi::isValidLoopbackRequest(true, dxca::wasapi::kAudClntStreamFlagsLoopback) &&
+                !dxca::wasapi::isValidLoopbackRequest(false,
+                                                      dxca::wasapi::kAudClntStreamFlagsLoopback) &&
+                !dxca::wasapi::isValidLoopbackRequest(true, 0u),
+            "loopback flow validation mismatch")) {
       return 1;
     }
     float sx = 0.0f, sy = 0.0f, sz = 0.0f;
@@ -279,6 +284,8 @@ int main() {
     }
   }
 
-  std::printf("dxca-wasapi-core-spec passed (400 PBT traces, clock & wrap & endpoint invariants verified)\n");
+  std::printf(
+      "dxca-wasapi-core-spec passed (400 PBT traces, clock & wrap & endpoint invariants "
+      "verified)\n");
   return 0;
 }

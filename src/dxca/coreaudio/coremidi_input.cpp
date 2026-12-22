@@ -35,10 +35,10 @@ constexpr bool kMidiInDropOnFull =
 #undef DXCA_MIDI_IN_TRANSITION
     ;
 
-bool stepMidiInFifoTable(bool started, const char* event, bool& outNextStarted, bool& outClears) noexcept {
+bool stepMidiInFifoTable(bool started, const char* event, bool& outNextStarted,
+                         bool& outClears) noexcept {
   static constexpr MidiInTableRow kRows[] = {
-#define DXCA_MIDI_IN_TRANSITION(FromSt, Evt, NextSt, Allow, Clr) \
-  {FromSt, Evt, NextSt, Allow, Clr},
+#define DXCA_MIDI_IN_TRANSITION(FromSt, Evt, NextSt, Allow, Clr) {FromSt, Evt, NextSt, Allow, Clr},
 #define DXCA_MIDI_IN_OVERFLOW_POLICY(DropOnFull)
 #include "generated/midi_in_fifo_table.generated.inc"
 #undef DXCA_MIDI_IN_OVERFLOW_POLICY
@@ -58,10 +58,9 @@ bool stepMidiInFifoTable(bool started, const char* event, bool& outNextStarted, 
 }
 
 uint64_t monotonicNowNs() noexcept {
-  return static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::nanoseconds>(
-          std::chrono::steady_clock::now().time_since_epoch())
-          .count());
+  return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count());
 }
 
 bool queryEndpointNameUtf8(MIDIEndpointRef endpoint, char* outUtf8, uint32_t cap) {
@@ -76,15 +75,16 @@ bool queryEndpointNameUtf8(MIDIEndpointRef endpoint, char* outUtf8, uint32_t cap
   if (st != noErr || !str) {
     return false;
   }
-  const Boolean ok = CFStringGetCString(str, outUtf8, static_cast<CFIndex>(cap),
-                                        kCFStringEncodingUTF8);
+  const Boolean ok =
+      CFStringGetCString(str, outUtf8, static_cast<CFIndex>(cap), kCFStringEncodingUTF8);
   CFRelease(str);
   return ok != false && outUtf8[0] != '\0';
 }
 
 bool isSelfVirtualOutSource(MIDIEndpointRef endpoint) {
   char name[128]{};
-  return queryEndpointNameUtf8(endpoint, name, sizeof(name)) && std::strcmp(name, kVirtualOutName) == 0;
+  return queryEndpointNameUtf8(endpoint, name, sizeof(name)) &&
+         std::strcmp(name, kVirtualOutName) == 0;
 }
 
 }  // namespace
@@ -210,9 +210,9 @@ bool CoreMidiInput::open(uint32_t deviceIndex, bool virtualFallbackOnly) {
     ensureVirtualDestLocked();
   }
   const auto realSources = collectRealSourcesLocked();
-  const uint32_t numDevs = (virtualDest_ != 0u)
-                               ? static_cast<uint32_t>(realSources.size() + 1u)
-                               : (realSources.empty() ? 1u : static_cast<uint32_t>(realSources.size()));
+  const uint32_t numDevs =
+      (virtualDest_ != 0u) ? static_cast<uint32_t>(realSources.size() + 1u)
+                           : (realSources.empty() ? 1u : static_cast<uint32_t>(realSources.size()));
   if (deviceIndex >= numDevs) {
     return false;
   }
@@ -309,8 +309,8 @@ bool CoreMidiInput::pollEvent(DxcaMidiInEvent* outEvent) {
     return false;
   }
   std::lock_guard<std::mutex> lock(mu_);
-  if (!dxca::generated::frontend_math::midiInCanPoll(
-          open_, started_, static_cast<uint32_t>(queue_.size()))) {
+  if (!dxca::generated::frontend_math::midiInCanPoll(open_, started_,
+                                                     static_cast<uint32_t>(queue_.size()))) {
     return false;
   }
   *outEvent = queue_.front();
@@ -318,8 +318,7 @@ bool CoreMidiInput::pollEvent(DxcaMidiInEvent* outEvent) {
   return true;
 }
 
-bool CoreMidiInput::injectTestEvent(uint32_t shortMsg,
-                                    const uint8_t* sysExData,
+bool CoreMidiInput::injectTestEvent(uint32_t shortMsg, const uint8_t* sysExData,
                                     uint32_t sysExBytes) {
   std::lock_guard<std::mutex> lock(mu_);
   if (!open_ || !started_) {
@@ -360,8 +359,8 @@ void CoreMidiInput::ingestPacketList(const MIDIPacketList* pktList) {
       const uint8_t b = pkt->data[i];
       if (inSysEx_) {
         static_assert(sizeof(DxcaMidiInEvent::data) == dxca::protocol::kMidiInMaxSysExBytes);
-        const auto step = dxca::protocol::stepMidiInSysEx(
-            static_cast<uint32_t>(sysExAccum_.size()), b);
+        const auto step =
+            dxca::protocol::stepMidiInSysEx(static_cast<uint32_t>(sysExAccum_.size()), b);
         if (b >= 0xF8u) {
           // System Realtime messages may be interleaved inside SysEx without aborting it.
           DxcaMidiInEvent rtEv{};
@@ -518,9 +517,7 @@ uint32_t CoreMidiInput::elapsedMsLocked() const noexcept {
   return (now > startNs_) ? static_cast<uint32_t>((now - startNs_) / 1000000ull) : 0u;
 }
 
-void CoreMidiInput::midiReadCallback(const MIDIPacketList* pktlist,
-                                     void* readProcRefCon,
-                                     void*) {
+void CoreMidiInput::midiReadCallback(const MIDIPacketList* pktlist, void* readProcRefCon, void*) {
   auto* self = static_cast<CoreMidiInput*>(readProcRefCon);
   if (self) {
     self->ingestPacketList(pktlist);

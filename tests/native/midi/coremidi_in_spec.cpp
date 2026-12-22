@@ -74,8 +74,8 @@ void testCoreMidiPacketListParsing() {
   list->packet[0].timeStamp = 0ull;
   list->packet[0].length = 11u;
   const uint8_t bytes[11] = {
-      0x90u, 0x3Cu, 0x7Fu,          // Note On C4
-      0xC0u, 0x05u,                 // Program Change (2 bytes)
+      0x90u, 0x3Cu, 0x7Fu,                       // Note On C4
+      0xC0u, 0x05u,                              // Program Change (2 bytes)
       0xF0u, 0x7Eu, 0x7Fu, 0x09u, 0x01u, 0xF7u,  // GM SysEx
   };
   std::memcpy(list->packet[0].data, bytes, sizeof(bytes));
@@ -93,17 +93,17 @@ void testCoreMidiPacketListParsing() {
 
   // SysEx interrupted by Realtime (0xF8) + aborted by Note On (0x90) + Tune Request (0xF6) + reserved 0xF4/0xF5.
   const uint8_t edgeBytes[10] = {
-      0xF0u, 0x7Du, 0xF8u, 0x11u,   // SysEx with interleaved Realtime 0xF8
-      0x90u, 0x40u, 0x60u,          // Aborts SysEx without being swallowed -> Note On E4
-      0xF4u, 0xF5u, 0xF6u,          // Reserved 0xF4/0xF5 skipped, Tune Request 0xF6 emitted
+      0xF0u, 0x7Du, 0xF8u, 0x11u,  // SysEx with interleaved Realtime 0xF8
+      0x90u, 0x40u, 0x60u,         // Aborts SysEx without being swallowed -> Note On E4
+      0xF4u, 0xF5u, 0xF6u,         // Reserved 0xF4/0xF5 skipped, Tune Request 0xF6 emitted
   };
   list->packet[0].length = sizeof(edgeBytes);
   std::memcpy(list->packet[0].data, edgeBytes, sizeof(edgeBytes));
   in.ingestPacketList(list);
 
   DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F8u);
-  DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 1u && ev.dataBytes == 3u &&
-         ev.data[0] == 0xF0u && ev.data[1] == 0x7Du && ev.data[2] == 0x11u);
+  DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 1u && ev.dataBytes == 3u && ev.data[0] == 0xF0u &&
+               ev.data[1] == 0x7Du && ev.data[2] == 0x11u);
   DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x00604090u);
   DXCA_REQUIRE(in.pollEvent(&ev) && ev.isSysEx == 0u && ev.shortMsg == 0x000000F6u);
   DXCA_REQUIRE(!in.pollEvent(&ev));

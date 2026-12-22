@@ -9,9 +9,8 @@ namespace dxca::sapi::com {
 // ============================================================================
 
 class EnumSpObjectTokens final : public IEnumSpObjectTokensCom {
- public:
-  explicit EnumSpObjectTokens(std::vector<SpObjectToken*> items)
-      : items_(std::move(items)) {
+public:
+  explicit EnumSpObjectTokens(std::vector<SpObjectToken*> items) : items_(std::move(items)) {
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
     for (auto* t : items_) {
       if (t) t->AddRef();
@@ -89,7 +88,7 @@ class EnumSpObjectTokens final : public IEnumSpObjectTokensCom {
     return S_OK;
   }
 
- private:
+private:
   std::atomic<LONG> ref_{1};
   std::vector<SpObjectToken*> items_;
   size_t cursor_ = 0u;
@@ -100,7 +99,7 @@ class EnumSpObjectTokens final : public IEnumSpObjectTokensCom {
 // ============================================================================
 
 class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
- public:
+public:
   SpObjectTokenCategory()
       : categoryId_(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Voices"),
         dataKey_(std::make_shared<DataKeyNode>()) {
@@ -142,8 +141,8 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
   static constexpr HRESULT kNoMoreItemsHr = static_cast<HRESULT>(0x80045039u);
 
   // ISpDataKey methods delegate to backing DataKeyNode.
-  HRESULT STDMETHODCALLTYPE SetData(
-      const wchar_t* pszValueName, ULONG cbData, const BYTE* pData) override {
+  HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
+                                    const BYTE* pData) override {
     if (cbData > 0u && !pData) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -152,8 +151,8 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetData(
-      const wchar_t* pszValueName, ULONG* pcbData, BYTE* pData) override {
+  HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
+                                    BYTE* pData) override {
     if (!pcbData) return E_POINTER;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -174,16 +173,16 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
     LeaveCriticalSection(&cs_);
     return (n < need) ? HRESULT_FROM_WIN32(ERROR_MORE_DATA) : S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetStringValue(
-      const wchar_t* pszValueName, const wchar_t* pszValue) override {
+  HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
+                                           const wchar_t* pszValue) override {
     if (!pszValue) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     dataKey_->strings[pszValueName ? toLowerW(pszValueName) : std::wstring{}] = pszValue;
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetStringValue(
-      const wchar_t* pszValueName, wchar_t** ppszValue) override {
+  HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
+                                           wchar_t** ppszValue) override {
     if (!ppszValue) return E_POINTER;
     *ppszValue = nullptr;
     EnterCriticalSection(&cs_);
@@ -283,13 +282,25 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
     EnterCriticalSection(&cs_);
     ULONG cur = 0u;
     for (const auto& kv : dataKey_->strings) {
-      if (cur++ == Index) { *p = dupCoTaskW(kv.first); LeaveCriticalSection(&cs_); return (*p) ? S_OK : E_OUTOFMEMORY; }
+      if (cur++ == Index) {
+        *p = dupCoTaskW(kv.first);
+        LeaveCriticalSection(&cs_);
+        return (*p) ? S_OK : E_OUTOFMEMORY;
+      }
     }
     for (const auto& kv : dataKey_->dwords) {
-      if (cur++ == Index) { *p = dupCoTaskW(kv.first); LeaveCriticalSection(&cs_); return (*p) ? S_OK : E_OUTOFMEMORY; }
+      if (cur++ == Index) {
+        *p = dupCoTaskW(kv.first);
+        LeaveCriticalSection(&cs_);
+        return (*p) ? S_OK : E_OUTOFMEMORY;
+      }
     }
     for (const auto& kv : dataKey_->blobs) {
-      if (cur++ == Index) { *p = dupCoTaskW(kv.first); LeaveCriticalSection(&cs_); return (*p) ? S_OK : E_OUTOFMEMORY; }
+      if (cur++ == Index) {
+        *p = dupCoTaskW(kv.first);
+        LeaveCriticalSection(&cs_);
+        return (*p) ? S_OK : E_OUTOFMEMORY;
+      }
     }
     LeaveCriticalSection(&cs_);
     return kNoMoreItemsHr;
@@ -315,8 +326,8 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
     AddRef();
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE EnumTokens(
-      const wchar_t* pszReqAttribs, const wchar_t* pszOptAttribs, void** ppEnum) override {
+  HRESULT STDMETHODCALLTYPE EnumTokens(const wchar_t* pszReqAttribs, const wchar_t* pszOptAttribs,
+                                       void** ppEnum) override {
     if (!ppEnum) return E_POINTER;
     *ppEnum = nullptr;
 
@@ -345,8 +356,8 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
       if (!winedxca_tts_command(&getCmd)) {
         continue;
       }
-      const std::wstring tokId = catId + L"\\Tokens\\DXCA_" + std::to_wstring(i) + L"_" +
-                                 utf8ToWide(info.nameUtf8);
+      const std::wstring tokId =
+          catId + L"\\Tokens\\DXCA_" + std::to_wstring(i) + L"_" + utf8ToWide(info.nameUtf8);
       auto* tok = new (std::nothrow) SpObjectToken(catId, tokId, info);
       if (!tok) continue;
       BOOL reqOk = TRUE;
@@ -439,14 +450,13 @@ class SpObjectTokenCategory final : public ISpObjectTokenCategoryCom {
     return static_cast<HRESULT>(0x8004503Au);
   }
 
- private:
+private:
   std::atomic<LONG> ref_{1};
   CRITICAL_SECTION cs_;
   std::wstring categoryId_;
   std::wstring defaultTokenId_;
   std::shared_ptr<DataKeyNode> dataKey_;
 };
-
 
 HRESULT STDMETHODCALLTYPE SpObjectToken::GetCategory(void** ppTokenCategory) {
   if (!ppTokenCategory) return E_POINTER;

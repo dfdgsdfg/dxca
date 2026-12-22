@@ -172,14 +172,11 @@ bool buildFuzzSlab(uint32_t fmt, bool injectDenormals, FuzzSlab* out) {
   return true;
 }
 
-bool runDspEfxFuzzLane(uint64_t seed,
-                       uint32_t cases,
-                       uint32_t steps,
-                       dxca::test::ScenarioHits& hits,
-                       LatencyStats& outStats) {
+bool runDspEfxFuzzLane(uint64_t seed, uint32_t cases, uint32_t steps,
+                       dxca::test::ScenarioHits& hits, LatencyStats& outStats) {
   static constexpr std::array<uint32_t, 8> kEfxTypes{
-      DXCA_EFX_EFFECT_EAXREVERB, DXCA_EFX_EFFECT_REVERB,    DXCA_EFX_EFFECT_ECHO,
-      DXCA_EFX_EFFECT_CHORUS,    DXCA_EFX_EFFECT_FLANGER,   DXCA_EFX_EFFECT_DISTORTION,
+      DXCA_EFX_EFFECT_EAXREVERB, DXCA_EFX_EFFECT_REVERB,     DXCA_EFX_EFFECT_ECHO,
+      DXCA_EFX_EFFECT_CHORUS,    DXCA_EFX_EFFECT_FLANGER,    DXCA_EFX_EFFECT_DISTORTION,
       DXCA_EFX_EFFECT_EQUALIZER, DXCA_EFX_EFFECT_COMPRESSOR,
   };
   static constexpr std::array<uint32_t, 4> kFilterTypes{
@@ -265,9 +262,9 @@ bool runDspEfxFuzzLane(uint64_t seed,
     vp.voiceParams.vel[0] = 1.0f;
     vp.voiceParams.looping = 1u;
     vp.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_MIN_GAIN |
-                               DXCA_VPARAM_MAX_GAIN | DXCA_VPARAM_REF_DIST |
-                               DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF |
-                               DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY | DXCA_VPARAM_LOOPING;
+                               DXCA_VPARAM_MAX_GAIN | DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST |
+                               DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY |
+                               DXCA_VPARAM_LOOPING;
     mixer->tryPushCommand(vp);
 
     dxca::dsp::RtCommand ve{};
@@ -315,8 +312,8 @@ bool runDspEfxFuzzLane(uint64_t seed,
         vp.voiceParams.pos[0] = static_cast<float>(static_cast<int32_t>(rng.range(0u, 40u)) - 20);
         vp.voiceParams.pos[2] = static_cast<float>(static_cast<int32_t>(rng.range(0u, 40u)) - 20);
         vp.voiceParams.vel[0] = static_cast<float>(static_cast<int32_t>(rng.range(0u, 20u)) - 10);
-        vp.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH |
-                                   DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY;
+        vp.voiceParams.paramMask =
+            DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY;
         mixer->tryPushCommand(vp);
         hits.hit("dsp_voice_churn");
       } else if (action == 1u) {
@@ -383,8 +380,9 @@ bool runDspEfxFuzzLane(uint64_t seed,
                            static_cast<uint32_t>(cursors.size()));
       });
       if (gRtViolations.load(std::memory_order_acquire) != violBefore) {
-        std::fprintf(stderr, "[dxca-fuzz-bench] FAIL(dsp-efx-fuzz): RT alloc violation at c=%u s=%u\n",
-                     c, s);
+        std::fprintf(stderr,
+                     "[dxca-fuzz-bench] FAIL(dsp-efx-fuzz): RT alloc violation at c=%u s=%u\n", c,
+                     s);
         return false;
       }
       const uint64_t curEpoch = mixer->completedRenderEpoch();
@@ -396,7 +394,8 @@ bool runDspEfxFuzzLane(uint64_t seed,
       prevEpoch = curEpoch;
       for (float sample : out) {
         if (!std::isfinite(sample) || std::fabs(sample) > 1.05f) {
-          std::fprintf(stderr, "[dxca-fuzz-bench] FAIL(dsp-efx-fuzz): bad sample %.6f at c=%u s=%u\n",
+          std::fprintf(stderr,
+                       "[dxca-fuzz-bench] FAIL(dsp-efx-fuzz): bad sample %.6f at c=%u s=%u\n",
                        sample, c, s);
           return false;
         }
@@ -414,11 +413,8 @@ bool runDspEfxFuzzLane(uint64_t seed,
   return true;
 }
 
-bool runSessionRingChurnLane(uint64_t seed,
-                             uint32_t cases,
-                             uint32_t steps,
-                             dxca::test::ScenarioHits& hits,
-                             LatencyStats& outRenderStats,
+bool runSessionRingChurnLane(uint64_t seed, uint32_t cases, uint32_t steps,
+                             dxca::test::ScenarioHits& hits, LatencyStats& outRenderStats,
                              LatencyStats& outDrainStats) {
   constexpr uint32_t kRingCap = 1024u;
   constexpr uint32_t kPoolBytes = 64u * 1024u;
@@ -460,8 +456,8 @@ bool runSessionRingChurnLane(uint64_t seed,
     desc.pcmPoolBytes = static_cast<uint32_t>(pool.size());
     desc.cursorSlotCount = kCursors;
 
-    auto session = dxca::runtime::AudioSession::createSteppable(
-        desc, ringMem.data(), pool.data(), cursors.data(), nullptr);
+    auto session = dxca::runtime::AudioSession::createSteppable(desc, ringMem.data(), pool.data(),
+                                                                cursors.data(), nullptr);
     if (!session) {
       return false;
     }
@@ -561,14 +557,16 @@ bool runSessionRingChurnLane(uint64_t seed,
         session->stepRenderBlock(stereo.data(), kBlockFrames, kSampleRate);
       });
       if (gRtViolations.load(std::memory_order_acquire) != violBefore) {
-        std::fprintf(stderr, "[dxca-fuzz-bench] FAIL(session-ring-churn): RT alloc violation at c=%u s=%u\n",
-                     c, s);
+        std::fprintf(
+            stderr, "[dxca-fuzz-bench] FAIL(session-ring-churn): RT alloc violation at c=%u s=%u\n",
+            c, s);
         return false;
       }
       for (float sample : stereo) {
         if (!std::isfinite(sample) || std::fabs(sample) > 1.05f) {
-          std::fprintf(stderr, "[dxca-fuzz-bench] FAIL(session-ring-churn): bad sample at c=%u s=%u\n",
-                       c, s);
+          std::fprintf(stderr,
+                       "[dxca-fuzz-bench] FAIL(session-ring-churn): bad sample at c=%u s=%u\n", c,
+                       s);
           return false;
         }
       }
@@ -586,7 +584,8 @@ bool runSessionRingChurnLane(uint64_t seed,
       hits.hit("session_slab_reclaim");
     }
     if (session->droppedPacketCount() != 0u || session->pendingRetiredSlabCount() != 0u) {
-      std::fprintf(stderr, "[dxca-fuzz-bench] FAIL(session-ring-churn): dropped=%llu leaked=%zu at c=%u\n",
+      std::fprintf(stderr,
+                   "[dxca-fuzz-bench] FAIL(session-ring-churn): dropped=%llu leaked=%zu at c=%u\n",
                    static_cast<unsigned long long>(session->droppedPacketCount()),
                    session->pendingRetiredSlabCount(), c);
       return false;
@@ -598,11 +597,8 @@ bool runSessionRingChurnLane(uint64_t seed,
   return true;
 }
 
-bool runAsioXa2CodecFuzzLane(uint64_t seed,
-                             uint32_t cases,
-                             uint32_t steps,
-                             dxca::test::ScenarioHits& hits,
-                             LatencyStats& outStats) {
+bool runAsioXa2CodecFuzzLane(uint64_t seed, uint32_t cases, uint32_t steps,
+                             dxca::test::ScenarioHits& hits, LatencyStats& outStats) {
   dxca::test::SplitMix64 rng(seed ^ 0x3333ull);
   std::vector<SampleRecord> records;
   records.reserve(static_cast<size_t>(cases) * steps);
@@ -628,9 +624,9 @@ bool runAsioXa2CodecFuzzLane(uint64_t seed,
         }
         const uint64_t dt = measureNs([&]() {
           dxca::asio::interleaveOutputPlanarInt32ToFloat32(ch0.data(), ch1.data(), inter.data(),
-                                                          kBlockFrames);
+                                                           kBlockFrames);
           dxca::asio::deinterleaveFloat32ToPlanarInt32(inter.data(), dec0.data(), dec1.data(),
-                                                      kBlockFrames);
+                                                       kBlockFrames);
         });
         for (uint32_t i = 0u; i < kBlockFrames; ++i) {
           if (std::abs(static_cast<int64_t>(dec0[i]) - static_cast<int64_t>(ch0[i])) > 512) {
@@ -714,11 +710,8 @@ bool runAsioXa2CodecFuzzLane(uint64_t seed,
   return true;
 }
 
-bool runCoreMidiWasapiFuzzLane(uint64_t seed,
-                               uint32_t cases,
-                               uint32_t steps,
-                               dxca::test::ScenarioHits& hits,
-                               LatencyStats& outStats) {
+bool runCoreMidiWasapiFuzzLane(uint64_t seed, uint32_t cases, uint32_t steps,
+                               dxca::test::ScenarioHits& hits, LatencyStats& outStats) {
   static constexpr std::array<const char*, 5> kTasks{
       "Pro Audio", "Audio", "Capture", "Games", "Unknown",
   };
@@ -790,7 +783,8 @@ bool runCoreMidiWasapiFuzzLane(uint64_t seed,
       const uint32_t availAfter = tracker.availableWriteFrames();
       const uint64_t clk = tracker.clockPositionBytes();
       if (!okAvrt || pad > bufFrames || (pad + availAfter != bufFrames) || clk < prevClockPos) {
-        std::fprintf(stderr, "[dxca-fuzz-bench] FAIL(coremidi-wasapi): invariant violated at c=%u s=%u\n",
+        std::fprintf(stderr,
+                     "[dxca-fuzz-bench] FAIL(coremidi-wasapi): invariant violated at c=%u s=%u\n",
                      c, s);
         return false;
       }
@@ -899,9 +893,9 @@ int main(int argc, char** argv) {
     printLane(midiWasapiStats);
   }
 
-  if (dspStats.meanNs >= 800000.0 || dspStats.p99Ns >= 2500000u ||
-      renderStats.meanNs >= 533000.0 || drainStats.meanNs >= 500000.0 ||
-      codecStats.meanNs >= 100000.0 || midiWasapiStats.meanNs >= 150000.0) {
+  if (dspStats.meanNs >= 800000.0 || dspStats.p99Ns >= 2500000u || renderStats.meanNs >= 533000.0 ||
+      drainStats.meanNs >= 500000.0 || codecStats.meanNs >= 100000.0 ||
+      midiWasapiStats.meanNs >= 150000.0) {
     std::fprintf(stderr, "[dxca-fuzz-bench] FAIL: latency gate exceeded\n");
     return 1;
   }

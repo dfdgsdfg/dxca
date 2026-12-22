@@ -9,7 +9,8 @@ namespace {
 
 const char kAlcExtensionsWithEfx[] =
     "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE ALC_EXT_DISCONNECT "
-    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback ALC_EXT_EFX";
+    "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback "
+    "ALC_EXT_EFX";
 const char kAlcExtensionsNoEfx[] =
     "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_CAPTURE ALC_EXT_DISCONNECT "
     "ALC_EXT_THREAD_LOCAL_CONTEXT ALC_SOFT_HRTF ALC_SOFT_pause_device ALC_SOFT_loopback";
@@ -73,9 +74,7 @@ void refreshDeviceListLocked(bool isCapture) {
   cached = true;
 }
 
-bool mapCaptureAlFormat(ALenum alFmt,
-                        uint32_t* outDxcaFmt,
-                        uint32_t* outChannels,
+bool mapCaptureAlFormat(ALenum alFmt, uint32_t* outDxcaFmt, uint32_t* outChannels,
                         uint32_t* outBpf) {
   if (dxca::openal::mapCaptureFormat(static_cast<uint32_t>(alFmt)) == 0u) {
     return false;
@@ -91,7 +90,6 @@ uint32_t computeCaptureAvailableSamples(const DxcaSharedCaptureRingHeader* hdr, 
   const uint64_t r = __atomic_load_n(&hdr->readByteOffset, __ATOMIC_RELAXED);
   return dxca::openal::computeCaptureAvailableSamples(w, r, hdr->capacityBytes, bpf);
 }
-
 
 }  // namespace
 
@@ -201,13 +199,19 @@ ALCcontext* __cdecl alcCreateContext(ALCdevice* device, const ALCint* attrlist) 
     for (size_t i = 0; attrlist[i] != 0 && i < 64u; i += 2u) {
       const ALCint key = attrlist[i];
       const ALCint val = attrlist[i + 1u];
-      if (key == ALC_FREQUENCY) { freq = val; hasFreq = true; }
-      else if (key == ALC_FORMAT_CHANNELS_SOFT) { ch = val; hasCh = true; }
-      else if (key == ALC_FORMAT_TYPE_SOFT) { ty = val; hasType = true; }
+      if (key == ALC_FREQUENCY) {
+        freq = val;
+        hasFreq = true;
+      } else if (key == ALC_FORMAT_CHANNELS_SOFT) {
+        ch = val;
+        hasCh = true;
+      } else if (key == ALC_FORMAT_TYPE_SOFT) {
+        ty = val;
+        hasType = true;
+      }
     }
-    if (!dxca::openal::validateLoopbackContextAttrs(hasFreq, hasCh, hasType, freq,
-                                                    static_cast<uint32_t>(ch),
-                                                    static_cast<uint32_t>(ty))) {
+    if (!dxca::openal::validateLoopbackContextAttrs(
+            hasFreq, hasCh, hasType, freq, static_cast<uint32_t>(ch), static_cast<uint32_t>(ty))) {
       setAlcError(device, ALC_INVALID_VALUE);
       return nullptr;
     }
@@ -343,7 +347,6 @@ ALCboolean __cdecl alcIsExtensionPresent(ALCdevice* device, const ALCchar* extna
   return ALC_FALSE;
 }
 
-
 ALCenum __cdecl alcGetEnumValue(ALCdevice* device, const ALCchar* enumname) {
   (void)device;
   if (!enumname) {
@@ -431,9 +434,9 @@ const ALCchar* __cdecl alcGetString(ALCdevice* device, ALCenum param) {
       break;
     case ALC_DEVICE_SPECIFIER:
     case ALC_ALL_DEVICES_SPECIFIER:
-      result = (device == &gDevice) ? gDevice.name
-                                    : ((device == &gLoopbackDevice) ? gLoopbackDevice.name
-                                                                    : gOutputMultiSz);
+      result = (device == &gDevice)
+                   ? gDevice.name
+                   : ((device == &gLoopbackDevice) ? gLoopbackDevice.name : gOutputMultiSz);
       break;
     case ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER:
       result = gDefaultCaptureName;
@@ -476,20 +479,26 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
     return;
   }
   const DxcaRuntimeConfig* cfg = winedxca_get_config();
-  const ALCint defaultSr = (cfg && cfg->sampleRate > 0u) ? static_cast<ALCint>(cfg->sampleRate) : 48000;
-  const ALCint freq = (device == &gLoopbackDevice)
-                          ? static_cast<ALCint>(gLoopbackDevice.loopbackFreq)
-                          : defaultSr;
+  const ALCint defaultSr =
+      (cfg && cfg->sampleRate > 0u) ? static_cast<ALCint>(cfg->sampleRate) : 48000;
+  const ALCint freq =
+      (device == &gLoopbackDevice) ? static_cast<ALCint>(gLoopbackDevice.loopbackFreq) : defaultSr;
   const ALCint maxSends = isEaxEnabled() ? static_cast<ALCint>(kMaxAuxSends) : 0;
   const ALCint monoSources = static_cast<ALCint>(DXCA_OPENAL_VOICE_COUNT);
   const ALCint stereoSources = static_cast<ALCint>(DXCA_OPENAL_VOICE_COUNT);
   const ALCint attrs[13] = {
-      ALC_FREQUENCY, freq,
-      ALC_REFRESH, 60,
-      ALC_SYNC, ALC_FALSE,
-      ALC_MONO_SOURCES, monoSources,
-      ALC_STEREO_SOURCES, stereoSources,
-      ALC_MAX_AUXILIARY_SENDS, maxSends,
+      ALC_FREQUENCY,
+      freq,
+      ALC_REFRESH,
+      60,
+      ALC_SYNC,
+      ALC_FALSE,
+      ALC_MONO_SOURCES,
+      monoSources,
+      ALC_STEREO_SOURCES,
+      stereoSources,
+      ALC_MAX_AUXILIARY_SENDS,
+      maxSends,
       0,
   };
   switch (param) {
@@ -574,10 +583,8 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
   }
 }
 
-ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename,
-                                        ALCuint frequency,
-                                        ALCenum format,
-                                        ALCsizei buffersize) {
+ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename, ALCuint frequency,
+                                        ALCenum format, ALCsizei buffersize) {
   uint32_t dxcaFmt = 0u;
   uint32_t ch = 0u;
   uint32_t bpf = 0u;
@@ -594,8 +601,7 @@ ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename,
   OalScopedLock oalLock;
   refreshDeviceListLocked(true);
   const bool nameValid =
-      (!devicename || !*devicename ||
-       matchEnumeratedDeviceName(gCaptureMultiSz, devicename) ||
+      (!devicename || !*devicename || matchEnumeratedDeviceName(gCaptureMultiSz, devicename) ||
        std::strcmp(devicename, "dxca Silence Capture") == 0 ||
        std::strcmp(devicename, "OpenAL Soft") == 0);
   if (!dxca::openal::validateCaptureOpen(static_cast<int32_t>(frequency), buffersize, fmtValid,
@@ -779,7 +785,8 @@ void __cdecl alcDeviceResumeSOFT(ALCdevice* device) {
     return;
   }
   for (ALuint i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
-    if (device->pausedOnSuspend[i] && gSources[i].allocated && gSources[i].expectedState == AL_PAUSED) {
+    if (device->pausedOnSuspend[i] && gSources[i].allocated &&
+        gSources[i].expectedState == AL_PAUSED) {
       gSources[i].expectedState = AL_PLAYING;
       if (device == &gDevice) {
         uint32_t seq = 0u;
@@ -791,8 +798,8 @@ void __cdecl alcDeviceResumeSOFT(ALCdevice* device) {
   }
 }
 
-ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(
-    ALCdevice* device, ALCsizei freq, ALCenum channels, ALCenum type) {
+ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(ALCdevice* device, ALCsizei freq,
+                                                  ALCenum channels, ALCenum type) {
   OalScopedLock oalLock;
   if (device != &gLoopbackDevice || !gLoopbackDevice.open) {
     setAlcError(device, ALC_INVALID_DEVICE);
@@ -875,11 +882,10 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
         bool sourceStopped = false;
         uint32_t queueHops = 0u;
         while (true) {
-          curBid = s.queueMode
-                       ? (s.loopbackQueueIdx < s.fifoCount
-                              ? s.fifo[(s.fifoHead + s.loopbackQueueIdx) % kMaxSourceFifo]
-                              : 0u)
-                       : s.staticBufferId;
+          curBid = s.queueMode ? (s.loopbackQueueIdx < s.fifoCount
+                                      ? s.fifo[(s.fifoHead + s.loopbackQueueIdx) % kMaxSourceFifo]
+                                      : 0u)
+                               : s.staticBufferId;
           if (!dxca::openal::validateObjectId(curBid, kOpenAlBufferBase,
                                               DXCA_OPENAL_BUFFER_COUNT) ||
               !gBuffers[curBid].allocated) {
@@ -897,8 +903,7 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
           }
           const auto lspan = dxca::openal::resolveLoopbackLoopSpan(
               s.queueMode, static_cast<uint32_t>(std::max<ALint>(0, curBufPtr->loopStart)),
-              static_cast<uint32_t>(std::max<ALint>(0, curBufPtr->loopEnd)),
-              curBufPtr->frameCount);
+              static_cast<uint32_t>(std::max<ALint>(0, curBufPtr->loopEnd)), curBufPtr->frameCount);
           curLoopStart = static_cast<uint32_t>(lspan.startPos);
           curLoopEnd = static_cast<uint32_t>(lspan.endPos);
           curLoopSpan = static_cast<uint32_t>(lspan.span);
@@ -908,8 +913,8 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
           if (s.loopbackFramePos >= static_cast<double>(curBufPtr->frameCount)) {
             if (s.queueMode && s.fifoCount > 0u) {
               s.loopbackFramePos -= static_cast<double>(curBufPtr->frameCount);
-              const auto adv = dxca::openal::stepLoopback(s.fifoCount, s.loopbackQueueIdx, 0u,
-                                                          false, 2u, 0u);
+              const auto adv =
+                  dxca::openal::stepLoopback(s.fifoCount, s.loopbackQueueIdx, 0u, false, 2u, 0u);
               s.loopbackQueueIdx = static_cast<uint32_t>(adv.queueIdx);
               if (s.loopbackQueueIdx >= s.fifoCount) {
                 if (s.looping != 0u) {
@@ -927,8 +932,8 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
               }
               continue;
             } else if (s.looping != 0u && curLoopSpan > 0u) {
-              const uint64_t posM = static_cast<uint64_t>(
-                  std::clamp(s.loopbackFramePos * 1000.0, 0.0, 1.0e15));
+              const uint64_t posM =
+                  static_cast<uint64_t>(std::clamp(s.loopbackFramePos * 1000.0, 0.0, 1.0e15));
               const auto adv = dxca::openal::stepLoopbackAdvance(
                   posM, 0u, static_cast<uint64_t>(curLoopStart) * 1000ull,
                   static_cast<uint64_t>(curLoopEnd) * 1000ull, true);
@@ -956,8 +961,8 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
         const auto rp = dxca::openal::stepLoopbackReadIndices(clampedFp, curBuf.frameCount);
         const uint32_t idx0 = static_cast<uint32_t>(rp.idx0);
         const uint32_t idx1 = static_cast<uint32_t>(rp.idx1);
-        const float frac =
-            std::clamp(static_cast<float>(s.loopbackFramePos - static_cast<double>(idx0)), 0.0f, 1.0f);
+        const float frac = std::clamp(
+            static_cast<float>(s.loopbackFramePos - static_cast<double>(idx0)), 0.0f, 1.0f);
         const float* p0 = curBuf.loopbackPcm.data() + static_cast<size_t>(idx0) * curSrcCh;
         const float* p1 = curBuf.loopbackPcm.data() + static_cast<size_t>(idx1) * curSrcCh;
         const float sampL = p0[0] + (p1[0] - p0[0]) * frac;
@@ -969,8 +974,8 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
           mix[static_cast<size_t>(f) * dstCh + 1u] += sampR * gain * panR;
         }
         if (!s.queueMode && curLoopSpan > 0u) {
-          const uint64_t posM = static_cast<uint64_t>(
-              std::clamp(s.loopbackFramePos * 1000.0, 0.0, 1.0e15));
+          const uint64_t posM =
+              static_cast<uint64_t>(std::clamp(s.loopbackFramePos * 1000.0, 0.0, 1.0e15));
           const uint64_t stepM = static_cast<uint64_t>(std::llround(curStep * 1000.0));
           const auto adv = dxca::openal::stepLoopbackAdvance(
               posM, stepM, static_cast<uint64_t>(curLoopStart) * 1000ull,

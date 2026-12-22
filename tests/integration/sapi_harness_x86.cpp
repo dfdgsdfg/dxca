@@ -94,8 +94,8 @@ struct ISpVoice : public ISpEventSource {
   virtual HRESULT STDMETHODCALLTYPE GetSyncSpeakTimeout(ULONG*) = 0;
   virtual HANDLE STDMETHODCALLTYPE SpeakCompleteEvent() = 0;
   virtual HRESULT STDMETHODCALLTYPE IsUISupported(const wchar_t*, void*, ULONG, BOOL*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE DisplayUI(
-      HWND, const wchar_t*, const wchar_t*, void*, ULONG) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t*, void*,
+                                              ULONG) = 0;
 };
 
 struct ISpDataKey : public IUnknown {
@@ -127,15 +127,14 @@ struct ISpObjectToken : public ISpDataKey {
   virtual HRESULT STDMETHODCALLTYPE GetId(wchar_t**) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetCategory(void**) = 0;
   virtual HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown*, DWORD, REFIID, void**) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetStorageFileName(
-      REFCLSID, const wchar_t*, const wchar_t*, ULONG, wchar_t**) = 0;
-  virtual HRESULT STDMETHODCALLTYPE RemoveStorageFileName(
-      REFCLSID, const wchar_t*, BOOL) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetStorageFileName(REFCLSID, const wchar_t*, const wchar_t*,
+                                                       ULONG, wchar_t**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE RemoveStorageFileName(REFCLSID, const wchar_t*, BOOL) = 0;
   virtual HRESULT STDMETHODCALLTYPE Remove(const CLSID*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE IsUISupported(
-      const wchar_t*, void*, ULONG, IUnknown*, BOOL*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE DisplayUI(
-      HWND, const wchar_t*, const wchar_t*, void*, ULONG, IUnknown*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE IsUISupported(const wchar_t*, void*, ULONG, IUnknown*,
+                                                  BOOL*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t*, void*, ULONG,
+                                              IUnknown*) = 0;
   virtual HRESULT STDMETHODCALLTYPE MatchesAttributes(const wchar_t*, BOOL*) = 0;
 };
 
@@ -153,7 +152,7 @@ struct ISpStreamFormat : public IStream {
 };
 
 class MemorySpStream final : public ISpStreamFormat {
- public:
+public:
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
@@ -187,7 +186,8 @@ class MemorySpStream final : public ISpStreamFormat {
   }
   HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER, DWORD, ULARGE_INTEGER*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE CopyTo(IStream*, ULARGE_INTEGER, ULARGE_INTEGER*, ULARGE_INTEGER*) override {
+  HRESULT STDMETHODCALLTYPE CopyTo(IStream*, ULARGE_INTEGER, ULARGE_INTEGER*,
+                                   ULARGE_INTEGER*) override {
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE Commit(DWORD) override { return S_OK; }
@@ -218,7 +218,7 @@ class MemorySpStream final : public ISpStreamFormat {
 
   const std::vector<uint8_t>& bytes() const noexcept { return bytes_; }
 
- private:
+private:
   std::atomic<LONG> ref_{1};
   std::vector<uint8_t> bytes_;
 };
@@ -301,9 +301,10 @@ int main() {
   }
   auto* en = static_cast<IEnumSpObjectTokens*>(enumRaw);
   IEnumSpObjectTokens* enQi = nullptr;
-  if (!check(SUCCEEDED(en->QueryInterface(kIidIEnumSpObjectTokens, reinterpret_cast<void**>(&enQi))) &&
-                 enQi != nullptr,
-             "QueryInterface(IID_IEnumSpObjectTokens)")) {
+  if (!check(
+          SUCCEEDED(en->QueryInterface(kIidIEnumSpObjectTokens, reinterpret_cast<void**>(&enQi))) &&
+              enQi != nullptr,
+          "QueryInterface(IID_IEnumSpObjectTokens)")) {
     return 1;
   }
   enQi->Release();
@@ -317,12 +318,14 @@ int main() {
   void* firstTokRaw = nullptr;
   ULONG fetched = 0u;
   hr = en->Next(1u, &firstTokRaw, &fetched);
-  if (!check(SUCCEEDED(hr) && fetched == 1u && firstTokRaw != nullptr, "IEnumSpObjectTokens::Next")) {
+  if (!check(SUCCEEDED(hr) && fetched == 1u && firstTokRaw != nullptr,
+             "IEnumSpObjectTokens::Next")) {
     return 1;
   }
   auto* firstTok = static_cast<ISpObjectToken*>(firstTokRaw);
   ISpObjectToken* tokQi = nullptr;
-  if (!check(SUCCEEDED(firstTok->QueryInterface(kIidISpObjectToken, reinterpret_cast<void**>(&tokQi))) &&
+  if (!check(SUCCEEDED(
+                 firstTok->QueryInterface(kIidISpObjectToken, reinterpret_cast<void**>(&tokQi))) &&
                  tokQi != nullptr,
              "QueryInterface(IID_ISpObjectToken)")) {
     return 1;
@@ -332,10 +335,8 @@ int main() {
   wchar_t* tokId = nullptr;
   (void)firstTok->GetStringValue(L"Name", &tokName);
   (void)firstTok->GetId(&tokId);
-  std::printf("[sapi-harness] voices=%lu first=%ls id=%ls\n",
-              static_cast<unsigned long>(count),
-              tokName ? tokName : L"(null)",
-              tokId ? tokId : L"(null)");
+  std::printf("[sapi-harness] voices=%lu first=%ls id=%ls\n", static_cast<unsigned long>(count),
+              tokName ? tokName : L"(null)", tokId ? tokId : L"(null)");
   if (tokName) CoTaskMemFree(tokName);
   if (tokId) CoTaskMemFree(tokId);
 
@@ -431,7 +432,8 @@ int main() {
   }
 
   std::printf("[sapi-harness] PASS stream_bytes=%zu stream_rms=%.4f last_stream=%lu\n",
-              memStream->bytes().size(), streamRms, static_cast<unsigned long>(st.ulLastStreamQueued));
+              memStream->bytes().size(), streamRms,
+              static_cast<unsigned long>(st.ulLastStreamQueued));
 
   voice->Release();
   memStream->Release();

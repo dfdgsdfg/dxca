@@ -42,18 +42,15 @@ int main() {
   }
 
   // 2. Gen count validation (neg, zero, null ptr, OOM, ok).
-  if (!check(validateGenCount(-1, 16, true) == 1u &&
-                 validateGenCount(0, 0, false) == 0u &&
-                 validateGenCount(1, 16, false) == 1u &&
-                 validateGenCount(17, 16, true) == 2u &&
+  if (!check(validateGenCount(-1, 16, true) == 1u && validateGenCount(0, 0, false) == 0u &&
+                 validateGenCount(1, 16, false) == 1u && validateGenCount(17, 16, true) == 2u &&
                  validateGenCount(16, 16, true) == 0u,
              "validateGenCount mismatch")) {
     return 1;
   }
 
   // 3. Attach refcount saturation / non-underflow & delete guards.
-  if (!check(stepAttachRef(0u, false) == 0u &&
-                 stepAttachRef(0u, true) == 1u &&
+  if (!check(stepAttachRef(0u, false) == 0u && stepAttachRef(0u, true) == 1u &&
                  stepAttachRef(stepAttachRef(5u, true), false) == 5u &&
                  validateDeleteBuffer(0u, 1u, 64u, 0u, false) == 1u &&
                  validateDeleteBuffer(65u, 1u, 64u, 0u, true) == 2u &&
@@ -70,8 +67,7 @@ int main() {
   }
 
   // 4. First-error latching & singleton device open idempotence.
-  if (!check(latchError(0u, 0xA001u) == 0xA001u &&
-                 latchError(0xA001u, 0xA003u) == 0xA001u &&
+  if (!check(latchError(0u, 0xA001u) == 0xA001u && latchError(0xA001u, 0xA003u) == 0xA001u &&
                  latchError(0u, 0u) == 0u,
              "first-error latch mismatch")) {
     return 1;
@@ -80,9 +76,8 @@ int main() {
     const auto d0 = stepDeviceOpen(false, true);
     const auto d1 = stepDeviceOpen(false, false);
     const auto d2 = stepDeviceOpen(true, false);
-    if (!check(d0.ok && d0.callSessionOpen && d0.nextOpen &&
-                   !d1.ok && !d1.callSessionOpen && !d1.nextOpen &&
-                   d2.ok && !d2.callSessionOpen && d2.nextOpen,
+    if (!check(d0.ok && d0.callSessionOpen && d0.nextOpen && !d1.ok && !d1.callSessionOpen &&
+                   !d1.nextOpen && d2.ok && !d2.callSessionOpen && d2.nextOpen,
                "stepDeviceOpen mismatch")) {
       return 1;
     }
@@ -106,28 +101,20 @@ int main() {
     const uint32_t avail = computeCaptureAvailableSamples(w, r, cap, bpf);
     const auto stepOk = stepCaptureSamples(w, r, cap, bpf, avail);
     const auto stepFail = stepCaptureSamples(w, r, cap, bpf, avail + 1u);
-    if (!check(avail == 256u &&
-                   stepOk.ok &&
-                   stepOk.firstLen + stepOk.secondLen == avail * bpf &&
+    if (!check(avail == 256u && stepOk.ok && stepOk.firstLen + stepOk.secondLen == avail * bpf &&
                    stepOk.nextReadOff == stepOk.alignedReadOff + avail * bpf &&
-                   stepOk.nextReadOff <= w &&
-                   !stepFail.ok,
+                   stepOk.nextReadOff <= w && !stepFail.ok,
                "capture overrun available/step parity mismatch")) {
       return 1;
     }
   }
 
   // 6. Loopback format & ADPCM uint16_t overflow guard.
-  if (!check(loopbackChannelCount(0x1500u) == 1u &&
-                 loopbackChannelCount(0x1501u) == 2u &&
-                 loopbackChannelCount(0x1503u) == 4u &&
-                 loopbackChannelCount(0x1504u) == 6u &&
-                 loopbackChannelCount(0x1506u) == 8u &&
-                 loopbackChannelCount(0x15FFu) == 0u &&
-                 isValidLoopbackType(0x1400u) &&
-                 isValidLoopbackType(0x1402u) &&
-                 isValidLoopbackType(0x1406u) &&
-                 !isValidLoopbackType(0x1407u) &&
+  if (!check(loopbackChannelCount(0x1500u) == 1u && loopbackChannelCount(0x1501u) == 2u &&
+                 loopbackChannelCount(0x1503u) == 4u && loopbackChannelCount(0x1504u) == 6u &&
+                 loopbackChannelCount(0x1506u) == 8u && loopbackChannelCount(0x15FFu) == 0u &&
+                 isValidLoopbackType(0x1400u) && isValidLoopbackType(0x1402u) &&
+                 isValidLoopbackType(0x1406u) && !isValidLoopbackType(0x1407u) &&
                  validateLoopbackFormat(48000, 0x1501u, 0x1406u) &&
                  !validateLoopbackFormat(0, 0x1501u, 0x1406u),
              "loopback format validation mismatch")) {
@@ -140,9 +127,8 @@ int main() {
     const auto msOverflow = validateAdpcmBlockAlign(true, 2u, 100000u);
     const auto imaOverflow = validateAdpcmBlockAlign(false, 2u, 200000u);
     if (!check(imaOk.valid && imaOk.samplesPerBlock == 65u && imaOk.blockAlign == 72u &&
-                   !imaBad.valid &&
-                   msOk.valid && msOk.samplesPerBlock == 500u && msOk.blockAlign == 512u &&
-                   !msOverflow.valid && !imaOverflow.valid,
+                   !imaBad.valid && msOk.valid && msOk.samplesPerBlock == 500u &&
+                   msOk.blockAlign == 512u && !msOverflow.valid && !imaOverflow.valid,
                "ADPCM block align guard mismatch")) {
       return 1;
     }
@@ -166,13 +152,9 @@ int main() {
     const auto dm0 = mapDistanceModel(0u);
     const auto dm2 = mapDistanceModel(0xD002u);
     const auto dmBad = mapDistanceModel(0xD099u);
-    if (!check(dm0.valid && dm0.dxcaModel == 0u &&
-                   dm2.valid && dm2.dxcaModel == 2u &&
-                   !dmBad.valid &&
-                   mapVoiceState(0u) == 0x1011u &&
-                   mapVoiceState(1u) == 0x1012u &&
-                   mapVoiceState(2u) == 0x1013u &&
-                   mapVoiceState(3u) == 0x1014u &&
+    if (!check(dm0.valid && dm0.dxcaModel == 0u && dm2.valid && dm2.dxcaModel == 2u &&
+                   !dmBad.valid && mapVoiceState(0u) == 0x1011u && mapVoiceState(1u) == 0x1012u &&
+                   mapVoiceState(2u) == 0x1013u && mapVoiceState(3u) == 0x1014u &&
                    stepSourceState(0x1011u, 0u, true) == 0x1012u &&
                    stepSourceState(0x1011u, 0u, false) == 0x1014u &&
                    stepSourceState(0x1012u, 1u, true) == 0x1014u &&
@@ -207,11 +189,9 @@ int main() {
     const auto spanQueue = resolveLoopbackLoopSpan(true, 10u, 50u, 100u);
     const auto rp = stepLoopbackReadIndices(99u, 100u);
     if (!check(rew.fifoCount == 4u && rew.queueIdx == 0u && rew.framePos == 0ull &&
-                   !rew.seekPending &&
-                   spanStatic.startPos == 10u && spanStatic.endPos == 50u &&
-                   spanStatic.span == 40u &&
-                   spanQueue.startPos == 0u && spanQueue.endPos == 100u && spanQueue.span == 100u &&
-                   rp.idx0 == 99u && rp.idx1 == 99u,
+                   !rew.seekPending && spanStatic.startPos == 10u && spanStatic.endPos == 50u &&
+                   spanStatic.span == 40u && spanQueue.startPos == 0u && spanQueue.endPos == 100u &&
+                   spanQueue.span == 100u && rp.idx0 == 99u && rp.idx1 == 99u,
                "loopback rewind / loop span / read pair mismatch")) {
       return 1;
     }
@@ -238,9 +218,8 @@ int main() {
                  validateFilterParam(0x0001u, 0x0003u, 0.5f) == 2u &&
                  validateFilterParam(0x0000u, 0x0001u, 2.0f) == 2u &&
                  validateFilterParam(0x0002u, 0x0002u, 0.5f) == 0u &&
-                 validateFilterParam(0x0003u, 0x0003u, 0.5f) == 0u &&
-                 validateAuxSlotGain(0.75f) && !validateAuxSlotGain(-0.01f) &&
-                 !validateAuxSlotGain(1.01f) &&
+                 validateFilterParam(0x0003u, 0x0003u, 0.5f) == 0u && validateAuxSlotGain(0.75f) &&
+                 !validateAuxSlotGain(-0.01f) && !validateAuxSlotGain(1.01f) &&
                  !validateAuxSlotGain(std::numeric_limits<float>::infinity()),
              "source/listener/EFX parameter validation mismatch")) {
     return 1;
@@ -250,8 +229,7 @@ int main() {
   // loopback O(1) wrap, 32-bit render overflow, EAX slot lock & mute preservation.
   if (!check(validateFilterType(0u) && validateFilterType(3u) && !validateFilterType(4u) &&
                  validateBoolInt(0) && validateBoolInt(1) && !validateBoolInt(2) &&
-                 !validateBoolInt(-1) &&
-                 validateEffectFloatParam(0x0001u, 0x0005u, 1.49f) == 0u &&
+                 !validateBoolInt(-1) && validateEffectFloatParam(0x0001u, 0x0005u, 1.49f) == 0u &&
                  validateEffectFloatParam(0x0001u, 0x0005u, -1.0f) == 2u &&
                  validateEffectFloatParam(0x0000u, 0x0001u, -1.0f) == 1u &&
                  validateEffectFloatParam(0x000Au, 0x0004u, 0.00003f) == 0u &&
@@ -264,9 +242,8 @@ int main() {
                  stepCaptureRunState(false, true).shouldEmit &&
                  !stepCaptureRunState(true, true).shouldEmit &&
                  stepCaptureRunState(true, false).shouldEmit &&
-                 !stepCaptureRunState(false, false).shouldEmit &&
-                 mapCaptureFormat(0x1100u) == 1u && mapCaptureFormat(0x10011u) == 6u &&
-                 mapCaptureFormat(0x9999u) == 0u &&
+                 !stepCaptureRunState(false, false).shouldEmit && mapCaptureFormat(0x1100u) == 1u &&
+                 mapCaptureFormat(0x10011u) == 6u && mapCaptureFormat(0x9999u) == 0u &&
                  validateLoopbackRenderArgs(48000u, 8u) &&
                  !validateLoopbackRenderArgs(536870912u, 8u) &&
                  !validateLoopbackRenderArgs(1024u, 0u) &&
@@ -282,41 +259,34 @@ int main() {
                  validateSeekTarget(true, 100u, 50u) == 2u &&
                  validateSeekTarget(true, 50u, 50u) == 0u &&
                  packSoftLatencyQ32(0xFFFFFFFFull, 0x1234u) < 9223372036854775808ull &&
-                 validateMaxVoices(32u, 64u) == 32u &&
-                 validateMaxVoices(4u, 64u) == 64u &&
-                 validateMaxVoices(128u, 64u) == 64u &&
-                 validateAdpcmDecodedBytes(1000000u) &&
+                 validateMaxVoices(32u, 64u) == 32u && validateMaxVoices(4u, 64u) == 64u &&
+                 validateMaxVoices(128u, 64u) == 64u && validateAdpcmDecodedBytes(1000000u) &&
                  !validateAdpcmDecodedBytes(2000000000ull) &&
                  validateEax45SlotSubOp(1u, true, false, 0) == 1u &&
                  validateEax45SlotSubOp(2u, true, false, 0) == 1u &&
                  validateEax45SlotSubOp(2u, true, true, 0) == 0u &&
                  validateEax45SlotSubOp(4u, false, true, 2) == 2u &&
-                 !shouldForceReattachEaxSlot(0u, true) &&
-                 shouldForceReattachEaxSlot(0u, false) &&
+                 !shouldForceReattachEaxSlot(0u, true) && shouldForceReattachEaxSlot(0u, false) &&
                  computeEaxSendProductMilli(500u, 500u) == 250u &&
                  computeEaxSendProductMilli(5000u, 5000u) == 1000u &&
-                 resolveEffectGuidKind(1u) == 12u &&
-                 resolveEffectGuidKind(13u) == 0u &&
+                 resolveEffectGuidKind(1u) == 12u && resolveEffectGuidKind(13u) == 0u &&
                  !shouldEmitBatch(true) && shouldEmitBatch(false) &&
-                 validateBatchCount(-1, true) == 2u &&
-                 validateBatchCount(0, false) == 1u &&
-                 validateBatchCount(1, false) == 2u &&
-                 validateBatchCount(2, true) == 0u,
+                 validateBatchCount(-1, true) == 2u && validateBatchCount(0, false) == 1u &&
+                 validateBatchCount(1, false) == 2u && validateBatchCount(2, true) == 0u,
              "Batch 2 OpenAL residual guard mismatch")) {
     return 1;
   }
   {
     // Queue shadow FSM: Stop followed by Queue preserves optimisticStopSeq!
     const auto s1 = stepQueueShadow(1u, 3u, 10u, 7u, false, 0u, false, 0u);
-    const auto s2 = stepQueueShadow(0u, static_cast<uint32_t>(s1.fifoCount),
-                                    static_cast<uint32_t>(s1.nextSeq),
-                                    static_cast<uint32_t>(s1.unqueuedTotal), s1.optimisticStop,
-                                    static_cast<uint32_t>(s1.optimisticStopSeq),
-                                    s1.unixQueueCleared, 2u);
+    const auto s2 =
+        stepQueueShadow(0u, static_cast<uint32_t>(s1.fifoCount), static_cast<uint32_t>(s1.nextSeq),
+                        static_cast<uint32_t>(s1.unqueuedTotal), s1.optimisticStop,
+                        static_cast<uint32_t>(s1.optimisticStopSeq), s1.unixQueueCleared, 2u);
     const auto adv = stepLoopbackAdvance(5000ull, 999999999999ull, 1000ull, 10000ull, true);
     if (!check(s2.optimisticStop && s2.optimisticStopSeq == 10u && s2.fifoCount == 5u &&
-                   adv.wrapped && !adv.reachedEnd &&
-                   adv.nextPosMilli >= 1000ull && adv.nextPosMilli < 10000ull,
+                   adv.wrapped && !adv.reachedEnd && adv.nextPosMilli >= 1000ull &&
+                   adv.nextPosMilli < 10000ull,
                "queue shadow stop+queue or O(1) loopback advance mismatch")) {
       return 1;
     }
@@ -336,10 +306,8 @@ int main() {
       if (!check(!okStep.ok && !overStep.ok, "PBT zero-avail capture step should not read")) {
         return 1;
       }
-    } else if (!check(okStep.ok &&
-                          okStep.firstLen + okStep.secondLen == avail * bpf &&
-                          okStep.nextReadOff <= w &&
-                          !overStep.ok,
+    } else if (!check(okStep.ok && okStep.firstLen + okStep.secondLen == avail * bpf &&
+                          okStep.nextReadOff <= w && !overStep.ok,
                       "PBT capture overrun invariant violated")) {
       return 1;
     }
@@ -350,10 +318,9 @@ int main() {
       return 1;
     }
     const uint32_t fifo = rng.range(0u, 128u);
-    const uint32_t proc = computeProcessedCount((i & 1) != 0, rng.range(0u, 256u), fifo,
-                                                rng.range(0u, 200u), rng.range(0u, 200u),
-                                                rng.range(0u, 256u), (i & 2) != 0,
-                                                rng.range(0u, 200u), rng.range(0u, 200u));
+    const uint32_t proc = computeProcessedCount(
+        (i & 1) != 0, rng.range(0u, 256u), fifo, rng.range(0u, 200u), rng.range(0u, 200u),
+        rng.range(0u, 256u), (i & 2) != 0, rng.range(0u, 200u), rng.range(0u, 200u));
     if (!check(proc <= fifo, "PBT processed count exceeded fifoCount")) {
       return 1;
     }

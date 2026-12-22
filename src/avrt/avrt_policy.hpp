@@ -47,24 +47,15 @@ inline bool lookupAvrtTask(std::string_view taskName, AvrtTaskProfile& outProfil
     AvrtTaskProfile profile;
   };
   static constexpr std::array<Entry, 9> kTasks{{
-      {"Pro Audio",
-       {DXCA_THREAD_QOS_REALTIME_AUDIO, 0, 10000u, 15, true, 6u}},
-      {"Audio",
-       {DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 0u, 2, true, 5u}},
-      {"Capture",
-       {DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 0u, 2, true, 5u}},
-      {"Games",
-       {DXCA_THREAD_QOS_USER_INTERACTIVE, -2, 0u, 2, false, 4u}},
-      {"Playback",
-       {DXCA_THREAD_QOS_USER_INTERACTIVE, -1, 0u, 1, false, 4u}},
-      {"Distribution",
-       {DXCA_THREAD_QOS_USER_INTERACTIVE, -2, 0u, 1, false, 3u}},
-      {"DisplayPostProcessing",
-       {DXCA_THREAD_QOS_USER_INITIATED, -1, 0u, 1, false, 2u}},
-      {"Window Manager",
-       {DXCA_THREAD_QOS_USER_INITIATED, 0, 0u, 1, false, 2u}},
-      {"Multimedia",
-       {DXCA_THREAD_QOS_USER_INITIATED, -2, 0u, 1, false, 1u}},
+      {"Pro Audio", {DXCA_THREAD_QOS_REALTIME_AUDIO, 0, 10000u, 15, true, 6u}},
+      {"Audio", {DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 0u, 2, true, 5u}},
+      {"Capture", {DXCA_THREAD_QOS_USER_INTERACTIVE, 0, 0u, 2, true, 5u}},
+      {"Games", {DXCA_THREAD_QOS_USER_INTERACTIVE, -2, 0u, 2, false, 4u}},
+      {"Playback", {DXCA_THREAD_QOS_USER_INTERACTIVE, -1, 0u, 1, false, 4u}},
+      {"Distribution", {DXCA_THREAD_QOS_USER_INTERACTIVE, -2, 0u, 1, false, 3u}},
+      {"DisplayPostProcessing", {DXCA_THREAD_QOS_USER_INITIATED, -1, 0u, 1, false, 2u}},
+      {"Window Manager", {DXCA_THREAD_QOS_USER_INITIATED, 0, 0u, 1, false, 2u}},
+      {"Multimedia", {DXCA_THREAD_QOS_USER_INITIATED, -2, 0u, 1, false, 1u}},
   }};
   for (const auto& entry : kTasks) {
     if (asciiEqIgnoreCase(taskName, entry.name)) {
@@ -92,14 +83,14 @@ inline bool lookupAvrtTaskWide(const wchar_t* wideName, AvrtTaskProfile& outProf
 }
 
 inline AvrtTaskProfile combineMaxAvrtTask(const AvrtTaskProfile& a, const AvrtTaskProfile& b) {
-  return dxca::generated::system_guards::selectMaxAvrtTask(
-             a.baseRank, a.relativePriority, b.baseRank, b.relativePriority)
+  return dxca::generated::system_guards::selectMaxAvrtTask(a.baseRank, a.relativePriority,
+                                                           b.baseRank, b.relativePriority)
              ? a
              : b;
 }
 
-inline bool resolveAvrtPriority(
-    const AvrtTaskProfile& base, int32_t avrtPriority, AvrtTaskProfile& outAdjusted) {
+inline bool resolveAvrtPriority(const AvrtTaskProfile& base, int32_t avrtPriority,
+                                AvrtTaskProfile& outAdjusted) {
   const auto g = dxca::generated::frontend_math::resolveAvrtPriority(
       base.qosClass, base.winThreadPriority, base.isAudioRealtime, avrtPriority);
   if (!g.valid) {
@@ -109,11 +100,8 @@ inline bool resolveAvrtPriority(
   outAdjusted.qosClass = static_cast<uint32_t>(g.qosClass);
   outAdjusted.winThreadPriority = static_cast<int32_t>(g.winPriority);
   const auto adj = dxca::generated::system_guards::resolveAvrtPriorityAdjust(
-      base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO,
-      base.relativePriority,
-      base.periodUs,
-      base.isAudioRealtime,
-      avrtPriority);
+      base.qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO, base.relativePriority, base.periodUs,
+      base.isAudioRealtime, avrtPriority);
   outAdjusted.relativePriority = static_cast<int32_t>(adj.relPrio);
   outAdjusted.periodUs = static_cast<uint32_t>(adj.periodUs);
   return true;

@@ -82,8 +82,7 @@ inline void fuzzAbort(const char* tag) {
   std::abort();
 }
 
-inline bool runCodecParserFuzzInput(const uint8_t* data,
-                                    size_t size,
+inline bool runCodecParserFuzzInput(const uint8_t* data, size_t size,
                                     FuzzCounters* counters = nullptr) {
   if (!data || size == 0u) {
     return true;
@@ -172,8 +171,10 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         ok = dxca::xaudio2::decodeMsAdpcmToS16(stream, cfg, out);
       }
       if (counters) {
-        if (ok) ++counters->adpcmOk;
-        else ++counters->adpcmReject;
+        if (ok)
+          ++counters->adpcmOk;
+        else
+          ++counters->adpcmReject;
       }
       return true;
     }
@@ -202,8 +203,8 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         meta.decodedPacketCumulativeBytes = pktCount > 0u ? cum.data() : nullptr;
         meta.packetCount = pktCount;
         uint32_t expectedBytes = 0u;
-        if (dxca::xaudio2::validateXwmaBuffer(
-                &meta, static_cast<uint32_t>(extra.size()), cfg.blockAlign, &expectedBytes)) {
+        if (dxca::xaudio2::validateXwmaBuffer(&meta, static_cast<uint32_t>(extra.size()),
+                                              cfg.blockAlign, &expectedBytes)) {
           if (expectedBytes > dxca::xaudio2::kMaxXwmaDecodedBytes) {
             fuzzAbort("xwma expectedBytes > kMaxXwmaDecodedBytes");
           }
@@ -302,8 +303,8 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         dxca::dsp::HrirEntry interp{};
         dxca::dsp::sampleHrirPair(*tbl, azDeg, elDeg, interp);
         if (tbl->taps > 0u && (interp.delayL >= tbl->taps || interp.delayR >= tbl->taps)) {
-          std::fprintf(stderr, "hrir_fuzz: delay out of bounds L=%u R=%u taps=%u\n",
-                       interp.delayL, interp.delayR, tbl->taps);
+          std::fprintf(stderr, "hrir_fuzz: delay out of bounds L=%u R=%u taps=%u\n", interp.delayL,
+                       interp.delayR, tbl->taps);
           std::abort();
         }
         for (uint32_t k = 0u; k < tbl->taps; ++k) {
@@ -377,9 +378,15 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         if (counters) ++counters->avrtRuns;
         return true;
       }
-      static constexpr std::array<const char*, 9u> kTaskNames = {
-          "Pro Audio", "Audio", "Capture", "Games", "Playback",
-          "Distribution", "DisplayPostProcessing", "Window Manager", "Multimedia"};
+      static constexpr std::array<const char*, 9u> kTaskNames = {"Pro Audio",
+                                                                 "Audio",
+                                                                 "Capture",
+                                                                 "Games",
+                                                                 "Playback",
+                                                                 "Distribution",
+                                                                 "DisplayPostProcessing",
+                                                                 "Window Manager",
+                                                                 "Multimedia"};
       dxca::avrt::AvrtTaskProfile pA{}, pB{}, adj{};
       (void)dxca::avrt::lookupAvrtTask(kTaskNames[payload[0] % kTaskNames.size()], pA);
       (void)dxca::avrt::lookupAvrtTask(kTaskNames[payload[1] % kTaskNames.size()], pB);
@@ -402,9 +409,8 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
       if (mach.clampedRelPrio < -15 || mach.clampedRelPrio > 0) {
         fuzzAbort("mach clampedRelPrio out of [-15,0]");
       }
-      if (mach.useRt &&
-          !(1ull <= mach.compTicks && mach.compTicks <= mach.constraintTicks &&
-            mach.constraintTicks <= mach.periodTicks)) {
+      if (mach.useRt && !(1ull <= mach.compTicks && mach.compTicks <= mach.constraintTicks &&
+                          mach.constraintTicks <= mach.periodTicks)) {
         fuzzAbort("mach RT kernel invariant violated");
       }
       if (counters) ++counters->avrtRuns;
@@ -421,8 +427,8 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
       const uint32_t lockBytes = readU32Le(payload.data() + 8u);
       uint32_t off1 = 0u, b1 = 0u, off2 = 0u, b2 = 0u;
       const bool entire = (payload[0] & 1u) != 0u;
-      if (dxca::dsound::computeCircularLockSlices(
-              bufBytes, lockOff, lockBytes, entire, &off1, &b1, &off2, &b2)) {
+      if (dxca::dsound::computeCircularLockSlices(bufBytes, lockOff, lockBytes, entire, &off1, &b1,
+                                                  &off2, &b2)) {
         const uint32_t expectedBytes = entire ? bufBytes : lockBytes;
         if (b1 + b2 != expectedBytes || off1 >= bufBytes || (b2 > 0u && off2 != 0u)) {
           fuzzAbort("dsound lock slices mismatch");
@@ -443,18 +449,17 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         fuzzAbort("openal stepSourceState out of 0x1011..0x1014");
       }
       (void)dxca::openal::validateBufferDataArgs(
-          static_cast<int32_t>(lockOff), static_cast<int32_t>(lockBytes),
-          (payload[3] & 1u) != 0u, (payload[4] & 1u) != 0u, std::max<uint32_t>(1u, payload[5] % 8u));
-      (void)dxca::openal::validateLoopPoints(
-          payload[6] % 4u, static_cast<int32_t>(prevP), static_cast<int32_t>(curP), tgt);
+          static_cast<int32_t>(lockOff), static_cast<int32_t>(lockBytes), (payload[3] & 1u) != 0u,
+          (payload[4] & 1u) != 0u, std::max<uint32_t>(1u, payload[5] % 8u));
+      (void)dxca::openal::validateLoopPoints(payload[6] % 4u, static_cast<int32_t>(prevP),
+                                             static_cast<int32_t>(curP), tgt);
       if (counters) ++counters->dsoundOalRuns;
       return true;
     }
 
     case 14u: {  // WasapiGuards / Xa2Guards / PeripheralGuards / SystemGuards + WasapiRingTracker
       dxca::wasapi::WasapiRingTracker tracker;
-      const uint32_t bufFrames =
-          payload.size() >= 2u ? (64u * (1u + (payload[0] % 8u))) : 256u;
+      const uint32_t bufFrames = payload.size() >= 2u ? (64u * (1u + (payload[0] % 8u))) : 256u;
       tracker.reset(bufFrames, 4u, 48000u);
       uint64_t rawPos = 0ull;
       uint32_t epoch = 1u;
@@ -463,10 +468,17 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         const uint8_t b = payload[i];
         switch (b % 5u) {
           case 0u:
-            if (!running) { running = true; ++epoch; tracker.onStart(epoch); }
+            if (!running) {
+              running = true;
+              ++epoch;
+              tracker.onStart(epoch);
+            }
             break;
           case 1u:
-            if (running) { running = false; tracker.onStop(); }
+            if (running) {
+              running = false;
+              tracker.onStop();
+            }
             break;
           case 2u: {
             const uint32_t avail = tracker.availableWriteFrames();
@@ -480,7 +492,10 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
             tracker.observeCursor(rawPos, epoch, running);
             break;
           default:
-            if (!running) { tracker.rewind(); rawPos = 0ull; }
+            if (!running) {
+              tracker.rewind();
+              rawPos = 0ull;
+            }
             break;
         }
         const uint32_t pad = tracker.currentPaddingFrames();
@@ -494,8 +509,8 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
         const uint32_t dstC = readU32Le(payload.data() + 4u);
         const uint32_t maxC = readU32Le(payload.data() + 8u);
         const bool ow = (payload[12u] & 1u) != 0u;
-        const auto mCopy = dxca::generated::wasapi_guards::computeWasapiMetadataCopyCount(
-            srcC, dstC, maxC, ow);
+        const auto mCopy =
+            dxca::generated::wasapi_guards::computeWasapiMetadataCopyCount(srcC, dstC, maxC, ow);
         const uint32_t baseDst = ow ? 0u : dstC;
         if (maxC > 0u && baseDst <= maxC && static_cast<uint64_t>(baseDst) + mCopy > maxC) {
           fuzzAbort("wasapi metadata copy overflow");
@@ -556,13 +571,15 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
             (void)sMixer->tryPushCommand(cmd);
             break;
           case 1u:
-            cmd.op = (p[1] & 1u) ? dxca::dsp::RtOp::VoiceQueueBuffer : dxca::dsp::RtOp::VoiceSetStaticBuffer;
+            cmd.op = (p[1] & 1u) ? dxca::dsp::RtOp::VoiceQueueBuffer
+                                 : dxca::dsp::RtOp::VoiceSetStaticBuffer;
             cmd.argU32 = 1u;
             (void)sMixer->tryPushCommand(cmd);
             break;
           case 2u:
             cmd.op = (p[1] % 3u == 0u) ? dxca::dsp::RtOp::VoicePlay
-                     : ((p[1] % 3u == 1u) ? dxca::dsp::RtOp::VoicePause : dxca::dsp::RtOp::VoiceStop);
+                                       : ((p[1] % 3u == 1u) ? dxca::dsp::RtOp::VoicePause
+                                                            : dxca::dsp::RtOp::VoiceStop);
             (void)sMixer->tryPushCommand(cmd);
             break;
           case 3u:
@@ -571,7 +588,8 @@ inline bool runCodecParserFuzzInput(const uint8_t* data,
             cmd.voiceParams.pitch = static_cast<float>(p[5]) * 0.04f;
             cmd.voiceParams.pan = (static_cast<float>(p[6]) - 128.0f) * 0.01f;
             cmd.voiceParams.looping = p[7] & 1u;
-            cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_PAN | DXCA_VPARAM_LOOPING;
+            cmd.voiceParams.paramMask =
+                DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_PAN | DXCA_VPARAM_LOOPING;
             (void)sMixer->tryPushCommand(cmd);
             break;
           case 4u:

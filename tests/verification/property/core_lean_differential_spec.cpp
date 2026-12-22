@@ -27,8 +27,7 @@ int main(int argc, char** argv) {
 
   LeanOracleClient oracle;
   if (!oracle.start(oraclePath)) {
-    std::fprintf(stderr,
-                 "dxca-core-lean-differential-spec: oracle '%s' unavailable (%s)\n",
+    std::fprintf(stderr, "dxca-core-lean-differential-spec: oracle '%s' unavailable (%s)\n",
                  oraclePath.c_str(), strict ? "FAIL under --strict" : "skipping, exit 77");
     return strict ? 1 : 77;
   }

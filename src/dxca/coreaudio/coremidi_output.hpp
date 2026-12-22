@@ -13,7 +13,7 @@ namespace dxca::coreaudio {
 // Clean-room CoreMIDI output endpoint manager for external/virtual MIDI destinations
 // (e.g. Munt MT-32, FluidSynth, USB Roland MT-32/SC-55 hardware).
 class CoreMidiOutput {
- public:
+public:
   static constexpr uint32_t kMaxOutSlots = 16u;
   static constexpr uint32_t kMaxSysExBytes = 65536u;
 
@@ -44,7 +44,7 @@ class CoreMidiOutput {
   bool sendSysEx(uint32_t slot, const uint8_t* data, uint32_t byteCount);
   bool reset(uint32_t slot);
 
- private:
+private:
   struct OutSlot {
     bool open = false;
     bool isVirtualSource = false;

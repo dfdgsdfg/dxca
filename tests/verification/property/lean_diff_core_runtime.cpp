@@ -228,8 +228,8 @@ bool checkWireValidate(LeanOracleClient& oracle, SplitMix64& rng) {
   // DXHR v1
   for (int i = 0; i < 80; ++i) {
     const uint32_t magic = (i % 4 == 0) ? 0x12345678u : dxca::protocol::kDxhrMagic;
-    const uint64_t fszChoices[] = {0u, 19u, 20u, 30979u, 30980u, 65536u, 4u * 1024u * 1024u,
-                                   4u * 1024u * 1024u + 1u};
+    const uint64_t fszChoices[] = {
+        0u, 19u, 20u, 30979u, 30980u, 65536u, 4u * 1024u * 1024u, 4u * 1024u * 1024u + 1u};
     const uint64_t fsz = fszChoices[rng.range(0u, 7u)];
     const uint32_t az = (i % 5 == 0) ? rng.range(0u, 40u) : 24u;
     const uint32_t el = (i % 6 == 0) ? rng.range(0u, 10u) : 5u;
@@ -616,7 +616,8 @@ bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
     auto mixer = std::make_unique<dxca::dsp::MixerRt>();
     mixer->reset();
     const uint32_t cap = dxca::dsp::kRtCmdCapacity;
-    if (!expectEq("live_rtcmd_init", "ok 0 0 0", oracle.query("rtcmd_init " + std::to_string(cap)))) {
+    if (!expectEq("live_rtcmd_init", "ok 0 0 0",
+                  oracle.query("rtcmd_init " + std::to_string(cap)))) {
       return false;
     }
     dxca::dsp::RtCommand nopCmd{};
@@ -627,14 +628,15 @@ bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
       const std::string leanOut = oracle.query("rtcmd_push");
       const bool leanOk = leanOut.rfind("ok ", 0) == 0;
       if (ok != leanOk) {
-        std::fprintf(stderr, "live MixerRt::tryPushCommand mismatch at i=%u (cpp=%d lean=%s)\n",
-                     i, ok ? 1 : 0, leanOut.c_str());
+        std::fprintf(stderr, "live MixerRt::tryPushCommand mismatch at i=%u (cpp=%d lean=%s)\n", i,
+                     ok ? 1 : 0, leanOut.c_str());
         return false;
       }
       if (ok) ++pushed;
     }
     if (pushed != cap - 1u) {
-      std::fprintf(stderr, "live MixerRt::tryPushCommand cap-1 mismatch: %u != %u\n", pushed, cap - 1u);
+      std::fprintf(stderr, "live MixerRt::tryPushCommand cap-1 mismatch: %u != %u\n", pushed,
+                   cap - 1u);
       return false;
     }
     std::array<float, 64u * 2u> outStereo{};
@@ -685,8 +687,7 @@ bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
     paramCmd.voiceParams.gain = 1.0f;
     paramCmd.voiceParams.pitch = 1.0f;
     paramCmd.voiceParams.sourceRelative = 1u;
-    paramCmd.voiceParams.paramMask =
-        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_SOURCE_REL;
+    paramCmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_SOURCE_REL;
     if (!mixer->tryPushCommand(paramCmd)) return false;
 
     std::array<DxcaSharedCursorSlot, 2u> cursors{};
@@ -778,7 +779,8 @@ bool checkRtRings(LeanOracleClient& oracle, SplitMix64& rng) {
     flushCmd.sequenceId = 999u;
     if (!mixer->tryPushCommand(flushCmd)) return false;
     mixer->renderBlock(renderScratch.data(), 4u, 48000u, cursors.data(), 2u);
-    if (!expectEq("live_vq_sat_init", "ok 0 0 0 0", oracle.query("vq_init " + std::to_string(cap)))) {
+    if (!expectEq("live_vq_sat_init", "ok 0 0 0 0",
+                  oracle.query("vq_init " + std::to_string(cap)))) {
       return false;
     }
     const uint32_t baseSeq = cursors[1].buffersProcessed;
@@ -838,8 +840,7 @@ bool checkBridgeRoundTrip(LeanOracleClient& oracle, SplitMix64& rng) {
       if (plan.mode == dxca::protocol::PeWriteMode::Direct) {
         const auto d = dxca::protocol::stepControlRingDrain(cap, w, plan.nextWrite, pb);
         if (d.action != dxca::protocol::ControlRingDrainAction::DispatchPacket ||
-            d.ringPos != plan.pktRingPos || d.payloadBytes != pb ||
-            d.nextRead != plan.nextWrite) {
+            d.ringPos != plan.pktRingPos || d.payloadBytes != pb || d.nextRead != plan.nextWrite) {
           std::fprintf(stderr, "PE->Unix direct round-trip mismatch!\n");
           return false;
         }
@@ -944,8 +945,8 @@ bool checkBridgeRoundTrip(LeanOracleClient& oracle, SplitMix64& rng) {
           }
           const ExpectedPkt exp = inflight.front();
           inflight.erase(inflight.begin());
-          if (hdr.opcode != exp.opcode || hdr.voiceId != exp.voiceId ||
-              hdr.sequenceId != exp.seq || hdr.payloadBytes != exp.payload.size()) {
+          if (hdr.opcode != exp.opcode || hdr.voiceId != exp.voiceId || hdr.sequenceId != exp.seq ||
+              hdr.payloadBytes != exp.payload.size()) {
             std::fprintf(stderr, "live SharedControlRing header mismatch!\n");
             return false;
           }
@@ -1031,8 +1032,8 @@ bool checkIdSpace(LeanOracleClient& oracle) {
       if (!expectEq(label, "1", oracle.query(cw.str()))) return false;
       for (size_t j = i + 1; j < ranges.size(); ++j) {
         std::ostringstream cd;
-        cd << "id_disjoint " << ranges[i].base << ' ' << ranges[i].count << ' '
-           << ranges[j].base << ' ' << ranges[j].count;
+        cd << "id_disjoint " << ranges[i].base << ' ' << ranges[i].count << ' ' << ranges[j].base
+           << ' ' << ranges[j].count;
         if (!expectEq(label, "1", oracle.query(cd.str()))) return false;
       }
     }
@@ -1153,7 +1154,8 @@ bool checkRtPeripherals(LeanOracleClient& oracle, SplitMix64& rng) {
 
   // MIDI SysEx framing state transitions (data, real-time interleaved, EOX, status abort, cap=256)
   const uint32_t testAccum[] = {0u, 1u, 128u, 255u, 256u};
-  const uint8_t testBytes[] = {0x00u, 0x40u, 0x7Fu, 0x80u, 0x90u, 0xF0u, 0xF7u, 0xF8u, 0xFEu, 0xFFu};
+  const uint8_t testBytes[] = {0x00u, 0x40u, 0x7Fu, 0x80u, 0x90u,
+                               0xF0u, 0xF7u, 0xF8u, 0xFEu, 0xFFu};
   for (uint32_t acc : testAccum) {
     for (uint8_t b : testBytes) {
       const auto r = dxca::protocol::stepMidiInSysEx(acc, b);
@@ -1187,8 +1189,7 @@ bool checkGraphAndHrir(LeanOracleClient& oracle, SplitMix64& rng) {
   static_assert(dxca::protocol::kDxhrV2Magic != dxca::protocol::kDxhrMagic,
                 "DXHR v1 and v2 magics must be strictly disjoint");
   for (int i = 0; i < 60; ++i) {
-    const uint32_t magic =
-        (i % 5 == 0) ? dxca::protocol::kDxhrMagic : dxca::protocol::kDxhrV2Magic;
+    const uint32_t magic = (i % 5 == 0) ? dxca::protocol::kDxhrMagic : dxca::protocol::kDxhrV2Magic;
     const uint16_t ver = (i % 7 == 0) ? 1u : 2u;
     const uint16_t flags = static_cast<uint16_t>(rng.range(0u, 5u));
     const uint32_t sr = (i % 6 == 0) ? 4000u : rng.range(8000u, 192000u);
@@ -1199,7 +1200,7 @@ bool checkGraphAndHrir(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint64_t exact =
         (24ULL + 4ULL * el) + static_cast<uint64_t>(az) * el * (8ULL + 8ULL * taps);
     const uint64_t fileBytes = (i % 3 == 0 && exact > 0u) ? (exact - 1u)
-                             : (i % 4 == 0)               ? (5ULL * 1024ULL * 1024ULL)
+                               : (i % 4 == 0)             ? (5ULL * 1024ULL * 1024ULL)
                                                           : exact;
     const bool ok =
         dxca::protocol::validateDxhrV2Header(magic, ver, flags, fileBytes, sr, az, el, taps);

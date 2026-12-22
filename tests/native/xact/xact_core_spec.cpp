@@ -42,7 +42,7 @@ void writeF32(std::vector<uint8_t>& buf, size_t off, float v) {
 std::vector<uint8_t> buildSyntheticWaveBank() {
   // Layout: Header(52) + BankData(88) + EntryMeta(48) + EntryNames(128) + WaveData(PCM + ADPCM).
   std::vector<uint8_t> adpcmBlock(29u, 0u);
-  adpcmBlock[0] = 0u;  // pred 0
+  adpcmBlock[0] = 0u;              // pred 0
   writeU16(adpcmBlock, 1u, 64u);   // iDelta
   writeU16(adpcmBlock, 3u, 100u);  // sample1
   writeU16(adpcmBlock, 5u, 0u);    // sample2
@@ -62,8 +62,8 @@ std::vector<uint8_t> buildSyntheticWaveBank() {
 
   std::vector<uint8_t> out(waveOff + waveLen, 0u);
   std::memcpy(out.data(), "WBND", 4u);
-  writeU32(out, 4u, 44u);   // version
-  writeU32(out, 8u, 44u);   // headerVersion
+  writeU32(out, 4u, 44u);  // version
+  writeU32(out, 8u, 44u);  // headerVersion
   writeU32(out, 12u, bankDataOff);
   writeU32(out, 16u, bankDataLen);
   writeU32(out, 20u, metaOff);
@@ -107,10 +107,10 @@ std::vector<uint8_t> buildSyntheticSoundBank() {
   std::vector<uint8_t> out(wbNamesOff + 64u, 0u);
   std::memcpy(out.data(), "SDBK", 4u);
   writeU16(out, 6u, 46u);
-  writeU16(out, 18u, 1u);   // 1 simple cue
-  writeU16(out, 20u, 1u);   // 1 complex cue
-  writeU16(out, 22u, 2u);   // total cues
-  out[24u] = 1u;            // 1 wavebank
+  writeU16(out, 18u, 1u);  // 1 simple cue
+  writeU16(out, 20u, 1u);  // 1 complex cue
+  writeU16(out, 22u, 2u);  // total cues
+  out[24u] = 1u;           // 1 wavebank
   writeU32(out, 28u, simpleOff);
   writeU32(out, 32u, complexOff);
   writeU32(out, 36u, namesOff);
@@ -206,7 +206,8 @@ void testParsersAndDecoders() {
   DXCA_REQUIRE(parseSoundBank(sbBytes, sb));
   DXCA_REQUIRE(sb.cues.size() == 2u && sb.waveBankNames.size() == 1u);
   DXCA_REQUIRE(sb.cues[0].name == "UiClick" && std::fabs(sb.cues[0].volumeDb + 6.0f) < 0.05f);
-  DXCA_REQUIRE(sb.cues[1].name == "Impact" && sb.cues[1].isComplex && sb.cues[1].variations.size() == 2u);
+  DXCA_REQUIRE(sb.cues[1].name == "Impact" && sb.cues[1].isComplex &&
+               sb.cues[1].variations.size() == 2u);
 
   const auto xgsBytes = buildSyntheticXgs();
   ParsedGlobalSettings xgs{};

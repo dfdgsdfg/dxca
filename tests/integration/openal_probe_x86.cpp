@@ -103,7 +103,7 @@ int main() {
 
   // Verify first-error latching semantics.
   (void)alGetError();
-  alSourcePlay(999999u);  // AL_INVALID_NAME
+  alSourcePlay(999999u);                               // AL_INVALID_NAME
   alBufferData(0u, AL_FORMAT_MONO16, nullptr, -1, 0);  // must NOT overwrite first error
   if (!check(alGetError() == AL_INVALID_NAME && alGetError() == AL_NO_ERROR,
              "alGetError first-error latch/clear failed")) {
@@ -119,8 +119,8 @@ int main() {
   }
 
   // Verify EFX effect, filter, and auxiliary effect slot lifecycle + alGetProcAddress.
-  auto pAlGenEffects = reinterpret_cast<void(__cdecl*)(ALsizei, ALuint*)>(
-      alGetProcAddress("alGenEffects"));
+  auto pAlGenEffects =
+      reinterpret_cast<void(__cdecl*)(ALsizei, ALuint*)>(alGetProcAddress("alGenEffects"));
   if (!check(pAlGenEffects != nullptr, "alGetProcAddress('alGenEffects') returned null")) {
     return 1;
   }

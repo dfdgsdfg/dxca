@@ -24,14 +24,10 @@
 namespace {
 
 using WineInitUnixCallFn = NTSTATUS(WINAPI*)(void);
-using WineUnixCallDispatcherFn = NTSTATUS(WINAPI*)(unixlib_handle_t handle,
-                                                   unsigned int code,
+using WineUnixCallDispatcherFn = NTSTATUS(WINAPI*)(unixlib_handle_t handle, unsigned int code,
                                                    void* args);
-using NtQueryVirtualMemoryFn = NTSTATUS(WINAPI*)(HANDLE process,
-                                                 const void* baseAddress,
-                                                 ULONG infoClass,
-                                                 void* buffer,
-                                                 SIZE_T size,
+using NtQueryVirtualMemoryFn = NTSTATUS(WINAPI*)(HANDLE process, const void* baseAddress,
+                                                 ULONG infoClass, void* buffer, SIZE_T size,
                                                  SIZE_T* resultSize);
 
 constexpr ULONG kMemoryWineLoadUnixLib = 1000u;
@@ -92,12 +88,10 @@ PeBridgeState gState{};
 using GetForegroundWindowFn = HWND(WINAPI*)(void);
 using GetWindowThreadProcessIdFn = DWORD(WINAPI*)(HWND, LPDWORD);
 
-uint32_t computeFocusAttenMilli(bool muteEnabled,
-                                 uint32_t bgVolumeMilli,
-                                 bool hasOwnedWindow,
-                                 bool isForeground) noexcept {
-  return dxca::generated::system_guards::computeFocusAttenMilli(
-      muteEnabled, bgVolumeMilli, hasOwnedWindow, isForeground);
+uint32_t computeFocusAttenMilli(bool muteEnabled, uint32_t bgVolumeMilli, bool hasOwnedWindow,
+                                bool isForeground) noexcept {
+  return dxca::generated::system_guards::computeFocusAttenMilli(muteEnabled, bgVolumeMilli,
+                                                                hasOwnedWindow, isForeground);
 }
 
 DWORD WINAPI focusWatcherProc(LPVOID) {
@@ -221,10 +215,13 @@ void initConfigCold() {
   if (gState.config.maxVoices > DXCA_ID_MAX_VOICES) {
     gState.config.maxVoices = DXCA_ID_MAX_VOICES;
   }
-  dxca::config::copyStrBounded(gState.soundFontPath, sizeof(gState.soundFontPath), resolved.soundFontPath);
+  dxca::config::copyStrBounded(gState.soundFontPath, sizeof(gState.soundFontPath),
+                               resolved.soundFontPath);
   dxca::config::copyStrBounded(gState.ttsVoice, sizeof(gState.ttsVoice), resolved.ttsVoice);
-  dxca::config::copyStrBounded(gState.ttsIpcSocket, sizeof(gState.ttsIpcSocket), resolved.ttsIpcSocket);
-  dxca::config::copyStrBounded(gState.hrtfSofaPath, sizeof(gState.hrtfSofaPath), resolved.hrtfSofaPath);
+  dxca::config::copyStrBounded(gState.ttsIpcSocket, sizeof(gState.ttsIpcSocket),
+                               resolved.ttsIpcSocket);
+  dxca::config::copyStrBounded(gState.hrtfSofaPath, sizeof(gState.hrtfSofaPath),
+                               resolved.hrtfSofaPath);
   dxca::config::copyStrBounded(gState.headTrackingSocket, sizeof(gState.headTrackingSocket),
                                resolved.headTrackingSocket);
   dxca::config::copyStrBounded(gState.logPath, sizeof(gState.logPath), resolved.logPath);
@@ -255,12 +252,8 @@ void ringDoorbellUnixLocked(uint32_t reason) {
   (void)dxcaBridgeCallRingDoorbell(callUnix, &args);
 }
 
-int32_t submitPacketLocked(uint16_t opcode,
-                           uint32_t voiceId,
-                           const void* payload,
-                           uint32_t payloadBytes,
-                           int32_t structural,
-                           uint32_t* outSeqId) {
+int32_t submitPacketLocked(uint16_t opcode, uint32_t voiceId, const void* payload,
+                           uint32_t payloadBytes, int32_t structural, uint32_t* outSeqId) {
   if (!gState.sessionOpen || !gState.ringHdr || !gState.ringData) {
     return 0;
   }
@@ -273,8 +266,7 @@ int32_t submitPacketLocked(uint16_t opcode,
 
   for (uint32_t attempt = 0u; attempt < 20000u; ++attempt) {
     const uint64_t r = __atomic_load_n(&gState.ringHdr->readOffset, __ATOMIC_ACQUIRE);
-    const auto plan =
-        dxca::protocol::planPeControlWrite(kControlRingCapBytes, r, w, payloadBytes);
+    const auto plan = dxca::protocol::planPeControlWrite(kControlRingCapBytes, r, w, payloadBytes);
 
     if (plan.ok) {
       if (plan.mode == dxca::protocol::PeWriteMode::WrapNop) {
@@ -304,8 +296,7 @@ int32_t submitPacketLocked(uint16_t opcode,
         *outSeqId = seq;
       }
 
-      const uint32_t state =
-          __atomic_load_n(&gState.ringHdr->doorbellState, __ATOMIC_SEQ_CST);
+      const uint32_t state = __atomic_load_n(&gState.ringHdr->doorbellState, __ATOMIC_SEQ_CST);
       if (state != DXCA_DOORBELL_AWAKE) {
         ringDoorbellUnixLocked(1u);
       }
@@ -407,8 +398,8 @@ int winedxca_pe_attach(HINSTANCE instance) {
   gState.dispatcher = *dispatcherVar;
 
   unixlib_handle_t handle = 0u;
-  const NTSTATUS status = ntQueryVirtualMemory(GetCurrentProcess(), instance, kMemoryWineLoadUnixLib,
-                                               &handle, sizeof(handle), nullptr);
+  const NTSTATUS status = ntQueryVirtualMemory(
+      GetCurrentProcess(), instance, kMemoryWineLoadUnixLib, &handle, sizeof(handle), nullptr);
   if (status != DXCA_STATUS_SUCCESS || handle == 0u) {
     bridgeLog("unixlib load failed status=0x%08lx handle=0x%llx",
               static_cast<unsigned long>(status), static_cast<unsigned long long>(handle));
@@ -534,8 +525,7 @@ int32_t winedxca_session_open(void) {
   gState.cursorTable = reinterpret_cast<DxcaSharedCursorSlot*>(region + ringBytes);
   gState.captureRingHdr =
       reinterpret_cast<DxcaSharedCaptureRingHeader*>(region + ringBytes + cursorBytes);
-  gState.captureRingData =
-      region + ringBytes + cursorBytes + sizeof(DxcaSharedCaptureRingHeader);
+  gState.captureRingData = region + ringBytes + cursorBytes + sizeof(DxcaSharedCaptureRingHeader);
   gState.pcmPool = region + ringBytes + cursorBytes + captureBytes;
   gState.pcmPoolCursor = 0u;
   gState.pcmPoolEpoch = 0u;
@@ -555,8 +545,7 @@ int32_t winedxca_session_open(void) {
 
   DxcaArgsSessionCreate args{};
   args.desc.config = gState.config;
-  args.desc.controlRingAddr =
-      static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ringHdr));
+  args.desc.controlRingAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.ringHdr));
   args.desc.pcmPoolAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.pcmPool));
   args.desc.cursorTableAddr =
       static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.cursorTable));
@@ -575,8 +564,8 @@ int32_t winedxca_session_open(void) {
   if (status != DXCA_STATUS_SUCCESS || args.result != 0 || args.outSession == 0u) {
     cleanupSessionResourcesLocked();
     LeaveCriticalSection(&gState.cs);
-    bridgeLog("session create failed status=0x%08lx result=%d",
-              static_cast<unsigned long>(status), args.result);
+    bridgeLog("session create failed status=0x%08lx result=%d", static_cast<unsigned long>(status),
+              args.result);
     return 0;
   }
 
@@ -623,12 +612,8 @@ void winedxca_session_close(void) {
   LeaveCriticalSection(&gState.cs);
 }
 
-int32_t winedxca_submit_packet(uint16_t opcode,
-                               uint32_t voiceId,
-                               const void* payload,
-                               uint32_t payloadBytes,
-                               int32_t structural,
-                               uint32_t* outSequenceId) {
+int32_t winedxca_submit_packet(uint16_t opcode, uint32_t voiceId, const void* payload,
+                               uint32_t payloadBytes, int32_t structural, uint32_t* outSequenceId) {
   if (!gState.csInitialized) {
     return 0;
   }
@@ -680,16 +665,12 @@ int32_t winedxca_alloc_pcm_slice(uint32_t byteSize, uint32_t alignment, uint32_t
   return 0;
 }
 
-int32_t winedxca_upload_buffer_sync(uint32_t bufferId,
-                                    uint32_t format,
-                                    uint32_t sampleRate,
-                                    const void* data,
-                                    uint32_t byteSize) {
+int32_t winedxca_upload_buffer_sync(uint32_t bufferId, uint32_t format, uint32_t sampleRate,
+                                    const void* data, uint32_t byteSize) {
   constexpr uint32_t kMaxSyncUploadBytes = 64u * 1024u * 1024u;
-  if (!gState.csInitialized ||
-      !dxca::generated::system_guards::validateBridgeSyncUpload(
-          true, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)),
-          byteSize, kMaxSyncUploadBytes)) {
+  if (!gState.csInitialized || !dxca::generated::system_guards::validateBridgeSyncUpload(
+                                   true, static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)),
+                                   byteSize, kMaxSyncUploadBytes)) {
     return 0;
   }
   EnterCriticalSection(&gState.cs);
@@ -757,18 +738,19 @@ void winedxca_report_metrics(void) {
     (void)dxcaBridgeCallSessionGetMetrics(callUnix, &args);
   }
   const auto& c = args.inOutMetrics.counters;
-  std::fprintf(stderr,
-               "[dxca-metrics] bridge_unix_calls=%llu ring_packets_sent=%llu "
-               "doorbell_wakes=%llu cursor_atomic_polls=%llu rt_underruns=%llu "
-               "epoch_reclaimed_slabs=%llu control_ring_stalls=%llu control_ring_coalesced=%llu\n",
-               static_cast<unsigned long long>(gState.unixCalls.load(std::memory_order_relaxed)),
-               static_cast<unsigned long long>(gState.packetsSent.load(std::memory_order_relaxed)),
-               static_cast<unsigned long long>(gState.doorbellWakes.load(std::memory_order_relaxed)),
-               static_cast<unsigned long long>(gState.cursorPolls.load(std::memory_order_relaxed)),
-               static_cast<unsigned long long>(c.rt_underruns),
-               static_cast<unsigned long long>(c.epoch_reclaimed_slabs),
-               static_cast<unsigned long long>(gState.ringStalls.load(std::memory_order_relaxed)),
-               static_cast<unsigned long long>(gState.coalescedCount.load(std::memory_order_relaxed)));
+  std::fprintf(
+      stderr,
+      "[dxca-metrics] bridge_unix_calls=%llu ring_packets_sent=%llu "
+      "doorbell_wakes=%llu cursor_atomic_polls=%llu rt_underruns=%llu "
+      "epoch_reclaimed_slabs=%llu control_ring_stalls=%llu control_ring_coalesced=%llu\n",
+      static_cast<unsigned long long>(gState.unixCalls.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(gState.packetsSent.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(gState.doorbellWakes.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(gState.cursorPolls.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(c.rt_underruns),
+      static_cast<unsigned long long>(c.epoch_reclaimed_slabs),
+      static_cast<unsigned long long>(gState.ringStalls.load(std::memory_order_relaxed)),
+      static_cast<unsigned long long>(gState.coalescedCount.load(std::memory_order_relaxed)));
 }
 
 int32_t winedxca_enumerate_device(uint32_t isCapture, uint32_t index, char* outName, uint32_t cap) {
@@ -822,11 +804,8 @@ static void ensureConfigAndTtsSocketSynced() {
   LeaveCriticalSection(&gState.cs);
 }
 
-int32_t winedxca_midi_command(uint32_t action,
-                              uint32_t shortMsg,
-                              const void* data,
-                              uint32_t dataBytes,
-                              uint32_t* outValue) {
+int32_t winedxca_midi_command(uint32_t action, uint32_t shortMsg, const void* data,
+                              uint32_t dataBytes, uint32_t* outValue) {
   if (!gState.bridgeReady) {
     return 0;
   }
@@ -834,15 +813,15 @@ int32_t winedxca_midi_command(uint32_t action,
   DxcaArgsMidiCommand args{};
   args.cmd.action = action;
   args.cmd.shortMsg = shortMsg;
-  args.cmd.peDataAddr =
-      data ? static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)) : 0u;
+  args.cmd.peDataAddr = data ? static_cast<uint64_t>(reinterpret_cast<uintptr_t>(data)) : 0u;
   args.cmd.dataBytes = dataBytes;
   if (action == DXCA_MIDI_ACT_OPEN) {
     args.cmd.shortMsg = gState.config.midiSynthEnabled ? 1u : 2u;
     args.cmd.gainCentiDb = gState.config.midiGainCentiDb;
     args.cmd.flags = gState.config.soundFontAutoEnabled ? 1u : 0u;
     if (!data && gState.soundFontPath[0] != '\0') {
-      args.cmd.peDataAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.soundFontPath));
+      args.cmd.peDataAddr =
+          static_cast<uint64_t>(reinterpret_cast<uintptr_t>(gState.soundFontPath));
       args.cmd.dataBytes = static_cast<uint32_t>(std::strlen(gState.soundFontPath));
     }
   } else if (action == DXCA_MIDI_ACT_IN_GET_NUM_DEVS || action == DXCA_MIDI_ACT_IN_GET_NAME ||

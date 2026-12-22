@@ -37,8 +37,7 @@ inline float mbToGainFloat(int32_t mb, uint32_t maxMicro = 1000000u) noexcept {
   return static_cast<float>(mbToGainMicro(mb, maxMicro)) * 1.0e-6f;
 }
 
-inline DxcaCmdEfxEffectPayload packReverbPayload(uint32_t effectId,
-                                                 uint32_t effectType,
+inline DxcaCmdEfxEffectPayload packReverbPayload(uint32_t effectId, uint32_t effectType,
                                                  const ReverbIrFlat& ir) noexcept {
   DxcaCmdEfxEffectPayload p{};
   p.effectId = effectId;
@@ -62,24 +61,19 @@ inline DxcaCmdEfxEffectPayload packReverbPayload(uint32_t effectId,
 
 inline ReverbIrFlat unpackReverbPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
   return sanitizeReverbIr(
-      quantizeFiniteI64(p.density, 1000.0, 1000),
-      quantizeFiniteI64(p.diffusion, 1000.0, 1000),
-      quantizeFiniteI64(p.gain, 1000.0, 0),
-      quantizeFiniteI64(p.gainHf, 1000.0, 890),
-      quantizeFiniteI64(p.gainLf, 1000.0, 1000),
-      quantizeFiniteI64(p.decayTime, 1000.0, 1490),
+      quantizeFiniteI64(p.density, 1000.0, 1000), quantizeFiniteI64(p.diffusion, 1000.0, 1000),
+      quantizeFiniteI64(p.gain, 1000.0, 0), quantizeFiniteI64(p.gainHf, 1000.0, 890),
+      quantizeFiniteI64(p.gainLf, 1000.0, 1000), quantizeFiniteI64(p.decayTime, 1000.0, 1490),
       quantizeFiniteI64(p.decayHfRatio, 1000.0, 830),
       quantizeFiniteI64(p.reflectionsGain, 1000.0, 50),
       quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 7000),
       quantizeFiniteI64(p.lateReverbGain, 1000.0, 1260),
       quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 11000),
       quantizeFiniteI64(p.airAbsorptionGainHf, 1000.0, 994),
-      quantizeFiniteI64(p.roomRolloffFactor, 1000.0, 0),
-      p.decayHfLimit);
+      quantizeFiniteI64(p.roomRolloffFactor, 1000.0, 0), p.decayHfLimit);
 }
 
-inline DxcaCmdEfxEffectPayload packEchoPayload(uint32_t effectId,
-                                               const EchoIrFlat& ir) noexcept {
+inline DxcaCmdEfxEffectPayload packEchoPayload(uint32_t effectId, const EchoIrFlat& ir) noexcept {
   DxcaCmdEfxEffectPayload p{};
   p.effectId = effectId;
   p.effectType = DXCA_EFX_EFFECT_ECHO;
@@ -93,17 +87,15 @@ inline DxcaCmdEfxEffectPayload packEchoPayload(uint32_t effectId,
 }
 
 inline EchoIrFlat unpackEchoPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
-  return sanitizeEchoIr(
-      quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 100000),
-      quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 100000),
-      quantizeFiniteI64(p.decayHfRatio, 1000.0, 500),
-      quantizeFiniteI64(p.reflectionsGain, 1000.0, 500),
-      quantizeFiniteI64(p.diffusion, 1000.0, 0),
-      quantizeFiniteI64(p.gain, 1000.0, 1000));
+  return sanitizeEchoIr(quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 100000),
+                        quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 100000),
+                        quantizeFiniteI64(p.decayHfRatio, 1000.0, 500),
+                        quantizeFiniteI64(p.reflectionsGain, 1000.0, 500),
+                        quantizeFiniteI64(p.diffusion, 1000.0, 0),
+                        quantizeFiniteI64(p.gain, 1000.0, 1000));
 }
 
-inline DxcaCmdEfxEffectPayload packModPayload(uint32_t effectId,
-                                              bool isFlanger,
+inline DxcaCmdEfxEffectPayload packModPayload(uint32_t effectId, bool isFlanger,
                                               const ModIrFlat& ir) noexcept {
   DxcaCmdEfxEffectPayload p{};
   p.effectId = effectId;
@@ -120,15 +112,12 @@ inline DxcaCmdEfxEffectPayload packModPayload(uint32_t effectId,
 
 inline ModIrFlat unpackModPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
   const bool isFlanger = (p.effectType == DXCA_EFX_EFFECT_FLANGER);
-  return sanitizeModIr(
-      isFlanger,
-      p.decayHfLimit,
-      quantizeFiniteI64(p.density, 1.0, 0),
-      quantizeFiniteI64(p.decayTime, 1000.0, isFlanger ? 270 : 1100),
-      quantizeFiniteI64(p.diffusion, 1000.0, isFlanger ? 1000 : 100),
-      quantizeFiniteI64(p.reflectionsGain, 1000.0, 0),
-      quantizeFiniteI64(p.reflectionsDelay, 1.0e6, isFlanger ? 2000 : 16000),
-      quantizeFiniteI64(p.gain, 1000.0, 1000));
+  return sanitizeModIr(isFlanger, p.decayHfLimit, quantizeFiniteI64(p.density, 1.0, 0),
+                       quantizeFiniteI64(p.decayTime, 1000.0, isFlanger ? 270 : 1100),
+                       quantizeFiniteI64(p.diffusion, 1000.0, isFlanger ? 1000 : 100),
+                       quantizeFiniteI64(p.reflectionsGain, 1000.0, 0),
+                       quantizeFiniteI64(p.reflectionsDelay, 1.0e6, isFlanger ? 2000 : 16000),
+                       quantizeFiniteI64(p.gain, 1000.0, 1000));
 }
 
 inline DxcaCmdEfxEffectPayload packDistortionPayload(uint32_t effectId,
@@ -146,10 +135,8 @@ inline DxcaCmdEfxEffectPayload packDistortionPayload(uint32_t effectId,
 
 inline DistortionIrFlat unpackDistortionPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
   return sanitizeDistortionIr(
-      quantizeFiniteI64(p.density, 1000.0, 200),
-      quantizeFiniteI64(p.gain, 1000.0, 50),
-      quantizeFiniteI64(p.gainHf, 1.0, 8000),
-      quantizeFiniteI64(p.reflectionsDelay, 1.0, 3600),
+      quantizeFiniteI64(p.density, 1000.0, 200), quantizeFiniteI64(p.gain, 1000.0, 50),
+      quantizeFiniteI64(p.gainHf, 1.0, 8000), quantizeFiniteI64(p.reflectionsDelay, 1.0, 3600),
       quantizeFiniteI64(p.diffusion, 1.0, 3600));
 }
 
@@ -168,13 +155,11 @@ inline DxcaCmdEfxEffectPayload packCompressorPayload(uint32_t effectId,
 }
 
 inline CompressorIrFlat unpackCompressorPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
-  return sanitizeCompressorIr(
-      p.decayHfLimit,
-      quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 10000),
-      quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 200000),
-      quantizeFiniteI64(p.density, 100.0, -1200),
-      quantizeFiniteI64(p.diffusion, 100.0, 300),
-      quantizeFiniteI64(p.gain, 1000.0, 1000));
+  return sanitizeCompressorIr(p.decayHfLimit, quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 10000),
+                              quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 200000),
+                              quantizeFiniteI64(p.density, 100.0, -1200),
+                              quantizeFiniteI64(p.diffusion, 100.0, 300),
+                              quantizeFiniteI64(p.gain, 1000.0, 1000));
 }
 
 inline DxcaCmdEfxEffectPayload packVocalMorphPayload(uint32_t effectId,
@@ -192,11 +177,8 @@ inline DxcaCmdEfxEffectPayload packVocalMorphPayload(uint32_t effectId,
 inline VocalMorphIrFlat unpackVocalMorphPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
   const int64_t a = std::max<int64_t>(0, quantizeFiniteI64(p.density, 1.0, 0));
   const int64_t b = std::max<int64_t>(0, quantizeFiniteI64(p.diffusion, 1.0, 10));
-  return sanitizeVocalMorphIr(
-      static_cast<uint32_t>(a),
-      static_cast<uint32_t>(b),
-      p.decayHfLimit,
-      quantizeFiniteI64(p.decayTime, 1000.0, 1410));
+  return sanitizeVocalMorphIr(static_cast<uint32_t>(a), static_cast<uint32_t>(b), p.decayHfLimit,
+                              quantizeFiniteI64(p.decayTime, 1000.0, 1410));
 }
 
 inline DxcaCmdEfxEffectPayload packPitchShiftPayload(uint32_t effectId,
@@ -210,9 +192,8 @@ inline DxcaCmdEfxEffectPayload packPitchShiftPayload(uint32_t effectId,
 }
 
 inline PitchShiftIrFlat unpackPitchShiftPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
-  return sanitizePitchShiftIr(
-      quantizeFiniteI64(p.density, 1.0, 0),
-      quantizeFiniteI64(p.diffusion, 1.0, 0));
+  return sanitizePitchShiftIr(quantizeFiniteI64(p.density, 1.0, 0),
+                              quantizeFiniteI64(p.diffusion, 1.0, 0));
 }
 
 inline DxcaCmdEfxEffectPayload packEqualizerPayload(uint32_t effectId,
@@ -235,14 +216,10 @@ inline DxcaCmdEfxEffectPayload packEqualizerPayload(uint32_t effectId,
 
 inline EqualizerIrFlat unpackEqualizerPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
   return sanitizeEqualizerIr(
-      quantizeFiniteI64(p.gainLf, 1000.0, 1000),
-      quantizeFiniteI64(p.reflectionsDelay, 1.0, 200),
-      quantizeFiniteI64(p.gain, 1000.0, 1000),
-      quantizeFiniteI64(p.decayTime, 1.0, 500),
-      quantizeFiniteI64(p.density, 1000.0, 1000),
-      quantizeFiniteI64(p.lateReverbGain, 1000.0, 1000),
-      quantizeFiniteI64(p.lateReverbDelay, 1.0, 3000),
-      quantizeFiniteI64(p.diffusion, 1000.0, 1000),
+      quantizeFiniteI64(p.gainLf, 1000.0, 1000), quantizeFiniteI64(p.reflectionsDelay, 1.0, 200),
+      quantizeFiniteI64(p.gain, 1000.0, 1000), quantizeFiniteI64(p.decayTime, 1.0, 500),
+      quantizeFiniteI64(p.density, 1000.0, 1000), quantizeFiniteI64(p.lateReverbGain, 1000.0, 1000),
+      quantizeFiniteI64(p.lateReverbDelay, 1.0, 3000), quantizeFiniteI64(p.diffusion, 1000.0, 1000),
       quantizeFiniteI64(p.gainHf, 1000.0, 1000),
       quantizeFiniteI64(p.airAbsorptionGainHf, 1.0, 6000));
 }
@@ -260,11 +237,10 @@ inline DxcaCmdEfxEffectPayload packAutoWahPayload(uint32_t effectId,
 }
 
 inline AutoWahIrFlat unpackAutoWahPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
-  return sanitizeAutoWahIr(
-      quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 60000),
-      quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 60000),
-      quantizeFiniteI64(p.density, 100.0, 100000),
-      quantizeFiniteI64(p.gain, 1.0e6, 11220000));
+  return sanitizeAutoWahIr(quantizeFiniteI64(p.reflectionsDelay, 1.0e6, 60000),
+                           quantizeFiniteI64(p.lateReverbDelay, 1.0e6, 60000),
+                           quantizeFiniteI64(p.density, 100.0, 100000),
+                           quantizeFiniteI64(p.gain, 1.0e6, 11220000));
 }
 
 inline DxcaCmdEfxEffectPayload packRingModPayload(uint32_t effectId,
@@ -280,11 +256,9 @@ inline DxcaCmdEfxEffectPayload packRingModPayload(uint32_t effectId,
 }
 
 inline RingModIrFlat unpackRingModPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
-  return sanitizeRingModIr(
-      quantizeFiniteI64(p.decayTime, 1000.0, 440000),
-      quantizeFiniteI64(p.gainHf, 1.0, 800),
-      p.decayHfLimit,
-      (std::isfinite(p.diffusion) && p.diffusion > 0.5f) ? 1u : 0u);
+  return sanitizeRingModIr(quantizeFiniteI64(p.decayTime, 1000.0, 440000),
+                           quantizeFiniteI64(p.gainHf, 1.0, 800), p.decayHfLimit,
+                           (std::isfinite(p.diffusion) && p.diffusion > 0.5f) ? 1u : 0u);
 }
 
 inline DxcaCmdEfxEffectPayload packFreqShifterPayload(uint32_t effectId,
@@ -298,10 +272,9 @@ inline DxcaCmdEfxEffectPayload packFreqShifterPayload(uint32_t effectId,
 }
 
 inline FreqShifterIrFlat unpackFreqShifterPayload(const DxcaCmdEfxEffectPayload& p) noexcept {
-  return sanitizeFreqShifterIr(
-      quantizeFiniteI64(p.decayTime, 1000.0, 0),
-      unpackFreqShifterDirL(p.decayHfLimit),
-      unpackFreqShifterDirR(p.decayHfLimit));
+  return sanitizeFreqShifterIr(quantizeFiniteI64(p.decayTime, 1000.0, 0),
+                               unpackFreqShifterDirL(p.decayHfLimit),
+                               unpackFreqShifterDirR(p.decayHfLimit));
 }
 
 namespace detail {
@@ -325,9 +298,9 @@ struct EaxDeferredTransition {
 // (SSOT with formal/tla/generated/EaxDeferredCommitTable.tla & EaxDeferredCommit.tla).
 inline constexpr EaxDeferredTransition stepEaxDeferred(bool isDirty, const char* evt) noexcept {
   const char* from = isDirty ? "Dirty" : "Clean";
-#define DXCA_EAX_DEFERRED_TRANSITION(FROM, EVT, NEXT, PUB, STG)                   \
-  if (detail::eaxStrEq(FROM, from) && detail::eaxStrEq(EVT, evt)) {               \
-    return EaxDeferredTransition{detail::eaxStrEq(NEXT, "Dirty"), (PUB), (STG)};  \
+#define DXCA_EAX_DEFERRED_TRANSITION(FROM, EVT, NEXT, PUB, STG)                  \
+  if (detail::eaxStrEq(FROM, from) && detail::eaxStrEq(EVT, evt)) {              \
+    return EaxDeferredTransition{detail::eaxStrEq(NEXT, "Dirty"), (PUB), (STG)}; \
   }
 #include "generated/eax_deferred_commit_table.generated.inc"
 #undef DXCA_EAX_DEFERRED_TRANSITION

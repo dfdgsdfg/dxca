@@ -37,7 +37,6 @@
 #include <string>
 #include <vector>
 
-
 namespace dxca::test::lean_diff {
 
 struct SplitMix64 {
@@ -55,7 +54,7 @@ struct SplitMix64 {
 };
 
 class LeanOracleClient {
- public:
+public:
   bool start(const std::string& binPath);
   ~LeanOracleClient();
 
@@ -63,7 +62,7 @@ class LeanOracleClient {
   uint64_t queryCount() const noexcept { return queryCount_; }
   void stop();
 
- private:
+private:
   pid_t pid_ = -1;
   std::FILE* in_ = nullptr;
   std::FILE* out_ = nullptr;

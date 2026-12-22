@@ -33,10 +33,7 @@ struct CaptureTracker {
   std::vector<std::vector<uint8_t>> sysExPayloads{};
 };
 
-void CALLBACK midiInCallback(HMIDIIN,
-                             UINT wMsg,
-                             DWORD_PTR dwInstance,
-                             DWORD_PTR dwParam1,
+void CALLBACK midiInCallback(HMIDIIN, UINT wMsg, DWORD_PTR dwInstance, DWORD_PTR dwParam1,
                              DWORD_PTR dwParam2) {
   auto* tr = reinterpret_cast<CaptureTracker*>(dwInstance);
   if (!tr) {
@@ -85,9 +82,8 @@ int main() {
   InitializeCriticalSection(&tracker.cs);
 
   HMIDIIN hIn = nullptr;
-  const MMRESULT openRes = midiInOpen(
-      &hIn, 0u, reinterpret_cast<DWORD_PTR>(&midiInCallback),
-      reinterpret_cast<DWORD_PTR>(&tracker), CALLBACK_FUNCTION);
+  const MMRESULT openRes = midiInOpen(&hIn, 0u, reinterpret_cast<DWORD_PTR>(&midiInCallback),
+                                      reinterpret_cast<DWORD_PTR>(&tracker), CALLBACK_FUNCTION);
   if (!check(openRes == MMSYSERR_NOERROR && hIn != nullptr, "midiInOpen failed")) {
     DeleteCriticalSection(&tracker.cs);
     return 1;
@@ -133,8 +129,10 @@ int main() {
   }
   static const uint8_t kSysEx0[5] = {0xF0u, 0x7Du, 0x01u, 0x02u, 0xF7u};
   static const uint8_t kSysEx1[6] = {0xF0u, 0x7Eu, 0x7Fu, 0x09u, 0x01u, 0xF7u};
-  if (!check(winedxca_midi_command(DXCA_MIDI_ACT_IN_INJECT, 0u, kSysEx0, sizeof(kSysEx0), nullptr) != 0 &&
-                 winedxca_midi_command(DXCA_MIDI_ACT_IN_INJECT, 0u, kSysEx1, sizeof(kSysEx1), nullptr) != 0,
+  if (!check(winedxca_midi_command(DXCA_MIDI_ACT_IN_INJECT, 0u, kSysEx0, sizeof(kSysEx0),
+                                   nullptr) != 0 &&
+                 winedxca_midi_command(DXCA_MIDI_ACT_IN_INJECT, 0u, kSysEx1, sizeof(kSysEx1),
+                                       nullptr) != 0,
              "inject SysEx MIDI event failed")) {
     return 1;
   }
@@ -175,8 +173,7 @@ int main() {
   }
   LeaveCriticalSection(&tracker.cs);
 
-  if (!check(midiInStop(hIn) == MMSYSERR_NOERROR &&
-                 midiInReset(hIn) == MMSYSERR_NOERROR &&
+  if (!check(midiInStop(hIn) == MMSYSERR_NOERROR && midiInReset(hIn) == MMSYSERR_NOERROR &&
                  midiInUnprepareHeader(hIn, &hdr0, sizeof(hdr0)) == MMSYSERR_NOERROR &&
                  midiInUnprepareHeader(hIn, &hdr1, sizeof(hdr1)) == MMSYSERR_NOERROR &&
                  midiInClose(hIn) == MMSYSERR_NOERROR,

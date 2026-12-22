@@ -139,8 +139,8 @@ int main() {
   }
   int32_t roomMb = -800;
   float decaySec = 1.6f;
-  if (!check(SUCCEEDED(ksListener->Set(kEax20ListenerGuid, 2u | 0x80000000u, nullptr, 0u,
-                                       &roomMb, sizeof(roomMb))) &&
+  if (!check(SUCCEEDED(ksListener->Set(kEax20ListenerGuid, 2u | 0x80000000u, nullptr, 0u, &roomMb,
+                                       sizeof(roomMb))) &&
                  SUCCEEDED(ksListener->Set(kEax20ListenerGuid, 5u, nullptr, 0u, &decaySec,
                                            sizeof(decaySec))),
              "EAX 2.0 listener Set failed")) {
@@ -213,14 +213,14 @@ int main() {
 
   DSBUFFERDESC sec3dDesc{};
   sec3dDesc.dwSize = sizeof(DSBUFFERDESC);
-  sec3dDesc.dwFlags = DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRL3D |
-                      DSBCAPS_GLOBALFOCUS;
+  sec3dDesc.dwFlags =
+      DSBCAPS_CTRLVOLUME | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRL3D | DSBCAPS_GLOBALFOCUS;
   sec3dDesc.dwBufferBytes = bufBytes;
   sec3dDesc.lpwfxFormat = &wfx;
   LPDIRECTSOUNDBUFFER sec3dBuf = nullptr;
-  if (!check(SUCCEEDED(ds->CreateSoundBuffer(&sec3dDesc, &sec3dBuf, nullptr)) &&
-                 sec3dBuf != nullptr,
-             "CreateSoundBuffer(CTRL3D) failed")) {
+  if (!check(
+          SUCCEEDED(ds->CreateSoundBuffer(&sec3dDesc, &sec3dBuf, nullptr)) && sec3dBuf != nullptr,
+          "CreateSoundBuffer(CTRL3D) failed")) {
     return 1;
   }
 
@@ -239,10 +239,10 @@ int main() {
 
   LPKSPROPERTYSET ksBuf = nullptr;
   int32_t bufRoom = -400;
-  if (!check(SUCCEEDED(secBuf->QueryInterface(IID_IKsPropertySet,
-                                              reinterpret_cast<void**>(&ksBuf))) &&
-                 SUCCEEDED(ksBuf->Set(kEax20BufferGuid, 4u, nullptr, 0u, &bufRoom, sizeof(bufRoom))),
-             "EAX 2.0 buffer property Set failed")) {
+  if (!check(
+          SUCCEEDED(secBuf->QueryInterface(IID_IKsPropertySet, reinterpret_cast<void**>(&ksBuf))) &&
+              SUCCEEDED(ksBuf->Set(kEax20BufferGuid, 4u, nullptr, 0u, &bufRoom, sizeof(bufRoom))),
+          "EAX 2.0 buffer property Set failed")) {
     return 1;
   }
 
@@ -266,8 +266,7 @@ int main() {
     Sleep(1);
   }
   const uint64_t callsAfter = winedxca_get_pe_unix_call_count();
-  if (!check(callsAfter == callsBefore,
-             "GetCurrentPosition triggered unexpected wine_unix_call")) {
+  if (!check(callsAfter == callsBefore, "GetCurrentPosition triggered unexpected wine_unix_call")) {
     return 1;
   }
   if (!check(playLast != play0 && writeLast != playLast,
@@ -312,7 +311,8 @@ int main() {
   notifyDesc.lpwfxFormat = &wfx;
 
   LPDIRECTSOUNDBUFFER notifyBuf = nullptr;
-  if (!check(SUCCEEDED(ds->CreateSoundBuffer(&notifyDesc, &notifyBuf, nullptr)) && notifyBuf != nullptr,
+  if (!check(SUCCEEDED(ds->CreateSoundBuffer(&notifyDesc, &notifyBuf, nullptr)) &&
+                 notifyBuf != nullptr,
              "CreateSoundBuffer(notify) failed")) {
     return 1;
   }

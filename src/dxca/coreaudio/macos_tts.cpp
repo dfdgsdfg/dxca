@@ -58,16 +58,13 @@ uint16_t readLe16(const uint8_t* p) {
 }
 
 uint32_t readLe32(const uint8_t* p) {
-  return static_cast<uint32_t>(p[0]) |
-         (static_cast<uint32_t>(p[1]) << 8u) |
-         (static_cast<uint32_t>(p[2]) << 16u) |
-         (static_cast<uint32_t>(p[3]) << 24u);
+  return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8u) |
+         (static_cast<uint32_t>(p[2]) << 16u) | (static_cast<uint32_t>(p[3]) << 24u);
 }
 
 bool sendAllTimeout(int fd, const uint8_t* data, size_t len, int timeoutMs) {
   size_t off = 0u;
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
   while (off < len) {
     const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         deadline - std::chrono::steady_clock::now());
@@ -98,8 +95,7 @@ bool sendAllTimeout(int fd, const uint8_t* data, size_t len, int timeoutMs) {
 
 bool recvAllTimeout(int fd, uint8_t* dst, size_t len, int timeoutMs) {
   size_t off = 0u;
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
   while (off < len) {
     const auto remMs = std::chrono::duration_cast<std::chrono::milliseconds>(
         deadline - std::chrono::steady_clock::now());
@@ -173,15 +169,9 @@ int connectUnixSocketTimeout(const std::string& path, int timeoutMs) {
   return fd;
 }
 
-bool dttsExchange(const std::string& socketPath,
-                  uint16_t op,
-                  int32_t rate,
-                  int32_t pitch,
-                  uint32_t volume,
-                  std::string_view voiceUtf8,
-                  std::string_view textUtf8,
-                  uint32_t& outSampleRate,
-                  uint32_t& outChannels,
+bool dttsExchange(const std::string& socketPath, uint16_t op, int32_t rate, int32_t pitch,
+                  uint32_t volume, std::string_view voiceUtf8, std::string_view textUtf8,
+                  uint32_t& outSampleRate, uint32_t& outChannels,
                   std::vector<uint8_t>& outPayload) {
   outPayload.clear();
   if (voiceUtf8.size() > 1024u || textUtf8.size() > 256u * 1024u) {
@@ -285,7 +275,7 @@ std::vector<TtsVoiceEntry> parseIpcVoiceTable(const uint8_t* data, size_t size) 
 }
 
 class AvSpeechTtsBackend final : public ITtsBackend {
- public:
+public:
   std::vector<TtsVoiceEntry> enumerateVoices() override {
     return MacosTtsEngine::enumerateVoicesAvSpeech();
   }
@@ -295,29 +285,29 @@ class AvSpeechTtsBackend final : public ITtsBackend {
 };
 
 class SayTtsBackend final : public ITtsBackend {
- public:
+public:
   explicit SayTtsBackend(MacosTtsEngine& eng) : eng_(eng) {}
   std::vector<TtsVoiceEntry> enumerateVoices() override { return eng_.enumerateVoicesSay(); }
   TtsSynthResult synthesize(const TtsSynthRequest& req) override {
     return MacosTtsEngine::synthesizeSay(req);
   }
 
- private:
+private:
   MacosTtsEngine& eng_;
 };
 
 class IpcTtsBackend final : public ITtsBackend {
- public:
+public:
   explicit IpcTtsBackend(const MacosTtsEngine& eng) : eng_(eng) {}
   std::vector<TtsVoiceEntry> enumerateVoices() override { return eng_.enumerateVoicesIpc(); }
   TtsSynthResult synthesize(const TtsSynthRequest& req) override { return eng_.synthesizeIpc(req); }
 
- private:
+private:
   const MacosTtsEngine& eng_;
 };
 
 class ToneTtsBackend final : public ITtsBackend {
- public:
+public:
   std::vector<TtsVoiceEntry> enumerateVoices() override {
     TtsVoiceEntry fallback{};
     fallback.id = "com.dxca.tts.tone";
@@ -351,8 +341,7 @@ std::string toLowerAscii(std::string_view sv) {
 }
 
 bool waitPidTimeout(pid_t pid, int timeoutMs, int* outStatus) {
-  const auto deadline =
-      std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
   while (true) {
     int st = 0;
     const pid_t r = waitpid(pid, &st, WNOHANG);
@@ -459,10 +448,8 @@ std::string resolveSayVoiceName(const std::vector<TtsVoiceEntry>& voices,
 
 }  // namespace
 
-void MacosTtsEngine::resampleFloatToMono22050(const float* srcMono,
-                                              size_t srcFrames,
-                                              uint32_t srcRate,
-                                              uint32_t volume,
+void MacosTtsEngine::resampleFloatToMono22050(const float* srcMono, size_t srcFrames,
+                                              uint32_t srcRate, uint32_t volume,
                                               std::vector<int16_t>& outPcm) {
   outPcm.clear();
   if (!srcMono || srcFrames == 0u || srcRate == 0u) {
@@ -483,8 +470,8 @@ void MacosTtsEngine::resampleFloatToMono22050(const float* srcMono,
   }
 
   const double ratio = static_cast<double>(kOutputRate) / static_cast<double>(srcRate);
-  const size_t dstFrames =
-      std::max<size_t>(1u, static_cast<size_t>(std::llround(static_cast<double>(srcFrames) * ratio)));
+  const size_t dstFrames = std::max<size_t>(
+      1u, static_cast<size_t>(std::llround(static_cast<double>(srcFrames) * ratio)));
   outPcm.resize(dstFrames);
   const double step = static_cast<double>(srcRate) / static_cast<double>(kOutputRate);
   for (size_t i = 0; i < dstFrames; ++i) {
@@ -547,9 +534,7 @@ std::vector<TtsVoiceEntry> MacosTtsEngine::parseSayVoiceList(std::string_view ou
   return out;
 }
 
-bool MacosTtsEngine::parseWavToMono22050(const uint8_t* data,
-                                         size_t size,
-                                         uint32_t volume,
+bool MacosTtsEngine::parseWavToMono22050(const uint8_t* data, size_t size, uint32_t volume,
                                          std::vector<int16_t>& outPcm) {
   outPcm.clear();
   if (!data || size < 44u || std::memcmp(data, "RIFF", 4u) != 0 ||
@@ -652,8 +637,8 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
 
   static std::atomic<uint64_t> tmpSeq{1u};
   const uint64_t seq = tmpSeq.fetch_add(1u, std::memory_order_relaxed);
-  const std::string wavPath =
-      "/tmp/dxca-tts-" + std::to_string(static_cast<long>(getpid())) + "-" + std::to_string(seq) + ".wav";
+  const std::string wavPath = "/tmp/dxca-tts-" + std::to_string(static_cast<long>(getpid())) + "-" +
+                              std::to_string(seq) + ".wav";
 
   // Pick valid macOS say voice if requested.
   std::string pickedVoice;
@@ -666,14 +651,14 @@ TtsSynthResult MacosTtsEngine::synthesizeSay(const TtsSynthRequest& req) {
 
   const uint32_t wpm = dxca::generated::peripheral_sem::sapiRateToSayWpm(req.rate);
   const std::string rateArg = std::to_string(wpm);
-  const auto sanitized = dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(
-      req.rate, req.pitch, req.volume);
+  const auto sanitized =
+      dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(req.rate, req.pitch, req.volume);
   std::string spokenText = req.textUtf8;
   if (sanitized.pitch != 0) {
     // macOS `say` embedded pitch baseline (`[[pbas +N]]` / `[[pbas -N]]` in half-steps/units).
     const int64_t pbasDelta = sanitized.pitch * 2;
-    spokenText = std::string("[[pbas ") + (pbasDelta > 0 ? "+" : "") +
-                 std::to_string(pbasDelta) + "]] " + req.textUtf8;
+    spokenText = std::string("[[pbas ") + (pbasDelta > 0 ? "+" : "") + std::to_string(pbasDelta) +
+                 "]] " + req.textUtf8;
   }
 
   std::vector<std::string> argsStorage;
@@ -748,24 +733,27 @@ TtsSynthResult MacosTtsEngine::synthesizeTone(const TtsSynthRequest& req) {
     return res;
   }
 
-  const auto sanitized = dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(
-      req.rate, req.pitch, req.volume);
+  const auto sanitized =
+      dxca::generated::peripheral_sem::sanitizeSapiVoiceParams(req.rate, req.pitch, req.volume);
   const double speedScale = std::pow(1.08, static_cast<double>(sanitized.rate));
-  const double durSec = std::clamp((0.18 + 0.045 * static_cast<double>(req.textUtf8.size())) / speedScale,
-                                   0.12, 6.0);
-  const size_t frames = static_cast<size_t>(std::llround(durSec * static_cast<double>(kOutputRate)));
-  const double baseFreq =
-      220.0 * std::pow(2.0, static_cast<double>(sanitized.pitch) / 20.0);
-  const double volGain = static_cast<double>(
-      dxca::generated::peripheral_sem::sapiVolumeToGainMilli(static_cast<uint32_t>(sanitized.volume))) * 0.001;
+  const double durSec =
+      std::clamp((0.18 + 0.045 * static_cast<double>(req.textUtf8.size())) / speedScale, 0.12, 6.0);
+  const size_t frames =
+      static_cast<size_t>(std::llround(durSec * static_cast<double>(kOutputRate)));
+  const double baseFreq = 220.0 * std::pow(2.0, static_cast<double>(sanitized.pitch) / 20.0);
+  const double volGain = static_cast<double>(dxca::generated::peripheral_sem::sapiVolumeToGainMilli(
+                             static_cast<uint32_t>(sanitized.volume))) *
+                         0.001;
 
   res.pcmMono.resize(frames);
   constexpr double kTwoPi = 6.283185307179586;
-  const size_t syllableLen = std::max<size_t>(1u, frames / std::max<size_t>(1u, req.textUtf8.size() / 3u));
+  const size_t syllableLen =
+      std::max<size_t>(1u, frames / std::max<size_t>(1u, req.textUtf8.size() / 3u));
   for (size_t i = 0; i < frames; ++i) {
     const double t = static_cast<double>(i) / static_cast<double>(kOutputRate);
     const size_t chIdx = (i * req.textUtf8.size()) / std::max<size_t>(1u, frames);
-    const uint8_t ch = static_cast<uint8_t>(req.textUtf8[std::min(chIdx, req.textUtf8.size() - 1u)]);
+    const uint8_t ch =
+        static_cast<uint8_t>(req.textUtf8[std::min(chIdx, req.textUtf8.size() - 1u)]);
     const double mod = 1.0 + 0.06 * static_cast<double>(static_cast<int>(ch % 7u) - 3);
     const double f = baseFreq * mod;
     const double sylPhase = static_cast<double>(i % syllableLen) / static_cast<double>(syllableLen);
@@ -773,8 +761,8 @@ TtsSynthResult MacosTtsEngine::synthesizeTone(const TtsSynthRequest& req) {
     const double fadeIn = std::min(1.0, static_cast<double>(i) / 220.0);
     const double fadeOut = std::min(1.0, static_cast<double>(frames - 1u - i) / 220.0);
     const double wave = 0.65 * std::sin(kTwoPi * f * t) + 0.25 * std::sin(kTwoPi * f * 2.0 * t);
-    const double sample = std::clamp(wave * (0.35 + 0.65 * env) * fadeIn * fadeOut * volGain * 0.45,
-                                     -1.0, 1.0);
+    const double sample =
+        std::clamp(wave * (0.35 + 0.65 * env) * fadeIn * fadeOut * volGain * 0.45, -1.0, 1.0);
     res.pcmMono[i] = static_cast<int16_t>(std::lround(sample * 32767.0));
   }
   return res;

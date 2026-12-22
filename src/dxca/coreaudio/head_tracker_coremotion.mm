@@ -180,9 +180,9 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
   mode_ = mode;
   stop();
   if (mode == 3u) {
-    const char* rawPath =
-        (ipcSocketPath != nullptr && ipcSocketPath[0] != '\0') ? ipcSocketPath
-                                                               : "/tmp/dxca-headtrack.sock";
+    const char* rawPath = (ipcSocketPath != nullptr && ipcSocketPath[0] != '\0')
+                              ? ipcSocketPath
+                              : "/tmp/dxca-headtrack.sock";
     struct sockaddr_un addr{};
     if (std::strlen(rawPath) >= sizeof(addr.sun_path)) {
       return false;
@@ -224,16 +224,14 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
         if (n < 24) {
           continue;
         }
-        const uint32_t magic = static_cast<uint32_t>(buf[0]) |
-                               (static_cast<uint32_t>(buf[1]) << 8u) |
-                               (static_cast<uint32_t>(buf[2]) << 16u) |
-                               (static_cast<uint32_t>(buf[3]) << 24u);
-        const uint16_t ver =
-            static_cast<uint16_t>(buf[4]) | (static_cast<uint16_t>(buf[5]) << 8u);
+        const uint32_t magic =
+            static_cast<uint32_t>(buf[0]) | (static_cast<uint32_t>(buf[1]) << 8u) |
+            (static_cast<uint32_t>(buf[2]) << 16u) | (static_cast<uint32_t>(buf[3]) << 24u);
+        const uint16_t ver = static_cast<uint16_t>(buf[4]) | (static_cast<uint16_t>(buf[5]) << 8u);
         const uint16_t pktFlags =
             static_cast<uint16_t>(buf[6]) | (static_cast<uint16_t>(buf[7]) << 8u);
-        const auto action = dxca::protocol::validateDhtrDatagramHeader(
-            static_cast<uint64_t>(n), magic, ver, pktFlags);
+        const auto action = dxca::protocol::validateDhtrDatagramHeader(static_cast<uint64_t>(n),
+                                                                       magic, ver, pktFlags);
         if (action == dxca::protocol::DhtrAction::Recenter) {
           recenter();
           continue;
@@ -320,45 +318,47 @@ bool HeadTracker::start(uint32_t mode, bool isHeadphoneRoute, const char* ipcSoc
       }
       impl_->hasRef = false;
       HeadTracker* selfPtr = this;
-      [impl_->manager startDeviceMotionUpdatesToQueue:impl_->queue
-                                          withHandler:^(CMDeviceMotion* motion, NSError* error) {
-        if (error || !motion || !selfPtr->impl_) {
-          return;
-        }
-        const CMQuaternion q = motion.attitude.quaternion;
-        double relW = 1.0, relX = 0.0, relY = 0.0, relZ = 0.0;
-        bool initializedRef = false;
-        {
-          std::lock_guard<std::mutex> lock(selfPtr->writeMu_);
-          if (!selfPtr->impl_->hasRef) {
-            selfPtr->impl_->refW = q.w;
-            selfPtr->impl_->refX = q.x;
-            selfPtr->impl_->refY = q.y;
-            selfPtr->impl_->refZ = q.z;
-            normalizeQuat(selfPtr->impl_->refW, selfPtr->impl_->refX,
-                          selfPtr->impl_->refY, selfPtr->impl_->refZ);
-            selfPtr->impl_->hasRef = true;
-            initializedRef = true;
-          } else {
-            // Relative rotation: q_rel = conj(q_ref) * q_cur
-            const double rw = selfPtr->impl_->refW;
-            const double rx = -selfPtr->impl_->refX;
-            const double ry = -selfPtr->impl_->refY;
-            const double rz = -selfPtr->impl_->refZ;
-            relW = rw * q.w - rx * q.x - ry * q.y - rz * q.z;
-            relX = rw * q.x + rx * q.w + ry * q.z - rz * q.y;
-            relY = rw * q.y - rx * q.z + ry * q.w + rz * q.x;
-            relZ = rw * q.z + rx * q.y - ry * q.x + rz * q.w;
-          }
-        }
-        if (initializedRef) {
-          selfPtr->publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
-          return;
-        }
-        // CoreMotion Z is gravity up, Y is forward; map yaw around OpenAL Y-up axis cleanly.
-        selfPtr->publishQuaternion(static_cast<float>(relW), static_cast<float>(relX),
-                                   static_cast<float>(relZ), static_cast<float>(-relY));
-      }];
+      [impl_->manager
+          startDeviceMotionUpdatesToQueue:impl_->queue
+                              withHandler:^(CMDeviceMotion* motion, NSError* error) {
+                                if (error || !motion || !selfPtr->impl_) {
+                                  return;
+                                }
+                                const CMQuaternion q = motion.attitude.quaternion;
+                                double relW = 1.0, relX = 0.0, relY = 0.0, relZ = 0.0;
+                                bool initializedRef = false;
+                                {
+                                  std::lock_guard<std::mutex> lock(selfPtr->writeMu_);
+                                  if (!selfPtr->impl_->hasRef) {
+                                    selfPtr->impl_->refW = q.w;
+                                    selfPtr->impl_->refX = q.x;
+                                    selfPtr->impl_->refY = q.y;
+                                    selfPtr->impl_->refZ = q.z;
+                                    normalizeQuat(selfPtr->impl_->refW, selfPtr->impl_->refX,
+                                                  selfPtr->impl_->refY, selfPtr->impl_->refZ);
+                                    selfPtr->impl_->hasRef = true;
+                                    initializedRef = true;
+                                  } else {
+                                    // Relative rotation: q_rel = conj(q_ref) * q_cur
+                                    const double rw = selfPtr->impl_->refW;
+                                    const double rx = -selfPtr->impl_->refX;
+                                    const double ry = -selfPtr->impl_->refY;
+                                    const double rz = -selfPtr->impl_->refZ;
+                                    relW = rw * q.w - rx * q.x - ry * q.y - rz * q.z;
+                                    relX = rw * q.x + rx * q.w + ry * q.z - rz * q.y;
+                                    relY = rw * q.y - rx * q.z + ry * q.w + rz * q.x;
+                                    relZ = rw * q.z + rx * q.y - ry * q.x + rz * q.w;
+                                  }
+                                }
+                                if (initializedRef) {
+                                  selfPtr->publishQuaternion(1.0f, 0.0f, 0.0f, 0.0f);
+                                  return;
+                                }
+                                // CoreMotion Z is gravity up, Y is forward; map yaw around OpenAL Y-up axis cleanly.
+                                selfPtr->publishQuaternion(
+                                    static_cast<float>(relW), static_cast<float>(relX),
+                                    static_cast<float>(relZ), static_cast<float>(-relY));
+                              }];
       active_.store(true, std::memory_order_release);
       return true;
     }

@@ -29,13 +29,8 @@ bool check(bool cond, const char* msg) {
   return true;
 }
 
-bool emitPacket(DxcaSharedControlRingHeader* hdr,
-                uint8_t* ringData,
-                uint16_t opcode,
-                uint32_t voiceId,
-                uint32_t seq,
-                const void* payload,
-                uint32_t payloadBytes) {
+bool emitPacket(DxcaSharedControlRingHeader* hdr, uint8_t* ringData, uint16_t opcode,
+                uint32_t voiceId, uint32_t seq, const void* payload, uint32_t payloadBytes) {
   const uint32_t cap = hdr->capacityBytes;
   const uint32_t mask = cap - 1u;
   const uint32_t totalBytes = static_cast<uint32_t>(sizeof(DxcaControlPacketHeader)) + payloadBytes;
@@ -199,10 +194,12 @@ int main() {
     session->ringDoorbell(1u);
   }
   const auto reclaimDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-  while (std::chrono::steady_clock::now() < reclaimDeadline && session->reclaimedSlabCount() == 0u) {
+  while (std::chrono::steady_clock::now() < reclaimDeadline &&
+         session->reclaimedSlabCount() == 0u) {
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   }
-  if (!check(session->reclaimedSlabCount() >= 1u, "expected epoch-reclaimed slab after replacement")) {
+  if (!check(session->reclaimedSlabCount() >= 1u,
+             "expected epoch-reclaimed slab after replacement")) {
     return 1;
   }
 
@@ -212,10 +209,10 @@ int main() {
         __atomic_load_n(&cursorTable[0].completedRenderEpoch, __ATOMIC_ACQUIRE);
     session->simulateHotSwitch(44100u);
     const auto hsDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (std::chrono::steady_clock::now() < hsDeadline &&
-           (session->reconfigureCount() == 0u ||
-            __atomic_load_n(&cursorTable[0].completedRenderEpoch, __ATOMIC_ACQUIRE) <=
-                epochBefore)) {
+    while (
+        std::chrono::steady_clock::now() < hsDeadline &&
+        (session->reconfigureCount() == 0u ||
+         __atomic_load_n(&cursorTable[0].completedRenderEpoch, __ATOMIC_ACQUIRE) <= epochBefore)) {
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     if (!check(session->reconfigureCount() >= 1u && session->sampleRate() == 44100u,
@@ -258,9 +255,10 @@ int main() {
       emitPacket(hdr, ringData, DXCA_CMD_FLUSH_SYNC, 0u, seq++, &alignFlush, sizeof(alignFlush));
     }
     while ((kRingCap - static_cast<uint32_t>(__atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED) &
-                                            mask)) > 8u) {
+                                             mask)) > 8u) {
       const uint32_t rem =
-          kRingCap - static_cast<uint32_t>(__atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED) & mask);
+          kRingCap -
+          static_cast<uint32_t>(__atomic_load_n(&hdr->writeOffset, __ATOMIC_RELAXED) & mask);
       const uint32_t maxPad = rem - 24u;
       const uint32_t padPayload = maxPad >= 256u ? 256u : maxPad;
       emitPacket(hdr, ringData, DXCA_CMD_NOP, 0u, seq++, nullptr, padPayload);
@@ -302,8 +300,9 @@ int main() {
 
   // 6. Test synchronous upload & metrics check.
   int16_t syncSamples[128] = {};
-  if (!check(session->uploadBufferSync(10u, DXCA_FMT_MONO16, 48000u, syncSamples, sizeof(syncSamples)),
-             "sync upload failed")) {
+  if (!check(
+          session->uploadBufferSync(10u, DXCA_FMT_MONO16, 48000u, syncSamples, sizeof(syncSamples)),
+          "sync upload failed")) {
     return 1;
   }
   DxcaMetricsCounters metrics{};
@@ -348,9 +347,8 @@ int main() {
         std::filesystem::temp_directory_path() / "dxca_audio_session_trace.json";
     std::filesystem::remove(tracePath);
 
-    auto traced = dxca::runtime::AudioSession::createSteppable(desc, controlRingMem.data(),
-                                                               pcmPool.data(), cursorTable.data(),
-                                                               nullptr);
+    auto traced = dxca::runtime::AudioSession::createSteppable(
+        desc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), nullptr);
     if (!check(traced != nullptr && traced->openTraceFile(tracePath.c_str()),
                "openTraceFile on steppable AudioSession failed")) {
       return 1;
@@ -394,9 +392,8 @@ int main() {
     hdr->abiVersion = DXCA_ABI_VERSION;
     hdr->capacityBytes = kRingCap;
 
-    auto patched = dxca::runtime::AudioSession::createSteppable(desc, controlRingMem.data(),
-                                                                pcmPool.data(), cursorTable.data(),
-                                                                nullptr);
+    auto patched = dxca::runtime::AudioSession::createSteppable(
+        desc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), nullptr);
     if (!check(patched != nullptr, "patch AudioSession::createSteppable failed")) {
       return 1;
     }
@@ -449,9 +446,9 @@ int main() {
     DxcaSessionCreateDesc autoDesc = desc;
     autoDesc.config.hrtfMode = 1u;
     autoDesc.config.captureMode = DXCA_CAPTURE_AUTO;
-    auto stress = dxca::runtime::AudioSession::create(
-        autoDesc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), true,
-        captureRingMem.data());
+    auto stress =
+        dxca::runtime::AudioSession::create(autoDesc, controlRingMem.data(), pcmPool.data(),
+                                            cursorTable.data(), true, captureRingMem.data());
     if (!check(stress != nullptr, "DXCA_CAPTURE_AUTO AudioSession::create failed")) {
       return 1;
     }
@@ -490,9 +487,9 @@ int main() {
 
     DxcaSessionCreateDesc lbDesc = desc;
     lbDesc.tapWavPathUtf8[0] = '\0';
-    auto lbSess = dxca::runtime::AudioSession::create(
-        lbDesc, controlRingMem.data(), pcmPool.data(), cursorTable.data(), true,
-        captureRingMem.data());
+    auto lbSess =
+        dxca::runtime::AudioSession::create(lbDesc, controlRingMem.data(), pcmPool.data(),
+                                            cursorTable.data(), true, captureRingMem.data());
     if (!check(lbSess != nullptr, "loopback AudioSession::create failed")) {
       return 1;
     }
@@ -513,8 +510,8 @@ int main() {
     vp.pitch = 1.0f;
     vp.looping = 1u;
     vp.sourceRelative = 1u;
-    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
-                   DXCA_VPARAM_SOURCE_REL;
+    vp.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_PARAMS, 1u, seq++, &vp, sizeof(vp));
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, seq++, nullptr, 0u);
 
@@ -558,9 +555,8 @@ int main() {
     if (!check(isHp && isBt, "Bluetooth AirPods must classify as headphone + Bluetooth")) {
       return 1;
     }
-    dxca::coreaudio::AuhalOutput::classifyOutputDevice(0x626C746Eu /* 'bltn' */,
-                                                       0x6973706Bu /* 'ispk' */,
-                                                       "MacBook Pro Speakers", &isHp, &isBt);
+    dxca::coreaudio::AuhalOutput::classifyOutputDevice(
+        0x626C746Eu /* 'bltn' */, 0x6973706Bu /* 'ispk' */, "MacBook Pro Speakers", &isHp, &isBt);
     if (!check(!isHp && !isBt, "Internal speakers must not classify as headphone or Bluetooth")) {
       return 1;
     }
@@ -595,8 +591,8 @@ int main() {
     vp.pitch = 1.0f;
     vp.looping = 1u;
     vp.sourceRelative = 1u;
-    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
-                   DXCA_VPARAM_SOURCE_REL;
+    vp.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_SET_PARAMS, 1u, seq++, &vp, sizeof(vp));
     emitPacket(hdr, ringData, DXCA_CMD_VOICE_PLAY, 1u, seq++, nullptr, 0u);
     focusSess->stepControlOnce();
@@ -660,9 +656,9 @@ int main() {
       }
 
       const int fd = ::open(snapFile.c_str(), O_RDONLY);
-      void* mapped = (fd >= 0) ? ::mmap(nullptr, sizeof(DxcaLiveStatusSnapshot), PROT_READ,
-                                        MAP_SHARED, fd, 0)
-                               : MAP_FAILED;
+      void* mapped =
+          (fd >= 0) ? ::mmap(nullptr, sizeof(DxcaLiveStatusSnapshot), PROT_READ, MAP_SHARED, fd, 0)
+                    : MAP_FAILED;
       DxcaLiveStatusSnapshot snap{};
       const bool readOk =
           (mapped != MAP_FAILED) &&
@@ -765,9 +761,9 @@ int main() {
       return 1;
     }
 
-    if (!check(sess->reloadHrirTableFromPath(dxhr2.c_str()) &&
-                   sess->pendingRetiredHrirCount() == 1u,
-               "Swapping active DXHR table must retire old table safely")) {
+    if (!check(
+            sess->reloadHrirTableFromPath(dxhr2.c_str()) && sess->pendingRetiredHrirCount() == 1u,
+            "Swapping active DXHR table must retire old table safely")) {
       std::filesystem::remove_all(hrirDir);
       return 1;
     }
@@ -789,8 +785,9 @@ int main() {
     }
     sess->stepRenderBlock(renderOut.data(), 256u, 48000u);
     sess->stepControlOnce();
-    if (!check(sess->pendingRetiredHrirCount() == 0u && sess->reclaimedHrirCount() == 1u,
-               "Retired HRIR table must be reclaimed after completedRenderEpoch advances past +2u")) {
+    if (!check(
+            sess->pendingRetiredHrirCount() == 0u && sess->reclaimedHrirCount() == 1u,
+            "Retired HRIR table must be reclaimed after completedRenderEpoch advances past +2u")) {
       std::filesystem::remove_all(hrirDir);
       return 1;
     }
@@ -831,8 +828,8 @@ int main() {
 
     // Malformed short packet must be ignored without corrupting identity.
     const uint8_t badPkt[8] = {'B', 'A', 'D', '!', 1, 0, 0, 0};
-    ::sendto(txFd, badPkt, sizeof(badPkt), 0,
-             reinterpret_cast<const struct sockaddr*>(&dstAddr), sizeof(dstAddr));
+    ::sendto(txFd, badPkt, sizeof(badPkt), 0, reinterpret_cast<const struct sockaddr*>(&dstAddr),
+             sizeof(dstAddr));
     sendDhtr(0u, 0.70710678f, 0.0f, 0.70710678f, 0.0f);
 
     float qw = 1.0f, qx = 0.0f, qy = 0.0f, qz = 0.0f;

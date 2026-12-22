@@ -30,8 +30,8 @@ void mutateBlob(std::vector<uint8_t>& b, dxca::test::SplitMix64& rng) {
       b[idx] ^= static_cast<uint8_t>(1u << rng.range(0u, 8u));
     }
   } else if (kind == 2u && b.size() >= 5u) {
-    static constexpr std::array<uint32_t, 5u> kEdgeInts = {
-        0u, 1u, 0x7FFFFFFFu, 0x7FC00000u /*NaN*/, 0xFFFFFFFFu};
+    static constexpr std::array<uint32_t, 5u> kEdgeInts = {0u, 1u, 0x7FFFFFFFu, 0x7FC00000u /*NaN*/,
+                                                           0xFFFFFFFFu};
     const size_t off = 1u + rng.range(0u, static_cast<uint32_t>(b.size() - 4u));
     dxca::fuzz::writeU32Le(b, off, kEdgeInts[rng.range(0u, 5u)]);
   } else if (kind == 3u) {
@@ -52,8 +52,8 @@ int dumpSeedsToDir(const char* dirPath) {
   std::error_code ec;
   fs::create_directories(dirPath, ec);
   if (ec) {
-    std::fprintf(stderr, "parser_adversarial_spec: cannot create seed dir %s: %s\n",
-                 dirPath, ec.message().c_str());
+    std::fprintf(stderr, "parser_adversarial_spec: cannot create seed dir %s: %s\n", dirPath,
+                 ec.message().c_str());
     return 1;
   }
   const auto seeds = dxca::fuzz::allStructuredSeeds();
@@ -113,35 +113,26 @@ int main(int argc, char** argv) {
       c.pcmOk == 0u || c.pcmReject == 0u || c.sapiRuns == 0u || c.configRuns == 0u ||
       c.ringRuns == 0u || c.hrirOk == 0u || c.hrirReject == 0u || c.x3dRuns == 0u ||
       c.avrtRuns == 0u || c.dsoundOalRuns == 0u || c.guardsRuns == 0u || c.mixerRuns == 0u) {
-    std::fprintf(stderr,
-                 "parser_adversarial_spec: missing coverage "
-                 "wbnd=%llu/%llu sdbk=%llu/%llu xgsf=%llu/%llu dmus=%llu/%llu "
-                 "adpcm=%llu/%llu xwma=%llu/%llu pcm=%llu/%llu sapi=%llu cfg=%llu ring=%llu "
-                 "hrir=%llu/%llu x3d=%llu avrt=%llu ds_oal=%llu guards=%llu mixer=%llu\n",
-                 static_cast<unsigned long long>(c.wbndOk),
-                 static_cast<unsigned long long>(c.wbndReject),
-                 static_cast<unsigned long long>(c.sdbkOk),
-                 static_cast<unsigned long long>(c.sdbkReject),
-                 static_cast<unsigned long long>(c.xgsfOk),
-                 static_cast<unsigned long long>(c.xgsfReject),
-                 static_cast<unsigned long long>(c.dmusOk),
-                 static_cast<unsigned long long>(c.dmusReject),
-                 static_cast<unsigned long long>(c.adpcmOk),
-                 static_cast<unsigned long long>(c.adpcmReject),
-                 static_cast<unsigned long long>(c.xwmaOk),
-                 static_cast<unsigned long long>(c.xwmaReject),
-                 static_cast<unsigned long long>(c.pcmOk),
-                 static_cast<unsigned long long>(c.pcmReject),
-                 static_cast<unsigned long long>(c.sapiRuns),
-                 static_cast<unsigned long long>(c.configRuns),
-                 static_cast<unsigned long long>(c.ringRuns),
-                 static_cast<unsigned long long>(c.hrirOk),
-                 static_cast<unsigned long long>(c.hrirReject),
-                 static_cast<unsigned long long>(c.x3dRuns),
-                 static_cast<unsigned long long>(c.avrtRuns),
-                 static_cast<unsigned long long>(c.dsoundOalRuns),
-                 static_cast<unsigned long long>(c.guardsRuns),
-                 static_cast<unsigned long long>(c.mixerRuns));
+    std::fprintf(
+        stderr,
+        "parser_adversarial_spec: missing coverage "
+        "wbnd=%llu/%llu sdbk=%llu/%llu xgsf=%llu/%llu dmus=%llu/%llu "
+        "adpcm=%llu/%llu xwma=%llu/%llu pcm=%llu/%llu sapi=%llu cfg=%llu ring=%llu "
+        "hrir=%llu/%llu x3d=%llu avrt=%llu ds_oal=%llu guards=%llu mixer=%llu\n",
+        static_cast<unsigned long long>(c.wbndOk), static_cast<unsigned long long>(c.wbndReject),
+        static_cast<unsigned long long>(c.sdbkOk), static_cast<unsigned long long>(c.sdbkReject),
+        static_cast<unsigned long long>(c.xgsfOk), static_cast<unsigned long long>(c.xgsfReject),
+        static_cast<unsigned long long>(c.dmusOk), static_cast<unsigned long long>(c.dmusReject),
+        static_cast<unsigned long long>(c.adpcmOk), static_cast<unsigned long long>(c.adpcmReject),
+        static_cast<unsigned long long>(c.xwmaOk), static_cast<unsigned long long>(c.xwmaReject),
+        static_cast<unsigned long long>(c.pcmOk), static_cast<unsigned long long>(c.pcmReject),
+        static_cast<unsigned long long>(c.sapiRuns), static_cast<unsigned long long>(c.configRuns),
+        static_cast<unsigned long long>(c.ringRuns), static_cast<unsigned long long>(c.hrirOk),
+        static_cast<unsigned long long>(c.hrirReject), static_cast<unsigned long long>(c.x3dRuns),
+        static_cast<unsigned long long>(c.avrtRuns),
+        static_cast<unsigned long long>(c.dsoundOalRuns),
+        static_cast<unsigned long long>(c.guardsRuns),
+        static_cast<unsigned long long>(c.mixerRuns));
     return 1;
   }
 
@@ -160,9 +151,7 @@ int main(int argc, char** argv) {
       static_cast<unsigned long long>(c.sapiRuns), static_cast<unsigned long long>(c.configRuns),
       static_cast<unsigned long long>(c.ringRuns), static_cast<unsigned long long>(c.hrirOk),
       static_cast<unsigned long long>(c.hrirReject), static_cast<unsigned long long>(c.x3dRuns),
-      static_cast<unsigned long long>(c.avrtRuns),
-      static_cast<unsigned long long>(c.dsoundOalRuns),
-      static_cast<unsigned long long>(c.guardsRuns),
-      static_cast<unsigned long long>(c.mixerRuns));
+      static_cast<unsigned long long>(c.avrtRuns), static_cast<unsigned long long>(c.dsoundOalRuns),
+      static_cast<unsigned long long>(c.guardsRuns), static_cast<unsigned long long>(c.mixerRuns));
   return 0;
 }

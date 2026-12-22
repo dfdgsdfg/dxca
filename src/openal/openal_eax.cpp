@@ -4,7 +4,6 @@
 #include "openal_efx.hpp"
 #include "openal_source.hpp"
 
-
 namespace dxca::openal::detail {
 
 namespace {
@@ -32,19 +31,32 @@ uint32_t matchOalEax45SlotGuid(const GUID& g, uint32_t primarySlotIdx = 0u) noex
 
 uint32_t mapOalEaxEffectGuid(const GUID& g) noexcept {
   uint32_t code = 13u;
-  if (oalGuidEq(g, kOalGuidNull)) code = 0u;
-  else if (oalGuidEq(g, kEaxEffectReverb)) code = 1u;
-  else if (oalGuidEq(g, kEaxEffectChorus)) code = 2u;
-  else if (oalGuidEq(g, kEaxEffectDistortion)) code = 3u;
-  else if (oalGuidEq(g, kEaxEffectEcho)) code = 4u;
-  else if (oalGuidEq(g, kEaxEffectFlanger)) code = 5u;
-  else if (oalGuidEq(g, kEaxEffectFreqShifter)) code = 6u;
-  else if (oalGuidEq(g, kEaxEffectVocalMorpher)) code = 7u;
-  else if (oalGuidEq(g, kEaxEffectPitchShifter)) code = 8u;
-  else if (oalGuidEq(g, kEaxEffectRingMod)) code = 9u;
-  else if (oalGuidEq(g, kEaxEffectAutoWah)) code = 10u;
-  else if (oalGuidEq(g, kEaxEffectCompressor)) code = 11u;
-  else if (oalGuidEq(g, kEaxEffectEqualizer)) code = 12u;
+  if (oalGuidEq(g, kOalGuidNull))
+    code = 0u;
+  else if (oalGuidEq(g, kEaxEffectReverb))
+    code = 1u;
+  else if (oalGuidEq(g, kEaxEffectChorus))
+    code = 2u;
+  else if (oalGuidEq(g, kEaxEffectDistortion))
+    code = 3u;
+  else if (oalGuidEq(g, kEaxEffectEcho))
+    code = 4u;
+  else if (oalGuidEq(g, kEaxEffectFlanger))
+    code = 5u;
+  else if (oalGuidEq(g, kEaxEffectFreqShifter))
+    code = 6u;
+  else if (oalGuidEq(g, kEaxEffectVocalMorpher))
+    code = 7u;
+  else if (oalGuidEq(g, kEaxEffectPitchShifter))
+    code = 8u;
+  else if (oalGuidEq(g, kEaxEffectRingMod))
+    code = 9u;
+  else if (oalGuidEq(g, kEaxEffectAutoWah))
+    code = 10u;
+  else if (oalGuidEq(g, kEaxEffectCompressor))
+    code = 11u;
+  else if (oalGuidEq(g, kEaxEffectEqualizer))
+    code = 12u;
   return dxca::openal::resolveEffectGuidKind(code);
 }
 
@@ -65,38 +77,77 @@ void initOalEax45EffectDefaults(Eax45SlotProps& sl) noexcept {
       sl.reverb = Eax30ListenerProps{};
       break;
     case DXCA_EFX_EFFECT_ECHO:
-      putF32(0u, 0.1f); putF32(1u, 0.1f); putF32(2u, 0.5f); putF32(3u, 0.5f); putF32(4u, -1.0f);
+      putF32(0u, 0.1f);
+      putF32(1u, 0.1f);
+      putF32(2u, 0.5f);
+      putF32(3u, 0.5f);
+      putF32(4u, -1.0f);
       break;
     case DXCA_EFX_EFFECT_CHORUS:
-      putU32(0u, 1u); putI32(1u, 90); putF32(2u, 1.1f); putF32(3u, 0.1f); putF32(4u, 0.25f); putF32(5u, 0.016f);
+      putU32(0u, 1u);
+      putI32(1u, 90);
+      putF32(2u, 1.1f);
+      putF32(3u, 0.1f);
+      putF32(4u, 0.25f);
+      putF32(5u, 0.016f);
       break;
     case DXCA_EFX_EFFECT_FLANGER:
-      putU32(0u, 1u); putI32(1u, 0); putF32(2u, 0.27f); putF32(3u, 1.0f); putF32(4u, -0.5f); putF32(5u, 0.002f);
+      putU32(0u, 1u);
+      putI32(1u, 0);
+      putF32(2u, 0.27f);
+      putF32(3u, 1.0f);
+      putF32(4u, -0.5f);
+      putF32(5u, 0.002f);
       break;
     case DXCA_EFX_EFFECT_DISTORTION:
-      putF32(0u, 0.2f); putI32(1u, -2600); putF32(2u, 8000.0f); putF32(3u, 3600.0f); putF32(4u, 3600.0f);
+      putF32(0u, 0.2f);
+      putI32(1u, -2600);
+      putF32(2u, 8000.0f);
+      putF32(3u, 3600.0f);
+      putF32(4u, 3600.0f);
       break;
     case DXCA_EFX_EFFECT_EQUALIZER:
-      putI32(0u, 0); putF32(1u, 200.0f); putI32(2u, 0); putF32(3u, 500.0f); putF32(4u, 1.0f);
-      putI32(5u, 0); putF32(6u, 3000.0f); putF32(7u, 1.0f); putI32(8u, 0); putF32(9u, 6000.0f);
+      putI32(0u, 0);
+      putF32(1u, 200.0f);
+      putI32(2u, 0);
+      putF32(3u, 500.0f);
+      putF32(4u, 1.0f);
+      putI32(5u, 0);
+      putF32(6u, 3000.0f);
+      putF32(7u, 1.0f);
+      putI32(8u, 0);
+      putF32(9u, 6000.0f);
       break;
     case DXCA_EFX_EFFECT_COMPRESSOR:
       putU32(0u, 1u);
       break;
     case DXCA_EFX_EFFECT_AUTOWAH:
-      putF32(0u, 0.06f); putF32(1u, 0.06f); putI32(2u, 6000); putI32(3u, 2100);
+      putF32(0u, 0.06f);
+      putF32(1u, 0.06f);
+      putI32(2u, 6000);
+      putI32(3u, 2100);
       break;
     case DXCA_EFX_EFFECT_RING_MODULATOR:
-      putF32(0u, 440.0f); putF32(1u, 800.0f); putU32(2u, 0u);
+      putF32(0u, 440.0f);
+      putF32(1u, 800.0f);
+      putU32(2u, 0u);
       break;
     case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER:
-      putF32(0u, 0.0f); putU32(1u, 0u); putU32(2u, 0u);
+      putF32(0u, 0.0f);
+      putU32(1u, 0u);
+      putU32(2u, 0u);
       break;
     case DXCA_EFX_EFFECT_VOCAL_MORPHER:
-      putU32(0u, 0u); putI32(1u, 0); putU32(2u, 10u); putI32(3u, 0); putU32(4u, 0u); putF32(5u, 1.41f);
+      putU32(0u, 0u);
+      putI32(1u, 0);
+      putU32(2u, 10u);
+      putI32(3u, 0);
+      putU32(4u, 0u);
+      putF32(5u, 1.41f);
       break;
     case DXCA_EFX_EFFECT_PITCH_SHIFTER:
-      putI32(0u, 12); putI32(1u, 0);
+      putI32(0u, 12);
+      putI32(1u, 0);
       break;
     default:
       break;
@@ -109,9 +160,10 @@ void commitEax20ListenerLocked() {
   eff.type = AL_EFFECT_EAXREVERB;
   // Canonical Lean-extracted EAX 2.0 reverb lowering (identical to dsound.dll).
   const auto ir = dxca::efx_ir::lowerEaxReverbIr(
-      gEaxCommitted.lRoom, gEaxCommitted.lRoomHF, 0,
-      gEaxCommitted.lReflections, gEaxCommitted.lReverb,
-      static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flAirAbsorptionHF, 1.0, -5)),
+      gEaxCommitted.lRoom, gEaxCommitted.lRoomHF, 0, gEaxCommitted.lReflections,
+      gEaxCommitted.lReverb,
+      static_cast<int32_t>(
+          dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flAirAbsorptionHF, 1.0, -5)),
       dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flEnvironmentSize, 1000.0, 7500),
       dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flEnvironmentDiffusion, 1000.0, 1000),
       dxca::efx_ir::quantizeFiniteI64(gEaxCommitted.flDecayTime, 1000.0, 1490),
@@ -148,9 +200,8 @@ void commitEax20ListenerLocked() {
 
   gEaxActive = true;
   for (uint32_t i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
-    if (gSources[i].allocated &&
-        dxca::openal::shouldForceReattachEaxSlot(gSources[i].auxSlotId[0],
-                                                 gSources[i].eaxRoomMuted)) {
+    if (gSources[i].allocated && dxca::openal::shouldForceReattachEaxSlot(
+                                     gSources[i].auxSlotId[0], gSources[i].eaxRoomMuted)) {
       gSources[i].auxSlotId[0] = kEax20SlotId;
       pushSourceEfxLocked(i, gSources[i], DXCA_VEFX_AUX_SEND);
     }
@@ -161,8 +212,7 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
   OalBatchGuard batch;
   const uint32_t ver = (s.activeEaxVersion != 0u) ? s.activeEaxVersion : 2u;
   const auto eaxSrcMb = dxca::efx_ir::selectActiveEaxSourceMb(
-      ver,
-      s.eaxCommitted.lDirect, s.eaxCommitted.lOcclusion, s.eaxCommitted.lObstruction,
+      ver, s.eaxCommitted.lDirect, s.eaxCommitted.lOcclusion, s.eaxCommitted.lObstruction,
       s.eax30Committed.lDirect, s.eax30Committed.lOcclusion, s.eax30Committed.lObstruction,
       s.eax45Committed.base.lDirect, s.eax45Committed.base.lOcclusion,
       s.eax45Committed.base.lObstruction);
@@ -174,9 +224,11 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
   int64_t occLf = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionLFRatio, 1000.0, 250);
   int64_t exclLf = 1000;
   int64_t occDirR = 1000;
-  int64_t occRoomR = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionRoomRatio, 1000.0, 1500);
+  int64_t occRoomR =
+      dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionRoomRatio, 1000.0, 1500);
   int32_t outVolHf = s.eaxCommitted.lOutsideVolumeHF;
-  int64_t airAbs = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flAirAbsorptionFactor, 1000.0, 1000);
+  int64_t airAbs =
+      dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flAirAbsorptionFactor, 1000.0, 1000);
   int64_t roomRoll = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flRoomRolloffFactor, 1000.0, 0);
   if (ver == 4u) {
     dHf = s.eax45Committed.base.lDirectHF;
@@ -185,12 +237,17 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
     excl = s.eax45Committed.base.lExclusion;
     obsLf = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flObstructionLFRatio, 1000.0, 0);
     occLf = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionLFRatio, 1000.0, 250);
-    exclLf = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flExclusionLFRatio, 1000.0, 1000);
-    occDirR = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionDirectRatio, 1000.0, 1000);
-    occRoomR = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionRoomRatio, 1000.0, 1500);
+    exclLf =
+        dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flExclusionLFRatio, 1000.0, 1000);
+    occDirR =
+        dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionDirectRatio, 1000.0, 1000);
+    occRoomR =
+        dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionRoomRatio, 1000.0, 1500);
     outVolHf = s.eax45Committed.base.lOutsideVolumeHF;
-    airAbs = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flAirAbsorptionFactor, 1000.0, 1000);
-    roomRoll = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flRoomRolloffFactor, 1000.0, 0);
+    airAbs =
+        dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flAirAbsorptionFactor, 1000.0, 1000);
+    roomRoll =
+        dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flRoomRolloffFactor, 1000.0, 0);
   } else if (ver == 3u) {
     dHf = s.eax30Committed.lDirectHF;
     rMb = s.eax30Committed.lRoom;
@@ -199,7 +256,8 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
     obsLf = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flObstructionLFRatio, 1000.0, 0);
     occLf = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionLFRatio, 1000.0, 250);
     exclLf = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flExclusionLFRatio, 1000.0, 1000);
-    occDirR = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionDirectRatio, 1000.0, 1000);
+    occDirR =
+        dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionDirectRatio, 1000.0, 1000);
     occRoomR = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionRoomRatio, 1000.0, 1500);
     outVolHf = s.eax30Committed.lOutsideVolumeHF;
     airAbs = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flAirAbsorptionFactor, 1000.0, 1000);
@@ -257,8 +315,8 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
           std::clamp<int64_t>(s.eax45Committed.sendHf[slotIdx], -10000, 0), 1000u));
       const uint32_t combinedHfMilli = dxca::openal::computeEaxSendProductMilli(
           sendHfMilli, static_cast<uint32_t>(eaxFlt.roomLpGainHfMilli));
-      const auto plan = dxca::efx_ir::planVoiceAuxSendSlot(sendIdx, maxSends, combinedGainMilli,
-                                                           combinedHfMilli);
+      const auto plan =
+          dxca::efx_ir::planVoiceAuxSendSlot(sendIdx, maxSends, combinedGainMilli, combinedHfMilli);
       if (!plan.emit) {
         continue;
       }
@@ -285,8 +343,8 @@ void applyEaxSourceLocked(ALuint sid, SourceMeta& s) {
       }
     }
   }
-  const bool curEaxPan = (ver == 4u && s.sourceRelative != 0u &&
-                          s.eax45Committed.hasCustomSpeakerLevels);
+  const bool curEaxPan =
+      (ver == 4u && s.sourceRelative != 0u && s.eax45Committed.hasCustomSpeakerLevels);
   const bool emitPan = curEaxPan || s.hadEaxPan;
   pushSourceParams(sid, s,
                    DXCA_VPARAM_GAIN | DXCA_VPARAM_MAX_GAIN | DXCA_VPARAM_ROLLOFF |
@@ -302,7 +360,8 @@ void commitEax30ListenerLocked() {
   const auto ir = dxca::efx_ir::lowerEax30ReverbIr(
       gEax30Committed.lRoom, gEax30Committed.lRoomHF, gEax30Committed.lRoomLF,
       gEax30Committed.lReflections, gEax30Committed.lReverb,
-      static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(gEax30Committed.flAirAbsorptionHF, 1.0, -5)),
+      static_cast<int32_t>(
+          dxca::efx_ir::quantizeFiniteI64(gEax30Committed.flAirAbsorptionHF, 1.0, -5)),
       dxca::efx_ir::quantizeFiniteI64(gEax30Committed.flEnvironmentSize, 1000.0, 7500),
       dxca::efx_ir::quantizeFiniteI64(gEax30Committed.flEnvironmentDiffusion, 1000.0, 1000),
       dxca::efx_ir::quantizeFiniteI64(gEax30Committed.flDecayTime, 1000.0, 1490),
@@ -344,9 +403,8 @@ void commitEax30ListenerLocked() {
 
   gEaxActive = true;
   for (uint32_t i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
-    if (gSources[i].allocated &&
-        dxca::openal::shouldForceReattachEaxSlot(gSources[i].auxSlotId[0],
-                                                 gSources[i].eaxRoomMuted)) {
+    if (gSources[i].allocated && dxca::openal::shouldForceReattachEaxSlot(
+                                     gSources[i].auxSlotId[0], gSources[i].eaxRoomMuted)) {
       gSources[i].auxSlotId[0] = kEax20SlotId;
       pushSourceEfxLocked(i, gSources[i], DXCA_VEFX_AUX_SEND);
     }
@@ -378,8 +436,8 @@ void commitEax45SlotLocked(uint32_t slotIdx) {
   };
   if (effType == DXCA_EFX_EFFECT_EAXREVERB || effType == DXCA_EFX_EFFECT_REVERB) {
     const auto ir = dxca::efx_ir::lowerEax30ReverbIr(
-        st.reverb.lRoom, st.reverb.lRoomHF, st.reverb.lRoomLF,
-        st.reverb.lReflections, st.reverb.lReverb,
+        st.reverb.lRoom, st.reverb.lRoomHF, st.reverb.lRoomLF, st.reverb.lReflections,
+        st.reverb.lReverb,
         static_cast<int32_t>(dxca::efx_ir::quantizeFiniteI64(st.reverb.flAirAbsorptionHF, 1.0, -5)),
         dxca::efx_ir::quantizeFiniteI64(st.reverb.flEnvironmentSize, 1000.0, 7500),
         dxca::efx_ir::quantizeFiniteI64(st.reverb.flEnvironmentDiffusion, 1000.0, 1000),
@@ -430,8 +488,7 @@ void commitEax45SlotLocked(uint32_t slotIdx) {
         const int64_t gainMilli =
             static_cast<int64_t>(dxca::efx_ir::mbToGainMilli(std::clamp(gainMb, -6000, 0), 1000u));
         const auto ir = dxca::efx_ir::sanitizeDistortionIr(
-            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.2f), 1000.0, 200),
-            gainMilli,
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.2f), 1000.0, 200), gainMilli,
             dxca::efx_ir::quantizeFiniteI64(readFxF32(2u, 8000.0f), 1.0, 8000),
             dxca::efx_ir::quantizeFiniteI64(readFxF32(3u, 3600.0f), 1.0, 3600),
             dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, 3600.0f), 1.0, 3600));
@@ -442,39 +499,38 @@ void commitEax45SlotLocked(uint32_t slotIdx) {
         const auto ir = dxca::efx_ir::lowerEaxEqualizerIr(
             readFxI32(0u), dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 200.0f), 1.0, 200),
             readFxI32(2u), dxca::efx_ir::quantizeFiniteI64(readFxF32(3u, 500.0f), 1.0, 500),
-            dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, 1.0f), 1000.0, 1000),
-            readFxI32(5u), dxca::efx_ir::quantizeFiniteI64(readFxF32(6u, 3000.0f), 1.0, 3000),
-            dxca::efx_ir::quantizeFiniteI64(readFxF32(7u, 1.0f), 1000.0, 1000),
-            readFxI32(8u), dxca::efx_ir::quantizeFiniteI64(readFxF32(9u, 6000.0f), 1.0, 6000));
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(4u, 1.0f), 1000.0, 1000), readFxI32(5u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(6u, 3000.0f), 1.0, 3000),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(7u, 1.0f), 1000.0, 1000), readFxI32(8u),
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(9u, 6000.0f), 1.0, 6000));
         eff = dxca::efx_ir::packEqualizerPayload(effId, ir);
         break;
       }
       case DXCA_EFX_EFFECT_COMPRESSOR: {
-        const auto ir = dxca::efx_ir::sanitizeCompressorIr(
-            readFxU32(0u) ? 1u : 0u, 10000, 200000, -1200, 300, 1000);
+        const auto ir = dxca::efx_ir::sanitizeCompressorIr(readFxU32(0u) ? 1u : 0u, 10000, 200000,
+                                                           -1200, 300, 1000);
         eff = dxca::efx_ir::packCompressorPayload(effId, ir);
         break;
       }
       case DXCA_EFX_EFFECT_AUTOWAH: {
         const auto ir = dxca::efx_ir::lowerEaxAutoWahIr(
             dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.06f), 1.0e6, 60000),
-            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 0.06f), 1.0e6, 60000),
-            readFxI32(2u), readFxI32(3u));
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 0.06f), 1.0e6, 60000), readFxI32(2u),
+            readFxI32(3u));
         eff = dxca::efx_ir::packAutoWahPayload(effId, ir);
         break;
       }
       case DXCA_EFX_EFFECT_RING_MODULATOR: {
         const auto ir = dxca::efx_ir::lowerEaxRingModIr(
             dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 440.0f), 1000.0, 440000),
-            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 800.0f), 1.0, 800),
-            readFxU32(2u));
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(1u, 800.0f), 1.0, 800), readFxU32(2u));
         eff = dxca::efx_ir::packRingModPayload(effId, ir);
         break;
       }
       case DXCA_EFX_EFFECT_FREQUENCY_SHIFTER: {
         const auto ir = dxca::efx_ir::lowerEaxFreqShifterIr(
-            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.0f), 1000.0, 0),
-            readFxU32(1u), readFxU32(2u));
+            dxca::efx_ir::quantizeFiniteI64(readFxF32(0u, 0.0f), 1000.0, 0), readFxU32(1u),
+            readFxU32(2u));
         eff = dxca::efx_ir::packFreqShifterPayload(effId, ir);
         break;
       }
@@ -532,7 +588,9 @@ ALenum writeOalEax30ListenerProp(Eax30ListenerProps& dst, ALuint baseProp, const
                                  ALuint size) {
   bool ok = true;
   switch (baseProp) {
-    case 1u: ok = readVal(value, size, &dst); break;
+    case 1u:
+      ok = readVal(value, size, &dst);
+      break;
     case 2u:
       ok = readVal(value, size, &dst.ulEnvironment);
       if (ok) {
@@ -559,8 +617,8 @@ ALenum writeOalEax30ListenerProp(Eax30ListenerProps& dst, ALuint baseProp, const
             dxca::efx_ir::quantizeFiniteI64(newSize, 1000.0, 7500),
             dxca::efx_ir::quantizeFiniteI64(dst.flDecayTime, 1000.0, 1490),
             dxca::efx_ir::quantizeFiniteI64(dst.flReflectionsDelay, 1.0e6, 7000),
-            dxca::efx_ir::quantizeFiniteI64(dst.flReverbDelay, 1.0e6, 11000),
-            dst.lReflections, dst.lReverb, dst.ulFlags);
+            dxca::efx_ir::quantizeFiniteI64(dst.flReverbDelay, 1.0e6, 11000), dst.lReflections,
+            dst.lReverb, dst.ulFlags);
         dst.flEnvironmentSize = newSize;
         dst.flDecayTime = static_cast<float>(scaled.decayTimeMs) * 0.001f;
         dst.flReflectionsDelay = static_cast<float>(scaled.reflDelayUs) * 1.0e-6f;
@@ -570,29 +628,76 @@ ALenum writeOalEax30ListenerProp(Eax30ListenerProps& dst, ALuint baseProp, const
       }
       break;
     }
-    case 4u: ok = readVal(value, size, &dst.flEnvironmentDiffusion); break;
-    case 5u: ok = readVal(value, size, &dst.lRoom); break;
-    case 6u: ok = readVal(value, size, &dst.lRoomHF); break;
-    case 7u: ok = readVal(value, size, &dst.lRoomLF); break;
-    case 8u: ok = readVal(value, size, &dst.flDecayTime); break;
-    case 9u: ok = readVal(value, size, &dst.flDecayHFRatio); break;
-    case 10u: ok = readVal(value, size, &dst.flDecayLFRatio); break;
-    case 11u: ok = readVal(value, size, &dst.lReflections); break;
-    case 12u: ok = readVal(value, size, &dst.flReflectionsDelay); break;
-    case 13u: ok = (value != nullptr && size >= 12u); if (ok) std::memcpy(dst.vReflectionsPan, value, 12u); break;
-    case 14u: ok = readVal(value, size, &dst.lReverb); break;
-    case 15u: ok = readVal(value, size, &dst.flReverbDelay); break;
-    case 16u: ok = (value != nullptr && size >= 12u); if (ok) std::memcpy(dst.vReverbPan, value, 12u); break;
-    case 17u: ok = readVal(value, size, &dst.flEchoTime); break;
-    case 18u: ok = readVal(value, size, &dst.flEchoDepth); break;
-    case 19u: ok = readVal(value, size, &dst.flModulationTime); break;
-    case 20u: ok = readVal(value, size, &dst.flModulationDepth); break;
-    case 21u: ok = readVal(value, size, &dst.flAirAbsorptionHF); break;
-    case 22u: ok = readVal(value, size, &dst.flHFReference); break;
-    case 23u: ok = readVal(value, size, &dst.flLFReference); break;
-    case 24u: ok = readVal(value, size, &dst.flRoomRolloffFactor); break;
-    case 25u: ok = readVal(value, size, &dst.ulFlags); break;
-    default: return AL_INVALID_ENUM;
+    case 4u:
+      ok = readVal(value, size, &dst.flEnvironmentDiffusion);
+      break;
+    case 5u:
+      ok = readVal(value, size, &dst.lRoom);
+      break;
+    case 6u:
+      ok = readVal(value, size, &dst.lRoomHF);
+      break;
+    case 7u:
+      ok = readVal(value, size, &dst.lRoomLF);
+      break;
+    case 8u:
+      ok = readVal(value, size, &dst.flDecayTime);
+      break;
+    case 9u:
+      ok = readVal(value, size, &dst.flDecayHFRatio);
+      break;
+    case 10u:
+      ok = readVal(value, size, &dst.flDecayLFRatio);
+      break;
+    case 11u:
+      ok = readVal(value, size, &dst.lReflections);
+      break;
+    case 12u:
+      ok = readVal(value, size, &dst.flReflectionsDelay);
+      break;
+    case 13u:
+      ok = (value != nullptr && size >= 12u);
+      if (ok) std::memcpy(dst.vReflectionsPan, value, 12u);
+      break;
+    case 14u:
+      ok = readVal(value, size, &dst.lReverb);
+      break;
+    case 15u:
+      ok = readVal(value, size, &dst.flReverbDelay);
+      break;
+    case 16u:
+      ok = (value != nullptr && size >= 12u);
+      if (ok) std::memcpy(dst.vReverbPan, value, 12u);
+      break;
+    case 17u:
+      ok = readVal(value, size, &dst.flEchoTime);
+      break;
+    case 18u:
+      ok = readVal(value, size, &dst.flEchoDepth);
+      break;
+    case 19u:
+      ok = readVal(value, size, &dst.flModulationTime);
+      break;
+    case 20u:
+      ok = readVal(value, size, &dst.flModulationDepth);
+      break;
+    case 21u:
+      ok = readVal(value, size, &dst.flAirAbsorptionHF);
+      break;
+    case 22u:
+      ok = readVal(value, size, &dst.flHFReference);
+      break;
+    case 23u:
+      ok = readVal(value, size, &dst.flLFReference);
+      break;
+    case 24u:
+      ok = readVal(value, size, &dst.flRoomRolloffFactor);
+      break;
+    case 25u:
+      ok = readVal(value, size, &dst.ulFlags);
+      break;
+    default:
+      return AL_INVALID_ENUM;
   }
   return ok ? AL_NO_ERROR : AL_INVALID_VALUE;
 }
@@ -601,33 +706,87 @@ ALenum readOalEax30ListenerProp(const Eax30ListenerProps& p, ALuint baseProp, AL
                                 ALuint size) {
   bool ok = true;
   switch (baseProp) {
-    case 0u: return AL_NO_ERROR;
-    case 1u: ok = writeVal(value, size, p); break;
-    case 2u: ok = writeVal(value, size, p.ulEnvironment); break;
-    case 3u: ok = writeVal(value, size, p.flEnvironmentSize); break;
-    case 4u: ok = writeVal(value, size, p.flEnvironmentDiffusion); break;
-    case 5u: ok = writeVal(value, size, p.lRoom); break;
-    case 6u: ok = writeVal(value, size, p.lRoomHF); break;
-    case 7u: ok = writeVal(value, size, p.lRoomLF); break;
-    case 8u: ok = writeVal(value, size, p.flDecayTime); break;
-    case 9u: ok = writeVal(value, size, p.flDecayHFRatio); break;
-    case 10u: ok = writeVal(value, size, p.flDecayLFRatio); break;
-    case 11u: ok = writeVal(value, size, p.lReflections); break;
-    case 12u: ok = writeVal(value, size, p.flReflectionsDelay); break;
-    case 13u: ok = (value != nullptr && size >= 12u); if (ok) std::memcpy(value, p.vReflectionsPan, 12u); break;
-    case 14u: ok = writeVal(value, size, p.lReverb); break;
-    case 15u: ok = writeVal(value, size, p.flReverbDelay); break;
-    case 16u: ok = (value != nullptr && size >= 12u); if (ok) std::memcpy(value, p.vReverbPan, 12u); break;
-    case 17u: ok = writeVal(value, size, p.flEchoTime); break;
-    case 18u: ok = writeVal(value, size, p.flEchoDepth); break;
-    case 19u: ok = writeVal(value, size, p.flModulationTime); break;
-    case 20u: ok = writeVal(value, size, p.flModulationDepth); break;
-    case 21u: ok = writeVal(value, size, p.flAirAbsorptionHF); break;
-    case 22u: ok = writeVal(value, size, p.flHFReference); break;
-    case 23u: ok = writeVal(value, size, p.flLFReference); break;
-    case 24u: ok = writeVal(value, size, p.flRoomRolloffFactor); break;
-    case 25u: ok = writeVal(value, size, p.ulFlags); break;
-    default: return AL_INVALID_ENUM;
+    case 0u:
+      return AL_NO_ERROR;
+    case 1u:
+      ok = writeVal(value, size, p);
+      break;
+    case 2u:
+      ok = writeVal(value, size, p.ulEnvironment);
+      break;
+    case 3u:
+      ok = writeVal(value, size, p.flEnvironmentSize);
+      break;
+    case 4u:
+      ok = writeVal(value, size, p.flEnvironmentDiffusion);
+      break;
+    case 5u:
+      ok = writeVal(value, size, p.lRoom);
+      break;
+    case 6u:
+      ok = writeVal(value, size, p.lRoomHF);
+      break;
+    case 7u:
+      ok = writeVal(value, size, p.lRoomLF);
+      break;
+    case 8u:
+      ok = writeVal(value, size, p.flDecayTime);
+      break;
+    case 9u:
+      ok = writeVal(value, size, p.flDecayHFRatio);
+      break;
+    case 10u:
+      ok = writeVal(value, size, p.flDecayLFRatio);
+      break;
+    case 11u:
+      ok = writeVal(value, size, p.lReflections);
+      break;
+    case 12u:
+      ok = writeVal(value, size, p.flReflectionsDelay);
+      break;
+    case 13u:
+      ok = (value != nullptr && size >= 12u);
+      if (ok) std::memcpy(value, p.vReflectionsPan, 12u);
+      break;
+    case 14u:
+      ok = writeVal(value, size, p.lReverb);
+      break;
+    case 15u:
+      ok = writeVal(value, size, p.flReverbDelay);
+      break;
+    case 16u:
+      ok = (value != nullptr && size >= 12u);
+      if (ok) std::memcpy(value, p.vReverbPan, 12u);
+      break;
+    case 17u:
+      ok = writeVal(value, size, p.flEchoTime);
+      break;
+    case 18u:
+      ok = writeVal(value, size, p.flEchoDepth);
+      break;
+    case 19u:
+      ok = writeVal(value, size, p.flModulationTime);
+      break;
+    case 20u:
+      ok = writeVal(value, size, p.flModulationDepth);
+      break;
+    case 21u:
+      ok = writeVal(value, size, p.flAirAbsorptionHF);
+      break;
+    case 22u:
+      ok = writeVal(value, size, p.flHFReference);
+      break;
+    case 23u:
+      ok = writeVal(value, size, p.flLFReference);
+      break;
+    case 24u:
+      ok = writeVal(value, size, p.flRoomRolloffFactor);
+      break;
+    case 25u:
+      ok = writeVal(value, size, p.ulFlags);
+      break;
+    default:
+      return AL_INVALID_ENUM;
   }
   return ok ? AL_NO_ERROR : AL_INVALID_VALUE;
 }
@@ -703,8 +862,8 @@ ALenum handleEaxListenerPropSet(ALuint baseProp, bool deferred, const ALvoid* va
             dxca::efx_ir::quantizeFiniteI64(newSize, 1000.0, 7500),
             dxca::efx_ir::quantizeFiniteI64(dst.flDecayTime, 1000.0, 1490),
             dxca::efx_ir::quantizeFiniteI64(dst.flReflectionsDelay, 1.0e6, 7000),
-            dxca::efx_ir::quantizeFiniteI64(dst.flReverbDelay, 1.0e6, 11000),
-            dst.lReflections, dst.lReverb, dst.dwFlags);
+            dxca::efx_ir::quantizeFiniteI64(dst.flReverbDelay, 1.0e6, 11000), dst.lReflections,
+            dst.lReverb, dst.dwFlags);
         dst.flEnvironmentSize = newSize;
         dst.flDecayTime = static_cast<float>(scaled.decayTimeMs) * 0.001f;
         dst.flReflectionsDelay = static_cast<float>(scaled.reflDelayUs) * 1.0e-6f;
@@ -925,7 +1084,8 @@ ALenum handleEaxBufferPropGet(const SourceMeta& s, ALuint baseProp, ALvoid* valu
   return ok ? AL_NO_ERROR : AL_INVALID_VALUE;
 }
 
-ALenum handleEax30ListenerPropSet(ALuint baseProp, bool deferred, const ALvoid* value, ALuint size) {
+ALenum handleEax30ListenerPropSet(ALuint baseProp, bool deferred, const ALvoid* value,
+                                  ALuint size) {
   if (baseProp == 0u) {
     if (!deferred) {
       const auto tr = dxca::efx_ir::stepEaxDeferred(gEax30Dirty, "Commit");
@@ -966,29 +1126,77 @@ ALenum handleEax30BufferPropSet(SourceMeta& s, ALuint sid, ALuint baseProp, bool
   auto& dst = s.eax30Deferred;
   bool ok = true;
   switch (baseProp) {
-    case 1u: ok = readVal(value, size, &dst); break;
-    case 2u: ok = (value != nullptr && size >= 8u); if (ok) std::memcpy(&dst.lObstruction, value, 8u); break;
-    case 3u: ok = (value != nullptr && size >= 16u); if (ok) std::memcpy(&dst.lOcclusion, value, 16u); break;
-    case 4u: ok = (value != nullptr && size >= 8u); if (ok) std::memcpy(&dst.lExclusion, value, 8u); break;
-    case 5u: ok = readVal(value, size, &dst.lDirect); break;
-    case 6u: ok = readVal(value, size, &dst.lDirectHF); break;
-    case 7u: ok = readVal(value, size, &dst.lRoom); break;
-    case 8u: ok = readVal(value, size, &dst.lRoomHF); break;
-    case 9u: ok = readVal(value, size, &dst.lObstruction); break;
-    case 10u: ok = readVal(value, size, &dst.flObstructionLFRatio); break;
-    case 11u: ok = readVal(value, size, &dst.lOcclusion); break;
-    case 12u: ok = readVal(value, size, &dst.flOcclusionLFRatio); break;
-    case 13u: ok = readVal(value, size, &dst.flOcclusionRoomRatio); break;
-    case 14u: ok = readVal(value, size, &dst.flOcclusionDirectRatio); break;
-    case 15u: ok = readVal(value, size, &dst.lExclusion); break;
-    case 16u: ok = readVal(value, size, &dst.flExclusionLFRatio); break;
-    case 17u: ok = readVal(value, size, &dst.lOutsideVolumeHF); break;
-    case 18u: ok = readVal(value, size, &dst.flDopplerFactor); break;
-    case 19u: ok = readVal(value, size, &dst.flRolloffFactor); break;
-    case 20u: ok = readVal(value, size, &dst.flRoomRolloffFactor); break;
-    case 21u: ok = readVal(value, size, &dst.flAirAbsorptionFactor); break;
-    case 22u: ok = readVal(value, size, &dst.ulFlags); break;
-    default: return AL_INVALID_ENUM;
+    case 1u:
+      ok = readVal(value, size, &dst);
+      break;
+    case 2u:
+      ok = (value != nullptr && size >= 8u);
+      if (ok) std::memcpy(&dst.lObstruction, value, 8u);
+      break;
+    case 3u:
+      ok = (value != nullptr && size >= 16u);
+      if (ok) std::memcpy(&dst.lOcclusion, value, 16u);
+      break;
+    case 4u:
+      ok = (value != nullptr && size >= 8u);
+      if (ok) std::memcpy(&dst.lExclusion, value, 8u);
+      break;
+    case 5u:
+      ok = readVal(value, size, &dst.lDirect);
+      break;
+    case 6u:
+      ok = readVal(value, size, &dst.lDirectHF);
+      break;
+    case 7u:
+      ok = readVal(value, size, &dst.lRoom);
+      break;
+    case 8u:
+      ok = readVal(value, size, &dst.lRoomHF);
+      break;
+    case 9u:
+      ok = readVal(value, size, &dst.lObstruction);
+      break;
+    case 10u:
+      ok = readVal(value, size, &dst.flObstructionLFRatio);
+      break;
+    case 11u:
+      ok = readVal(value, size, &dst.lOcclusion);
+      break;
+    case 12u:
+      ok = readVal(value, size, &dst.flOcclusionLFRatio);
+      break;
+    case 13u:
+      ok = readVal(value, size, &dst.flOcclusionRoomRatio);
+      break;
+    case 14u:
+      ok = readVal(value, size, &dst.flOcclusionDirectRatio);
+      break;
+    case 15u:
+      ok = readVal(value, size, &dst.lExclusion);
+      break;
+    case 16u:
+      ok = readVal(value, size, &dst.flExclusionLFRatio);
+      break;
+    case 17u:
+      ok = readVal(value, size, &dst.lOutsideVolumeHF);
+      break;
+    case 18u:
+      ok = readVal(value, size, &dst.flDopplerFactor);
+      break;
+    case 19u:
+      ok = readVal(value, size, &dst.flRolloffFactor);
+      break;
+    case 20u:
+      ok = readVal(value, size, &dst.flRoomRolloffFactor);
+      break;
+    case 21u:
+      ok = readVal(value, size, &dst.flAirAbsorptionFactor);
+      break;
+    case 22u:
+      ok = readVal(value, size, &dst.ulFlags);
+      break;
+    default:
+      return AL_INVALID_ENUM;
   }
   if (!ok) return AL_INVALID_VALUE;
   const auto tr =
@@ -1006,30 +1214,79 @@ ALenum handleEax30BufferPropGet(const SourceMeta& s, ALuint baseProp, ALvoid* va
   const auto& src = s.eax30Committed;
   bool ok = true;
   switch (baseProp) {
-    case 0u: return AL_NO_ERROR;
-    case 1u: ok = writeVal(value, size, src); break;
-    case 2u: ok = (value != nullptr && size >= 8u); if (ok) std::memcpy(value, &src.lObstruction, 8u); break;
-    case 3u: ok = (value != nullptr && size >= 16u); if (ok) std::memcpy(value, &src.lOcclusion, 16u); break;
-    case 4u: ok = (value != nullptr && size >= 8u); if (ok) std::memcpy(value, &src.lExclusion, 8u); break;
-    case 5u: ok = writeVal(value, size, src.lDirect); break;
-    case 6u: ok = writeVal(value, size, src.lDirectHF); break;
-    case 7u: ok = writeVal(value, size, src.lRoom); break;
-    case 8u: ok = writeVal(value, size, src.lRoomHF); break;
-    case 9u: ok = writeVal(value, size, src.lObstruction); break;
-    case 10u: ok = writeVal(value, size, src.flObstructionLFRatio); break;
-    case 11u: ok = writeVal(value, size, src.lOcclusion); break;
-    case 12u: ok = writeVal(value, size, src.flOcclusionLFRatio); break;
-    case 13u: ok = writeVal(value, size, src.flOcclusionRoomRatio); break;
-    case 14u: ok = writeVal(value, size, src.flOcclusionDirectRatio); break;
-    case 15u: ok = writeVal(value, size, src.lExclusion); break;
-    case 16u: ok = writeVal(value, size, src.flExclusionLFRatio); break;
-    case 17u: ok = writeVal(value, size, src.lOutsideVolumeHF); break;
-    case 18u: ok = writeVal(value, size, src.flDopplerFactor); break;
-    case 19u: ok = writeVal(value, size, src.flRolloffFactor); break;
-    case 20u: ok = writeVal(value, size, src.flRoomRolloffFactor); break;
-    case 21u: ok = writeVal(value, size, src.flAirAbsorptionFactor); break;
-    case 22u: ok = writeVal(value, size, src.ulFlags); break;
-    default: return AL_INVALID_ENUM;
+    case 0u:
+      return AL_NO_ERROR;
+    case 1u:
+      ok = writeVal(value, size, src);
+      break;
+    case 2u:
+      ok = (value != nullptr && size >= 8u);
+      if (ok) std::memcpy(value, &src.lObstruction, 8u);
+      break;
+    case 3u:
+      ok = (value != nullptr && size >= 16u);
+      if (ok) std::memcpy(value, &src.lOcclusion, 16u);
+      break;
+    case 4u:
+      ok = (value != nullptr && size >= 8u);
+      if (ok) std::memcpy(value, &src.lExclusion, 8u);
+      break;
+    case 5u:
+      ok = writeVal(value, size, src.lDirect);
+      break;
+    case 6u:
+      ok = writeVal(value, size, src.lDirectHF);
+      break;
+    case 7u:
+      ok = writeVal(value, size, src.lRoom);
+      break;
+    case 8u:
+      ok = writeVal(value, size, src.lRoomHF);
+      break;
+    case 9u:
+      ok = writeVal(value, size, src.lObstruction);
+      break;
+    case 10u:
+      ok = writeVal(value, size, src.flObstructionLFRatio);
+      break;
+    case 11u:
+      ok = writeVal(value, size, src.lOcclusion);
+      break;
+    case 12u:
+      ok = writeVal(value, size, src.flOcclusionLFRatio);
+      break;
+    case 13u:
+      ok = writeVal(value, size, src.flOcclusionRoomRatio);
+      break;
+    case 14u:
+      ok = writeVal(value, size, src.flOcclusionDirectRatio);
+      break;
+    case 15u:
+      ok = writeVal(value, size, src.lExclusion);
+      break;
+    case 16u:
+      ok = writeVal(value, size, src.flExclusionLFRatio);
+      break;
+    case 17u:
+      ok = writeVal(value, size, src.lOutsideVolumeHF);
+      break;
+    case 18u:
+      ok = writeVal(value, size, src.flDopplerFactor);
+      break;
+    case 19u:
+      ok = writeVal(value, size, src.flRolloffFactor);
+      break;
+    case 20u:
+      ok = writeVal(value, size, src.flRoomRolloffFactor);
+      break;
+    case 21u:
+      ok = writeVal(value, size, src.flAirAbsorptionFactor);
+      break;
+    case 22u:
+      ok = writeVal(value, size, src.ulFlags);
+      break;
+    default:
+      return AL_INVALID_ENUM;
   }
   return ok ? AL_NO_ERROR : AL_INVALID_VALUE;
 }
@@ -1067,29 +1324,37 @@ ALenum handleEax45ContextSet(ALuint baseProp, bool deferred, const ALvoid* value
         ctx.flHFReference = w40.flHFReference;
         if (size >= sizeof(Eax50ContextWire)) {
           float rawMacro = 0.0f;
-          std::memcpy(&rawMacro,
-                      static_cast<const uint8_t*>(value) + sizeof(Eax40ContextWire), sizeof(float));
+          std::memcpy(&rawMacro, static_cast<const uint8_t*>(value) + sizeof(Eax40ContextWire),
+                      sizeof(float));
           const auto cfg = dxca::efx_ir::sanitizeEax45Session(
-              static_cast<int64_t>(ctx.ulEAXVersion),
-              static_cast<int64_t>(ctx.ulMaxActiveSends),
+              static_cast<int64_t>(ctx.ulEAXVersion), static_cast<int64_t>(ctx.ulMaxActiveSends),
               dxca::efx_ir::quantizeFiniteI64(rawMacro, 1000.0, 0));
           ctx.flMacroFXFactor = static_cast<float>(cfg.macroFxMilli) * 0.001f;
         }
       }
       break;
     }
-    case 2u: ok = readVal(value, size, &ctx.guidPrimaryFXSlotID); break;
-    case 3u: ok = readVal(value, size, &ctx.flDistanceFactor); break;
-    case 4u: ok = readVal(value, size, &ctx.flAirAbsorptionHF); break;
-    case 5u: ok = readVal(value, size, &ctx.flHFReference); break;
-    case 7u: ok = readVal(value, size, &ctx.speakerConfig); break;
+    case 2u:
+      ok = readVal(value, size, &ctx.guidPrimaryFXSlotID);
+      break;
+    case 3u:
+      ok = readVal(value, size, &ctx.flDistanceFactor);
+      break;
+    case 4u:
+      ok = readVal(value, size, &ctx.flAirAbsorptionHF);
+      break;
+    case 5u:
+      ok = readVal(value, size, &ctx.flHFReference);
+      break;
+    case 7u:
+      ok = readVal(value, size, &ctx.speakerConfig);
+      break;
     case 8u: {
       EaxSessionWire sess{};
       ok = readVal(value, size, &sess);
       if (ok) {
         const auto cfg = dxca::efx_ir::sanitizeEax45Session(
-            static_cast<int64_t>(sess.ulEAXVersion),
-            static_cast<int64_t>(sess.ulMaxActiveSends),
+            static_cast<int64_t>(sess.ulEAXVersion), static_cast<int64_t>(sess.ulMaxActiveSends),
             dxca::efx_ir::quantizeFiniteI64(ctx.flMacroFXFactor, 1000.0, 0));
         if (!cfg.valid) return AL_INVALID_VALUE;
         ctx.ulEAXVersion = static_cast<uint32_t>(cfg.version);
@@ -1103,18 +1368,18 @@ ALenum handleEax45ContextSet(ALuint baseProp, bool deferred, const ALvoid* value
       ok = readVal(value, size, &rawMacro);
       if (ok) {
         const auto cfg = dxca::efx_ir::sanitizeEax45Session(
-            static_cast<int64_t>(ctx.ulEAXVersion),
-            static_cast<int64_t>(ctx.ulMaxActiveSends),
+            static_cast<int64_t>(ctx.ulEAXVersion), static_cast<int64_t>(ctx.ulMaxActiveSends),
             dxca::efx_ir::quantizeFiniteI64(rawMacro, 1000.0, 0));
         ctx.flMacroFXFactor = static_cast<float>(cfg.macroFxMilli) * 0.001f;
       }
       break;
     }
-    default: return AL_INVALID_ENUM;
+    default:
+      return AL_INVALID_ENUM;
   }
   if (!ok) return AL_INVALID_VALUE;
-  const auto tr = dxca::efx_ir::stepEaxDeferred(gEax45ContextDirty,
-                                                deferred ? "SetDeferred" : "SetImmediate");
+  const auto tr =
+      dxca::efx_ir::stepEaxDeferred(gEax45ContextDirty, deferred ? "SetDeferred" : "SetImmediate");
   gEax45ContextDirty = tr.nextDirty;
   if (tr.publishesLive) {
     gEax45ContextCommitted = ctx;
@@ -1131,7 +1396,8 @@ ALenum handleEax45ContextGet(bool is50, ALuint baseProp, ALvoid* value, ALuint s
   const auto& ctx = gEax45ContextCommitted;
   bool ok = true;
   switch (baseProp) {
-    case 0u: return AL_NO_ERROR;
+    case 0u:
+      return AL_NO_ERROR;
     case 1u:
       if (is50 && size >= sizeof(Eax50ContextWire)) {
         Eax50ContextWire w{ctx.guidPrimaryFXSlotID, ctx.flDistanceFactor, ctx.flAirAbsorptionHF,
@@ -1143,19 +1409,34 @@ ALenum handleEax45ContextGet(bool is50, ALuint baseProp, ALvoid* value, ALuint s
         ok = writeVal(value, size, w);
       }
       break;
-    case 2u: ok = writeVal(value, size, ctx.guidPrimaryFXSlotID); break;
-    case 3u: ok = writeVal(value, size, ctx.flDistanceFactor); break;
-    case 4u: ok = writeVal(value, size, ctx.flAirAbsorptionHF); break;
-    case 5u: ok = writeVal(value, size, ctx.flHFReference); break;
-    case 6u: ok = writeVal(value, size, ctx.lastError); break;
-    case 7u: ok = writeVal(value, size, ctx.speakerConfig); break;
+    case 2u:
+      ok = writeVal(value, size, ctx.guidPrimaryFXSlotID);
+      break;
+    case 3u:
+      ok = writeVal(value, size, ctx.flDistanceFactor);
+      break;
+    case 4u:
+      ok = writeVal(value, size, ctx.flAirAbsorptionHF);
+      break;
+    case 5u:
+      ok = writeVal(value, size, ctx.flHFReference);
+      break;
+    case 6u:
+      ok = writeVal(value, size, ctx.lastError);
+      break;
+    case 7u:
+      ok = writeVal(value, size, ctx.speakerConfig);
+      break;
     case 8u: {
       EaxSessionWire sess{ctx.ulEAXVersion, ctx.ulMaxActiveSends};
       ok = writeVal(value, size, sess);
       break;
     }
-    case 9u: ok = writeVal(value, size, ctx.flMacroFXFactor); break;
-    default: return AL_INVALID_ENUM;
+    case 9u:
+      ok = writeVal(value, size, ctx.flMacroFXFactor);
+      break;
+    default:
+      return AL_INVALID_ENUM;
   }
   return ok ? AL_NO_ERROR : AL_INVALID_VALUE;
 }
@@ -1212,7 +1493,9 @@ ALenum handleEax45SlotSet(uint32_t slotIdx, ALuint baseProp, bool deferred, cons
         if (!sameEff) initOalEax45EffectDefaults(sl);
         break;
       }
-      case 3u: if (!readVal(value, size, &sl.lVolume)) return AL_INVALID_VALUE; break;
+      case 3u:
+        if (!readVal(value, size, &sl.lVolume)) return AL_INVALID_VALUE;
+        break;
       case 4u: {
         int32_t newLock = 0;
         if (!readVal(value, size, &newLock)) return AL_INVALID_VALUE;
@@ -1222,10 +1505,17 @@ ALenum handleEax45SlotSet(uint32_t slotIdx, ALuint baseProp, bool deferred, cons
         sl.lLock = newLock;
         break;
       }
-      case 5u: if (!readVal(value, size, &sl.ulFlags)) return AL_INVALID_VALUE; break;
-      case 6u: if (!readVal(value, size, &sl.lOcclusion)) return AL_INVALID_VALUE; break;
-      case 7u: if (!readVal(value, size, &sl.flOcclusionLFRatio)) return AL_INVALID_VALUE; break;
-      default: return AL_INVALID_ENUM;
+      case 5u:
+        if (!readVal(value, size, &sl.ulFlags)) return AL_INVALID_VALUE;
+        break;
+      case 6u:
+        if (!readVal(value, size, &sl.lOcclusion)) return AL_INVALID_VALUE;
+        break;
+      case 7u:
+        if (!readVal(value, size, &sl.flOcclusionLFRatio)) return AL_INVALID_VALUE;
+        break;
+      default:
+        return AL_INVALID_ENUM;
     }
   } else {
     const uint32_t effType = mapOalEaxEffectGuid(sl.guidLoadEffect);
@@ -1270,13 +1560,20 @@ ALenum handleEax45SlotGet(uint32_t slotIdx, ALuint baseProp, ALvoid* value, ALui
         std::memcpy(value, &sl, cpy);
         return AL_NO_ERROR;
       }
-      case 2u: return writeVal(value, size, sl.guidLoadEffect) ? AL_NO_ERROR : AL_INVALID_VALUE;
-      case 3u: return writeVal(value, size, sl.lVolume) ? AL_NO_ERROR : AL_INVALID_VALUE;
-      case 4u: return writeVal(value, size, sl.lLock) ? AL_NO_ERROR : AL_INVALID_VALUE;
-      case 5u: return writeVal(value, size, sl.ulFlags) ? AL_NO_ERROR : AL_INVALID_VALUE;
-      case 6u: return writeVal(value, size, sl.lOcclusion) ? AL_NO_ERROR : AL_INVALID_VALUE;
-      case 7u: return writeVal(value, size, sl.flOcclusionLFRatio) ? AL_NO_ERROR : AL_INVALID_VALUE;
-      default: return AL_INVALID_ENUM;
+      case 2u:
+        return writeVal(value, size, sl.guidLoadEffect) ? AL_NO_ERROR : AL_INVALID_VALUE;
+      case 3u:
+        return writeVal(value, size, sl.lVolume) ? AL_NO_ERROR : AL_INVALID_VALUE;
+      case 4u:
+        return writeVal(value, size, sl.lLock) ? AL_NO_ERROR : AL_INVALID_VALUE;
+      case 5u:
+        return writeVal(value, size, sl.ulFlags) ? AL_NO_ERROR : AL_INVALID_VALUE;
+      case 6u:
+        return writeVal(value, size, sl.lOcclusion) ? AL_NO_ERROR : AL_INVALID_VALUE;
+      case 7u:
+        return writeVal(value, size, sl.flOcclusionLFRatio) ? AL_NO_ERROR : AL_INVALID_VALUE;
+      default:
+        return AL_INVALID_ENUM;
     }
   }
   const uint32_t effType = mapOalEaxEffectGuid(sl.guidLoadEffect);
@@ -1322,32 +1619,77 @@ ALenum handleEax45SourceSet(SourceMeta& s, ALuint sid, ALuint baseProp, bool def
       if (cpy < sizeof(int32_t)) return AL_INVALID_VALUE;
       std::memcpy(&src.base, value, cpy);
       if (size >= sizeof(Eax50SourceAllWire)) {
-        std::memcpy(&src.flMacroFXFactor,
-                    static_cast<const uint8_t*>(value) + sizeof(src.base), sizeof(float));
+        std::memcpy(&src.flMacroFXFactor, static_cast<const uint8_t*>(value) + sizeof(src.base),
+                    sizeof(float));
       }
       break;
     }
-    case 2u: ok = (size >= 8u); if (ok) std::memcpy(&src.base.lObstruction, value, 8u); break;
-    case 3u: ok = (size >= 16u); if (ok) std::memcpy(&src.base.lOcclusion, value, 16u); break;
-    case 4u: ok = (size >= 8u); if (ok) std::memcpy(&src.base.lExclusion, value, 8u); break;
-    case 5u: ok = readVal(value, size, &src.base.lDirect); break;
-    case 6u: ok = readVal(value, size, &src.base.lDirectHF); break;
-    case 7u: ok = readVal(value, size, &src.base.lRoom); break;
-    case 8u: ok = readVal(value, size, &src.base.lRoomHF); break;
-    case 9u: ok = readVal(value, size, &src.base.lObstruction); break;
-    case 10u: ok = readVal(value, size, &src.base.flObstructionLFRatio); break;
-    case 11u: ok = readVal(value, size, &src.base.lOcclusion); break;
-    case 12u: ok = readVal(value, size, &src.base.flOcclusionLFRatio); break;
-    case 13u: ok = readVal(value, size, &src.base.flOcclusionRoomRatio); break;
-    case 14u: ok = readVal(value, size, &src.base.flOcclusionDirectRatio); break;
-    case 15u: ok = readVal(value, size, &src.base.lExclusion); break;
-    case 16u: ok = readVal(value, size, &src.base.flExclusionLFRatio); break;
-    case 17u: ok = readVal(value, size, &src.base.lOutsideVolumeHF); break;
-    case 18u: ok = readVal(value, size, &src.base.flDopplerFactor); break;
-    case 19u: ok = readVal(value, size, &src.base.flRolloffFactor); break;
-    case 20u: ok = readVal(value, size, &src.base.flRoomRolloffFactor); break;
-    case 21u: ok = readVal(value, size, &src.base.flAirAbsorptionFactor); break;
-    case 22u: ok = readVal(value, size, &src.base.ulFlags); break;
+    case 2u:
+      ok = (size >= 8u);
+      if (ok) std::memcpy(&src.base.lObstruction, value, 8u);
+      break;
+    case 3u:
+      ok = (size >= 16u);
+      if (ok) std::memcpy(&src.base.lOcclusion, value, 16u);
+      break;
+    case 4u:
+      ok = (size >= 8u);
+      if (ok) std::memcpy(&src.base.lExclusion, value, 8u);
+      break;
+    case 5u:
+      ok = readVal(value, size, &src.base.lDirect);
+      break;
+    case 6u:
+      ok = readVal(value, size, &src.base.lDirectHF);
+      break;
+    case 7u:
+      ok = readVal(value, size, &src.base.lRoom);
+      break;
+    case 8u:
+      ok = readVal(value, size, &src.base.lRoomHF);
+      break;
+    case 9u:
+      ok = readVal(value, size, &src.base.lObstruction);
+      break;
+    case 10u:
+      ok = readVal(value, size, &src.base.flObstructionLFRatio);
+      break;
+    case 11u:
+      ok = readVal(value, size, &src.base.lOcclusion);
+      break;
+    case 12u:
+      ok = readVal(value, size, &src.base.flOcclusionLFRatio);
+      break;
+    case 13u:
+      ok = readVal(value, size, &src.base.flOcclusionRoomRatio);
+      break;
+    case 14u:
+      ok = readVal(value, size, &src.base.flOcclusionDirectRatio);
+      break;
+    case 15u:
+      ok = readVal(value, size, &src.base.lExclusion);
+      break;
+    case 16u:
+      ok = readVal(value, size, &src.base.flExclusionLFRatio);
+      break;
+    case 17u:
+      ok = readVal(value, size, &src.base.lOutsideVolumeHF);
+      break;
+    case 18u:
+      ok = readVal(value, size, &src.base.flDopplerFactor);
+      break;
+    case 19u:
+      ok = readVal(value, size, &src.base.flRolloffFactor);
+      break;
+    case 20u:
+      ok = readVal(value, size, &src.base.flRoomRolloffFactor);
+      break;
+    case 21u:
+      ok = readVal(value, size, &src.base.flAirAbsorptionFactor);
+      break;
+    case 22u:
+      ok = readVal(value, size, &src.base.ulFlags);
+      break;
     case 23u: {
       const uint32_t n = dxca::generated::frontend_math::eax4SendArrayCount(
           size, static_cast<uint32_t>(sizeof(Eax45SourceSendWire)), 4u);
@@ -1424,10 +1766,13 @@ ALenum handleEax45SourceSet(SourceMeta& s, ALuint sid, ALuint baseProp, bool def
         std::memcpy(&src.activeSlots[i], static_cast<const uint8_t*>(value) + i * sizeof(GUID),
                     sizeof(GUID));
       }
-      for (uint32_t i = n; i < 4u; ++i) src.activeSlots[i] = kOalGuidNull;
+      for (uint32_t i = n; i < 4u; ++i)
+        src.activeSlots[i] = kOalGuidNull;
       break;
     }
-    case 28u: ok = readVal(value, size, &src.flMacroFXFactor); break;
+    case 28u:
+      ok = readVal(value, size, &src.flMacroFXFactor);
+      break;
     case 29u: {
       Eax45SourceSpeakerLevelWire w{};
       ok = readVal(value, size, &w);
@@ -1453,7 +1798,8 @@ ALenum handleEax45SourceSet(SourceMeta& s, ALuint sid, ALuint baseProp, bool def
       }
       break;
     }
-    default: return AL_INVALID_ENUM;
+    default:
+      return AL_INVALID_ENUM;
   }
   if (!ok) return AL_INVALID_VALUE;
   const auto tr =
@@ -1473,7 +1819,8 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
   const GUID* slotGuids = is50 ? kEax50SlotGuids : kEax40SlotGuids;
   bool ok = true;
   switch (baseProp) {
-    case 0u: return AL_NO_ERROR;
+    case 0u:
+      return AL_NO_ERROR;
     case 1u:
       if (is50 && size >= sizeof(Eax50SourceAllWire)) {
         Eax50SourceAllWire w{src.base, src.flMacroFXFactor};
@@ -1485,32 +1832,78 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
         if (ok) std::memcpy(value, &src.base, cpy);
       }
       break;
-    case 2u: ok = (value != nullptr && size >= 8u); if (ok) std::memcpy(value, &src.base.lObstruction, 8u); break;
-    case 3u: ok = (value != nullptr && size >= 16u); if (ok) std::memcpy(value, &src.base.lOcclusion, 16u); break;
-    case 4u: ok = (value != nullptr && size >= 8u); if (ok) std::memcpy(value, &src.base.lExclusion, 8u); break;
-    case 5u: ok = writeVal(value, size, src.base.lDirect); break;
-    case 6u: ok = writeVal(value, size, src.base.lDirectHF); break;
-    case 7u: ok = writeVal(value, size, src.base.lRoom); break;
-    case 8u: ok = writeVal(value, size, src.base.lRoomHF); break;
-    case 9u: ok = writeVal(value, size, src.base.lObstruction); break;
-    case 10u: ok = writeVal(value, size, src.base.flObstructionLFRatio); break;
-    case 11u: ok = writeVal(value, size, src.base.lOcclusion); break;
-    case 12u: ok = writeVal(value, size, src.base.flOcclusionLFRatio); break;
-    case 13u: ok = writeVal(value, size, src.base.flOcclusionRoomRatio); break;
-    case 14u: ok = writeVal(value, size, src.base.flOcclusionDirectRatio); break;
-    case 15u: ok = writeVal(value, size, src.base.lExclusion); break;
-    case 16u: ok = writeVal(value, size, src.base.flExclusionLFRatio); break;
-    case 17u: ok = writeVal(value, size, src.base.lOutsideVolumeHF); break;
-    case 18u: ok = writeVal(value, size, src.base.flDopplerFactor); break;
-    case 19u: ok = writeVal(value, size, src.base.flRolloffFactor); break;
-    case 20u: ok = writeVal(value, size, src.base.flRoomRolloffFactor); break;
-    case 21u: ok = writeVal(value, size, src.base.flAirAbsorptionFactor); break;
-    case 22u: ok = writeVal(value, size, src.base.ulFlags); break;
+    case 2u:
+      ok = (value != nullptr && size >= 8u);
+      if (ok) std::memcpy(value, &src.base.lObstruction, 8u);
+      break;
+    case 3u:
+      ok = (value != nullptr && size >= 16u);
+      if (ok) std::memcpy(value, &src.base.lOcclusion, 16u);
+      break;
+    case 4u:
+      ok = (value != nullptr && size >= 8u);
+      if (ok) std::memcpy(value, &src.base.lExclusion, 8u);
+      break;
+    case 5u:
+      ok = writeVal(value, size, src.base.lDirect);
+      break;
+    case 6u:
+      ok = writeVal(value, size, src.base.lDirectHF);
+      break;
+    case 7u:
+      ok = writeVal(value, size, src.base.lRoom);
+      break;
+    case 8u:
+      ok = writeVal(value, size, src.base.lRoomHF);
+      break;
+    case 9u:
+      ok = writeVal(value, size, src.base.lObstruction);
+      break;
+    case 10u:
+      ok = writeVal(value, size, src.base.flObstructionLFRatio);
+      break;
+    case 11u:
+      ok = writeVal(value, size, src.base.lOcclusion);
+      break;
+    case 12u:
+      ok = writeVal(value, size, src.base.flOcclusionLFRatio);
+      break;
+    case 13u:
+      ok = writeVal(value, size, src.base.flOcclusionRoomRatio);
+      break;
+    case 14u:
+      ok = writeVal(value, size, src.base.flOcclusionDirectRatio);
+      break;
+    case 15u:
+      ok = writeVal(value, size, src.base.lExclusion);
+      break;
+    case 16u:
+      ok = writeVal(value, size, src.base.flExclusionLFRatio);
+      break;
+    case 17u:
+      ok = writeVal(value, size, src.base.lOutsideVolumeHF);
+      break;
+    case 18u:
+      ok = writeVal(value, size, src.base.flDopplerFactor);
+      break;
+    case 19u:
+      ok = writeVal(value, size, src.base.flRolloffFactor);
+      break;
+    case 20u:
+      ok = writeVal(value, size, src.base.flRoomRolloffFactor);
+      break;
+    case 21u:
+      ok = writeVal(value, size, src.base.flAirAbsorptionFactor);
+      break;
+    case 22u:
+      ok = writeVal(value, size, src.base.ulFlags);
+      break;
     case 23u: {
       const uint32_t n = dxca::generated::frontend_math::eax4SendArrayCount(
           size, static_cast<uint32_t>(sizeof(Eax45SourceSendWire)), 4u);
       if (!value || n == 0u) return AL_INVALID_VALUE;
-      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t priIdx =
+          resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
       auto* out = static_cast<uint8_t*>(value);
       for (uint32_t i = 0u; i < n; ++i) {
         Eax45SourceSendWire req{};
@@ -1527,7 +1920,8 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
       const uint32_t n = dxca::generated::frontend_math::eax4SendArrayCount(
           size, static_cast<uint32_t>(sizeof(Eax45SourceAllSendWire)), 4u);
       if (!value || n == 0u) return AL_INVALID_VALUE;
-      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t priIdx =
+          resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
       auto* out = static_cast<uint8_t*>(value);
       for (uint32_t i = 0u; i < n; ++i) {
         Eax45SourceAllSendWire req{};
@@ -1552,7 +1946,8 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
       const uint32_t n = dxca::generated::frontend_math::eax4SendArrayCount(
           size, static_cast<uint32_t>(sizeof(Eax45SourceOcclusionSendWire)), 4u);
       if (!value || n == 0u) return AL_INVALID_VALUE;
-      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t priIdx =
+          resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
       auto* out = static_cast<uint8_t*>(value);
       for (uint32_t i = 0u; i < n; ++i) {
         Eax45SourceOcclusionSendWire req{};
@@ -1560,10 +1955,9 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
         const uint32_t m = matchOalEax45SlotGuid(req.guidReceivingFXSlotID, priIdx);
         const uint32_t idx = (m < 4u) ? m : i;
         const GUID outGuid = (m < 4u) ? req.guidReceivingFXSlotID : slotGuids[idx];
-        Eax45SourceOcclusionSendWire w{outGuid, src.sendOcclusion[idx],
-                                       src.sendOcclusionLfRatio[idx],
-                                       src.sendOcclusionRoomRatio[idx],
-                                       src.sendOcclusionDirectRatio[idx]};
+        Eax45SourceOcclusionSendWire w{
+            outGuid, src.sendOcclusion[idx], src.sendOcclusionLfRatio[idx],
+            src.sendOcclusionRoomRatio[idx], src.sendOcclusionDirectRatio[idx]};
         std::memcpy(out + i * sizeof(w), &w, sizeof(w));
       }
       return AL_NO_ERROR;
@@ -1572,7 +1966,8 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
       const uint32_t n = dxca::generated::frontend_math::eax4SendArrayCount(
           size, static_cast<uint32_t>(sizeof(Eax45SourceExclusionSendWire)), 4u);
       if (!value || n == 0u) return AL_INVALID_VALUE;
-      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t priIdx =
+          resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
       auto* out = static_cast<uint8_t*>(value);
       for (uint32_t i = 0u; i < n; ++i) {
         Eax45SourceExclusionSendWire req{};
@@ -1593,7 +1988,9 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
       std::memcpy(value, src.activeSlots, n * sizeof(GUID));
       return AL_NO_ERROR;
     }
-    case 28u: ok = writeVal(value, size, src.flMacroFXFactor); break;
+    case 28u:
+      ok = writeVal(value, size, src.flMacroFXFactor);
+      break;
     case 29u: {
       Eax45SourceSpeakerLevelWire w{};
       ok = readVal(value, size, &w);
@@ -1613,7 +2010,8 @@ ALenum handleEax45SourceGet(const SourceMeta& s, bool is50, ALuint baseProp, ALv
       ok = writeVal(value, size, w);
       break;
     }
-    default: return AL_INVALID_ENUM;
+    default:
+      return AL_INVALID_ENUM;
   }
   return ok ? AL_NO_ERROR : AL_INVALID_VALUE;
 }
@@ -1649,20 +2047,24 @@ ALenum __cdecl EAXSet(const ALvoid* propertySetID, ALuint property, ALuint sourc
     if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
       err = handleEaxListenerPropSet(baseProp, deferred, value, size);
     } else if (oalGuidEq(propGuid, kEax20BufferGuid)) {
-      err = validSrc ? handleEaxBufferPropSet(gSources[source], source, baseProp, deferred, value, size)
-                     : AL_INVALID_NAME;
+      err = validSrc
+                ? handleEaxBufferPropSet(gSources[source], source, baseProp, deferred, value, size)
+                : AL_INVALID_NAME;
     } else if (oalGuidEq(propGuid, kEax30ListenerGuid)) {
       err = handleEax30ListenerPropSet(baseProp, deferred, value, size);
     } else if (oalGuidEq(propGuid, kEax30BufferGuid)) {
-      err = validSrc ? handleEax30BufferPropSet(gSources[source], source, baseProp, deferred, value, size)
+      err = validSrc ? handleEax30BufferPropSet(gSources[source], source, baseProp, deferred, value,
+                                                size)
                      : AL_INVALID_NAME;
     } else if (oalGuidEq(propGuid, kEax40ContextGuid) || oalGuidEq(propGuid, kEax50ContextGuid)) {
       err = handleEax45ContextSet(baseProp, deferred, value, size);
     } else if (oalGuidEq(propGuid, kEax40SourceGuid) || oalGuidEq(propGuid, kEax50SourceGuid)) {
-      err = validSrc ? handleEax45SourceSet(gSources[source], source, baseProp, deferred, value, size)
-                     : AL_INVALID_NAME;
+      err = validSrc
+                ? handleEax45SourceSet(gSources[source], source, baseProp, deferred, value, size)
+                : AL_INVALID_NAME;
     } else {
-      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t priIdx =
+          resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
       const uint32_t slotIdx = matchOalEax45SlotGuid(propGuid, priIdx);
       if (slotIdx < 4u) {
         err = handleEax45SlotSet(slotIdx, baseProp, deferred, value, size);
@@ -1711,7 +2113,8 @@ ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint sourc
                                             baseProp, value, size)
                      : AL_INVALID_NAME;
     } else {
-      const uint32_t priIdx = resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
+      const uint32_t priIdx =
+          resolveOalPrimaryFxSlotIdx(gEax45ContextCommitted.guidPrimaryFXSlotID);
       const uint32_t slotIdx = matchOalEax45SlotGuid(propGuid, priIdx);
       if (slotIdx < 4u) {
         err = handleEax45SlotGet(slotIdx, baseProp, value, size);

@@ -17,11 +17,8 @@ FormatSpec inspectFormat(uint32_t format) noexcept {
 }
 }  // namespace
 
-bool computeDecodedLayout(uint32_t format,
-                          uint32_t byteLength,
-                          uint32_t* outChannels,
-                          uint32_t* outFrames,
-                          uint32_t* outBytesPerFrame) noexcept {
+bool computeDecodedLayout(uint32_t format, uint32_t byteLength, uint32_t* outChannels,
+                          uint32_t* outFrames, uint32_t* outBytesPerFrame) noexcept {
   const FormatSpec spec = inspectFormat(format);
   const auto layout = dxca::generated::wire::computeDecodedLayout(
       spec.valid, spec.inChannels, spec.outChannels, spec.sampleBits, byteLength);
@@ -40,10 +37,7 @@ bool computeDecodedLayout(uint32_t format,
   return true;
 }
 
-bool decodePcmToFloat(const void* srcBytes,
-                      uint32_t byteLength,
-                      uint32_t format,
-                      float* outFloat,
+bool decodePcmToFloat(const void* srcBytes, uint32_t byteLength, uint32_t format, float* outFloat,
                       uint32_t outFloatCap) noexcept {
   if (!srcBytes || !outFloat || byteLength == 0u) {
     return false;
@@ -68,8 +62,8 @@ bool decodePcmToFloat(const void* srcBytes,
   }
 
   if (spec.inChannels == 2u) {
-    const bool isRear = (format == DXCA_FMT_REAR8 || format == DXCA_FMT_REAR16 ||
-                         format == DXCA_FMT_REAR_F32);
+    const bool isRear =
+        (format == DXCA_FMT_REAR8 || format == DXCA_FMT_REAR16 || format == DXCA_FMT_REAR_F32);
     const float scale = isRear ? kInvSqrt2 : 1.0f;
     for (uint32_t f = 0u; f < frames; ++f) {
       const uint8_t* p = src + f * inBpf;

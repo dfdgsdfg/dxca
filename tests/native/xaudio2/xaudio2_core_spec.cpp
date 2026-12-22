@@ -15,7 +15,8 @@ using namespace dxca::xaudio2;
 using dxca::test::SplitMix64;
 
 float uniformF(SplitMix64& rng, float lo, float hi) {
-  const double unit = static_cast<double>(rng.nextU64() & 0xFFFFFFULL) / static_cast<double>(0x1000000ULL);
+  const double unit =
+      static_cast<double>(rng.nextU64() & 0xFFFFFFULL) / static_cast<double>(0x1000000ULL);
   return lo + static_cast<float>(unit) * (hi - lo);
 }
 
@@ -31,12 +32,12 @@ bool testMsAdpcmAndImaAdpcmDecoders() {
   // Mono MS-ADPCM block: pred=0 (256, 0), delta=256, samp1=100, samp2=0 + 2 nibble bytes (4 samples).
   // Expected decoded order: samp2(0), samp1(100), then 4 nibbles.
   const std::vector<uint8_t> msMono = {
-      0x00,                   // pred=0
-      0x00, 0x01,             // delta=256
-      0x64, 0x00,             // samp1=100
-      0x00, 0x00,             // samp2=0
-      0x12,                   // nibbles +1, +2
-      0xF0,                   // nibbles -1 (0xF -> -1), 0
+      0x00,        // pred=0
+      0x00, 0x01,  // delta=256
+      0x64, 0x00,  // samp1=100
+      0x00, 0x00,  // samp2=0
+      0x12,        // nibbles +1, +2
+      0xF0,        // nibbles -1 (0xF -> -1), 0
   };
   std::vector<int16_t> out;
   MsAdpcmConfig msCfg{};
@@ -50,7 +51,8 @@ bool testMsAdpcmAndImaAdpcmDecoders() {
     return false;
   }
   // s0=0, s1=100, s2 = 100 + 256 = 356 (delta->230), s3 = 356 + 2*230 = 816
-  if (!require(out[0] == 0 && out[1] == 100 && out[2] == 356 && out[3] == 816, "MS-ADPCM mono exact prediction")) {
+  if (!require(out[0] == 0 && out[1] == 100 && out[2] == 356 && out[3] == 816,
+               "MS-ADPCM mono exact prediction")) {
     return false;
   }
 
@@ -66,13 +68,15 @@ bool testMsAdpcmAndImaAdpcmDecoders() {
   msStereoCfg.channels = 2;
   msStereoCfg.blockAlign = static_cast<uint16_t>(msStereo.size());
   msStereoCfg.samplesPerBlock = 3;
-  if (!require(decodeMsAdpcmToS16(msStereo, msStereoCfg, out), "MS-ADPCM stereo decode returns true")) {
+  if (!require(decodeMsAdpcmToS16(msStereo, msStereoCfg, out),
+               "MS-ADPCM stereo decode returns true")) {
     return false;
   }
   if (!require(out.size() == 6u, "MS-ADPCM stereo 3 frames == 6 samples")) {
     return false;
   }
-  if (!require(out[0] == 0 && out[1] == 0 && out[2] == 1000 && out[3] == -1000, "MS-ADPCM stereo header samples")) {
+  if (!require(out[0] == 0 && out[1] == 0 && out[2] == 1000 && out[3] == -1000,
+               "MS-ADPCM stereo header samples")) {
     return false;
   }
   if (!require(out[4] == 1064 && out[5] == -1128, "MS-ADPCM stereo predicted L/R pair")) {
@@ -106,21 +110,24 @@ bool testMsAdpcmAndImaAdpcmDecoders() {
   imaStereo[1] = 0x03;  // L=1000
   imaStereo[2] = 0x0C;  // stepIndex=12
   imaStereo[4] = 0x18;
-  imaStereo[5] = 0xFC;  // R=-1000
-  imaStereo[6] = 0x0C;  // stepIndex=12
-  imaStereo[8] = 0x11;  // L nibbles +1, +1
-  imaStereo[12] = 0x99; // R nibbles -1, -1
+  imaStereo[5] = 0xFC;   // R=-1000
+  imaStereo[6] = 0x0C;   // stepIndex=12
+  imaStereo[8] = 0x11;   // L nibbles +1, +1
+  imaStereo[12] = 0x99;  // R nibbles -1, -1
   ImaAdpcmConfig imaStCfg{};
   imaStCfg.channels = 2;
   imaStCfg.blockAlign = static_cast<uint16_t>(imaStereo.size());
   imaStCfg.samplesPerBlock = 9;
-  if (!require(decodeImaAdpcmToS16(imaStereo, imaStCfg, out), "IMA-ADPCM stereo decode returns true")) {
+  if (!require(decodeImaAdpcmToS16(imaStereo, imaStCfg, out),
+               "IMA-ADPCM stereo decode returns true")) {
     return false;
   }
-  if (!require(out.size() == 18u && out[0] == 1000 && out[1] == -1000, "IMA-ADPCM stereo header frame")) {
+  if (!require(out.size() == 18u && out[0] == 1000 && out[1] == -1000,
+               "IMA-ADPCM stereo header frame")) {
     return false;
   }
-  if (!require(out[2] > 1000 && out[3] < -1000, "IMA-ADPCM stereo diverges in expected L+/R- directions")) {
+  if (!require(out[2] > 1000 && out[3] < -1000,
+               "IMA-ADPCM stereo diverges in expected L+/R- directions")) {
     return false;
   }
   return true;
@@ -131,7 +138,8 @@ bool testX3dAudioPhysicsAndPbt() {
   if (!require(x3dAudioInit(0x3u, 343.5f, state), "X3DAudioInitialize succeeds")) {
     return false;
   }
-  if (!require(!x3dAudioInit(0x3u, 0.0f, state), "X3DAudioInitialize rejects zero speed of sound")) {
+  if (!require(!x3dAudioInit(0x3u, 0.0f, state),
+               "X3DAudioInitialize rejects zero speed of sound")) {
     return false;
   }
 
@@ -151,7 +159,8 @@ bool testX3dAudioPhysicsAndPbt() {
   X3dEmitterDesc rightEmitter{};
   rightEmitter.position = {4.0f, 0.0f, 1.0f};
   rightEmitter.curveDistanceScaler = 1.0f;
-  x3dAudioCalculate(state, listener, rightEmitter, kX3dCalculateMatrix | kX3dCalculateDelay | kX3dCalculateDoppler, out);
+  x3dAudioCalculate(state, listener, rightEmitter,
+                    kX3dCalculateMatrix | kX3dCalculateDelay | kX3dCalculateDoppler, out);
   if (!require(matrix[1] > matrix[0], "emitter on +X pans louder to right channel")) {
     return false;
   }
@@ -171,7 +180,8 @@ bool testX3dAudioPhysicsAndPbt() {
   receding.position = {0.0f, 0.0f, 10.0f};
   receding.velocity = {0.0f, 0.0f, 50.0f};
   x3dAudioCalculate(state, listener, receding, kX3dCalculateMatrix | kX3dCalculateDoppler, out);
-  if (!require(out.dopplerFactor < 0.95f && out.dopplerFactor > 0.1f, "receding emitter reduces doppler factor")) {
+  if (!require(out.dopplerFactor < 0.95f && out.dopplerFactor > 0.1f,
+               "receding emitter reduces doppler factor")) {
     return false;
   }
 
@@ -180,10 +190,12 @@ bool testX3dAudioPhysicsAndPbt() {
   std::vector<float> dynMatrix(16u, 0.0f);
   std::vector<float> dynDelays(8u, 0.0f);
   for (uint32_t i = 0; i < 300; ++i) {
-    listener.position = {uniformF(rng, -20.0f, 20.0f), uniformF(rng, -5.0f, 5.0f), uniformF(rng, -20.0f, 20.0f)};
+    listener.position = {uniformF(rng, -20.0f, 20.0f), uniformF(rng, -5.0f, 5.0f),
+                         uniformF(rng, -20.0f, 20.0f)};
     listener.velocity = {uniformF(rng, -60.0f, 60.0f), 0.0f, uniformF(rng, -60.0f, 60.0f)};
     X3dEmitterDesc em{};
-    em.position = {uniformF(rng, -25.0f, 25.0f), uniformF(rng, -5.0f, 5.0f), uniformF(rng, -25.0f, 25.0f)};
+    em.position = {uniformF(rng, -25.0f, 25.0f), uniformF(rng, -5.0f, 5.0f),
+                   uniformF(rng, -25.0f, 25.0f)};
     em.velocity = {uniformF(rng, -60.0f, 60.0f), 0.0f, uniformF(rng, -60.0f, 60.0f)};
     em.curveDistanceScaler = uniformF(rng, 0.5f, 8.0f);
     em.dopplerScaler = uniformF(rng, 0.0f, 2.0f);
@@ -193,17 +205,18 @@ bool testX3dAudioPhysicsAndPbt() {
     out.delayTimes = dynDelays.data();
     out.srcChannelCount = srcCh;
     out.dstChannelCount = dstCh;
-    x3dAudioCalculate(
-        state,
-        listener,
-        em,
-        kX3dCalculateMatrix | kX3dCalculateDelay | kX3dCalculateDoppler | kX3dCalculateLpfDirect | kX3dCalculateReverb,
-        out);
-    if (!require(std::isfinite(out.dopplerFactor) && out.dopplerFactor >= 0.1f && out.dopplerFactor <= 8.0f, "doppler finite and clamped")) {
+    x3dAudioCalculate(state, listener, em,
+                      kX3dCalculateMatrix | kX3dCalculateDelay | kX3dCalculateDoppler |
+                          kX3dCalculateLpfDirect | kX3dCalculateReverb,
+                      out);
+    if (!require(std::isfinite(out.dopplerFactor) && out.dopplerFactor >= 0.1f &&
+                     out.dopplerFactor <= 8.0f,
+                 "doppler finite and clamped")) {
       return false;
     }
     for (uint32_t k = 0; k < srcCh * dstCh; ++k) {
-      if (!require(std::isfinite(dynMatrix[k]) && dynMatrix[k] >= 0.0f && dynMatrix[k] <= 1.0001f, "matrix gain bounded [0,1]")) {
+      if (!require(std::isfinite(dynMatrix[k]) && dynMatrix[k] >= 0.0f && dynMatrix[k] <= 1.0001f,
+                   "matrix gain bounded [0,1]")) {
         return false;
       }
     }
@@ -224,7 +237,8 @@ bool testX3dAudioPhysicsAndPbt() {
     farEm.position = {0.0f, 0.0f, 2.0f};
     farEm.curveDistanceScaler = 1.0f;
     X3dSettingsOut farOut{};
-    x3dAudioCalculate(state, listener, farEm, kX3dCalculateLpfDirect | kX3dCalculateLpfReverb, farOut);
+    x3dAudioCalculate(state, listener, farEm, kX3dCalculateLpfDirect | kX3dCalculateLpfReverb,
+                      farOut);
     if (!require(std::fabs(farOut.lpfDirectCoefficient - 0.75f) < 1e-3f &&
                      std::fabs(farOut.lpfReverbCoefficient - 0.75f) < 1e-3f,
                  "X3DAudio default LPFDirect(>=1)=0.75 and LPFReverb=0.75")) {
@@ -243,7 +257,8 @@ bool testX3dAudioPhysicsAndPbt() {
     boostOut.matrixCoefficients = monoMat;
     boostOut.srcChannelCount = 1u;
     boostOut.dstChannelCount = 1u;
-    x3dAudioCalculate(state, listener, boostEm, kX3dCalculateMatrix | kX3dCalculateReverb, boostOut);
+    x3dAudioCalculate(state, listener, boostEm, kX3dCalculateMatrix | kX3dCalculateReverb,
+                      boostOut);
     if (!require(monoMat[0] > 1.7f && boostOut.reverbLevel > 1.7f,
                  "X3DAudio preserves [0, 2.0] volume/reverb curve range")) {
       return false;
@@ -263,7 +278,8 @@ bool testX3dAudioPhysicsAndPbt() {
     out21.matrixCoefficients = mat21;
     out21.srcChannelCount = 2u;
     out21.dstChannelCount = 3u;
-    x3dAudioCalculate(st21, listener, em21, kX3dCalculateMatrix | kX3dCalculateRedirectToLfe, out21);
+    x3dAudioCalculate(st21, listener, em21, kX3dCalculateMatrix | kX3dCalculateRedirectToLfe,
+                      out21);
     if (!require(mat21[2] > 0.4f && mat21[3] == 0.0f && mat21[4] == 0.0f && mat21[5] > 0.4f,
                  "2.1 layout puts LFE at slot 2 and X3DAUDIO_2PI routes exclusively to LFE")) {
       return false;
@@ -274,8 +290,10 @@ bool testX3dAudioPhysicsAndPbt() {
   {
     X3dCone zeroCone{0.0f, 0.0f, 1.0f, 0.5f, 0.0f, 0.5f, 1.0f, 0.5f};
     const float gZero = evalConeGain(zeroCone, 1.0f, false, false);
-    const float gNan = evalConeGain(zeroCone, std::numeric_limits<float>::quiet_NaN(), false, false);
-    if (!require(std::isfinite(gZero) && std::isfinite(gNan), "evalConeGain handles zero-cone and NaN")) {
+    const float gNan =
+        evalConeGain(zeroCone, std::numeric_limits<float>::quiet_NaN(), false, false);
+    if (!require(std::isfinite(gZero) && std::isfinite(gNan),
+                 "evalConeGain handles zero-cone and NaN")) {
       return false;
     }
     float sentinel = 42.0f;
@@ -284,7 +302,8 @@ bool testX3dAudioPhysicsAndPbt() {
     zeroOut.delayTimes = &sentinel;
     zeroOut.srcChannelCount = 0u;
     zeroOut.dstChannelCount = 0u;
-    x3dAudioCalculate(state, listener, rightEmitter, kX3dCalculateMatrix | kX3dCalculateDelay, zeroOut);
+    x3dAudioCalculate(state, listener, rightEmitter, kX3dCalculateMatrix | kX3dCalculateDelay,
+                      zeroOut);
     if (!require(sentinel == 42.0f, "X3DAudio 0-channel output never writes out of bounds")) {
       return false;
     }
@@ -294,8 +313,10 @@ bool testX3dAudioPhysicsAndPbt() {
 
 bool testReverbAndFilterLowering() {
   static_assert(sizeof(DxcaXAudio2FxReverbParams) == 52u, "XAudio2 2.7 reverb struct must be 52B");
-  static_assert(sizeof(DxcaXAudio2FxReverbParams28) == 53u, "XAudio2 2.8 reverb struct must be 53B");
-  static_assert(sizeof(DxcaXAudio2FxReverbParams29) == 57u, "XAudio2 2.9 reverb struct must be 57B");
+  static_assert(sizeof(DxcaXAudio2FxReverbParams28) == 53u,
+                "XAudio2 2.8 reverb struct must be 53B");
+  static_assert(sizeof(DxcaXAudio2FxReverbParams29) == 57u,
+                "XAudio2 2.9 reverb struct must be 57B");
 
   DxcaXAudio2FxReverbParams rev{};
   rev.decayTime = 3.5f;
@@ -304,10 +325,12 @@ bool testReverbAndFilterLowering() {
   rev.roomFilterMain = -6.0f;
   rev.reverbGain = 3.0f;
   const EfxReverbScalarParams efx = reverbParamsToEfx(rev);
-  if (!require(efx.decayTime > 3.0f && std::abs(efx.wetGain - 0.6f) < 1e-4f, "reverb decay/wetDry lowered cleanly")) {
+  if (!require(efx.decayTime > 3.0f && std::abs(efx.wetGain - 0.6f) < 1e-4f,
+               "reverb decay/wetDry lowered cleanly")) {
     return false;
   }
-  if (!require(efx.gain > 0.45f && efx.gain < 0.55f, "-6dB room filter maps near 0.5 linear gain")) {
+  if (!require(efx.gain > 0.45f && efx.gain < 0.55f,
+               "-6dB room filter maps near 0.5 linear gain")) {
     return false;
   }
 
@@ -345,17 +368,16 @@ bool testReverbAndFilterLowering() {
   reverbConvertI3dl2ToNative(i3dl2, nat71, true);
   reverbConvertI3dl2ToNative(i3dl2, nat27);
   if (!require(std::fabs(nat51.wetDryMix - 80.0f) < 1e-2f &&
-                   std::fabs(nat51.decayTime - 2.5f) < 1e-2f &&
-                   nat51.sideDelay == 0u && nat71.sideDelay == 5u &&
-                   std::fabs(nat27.decayTime - 2.5f) < 1e-2f,
+                   std::fabs(nat51.decayTime - 2.5f) < 1e-2f && nat51.sideDelay == 0u &&
+                   nat71.sideDelay == 5u && std::fabs(nat27.decayTime - 2.5f) < 1e-2f,
                "ReverbConvertI3DL2ToNative maps 2.7 and 2.9 (5.1/7.1) parameters")) {
     return false;
   }
 
   // Finite loop count up to 254 (no longer capped at 8).
   const auto lp50 = dxca::generated::frontend_math::computeXa2LoopPlan(1000u, 100u, 400u, 50u);
-  if (!require(lp50.hasLoop && !lp50.infinite && lp50.loopReps == 51u &&
-                   lp50.introFrames == 100u && lp50.outroFrames == 500u,
+  if (!require(lp50.hasLoop && !lp50.infinite && lp50.loopReps == 51u && lp50.introFrames == 100u &&
+                   lp50.outroFrames == 500u,
                "computeXa2LoopPlan preserves finite LoopCount up to 254")) {
     return false;
   }
@@ -364,7 +386,8 @@ bool testReverbAndFilterLowering() {
   float gain = 0.0f;
   float pan = 0.0f;
   computeMatrixGainPan(1u, 2u, panRightMat, 0.5f, gain, pan);
-  if (!require(pan > 0.5f && gain > 0.1f && gain < 0.5f, "output matrix converts to positive pan and scaled gain")) {
+  if (!require(pan > 0.5f && gain > 0.1f && gain < 0.5f,
+               "output matrix converts to positive pan and scaled gain")) {
     return false;
   }
   return true;
@@ -443,10 +466,12 @@ bool testQueueShadowFifoPbt() {
         streamEnded = true;
       }
     }
-    if (!require(lastEndedIdx == totalBufs && q.buffersQueued() == 0u && streamEnded, "queue drains all buffers + StreamEnd")) {
+    if (!require(lastEndedIdx == totalBufs && q.buffersQueued() == 0u && streamEnded,
+                 "queue drains all buffers + StreamEnd")) {
       return false;
     }
-    if (!require(q.samplesPlayed(totalScheduledFrames * 4u + 16u) == totalScheduledFrames, "final SamplesPlayed matches total queued frames")) {
+    if (!require(q.samplesPlayed(totalScheduledFrames * 4u + 16u) == totalScheduledFrames,
+                 "final SamplesPlayed matches total queued frames")) {
       return false;
     }
   }
@@ -455,9 +480,11 @@ bool testQueueShadowFifoPbt() {
 
 bool testXwmaParsingAndDecoding() {
   XwmaFormatConfig cfg{};
-  if (!require(parseXwmaWaveFormatRaw(kWaveFormatWmaAudio2, 2u, 44100u, 16000u, 1024u, 16u, {}, cfg) &&
-                   cfg.formatTag == kWaveFormatWmaAudio2 && cfg.channels == 2u && cfg.blockAlign == 1024u,
-               "xWMA 0x0161 format parse")) {
+  if (!require(
+          parseXwmaWaveFormatRaw(kWaveFormatWmaAudio2, 2u, 44100u, 16000u, 1024u, 16u, {}, cfg) &&
+              cfg.formatTag == kWaveFormatWmaAudio2 && cfg.channels == 2u &&
+              cfg.blockAlign == 1024u,
+          "xWMA 0x0161 format parse")) {
     return false;
   }
 
@@ -516,7 +543,8 @@ bool testXwmaParsingAndDecoding() {
 
   std::vector<int16_t> silenceFallback;
   if (!require(decodeXwmaToS16(wmaBytes, cfg, meta, silenceFallback) &&
-                   silenceFallback.size() == 4096u && silenceFallback[0] == 0 && silenceFallback[4095] == 0,
+                   silenceFallback.size() == 4096u && silenceFallback[0] == 0 &&
+                   silenceFallback[4095] == 0,
                "xWMA silence fallback produces exact cumulative byte sample count")) {
     return false;
   }
@@ -572,7 +600,8 @@ bool testXapofxParameterMappings() {
   echo.delay = 1500.0f;
   const FxEffectEfxMapping mEcho = fxEchoParamsToEfx(echo);
   if (!require(mEcho.effect.effectType == DXCA_EFX_EFFECT_ECHO &&
-                   std::fabs((mEcho.effect.reflectionsDelay + mEcho.effect.lateReverbDelay) - 1.5f) < 1e-3f &&
+                   std::fabs((mEcho.effect.reflectionsDelay + mEcho.effect.lateReverbDelay) -
+                             1.5f) < 1e-3f &&
                    std::fabs(mEcho.effect.reflectionsGain - 0.6f) < 1e-3f &&
                    std::fabs(mEcho.wetGain - 0.75f) < 1e-3f,
                "fxEchoParamsToEfx conserves delay up to 2000ms and maps feedback/wetDryMix")) {
@@ -583,12 +612,12 @@ bool testXapofxParameterMappings() {
   lim.release = 3u;
   lim.loudness = 900u;
   const FxEffectEfxMapping mLim = fxLimiterParamsToEfx(lim);
-  if (!require(mLim.effect.effectType == DXCA_EFX_EFFECT_COMPRESSOR &&
-                   mLim.effect.decayHfLimit == 1u &&
-                   mLim.effect.density < 0.0f &&
-                   std::fabs(mLim.effect.lateReverbDelay - 0.003f) < 1e-5f &&
-                   std::fabs(mLim.effect.diffusion - 20.0f) < 0.05f,
-               "fxLimiterParamsToEfx preserves exact release in [1,20] ms and 20:1 brickwall ratio")) {
+  if (!require(
+          mLim.effect.effectType == DXCA_EFX_EFFECT_COMPRESSOR && mLim.effect.decayHfLimit == 1u &&
+              mLim.effect.density < 0.0f &&
+              std::fabs(mLim.effect.lateReverbDelay - 0.003f) < 1e-5f &&
+              std::fabs(mLim.effect.diffusion - 20.0f) < 0.05f,
+          "fxLimiterParamsToEfx preserves exact release in [1,20] ms and 20:1 brickwall ratio")) {
     return false;
   }
 
@@ -596,8 +625,8 @@ bool testXapofxParameterMappings() {
   rev.diffusion = 0.8f;
   rev.roomSize = 0.5f;
   const FxEffectEfxMapping mRev = fxReverbSimpleToEfx(rev);
-  if (!require(mRev.effect.effectType == DXCA_EFX_EFFECT_REVERB &&
-                   mRev.effect.decayTime > 1.0f && mRev.wetGain > 0.5f,
+  if (!require(mRev.effect.effectType == DXCA_EFX_EFFECT_REVERB && mRev.effect.decayTime > 1.0f &&
+                   mRev.wetGain > 0.5f,
                "fxReverbSimpleToEfx lowers FXREVERB diffusion/roomSize")) {
     return false;
   }
@@ -610,13 +639,11 @@ bool testXapofxParameterMappings() {
   const auto cmm = stepXa2OpSet(true, "CommitMismatch");
   const auto vd = stepXa2OpSet(true, "VoiceDestroy");
   const auto cEmpty = stepXa2OpSet(false, "CommitMatch");
-  if (!require(s0.nextStaged && !s0.publishesLive && !s0.clearsStaged &&
-                   s1.nextStaged && !s1.publishesLive &&
-                   !cm.nextStaged && cm.publishesLive && cm.clearsStaged &&
-                   !ca.nextStaged && ca.publishesLive && ca.clearsStaged &&
-                   cmm.nextStaged && !cmm.publishesLive && !cmm.clearsStaged &&
-                   !vd.nextStaged && !vd.publishesLive && vd.clearsStaged &&
-                   !cEmpty.nextStaged && !cEmpty.publishesLive,
+  if (!require(s0.nextStaged && !s0.publishesLive && !s0.clearsStaged && s1.nextStaged &&
+                   !s1.publishesLive && !cm.nextStaged && cm.publishesLive && cm.clearsStaged &&
+                   !ca.nextStaged && ca.publishesLive && ca.clearsStaged && cmm.nextStaged &&
+                   !cmm.publishesLive && !cmm.clearsStaged && !vd.nextStaged && !vd.publishesLive &&
+                   vd.clearsStaged && !cEmpty.nextStaged && !cEmpty.publishesLive,
                "Xa2OperationSet bidirectional transition table invariants failed")) {
     return false;
   }
@@ -653,6 +680,8 @@ int main() {
   if (!testXapofxParameterMappings()) {
     return 1;
   }
-  std::printf("[xaudio2-core-spec] PASS (ADPCM + xWMA + XAPOFX + X3DAudio PBT + reverb/filter + queue FIFO PBT)\n");
+  std::printf(
+      "[xaudio2-core-spec] PASS (ADPCM + xWMA + XAPOFX + X3DAudio PBT + reverb/filter + queue FIFO "
+      "PBT)\n");
   return 0;
 }

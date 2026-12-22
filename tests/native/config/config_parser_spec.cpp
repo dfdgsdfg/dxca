@@ -70,14 +70,15 @@ bool testPrecedenceDiscoveryAndClamping() {
   }
 
   MapEnvLookup env;
-  env.vars["DXCA_EAX"] = "1";         // Overrides [default] eax = 0
-  env.vars["DXCA_HRTF"] = "auto";     // Overrides [app:MYGAME.exe] hrtf = 1
-  env.vars["DXCA_MAX_VOICES"] = "999"; // Clamps to 512 with warning
+  env.vars["DXCA_EAX"] = "1";           // Overrides [default] eax = 0
+  env.vars["DXCA_HRTF"] = "auto";       // Overrides [app:MYGAME.exe] hrtf = 1
+  env.vars["DXCA_MAX_VOICES"] = "999";  // Clamps to 512 with warning
 
   const std::string fakeExe = (tempRoot / "app" / "mygame.exe").string();
   ResolvedConfig cfg = resolveRuntimeConfig(fakeExe, (tempRoot / "user").string(), env);
 
-  if (!require(cfg.sourceFile == appConf.string(), "app-dir dxca.conf takes discovery precedence over user dir")) {
+  if (!require(cfg.sourceFile == appConf.string(),
+               "app-dir dxca.conf takes discovery precedence over user dir")) {
     return false;
   }
   if (!require(cfg.pod.periodFrames == 128u, "app section overrides default period_frames")) {
@@ -98,13 +99,15 @@ bool testPrecedenceDiscoveryAndClamping() {
   if (!require(cfg.pod.midiSynthEnabled == 0u, "app profile midi_synth=0 applied")) {
     return false;
   }
-  if (!require(std::string(cfg.soundFontPath) == "/tmp/custom.sf2", "quoted soundfont_path parsed cleanly")) {
+  if (!require(std::string(cfg.soundFontPath) == "/tmp/custom.sf2",
+               "quoted soundfont_path parsed cleanly")) {
     return false;
   }
   if (!require(cfg.pod.logLevel == 3u, "default log_level=info applied")) {
     return false;
   }
-  if (!require(cfg.pod.maxVoices == 512u && !cfg.warnings.empty(), "max_voices clamps to 512 with warning")) {
+  if (!require(cfg.pod.maxVoices == 512u && !cfg.warnings.empty(),
+               "max_voices clamps to 512 with warning")) {
     return false;
   }
 
@@ -121,14 +124,15 @@ bool testPrecedenceDiscoveryAndClamping() {
   if (!require(missingCfg.pod.periodFrames == 64u, "too-small period_frames clamps to 64")) {
     return false;
   }
-  if (!require(missingCfg.warnings.size() >= 3u, "warnings recorded for missing DXCA_CONFIG, invalid bool, and clamp")) {
+  if (!require(missingCfg.warnings.size() >= 3u,
+               "warnings recorded for missing DXCA_CONFIG, invalid bool, and clamp")) {
     return false;
   }
   if (!require(missingCfg.pod.hrtfMode == 2u && missingCfg.pod.muteOnFocusLost == 1u &&
                    missingCfg.pod.btPopGuardEnabled == 1u &&
-                   missingCfg.pod.soundFontAutoEnabled == 1u &&
-                   missingCfg.pod.bgVolumeMilli == 0u,
-               "default QoL knobs (hrtf=auto, mute_on_focus_lost=1, bt_pop_guard=1, soundfont_auto=1)")) {
+                   missingCfg.pod.soundFontAutoEnabled == 1u && missingCfg.pod.bgVolumeMilli == 0u,
+               "default QoL knobs (hrtf=auto, mute_on_focus_lost=1, bt_pop_guard=1, "
+               "soundfont_auto=1)")) {
     return false;
   }
 

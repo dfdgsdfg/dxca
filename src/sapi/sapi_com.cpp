@@ -24,7 +24,7 @@ enum class SapiClassKind {
 };
 
 class SapiClassFactory final : public IClassFactory {
- public:
+public:
   explicit SapiClassFactory(SapiClassKind kind) : kind_(kind) {
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
@@ -49,8 +49,8 @@ class SapiClassFactory final : public IClassFactory {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE CreateInstance(
-      IUnknown* pUnkOuter, REFIID riid, void** ppvObject) override {
+  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, REFIID riid,
+                                           void** ppvObject) override {
     if (!ppvObject) return E_POINTER;
     *ppvObject = nullptr;
     if (pUnkOuter) return CLASS_E_NOAGGREGATION;
@@ -77,7 +77,7 @@ class SapiClassFactory final : public IClassFactory {
     return S_OK;
   }
 
- private:
+private:
   std::atomic<LONG> ref_{1};
   SapiClassKind kind_;
 };

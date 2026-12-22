@@ -58,7 +58,8 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
       return nullptr;
     }
     auto table = std::make_unique<dsp::HrirTable>();
-    table->sampleRate = dxca::generated::system_guards::sanitizeHrirSampleRate(sr, targetSampleRate);
+    table->sampleRate =
+        dxca::generated::system_guards::sanitizeHrirSampleRate(sr, targetSampleRate);
     table->azBins = azBins;
     table->elBins = elBins;
     table->taps = taps;
@@ -123,10 +124,10 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uin
   size_t off = protocol::kDxhrV1HeaderBytes;
   for (size_t i = 0u; i < entryCount; ++i) {
     auto& e = table->entries[i];
-    e.delayL = static_cast<uint8_t>(
-        dxca::generated::system_guards::clampHrirDelayTap(raw[off++], taps));
-    e.delayR = static_cast<uint8_t>(
-        dxca::generated::system_guards::clampHrirDelayTap(raw[off++], taps));
+    e.delayL =
+        static_cast<uint8_t>(dxca::generated::system_guards::clampHrirDelayTap(raw[off++], taps));
+    e.delayR =
+        static_cast<uint8_t>(dxca::generated::system_guards::clampHrirDelayTap(raw[off++], taps));
     std::memcpy(e.left.data(), raw.data() + off, taps * sizeof(float));
     off += taps * sizeof(float);
     std::memcpy(e.right.data(), raw.data() + off, taps * sizeof(float));

@@ -13,7 +13,7 @@ namespace {
 HINSTANCE gModuleHandle = nullptr;
 
 class DxcaDmusClassFactory final : public IClassFactory {
- public:
+public:
   explicit DxcaDmusClassFactory(REFCLSID clsid) : clsid_(clsid) {
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
@@ -41,7 +41,8 @@ class DxcaDmusClassFactory final : public IClassFactory {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
     if (outer) return CLASS_E_NOAGGREGATION;
-    IUnknown* obj = nullptr;    HRESULT createHr = E_FAIL;
+    IUnknown* obj = nullptr;
+    HRESULT createHr = E_FAIL;
     if (IsEqualGUID(clsid_, kClsidDirectMusicPerformance)) {
       createHr = createDmusPerformanceObject(&obj);
     } else if (IsEqualGUID(clsid_, kClsidDirectMusicLoader)) {
@@ -72,7 +73,7 @@ class DxcaDmusClassFactory final : public IClassFactory {
   }
   HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
   GUID clsid_{};
 };

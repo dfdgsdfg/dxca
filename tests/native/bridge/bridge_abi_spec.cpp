@@ -145,7 +145,7 @@ int main() {
   }
 
   uint32_t bindingCount = 0u;
-#define CHECK_BINDING(ENUM_NAME, FUNC_NAME, HANDLER_NAME, ARGS_TYPE)                         \
+#define CHECK_BINDING(ENUM_NAME, FUNC_NAME, HANDLER_NAME, ARGS_TYPE)                              \
   static_assert(std::is_standard_layout_v<ARGS_TYPE> && std::is_trivially_copyable_v<ARGS_TYPE>); \
   ++bindingCount;
   DXCA_BRIDGE_OP_BINDINGS(CHECK_BINDING)
@@ -178,7 +178,8 @@ int main() {
       dxcaBridgeCallSlabRetire(mockDispatch, &srArgs) != DXCA_OP_SLAB_RETIRE + 100u ||
       dxcaBridgeCallDeviceEnumerate(mockDispatch, &deArgs) != DXCA_OP_DEVICE_ENUMERATE + 100u ||
       dxcaBridgeCallBufferUploadSync(mockDispatch, &buArgs) != DXCA_OP_BUFFER_UPLOAD_SYNC + 100u ||
-      dxcaBridgeCallSessionGetMetrics(mockDispatch, &gmArgs) != DXCA_OP_SESSION_GET_METRICS + 100u ||
+      dxcaBridgeCallSessionGetMetrics(mockDispatch, &gmArgs) !=
+          DXCA_OP_SESSION_GET_METRICS + 100u ||
       dxcaBridgeCallMidiCommand(mockDispatch, &mcArgs) != DXCA_OP_MIDI_COMMAND + 100u ||
       dxcaBridgeCallSetThreadQos(mockDispatch, &qosArgs) != DXCA_OP_SET_THREAD_QOS + 100u ||
       dxcaBridgeCallTtsCommand(mockDispatch, &ttsArgs) != DXCA_OP_TTS_COMMAND + 100u) {
@@ -191,7 +192,8 @@ int main() {
   if (std::strcmp(dxcaBridgeOpName(DXCA_OP_BUFFER_UPLOAD_SYNC), "dxcac_buffer_upload_sync") != 0) {
     return 1;
   }
-  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_SESSION_GET_METRICS), "dxcac_session_get_metrics") != 0) {
+  if (std::strcmp(dxcaBridgeOpName(DXCA_OP_SESSION_GET_METRICS), "dxcac_session_get_metrics") !=
+      0) {
     return 1;
   }
   if (std::strcmp(dxcaBridgeOpName(DXCA_OP_MIDI_COMMAND), "dxcac_midi_command") != 0) {

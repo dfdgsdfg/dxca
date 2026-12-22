@@ -101,11 +101,8 @@ inline std::vector<uint8_t> seedXgsf() {
 
 inline std::vector<uint8_t> seedSmf() {
   const std::vector<uint8_t> smf = {
-      'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 96,
-      'M', 'T', 'r', 'k', 0, 0, 0, 12,
-      0x00, 0x90, 60, 100,
-      0x40, 0x80, 60, 0,
-      0x00, 0xFF, 0x2F, 0x00,
+      'M', 'T', 'h', 'd', 0,  0,    0,    6,  0,   0,    0,    1,  0, 96,   'M',  'T',  'r',
+      'k', 0,   0,   0,   12, 0x00, 0x90, 60, 100, 0x40, 0x80, 60, 0, 0x00, 0xFF, 0x2F, 0x00,
   };
   return withSelector(3u, smf);
 }
@@ -183,7 +180,8 @@ inline std::vector<uint8_t> seedPcm() {
 }
 
 inline std::vector<uint8_t> seedSapi() {
-  const std::string xml = "<rate absspeed=\"2\"><pitch absmiddle=\"-1\">Hello &amp; world</pitch></rate>";
+  const std::string xml =
+      "<rate absspeed=\"2\"><pitch absmiddle=\"-1\">Hello &amp; world</pitch></rate>";
   std::vector<uint8_t> b;
   b.push_back(static_cast<uint8_t>(dxca::sapi::kSpfIsXml));
   b.insert(b.end(), xml.begin(), xml.end());
@@ -238,46 +236,46 @@ inline std::vector<uint8_t> seedDxhrV2() {
 
 inline std::vector<uint8_t> seedX3dAndXa2() {
   std::vector<uint8_t> b(64u, 0u);
-  writeF32Le(b, 0u, 343.5f);   // speed of sound
-  writeF32Le(b, 4u, 3.0f);     // emitter x
-  writeF32Le(b, 8u, 0.5f);     // emitter y
-  writeF32Le(b, 12u, 4.0f);    // emitter z
-  writeF32Le(b, 16u, 1.0f);    // vel x
-  writeF32Le(b, 20u, 0.0f);    // vel y
-  writeF32Le(b, 24u, -2.0f);   // vel z
-  writeF32Le(b, 28u, 1.0f);    // curve scaler
-  writeF32Le(b, 32u, 1.0f);    // doppler scaler
-  writeF32Le(b, 36u, 0.5f);    // cutoff / reverb decay
-  writeF32Le(b, 40u, 1.0f);    // resonance / wet-dry
-  b[44u] = 2u;                 // dst channels
-  b[45u] = 0xFFu;              // flags
+  writeF32Le(b, 0u, 343.5f);  // speed of sound
+  writeF32Le(b, 4u, 3.0f);    // emitter x
+  writeF32Le(b, 8u, 0.5f);    // emitter y
+  writeF32Le(b, 12u, 4.0f);   // emitter z
+  writeF32Le(b, 16u, 1.0f);   // vel x
+  writeF32Le(b, 20u, 0.0f);   // vel y
+  writeF32Le(b, 24u, -2.0f);  // vel z
+  writeF32Le(b, 28u, 1.0f);   // curve scaler
+  writeF32Le(b, 32u, 1.0f);   // doppler scaler
+  writeF32Le(b, 36u, 0.5f);   // cutoff / reverb decay
+  writeF32Le(b, 40u, 1.0f);   // resonance / wet-dry
+  b[44u] = 2u;                // dst channels
+  b[45u] = 0xFFu;             // flags
   return withSelector(11u, b);
 }
 
 inline std::vector<uint8_t> seedAvrtAndConfig() {
   std::vector<uint8_t> b(32u, 0u);
-  b[0] = 0u;  // Pro Audio
-  b[1] = 2u;  // Audio
-  b[2] = 2u;  // AVRT_PRIORITY_CRITICAL (+2)
-  writeU32Le(b, 4u, 100000u);   // periodHns
-  writeU32Le(b, 8u, 10000000u); // qpcFreq
-  writeU32Le(b, 12u, 256u);     // periodFrames
-  writeU32Le(b, 16u, 48000u);   // sampleRate
+  b[0] = 0u;                     // Pro Audio
+  b[1] = 2u;                     // Audio
+  b[2] = 2u;                     // AVRT_PRIORITY_CRITICAL (+2)
+  writeU32Le(b, 4u, 100000u);    // periodHns
+  writeU32Le(b, 8u, 10000000u);  // qpcFreq
+  writeU32Le(b, 12u, 256u);      // periodFrames
+  writeU32Le(b, 16u, 48000u);    // sampleRate
   return withSelector(12u, b);
 }
 
 inline std::vector<uint8_t> seedDsoundAndOpenAl() {
   std::vector<uint8_t> b(48u, 0u);
-  writeU32Le(b, 0u, 4096u);   // bufBytes
-  writeU32Le(b, 4u, 512u);    // lockOff
-  writeU32Le(b, 8u, 1024u);   // lockBytes
-  writeU32Le(b, 12u, 256u);   // prevPlay
-  writeU32Le(b, 16u, 768u);   // curPlay
-  writeU32Le(b, 20u, 600u);   // notifyPos
-  writeF32Le(b, 24u, 2.5f);   // distance
-  writeF32Le(b, 28u, 1.0f);   // refDist
-  writeF32Le(b, 32u, 100.0f); // maxDist
-  writeF32Le(b, 36u, 1.0f);   // rolloff
+  writeU32Le(b, 0u, 4096u);    // bufBytes
+  writeU32Le(b, 4u, 512u);     // lockOff
+  writeU32Le(b, 8u, 1024u);    // lockBytes
+  writeU32Le(b, 12u, 256u);    // prevPlay
+  writeU32Le(b, 16u, 768u);    // curPlay
+  writeU32Le(b, 20u, 600u);    // notifyPos
+  writeF32Le(b, 24u, 2.5f);    // distance
+  writeF32Le(b, 28u, 1.0f);    // refDist
+  writeF32Le(b, 32u, 100.0f);  // maxDist
+  writeF32Le(b, 36u, 1.0f);    // rolloff
   return withSelector(13u, b);
 }
 
@@ -292,14 +290,14 @@ inline std::vector<uint8_t> seedGuardsStateful() {
 inline std::vector<uint8_t> seedMixerRtStream() {
   // Sequence of compact 8-byte commands driving live MixerRt + EfxDspRt.
   std::vector<uint8_t> b = {
-      0, 0, 1, 0, 0, 0, 0, 0,  // createVoice 1
-      1, 0, 1, 0, 0, 0, 0, 0,  // setStaticBuffer v=1 buf=1
-      3, 0, 1, 0, 128, 128, 64, 0,  // setVoiceParams v=1
-      4, 0, 1, 1, 100, 50, 200, 0,  // setEfxEffect slot=1 type=reverb
-      5, 0, 1, 1, 128, 0, 0, 0,     // setEfxSlot + send
-      2, 0, 1, 0, 0, 0, 0, 0,  // playVoice 1
-      6, 0, 1, 0, 0, 0, 0, 0,  // renderBlock
-      7, 0, 1, 0, 0, 0, 0, 0,  // deleteVoice 1
+      0, 0, 1, 0, 0,   0,   0,   0,  // createVoice 1
+      1, 0, 1, 0, 0,   0,   0,   0,  // setStaticBuffer v=1 buf=1
+      3, 0, 1, 0, 128, 128, 64,  0,  // setVoiceParams v=1
+      4, 0, 1, 1, 100, 50,  200, 0,  // setEfxEffect slot=1 type=reverb
+      5, 0, 1, 1, 128, 0,   0,   0,  // setEfxSlot + send
+      2, 0, 1, 0, 0,   0,   0,   0,  // playVoice 1
+      6, 0, 1, 0, 0,   0,   0,   0,  // renderBlock
+      7, 0, 1, 0, 0,   0,   0,   0,  // deleteVoice 1
   };
   return withSelector(15u, b);
 }

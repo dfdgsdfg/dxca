@@ -48,11 +48,12 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Stop(DWORD) {
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::Pause(BOOL fPause) {
-  const auto step = dxca::generated::peripheral_guards::stepXactPlaybackPause(state_, fPause != FALSE);
+  const auto step =
+      dxca::generated::peripheral_guards::stepXactPlaybackPause(state_, fPause != FALSE);
   if (!step.shouldEmit) return S_OK;
   if (voiceId_ != 0u) {
-    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY,
-                           voiceId_, nullptr, 0u, 1, nullptr);
+    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY, voiceId_, nullptr,
+                           0u, 1, nullptr);
   }
   state_ = static_cast<uint32_t>(step.nextState);
   return S_OK;
@@ -81,8 +82,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::SetVolume(float volume) {
   return S_OK;
 }
 
-static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat,
-                                float& outGain, float& outPan) noexcept {
+static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat, float& outGain,
+                                float& outPan) noexcept {
   outGain = 1.0f;
   outPan = 0.0f;
   if (!mat || srcCh == 0u || dstCh == 0u) return;
@@ -103,8 +104,8 @@ static void xactMatrixToGainPan(uint32_t srcCh, uint32_t dstCh, const float* mat
   outPan = static_cast<float>(gp.panMilli) * 0.001f;
 }
 
-HRESULT STDMETHODCALLTYPE DxcaXactWave::SetMatrixCoefficients(
-    uint32_t srcCh, uint32_t dstCh, float* mat) {
+HRESULT STDMETHODCALLTYPE DxcaXactWave::SetMatrixCoefficients(uint32_t srcCh, uint32_t dstCh,
+                                                              float* mat) {
   if (!mat || srcCh == 0u || dstCh == 0u) return E_INVALIDARG;
   xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
   if (voiceId_ != 0u) {
@@ -139,9 +140,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::GetProperties(void* pProperties) {
   XactWaveInstancePropertiesWire wire{};
   std::snprintf(wire.properties.friendlyName, sizeof(wire.properties.friendlyName), "%s",
                 waveName_.c_str());
-  wire.properties.formatMiniHeader = encodePackedWaveFormat(
-      fmtInfo_.codec, fmtInfo_.channels, fmtInfo_.sampleRate, fmtInfo_.blockAlign,
-      fmtInfo_.bitsPerSample >= 16u);
+  wire.properties.formatMiniHeader =
+      encodePackedWaveFormat(fmtInfo_.codec, fmtInfo_.channels, fmtInfo_.sampleRate,
+                             fmtInfo_.blockAlign, fmtInfo_.bitsPerSample >= 16u);
   wire.properties.durationInSamples =
       fmtInfo_.durationSamples != 0u
           ? fmtInfo_.durationSamples
@@ -178,9 +179,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::GetWaveProperties(uint16_t nWaveInde
   const WaveEntry& e = parsed_.entries[nWaveIndex];
   XactWavePropertiesWire wire{};
   std::snprintf(wire.friendlyName, sizeof(wire.friendlyName), "%s", e.name.c_str());
-  wire.formatMiniHeader = encodePackedWaveFormat(
-      e.format.codec, e.format.channels, e.format.sampleRate, e.format.blockAlign,
-      e.format.bitsPerSample >= 16u);
+  wire.formatMiniHeader =
+      encodePackedWaveFormat(e.format.codec, e.format.channels, e.format.sampleRate,
+                             e.format.blockAlign, e.format.bitsPerSample >= 16u);
   wire.durationInSamples = e.format.durationSamples;
   wire.loopStartSample = e.loopStart;
   wire.loopTotalSamples = e.loopLength;
@@ -194,24 +195,24 @@ HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Stop(uint16_t nWaveIndex, DWORD dwFl
 }
 #endif
 
-HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Prepare(
-    uint16_t nWaveIndex, DWORD, DWORD, uint8_t nLoopCount, IXact3WaveCom** ppWave) {
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Prepare(uint16_t nWaveIndex, DWORD, DWORD,
+                                                    uint8_t nLoopCount, IXact3WaveCom** ppWave) {
   if (!ppWave) return E_POINTER;
   if (nWaveIndex >= parsed_.entries.size()) return E_INVALIDARG;
   std::vector<int16_t> pcm;
   (void)decodeWaveEntryPcm16(raw_, parsed_, nWaveIndex, pcm);
   const WaveEntry& entry = parsed_.entries[nWaveIndex];
-  auto* w = new (std::nothrow) DxcaXactWave(
-      engine_, this, nWaveIndex, entry.name, entry.format, entry.loopStart, entry.loopLength,
-      std::move(pcm), nLoopCount);
+  auto* w = new (std::nothrow)
+      DxcaXactWave(engine_, this, nWaveIndex, entry.name, entry.format, entry.loopStart,
+                   entry.loopLength, std::move(pcm), nLoopCount);
   if (!w) return E_OUTOFMEMORY;
   engine_->trackWave(w);
   *ppWave = w;
   return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Play(
-    uint16_t nWaveIndex, DWORD flags, DWORD playOff, uint8_t loopCount, IXact3WaveCom** ppWave) {
+HRESULT STDMETHODCALLTYPE DxcaXactWaveBank::Play(uint16_t nWaveIndex, DWORD flags, DWORD playOff,
+                                                 uint8_t loopCount, IXact3WaveCom** ppWave) {
   IXact3WaveCom* w = nullptr;
   const HRESULT hr = Prepare(nWaveIndex, flags, playOff, loopCount, &w);
   if (FAILED(hr)) return hr;
@@ -287,16 +288,16 @@ void DxcaXactCue::refreshVoiceParams() {
   float rpcPitchCents = 0.0f;
   engine_->computeRpcDeltas(rpcVolDb, rpcPitchCents, &localVars_, &localVarSet_);
   DxcaCmdVoiceParamsPayload vp{};
-  vp.gain = dxca::xact::clampXactLinearGain(
-      xactDbToLinear(meta_.volumeDb + rpcVolDb) * engine_->categoryVolume(meta_.category) * matrixGain_);
+  vp.gain = dxca::xact::clampXactLinearGain(xactDbToLinear(meta_.volumeDb + rpcVolDb) *
+                                            engine_->categoryVolume(meta_.category) * matrixGain_);
   vp.pitch = std::clamp(xactPitchCentsToRatio(meta_.pitchCents + rpcPitchCents), 0.25f, 4.0f);
   vp.pan = pan_;
   vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_PAN;
   winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
 }
 
-HRESULT STDMETHODCALLTYPE DxcaXactCue::SetMatrixCoefficients(
-    uint32_t srcCh, uint32_t dstCh, float* mat) {
+HRESULT STDMETHODCALLTYPE DxcaXactCue::SetMatrixCoefficients(uint32_t srcCh, uint32_t dstCh,
+                                                             float* mat) {
   if (!mat || srcCh == 0u || dstCh == 0u) return E_INVALIDARG;
   xactMatrixToGainPan(srcCh, dstCh, mat, matrixGain_, pan_);
   refreshVoiceParams();
@@ -348,11 +349,12 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::GetVariable(uint16_t nIndex, float* nValu
 }
 
 HRESULT STDMETHODCALLTYPE DxcaXactCue::Pause(BOOL fPause) {
-  const auto step = dxca::generated::peripheral_guards::stepXactPlaybackPause(state_, fPause != FALSE);
+  const auto step =
+      dxca::generated::peripheral_guards::stepXactPlaybackPause(state_, fPause != FALSE);
   if (!step.shouldEmit) return S_OK;
   if (voiceId_ != 0u) {
-    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY,
-                           voiceId_, nullptr, 0u, 1, nullptr);
+    winedxca_submit_packet(fPause ? DXCA_CMD_VOICE_PAUSE : DXCA_CMD_VOICE_PLAY, voiceId_, nullptr,
+                           0u, 1, nullptr);
   }
   state_ = static_cast<uint32_t>(step.nextState);
   return S_OK;
@@ -371,8 +373,8 @@ void DxcaXactCue::pollState() {
   }
 }
 
-HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Prepare(
-    uint16_t nCueIndex, DWORD, LONG, IXact3CueCom** ppCue) {
+HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Prepare(uint16_t nCueIndex, DWORD, LONG,
+                                                     IXact3CueCom** ppCue) {
   if (!ppCue) return E_POINTER;
   if (nCueIndex >= parsed_.cues.size()) return E_INVALIDARG;
   auto* cue = new (std::nothrow) DxcaXactCue(engine_, this, nCueIndex, parsed_.cues[nCueIndex]);
@@ -382,8 +384,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Prepare(
   return S_OK;
 }
 
-HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Play(
-    uint16_t nCueIndex, DWORD flags, LONG timeOff, IXact3CueCom** ppCue) {
+HRESULT STDMETHODCALLTYPE DxcaXactSoundBank::Play(uint16_t nCueIndex, DWORD flags, LONG timeOff,
+                                                  IXact3CueCom** ppCue) {
   IXact3CueCom* cue = nullptr;
   const HRESULT hr = Prepare(nCueIndex, flags, timeOff, &cue);
   if (FAILED(hr)) return hr;

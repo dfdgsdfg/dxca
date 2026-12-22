@@ -18,14 +18,8 @@ void detachBufferRefLocked(ALuint bid) {
   }
 }
 
-void uploadBufferDataLocked(ALuint buffer,
-                            uint32_t dxcaFmt,
-                            uint32_t ch,
-                            uint32_t bits,
-                            uint32_t bpf,
-                            const ALvoid* data,
-                            ALsizei size,
-                            ALsizei freq) {
+void uploadBufferDataLocked(ALuint buffer, uint32_t dxcaFmt, uint32_t ch, uint32_t bits,
+                            uint32_t bpf, const ALvoid* data, ALsizei size, ALsizei freq) {
   gBuffers[buffer].format = dxcaFmt;
   gBuffers[buffer].sampleRate = static_cast<uint32_t>(freq);
   gBuffers[buffer].byteSize = static_cast<uint32_t>(size);
@@ -53,7 +47,8 @@ void uploadBufferDataLocked(ALuint buffer,
             v = (static_cast<float>(framePtr[sc]) - 128.0f) / 128.0f;
           } else if (bits == 16u) {
             int16_t s16 = 0;
-            std::memcpy(&s16, framePtr + static_cast<size_t>(sc) * sizeof(int16_t), sizeof(int16_t));
+            std::memcpy(&s16, framePtr + static_cast<size_t>(sc) * sizeof(int16_t),
+                        sizeof(int16_t));
             v = static_cast<float>(s16) / 32768.0f;
           }
           gBuffers[buffer].loopbackPcm[static_cast<size_t>(f) * dstCh + c] = v;
@@ -76,15 +71,10 @@ void uploadBufferDataLocked(ALuint buffer,
 
   uint32_t poolOffset = 0u;
   uint8_t* poolBase = winedxca_pcm_pool_base();
-  if (poolBase &&
-      winedxca_alloc_pcm_slice(static_cast<uint32_t>(size), 16u, &poolOffset) != 0) {
+  if (poolBase && winedxca_alloc_pcm_slice(static_cast<uint32_t>(size), 16u, &poolOffset) != 0) {
     std::memcpy(poolBase + poolOffset, data, static_cast<size_t>(size));
-    DxcaCmdBufferDataPayload p{buffer,
-                               dxcaFmt,
-                               static_cast<uint32_t>(freq),
-                               poolOffset,
-                               static_cast<uint32_t>(size),
-                               0u};
+    DxcaCmdBufferDataPayload p{
+        buffer, dxcaFmt, static_cast<uint32_t>(freq), poolOffset, static_cast<uint32_t>(size), 0u};
     winedxca_submit_packet(DXCA_CMD_BUFFER_DATA, 0u, &p, sizeof(p), 1, nullptr);
   } else {
     winedxca_upload_buffer_sync(buffer, dxcaFmt, static_cast<uint32_t>(freq), data,
@@ -135,11 +125,11 @@ void __cdecl alDeleteBuffers(ALsizei n, const ALuint* buffers) {
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint bid = buffers[i];
-    const bool inRange = dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT);
+    const bool inRange =
+        dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT);
     const uint32_t dv = dxca::openal::validateDeleteBuffer(
         bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT,
-        inRange ? gBuffers[bid].attachedCount : 0u,
-        inRange ? gBuffers[bid].allocated : false);
+        inRange ? gBuffers[bid].attachedCount : 0u, inRange ? gBuffers[bid].allocated : false);
     if (dv == 2u) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -178,20 +168,17 @@ ALboolean __cdecl alIsBuffer(ALuint buffer) {
              : AL_FALSE;
 }
 
-void __cdecl alBufferData(ALuint buffer,
-                          ALenum format,
-                          const ALvoid* data,
-                          ALsizei size,
+void __cdecl alBufferData(ALuint buffer, ALenum format, const ALvoid* data, ALsizei size,
                           ALsizei freq) {
   ALint unpackAlign = 0;
   {
     OalScopedLock oalLock;
     const bool inRange =
         dxca::openal::validateObjectId(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT);
-    const uint32_t dv = dxca::openal::validateDeleteBuffer(
-        buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT,
-        inRange ? gBuffers[buffer].attachedCount : 0u,
-        inRange ? gBuffers[buffer].allocated : false);
+    const uint32_t dv =
+        dxca::openal::validateDeleteBuffer(buffer, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT,
+                                           inRange ? gBuffers[buffer].attachedCount : 0u,
+                                           inRange ? gBuffers[buffer].allocated : false);
     if (dv == 1u || dv == 2u) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -226,9 +213,10 @@ void __cdecl alBufferData(ALuint buffer,
     dxca::protocol::ImaAdpcmConfig cfg{static_cast<uint16_t>(ch),
                                        static_cast<uint16_t>(af.blockAlign),
                                        static_cast<uint16_t>(af.samplesPerBlock)};
-    if (size > 0 && !dxca::protocol::decodeImaAdpcmToS16(
-                         std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
-                         cfg, adpcmPcm)) {
+    if (size > 0 &&
+        !dxca::protocol::decodeImaAdpcmToS16(
+            std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
+            cfg, adpcmPcm)) {
       setAlError(AL_INVALID_VALUE);
       return;
     }
@@ -251,10 +239,12 @@ void __cdecl alBufferData(ALuint buffer,
     }
     dxca::protocol::MsAdpcmConfig cfg{static_cast<uint16_t>(ch),
                                       static_cast<uint16_t>(af.blockAlign),
-                                      static_cast<uint16_t>(af.samplesPerBlock), {}};
-    if (size > 0 && !dxca::protocol::decodeMsAdpcmToS16(
-                         std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
-                         cfg, adpcmPcm)) {
+                                      static_cast<uint16_t>(af.samplesPerBlock),
+                                      {}};
+    if (size > 0 &&
+        !dxca::protocol::decodeMsAdpcmToS16(
+            std::span<const uint8_t>(static_cast<const uint8_t*>(data), static_cast<size_t>(size)),
+            cfg, adpcmPcm)) {
       setAlError(AL_INVALID_VALUE);
       return;
     }
@@ -293,10 +283,7 @@ void __cdecl alBufferData(ALuint buffer,
   uploadBufferDataLocked(buffer, dxcaFmt, ch, bits, bpf, uploadPtr, uploadSize, freq);
 }
 
-void __cdecl alBufferDataStatic(ALuint buffer,
-                                ALenum format,
-                                ALvoid* data,
-                                ALsizei len,
+void __cdecl alBufferDataStatic(ALuint buffer, ALenum format, ALvoid* data, ALsizei len,
                                 ALsizei freq) {
   alBufferData(buffer, format, data, len, freq);
 }
@@ -372,11 +359,15 @@ void __cdecl alBufferi(ALuint buffer, ALenum param, ALint value) {
   }
   BufferMeta& meta = gBuffers[buffer];
   if (param == AL_UNPACK_BLOCK_ALIGNMENT_SOFT) {
-    if (value < 0) setAlError(AL_INVALID_VALUE);
-    else meta.unpackBlockAlign = value;
+    if (value < 0)
+      setAlError(AL_INVALID_VALUE);
+    else
+      meta.unpackBlockAlign = value;
   } else if (param == AL_PACK_BLOCK_ALIGNMENT_SOFT) {
-    if (value < 0) setAlError(AL_INVALID_VALUE);
-    else meta.packBlockAlign = value;
+    if (value < 0)
+      setAlError(AL_INVALID_VALUE);
+    else
+      meta.packBlockAlign = value;
   } else {
     setAlError(AL_INVALID_ENUM);
   }
@@ -409,8 +400,8 @@ void __cdecl alBufferiv(ALuint buffer, ALenum param, const ALint* values) {
   }
   BufferMeta& meta = gBuffers[buffer];
   if (param == AL_LOOP_POINTS_SOFT) {
-    const uint32_t lv = dxca::openal::validateLoopPoints(meta.attachedCount, values[0], values[1],
-                                                         meta.frameCount);
+    const uint32_t lv =
+        dxca::openal::validateLoopPoints(meta.attachedCount, values[0], values[1], meta.frameCount);
     if (lv == 1u) {
       setAlError(AL_INVALID_OPERATION);
     } else if (lv == 2u) {

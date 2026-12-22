@@ -8,7 +8,7 @@
 namespace dxca::dmusic::com {
 
 class DxcaPerformance final : public IDirectMusicPerformance8Com {
- public:
+public:
   DxcaPerformance() {
     InitializeCriticalSection(&cs_);
     defaultPath_ = new (std::nothrow) DxcaAudioPath();
@@ -56,8 +56,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     }
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE InitAudio(
-      void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD, DWORD, DWORD, void*) override {
+  HRESULT STDMETHODCALLTYPE InitAudio(void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD,
+                                      DWORD, DWORD, void*) override {
     if (ppDirectSound && *ppDirectSound == nullptr) {
       static std::atomic<HMODULE> sDsoundMod{nullptr};
       HMODULE dsMod = dxca::protocol::loadCachedSystemModule(sDsoundMod, L"dsound.dll");
@@ -68,7 +68,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
           void* dsObj = nullptr;
           if (SUCCEEDED(fn(nullptr, &dsObj, nullptr)) && dsObj) {
             struct MinDsCoop : public IUnknown {
-              virtual HRESULT STDMETHODCALLTYPE CreateSoundBuffer(const void*, IUnknown**, IUnknown*) = 0;
+              virtual HRESULT STDMETHODCALLTYPE CreateSoundBuffer(const void*, IUnknown**,
+                                                                  IUnknown*) = 0;
               virtual HRESULT STDMETHODCALLTYPE GetCaps(void*) = 0;
               virtual HRESULT STDMETHODCALLTYPE DuplicateSoundBuffer(IUnknown*, IUnknown**) = 0;
               virtual HRESULT STDMETHODCALLTYPE SetCooperativeLevel(HWND, DWORD) = 0;
@@ -83,9 +84,7 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return Init(ppDirectMusic, nullptr, hWnd);
   }
 
-  HRESULT STDMETHODCALLTYPE PlaySegment(IDirectMusicSegment8Com* pSegment,
-                                        DWORD dwFlags,
-                                        int64_t,
+  HRESULT STDMETHODCALLTYPE PlaySegment(IDirectMusicSegment8Com* pSegment, DWORD dwFlags, int64_t,
                                         IDirectMusicSegmentState8Com** ppSegmentState) override {
     if (!pSegment) return E_INVALIDARG;
     auto* seg = static_cast<DxcaSegment*>(pSegment);
@@ -115,10 +114,10 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
         slot = static_cast<uint32_t>(sp.slot);
         stopSequencerThread();
       }
-      const uint32_t vid = dxca::generated::id_space::slotLeaseId(
-          true, slot, kDmusVoiceBase, DXCA_DMUS_VOICE_COUNT);
-      const uint32_t bid = dxca::generated::id_space::slotLeaseId(
-          true, slot, kDmusBufferBase, DXCA_DMUS_BUFFER_COUNT);
+      const uint32_t vid =
+          dxca::generated::id_space::slotLeaseId(true, slot, kDmusVoiceBase, DXCA_DMUS_VOICE_COUNT);
+      const uint32_t bid = dxca::generated::id_space::slotLeaseId(true, slot, kDmusBufferBase,
+                                                                  DXCA_DMUS_BUFFER_COUNT);
       state->setVoiceSlot(vid, bid);
       winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
       (void)winedxca_upload_buffer_sync(bid, fmt, data.waveSampleRate, data.wavePcmBytes.data(),
@@ -130,8 +129,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       vp.pitch = 1.0f;
       vp.looping = (data.repeats == kDmusRepeatInfinite) ? 1u : 0u;
       vp.sourceRelative = 1u;
-      vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
-                     DXCA_VPARAM_SOURCE_REL;
+      vp.paramMask =
+          DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
       winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, vid, &vp, sizeof(vp), 0, nullptr);
       winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, vid, nullptr, 0u, 1, nullptr);
       EnterCriticalSection(&cs_);
@@ -168,17 +167,13 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE PlaySegmentEx(IUnknown* pSource,
-                                          const wchar_t*,
-                                          IUnknown*,
-                                          DWORD dwFlags,
-                                          int64_t i64StartTime,
-                                          IDirectMusicSegmentState8Com** ppSegmentState,
-                                          IUnknown*,
+  HRESULT STDMETHODCALLTYPE PlaySegmentEx(IUnknown* pSource, const wchar_t*, IUnknown*,
+                                          DWORD dwFlags, int64_t i64StartTime,
+                                          IDirectMusicSegmentState8Com** ppSegmentState, IUnknown*,
                                           IUnknown*) override {
     IDirectMusicSegment8Com* seg = nullptr;
-    if (!pSource || FAILED(pSource->QueryInterface(kIidIDirectMusicSegment8,
-                                                   reinterpret_cast<void**>(&seg)))) {
+    if (!pSource ||
+        FAILED(pSource->QueryInterface(kIidIDirectMusicSegment8, reinterpret_cast<void**>(&seg)))) {
       return E_INVALIDARG;
     }
     const HRESULT hr = PlaySegment(seg, dwFlags, i64StartTime, ppSegmentState);
@@ -186,11 +181,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return hr;
   }
 
-  HRESULT STDMETHODCALLTYPE Stop(
-      IDirectMusicSegment8Com* pSegment,
-      IDirectMusicSegmentState8Com* pSegState,
-      int32_t,
-      DWORD) override {
+  HRESULT STDMETHODCALLTYPE Stop(IDirectMusicSegment8Com* pSegment,
+                                 IDirectMusicSegmentState8Com* pSegState, int32_t, DWORD) override {
     const bool stopAll = (pSegment == nullptr && pSegState == nullptr);
     bool shouldStopPrimary = stopAll;
     EnterCriticalSection(&cs_);
@@ -246,8 +238,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       return Stop(nullptr, nullptr, 0, dwFlags);
     }
     IDirectMusicSegment8Com* seg = nullptr;
-    if (SUCCEEDED(pObjToStop->QueryInterface(kIidIDirectMusicSegment8,
-                                             reinterpret_cast<void**>(&seg))) &&
+    if (SUCCEEDED(
+            pObjToStop->QueryInterface(kIidIDirectMusicSegment8, reinterpret_cast<void**>(&seg))) &&
         seg) {
       const HRESULT hr = Stop(seg, nullptr, 0, dwFlags);
       seg->Release();
@@ -308,20 +300,20 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     const int64_t rt =
         (freq.QuadPart > 0 && now.QuadPart >= 0)
             ? static_cast<int64_t>(dxca::generated::frontend_math::framesToHns(
-                  static_cast<uint64_t>(now.QuadPart), static_cast<uint32_t>(
-                      std::min<int64_t>(freq.QuadPart, 0xFFFFFFFFLL))))
+                  static_cast<uint64_t>(now.QuadPart),
+                  static_cast<uint32_t>(std::min<int64_t>(freq.QuadPart, 0xFFFFFFFFLL))))
             : 0LL;
     if (prtNow) *prtNow = rt;
     if (pmtNow) (void)ReferenceToMusicTime(rt, pmtNow);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID rguidType, const void* pParam, DWORD dwSize) override {
-    const uint32_t pk =
-        IsEqualGUID(rguidType, kGuidPerfMasterTempo)
-            ? 1u
-            : (IsEqualGUID(rguidType, kGuidPerfMasterVolume)
-                   ? 2u
-                   : (IsEqualGUID(rguidType, kGuidPerfAutoDownload) ? 3u : 0u));
+  HRESULT STDMETHODCALLTYPE SetGlobalParam(REFGUID rguidType, const void* pParam,
+                                           DWORD dwSize) override {
+    const uint32_t pk = IsEqualGUID(rguidType, kGuidPerfMasterTempo)
+                            ? 1u
+                            : (IsEqualGUID(rguidType, kGuidPerfMasterVolume)
+                                   ? 2u
+                                   : (IsEqualGUID(rguidType, kGuidPerfAutoDownload) ? 3u : 0u));
     const uint32_t minSz = (pk == 1u) ? static_cast<uint32_t>(sizeof(float))
                                       : ((pk == 2u) ? static_cast<uint32_t>(sizeof(int32_t))
                                                     : static_cast<uint32_t>(sizeof(BOOL)));
@@ -333,10 +325,12 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     if (pk == 1u) {
       float scale = 1.0f;
       std::memcpy(&scale, pParam, sizeof(scale));
-      const int64_t scaleMilli = std::isfinite(scale)
-                                     ? static_cast<int64_t>(std::llround(std::clamp(scale, -1000.0f, 1000.0f) * 1000.0f))
-                                     : 1000;
-      const uint32_t clampedMilli = dxca::generated::peripheral_sem::clampDmusTempoMilli(scaleMilli);
+      const int64_t scaleMilli =
+          std::isfinite(scale)
+              ? static_cast<int64_t>(std::llround(std::clamp(scale, -1000.0f, 1000.0f) * 1000.0f))
+              : 1000;
+      const uint32_t clampedMilli =
+          dxca::generated::peripheral_sem::clampDmusTempoMilli(scaleMilli);
       masterTempoScale_.store(static_cast<float>(clampedMilli) * 0.001f, std::memory_order_release);
       return S_OK;
     }
@@ -352,12 +346,11 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetGlobalParam(REFGUID rguidType, void* pParam, DWORD dwSize) override {
-    const uint32_t pk =
-        IsEqualGUID(rguidType, kGuidPerfMasterTempo)
-            ? 1u
-            : (IsEqualGUID(rguidType, kGuidPerfMasterVolume)
-                   ? 2u
-                   : (IsEqualGUID(rguidType, kGuidPerfAutoDownload) ? 3u : 0u));
+    const uint32_t pk = IsEqualGUID(rguidType, kGuidPerfMasterTempo)
+                            ? 1u
+                            : (IsEqualGUID(rguidType, kGuidPerfMasterVolume)
+                                   ? 2u
+                                   : (IsEqualGUID(rguidType, kGuidPerfAutoDownload) ? 3u : 0u));
     const uint32_t minSz = (pk == 1u) ? static_cast<uint32_t>(sizeof(float))
                                       : ((pk == 2u) ? static_cast<uint32_t>(sizeof(int32_t))
                                                     : static_cast<uint32_t>(sizeof(BOOL)));
@@ -397,8 +390,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE CreateAudioPath(
-      IUnknown*, BOOL fActivate, IDirectMusicAudioPath8Com** ppNewPath) override {
+  HRESULT STDMETHODCALLTYPE CreateAudioPath(IUnknown*, BOOL fActivate,
+                                            IDirectMusicAudioPath8Com** ppNewPath) override {
     return CreateStandardAudioPath(0u, 16u, fActivate, ppNewPath);
   }
   HRESULT STDMETHODCALLTYPE CreateStandardAudioPath(
@@ -456,16 +449,15 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   HRESULT STDMETHODCALLTYPE RemovePort(IUnknown*) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE AssignPChannelBlock(DWORD, IUnknown*, DWORD) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) override { return S_OK; }
-  HRESULT STDMETHODCALLTYPE PChannelInfo(
-      DWORD dwPChannel, IUnknown** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel) override {
+  HRESULT STDMETHODCALLTYPE PChannelInfo(DWORD dwPChannel, IUnknown** ppPort, DWORD* pdwGroup,
+                                         DWORD* pdwMChannel) override {
     if (ppPort) *ppPort = nullptr;
     if (pdwGroup) *pdwGroup = dwPChannel / 16u;
     if (pdwMChannel) *pdwMChannel = dwPChannel % 16u;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE DownloadInstrument(
-      IUnknown*, DWORD, IUnknown** ppDownInst, void*, DWORD, IUnknown** ppPort, DWORD*,
-      DWORD*) override {
+  HRESULT STDMETHODCALLTYPE DownloadInstrument(IUnknown*, DWORD, IUnknown** ppDownInst, void*,
+                                               DWORD, IUnknown** ppPort, DWORD*, DWORD*) override {
     if (ppDownInst) *ppDownInst = nullptr;
     if (ppPort) *ppPort = nullptr;
     return E_NOTIMPL;
@@ -490,21 +482,19 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
   HRESULT STDMETHODCALLTYPE MusicToMIDI(int32_t, void*, BYTE, BYTE, BYTE*) override {
     return E_NOTIMPL;
   }
-  HRESULT STDMETHODCALLTYPE TimeToRhythm(
-      int32_t, void*, WORD*, BYTE*, BYTE*, short*) override {
+  HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t, void*, WORD*, BYTE*, BYTE*, short*) override {
     return E_NOTIMPL;
   }
-  HRESULT STDMETHODCALLTYPE RhythmToTime(
-      WORD, BYTE, BYTE, short, void*, int32_t*) override {
+  HRESULT STDMETHODCALLTYPE RhythmToTime(WORD, BYTE, BYTE, short, void*, int32_t*) override {
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE ClonePMsg(void*, void**) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE GetParamEx(
-      REFGUID, DWORD, DWORD, DWORD, void*, int32_t*, void*) override {
+  HRESULT STDMETHODCALLTYPE GetParamEx(REFGUID, DWORD, DWORD, DWORD, void*, int32_t*,
+                                       void*) override {
     return kDmusErrNotFound;
   }
 
- private:
+private:
   static DWORD WINAPI sequencerEntry(LPVOID param) {
     static_cast<DxcaPerformance*>(param)->sequencerLoop();
     return 0u;
@@ -562,9 +552,8 @@ class DxcaPerformance final : public IDirectMusicPerformance8Com {
       LARGE_INTEGER now{};
       QueryPerformanceCounter(&now);
       if (freq.QuadPart > 0 && now.QuadPart > prev.QuadPart) {
-        const double deltaWallUs =
-            (static_cast<double>(now.QuadPart - prev.QuadPart) * 1000000.0) /
-            static_cast<double>(freq.QuadPart);
+        const double deltaWallUs = (static_cast<double>(now.QuadPart - prev.QuadPart) * 1000000.0) /
+                                   static_cast<double>(freq.QuadPart);
         const float scale = masterTempoScale_.load(std::memory_order_acquire);
         accumUs += deltaWallUs * static_cast<double>(scale);
       }

@@ -58,16 +58,13 @@ constexpr ComObjState parseComObjState(const char* s) noexcept {
 
 // Bidirectional transition lookup generated from formal/specs/protocol_tables.toml
 // (SSOT with ComLifecycleTransitionTable.tla).
-constexpr ComObjState comLifecycleNextState(const char* fromState,
-                                            const char* eventName,
-                                            bool registryLocked,
-                                            bool workerStopped) noexcept {
-#define DXCA_COM_OBJ_TRANSITION(FROM, EVT, NEXT, REQ_UNLK, REQ_STOP, MUTANT) \
-  if (!(MUTANT) && detail::strEqCom(FROM, fromState) &&                      \
-      detail::strEqCom(EVT, eventName)) {                                    \
-    if ((!(REQ_UNLK) || !registryLocked) && (!(REQ_STOP) || workerStopped))  \
-      return detail::parseComObjState(NEXT);                                 \
-    return detail::parseComObjState(FROM);                                   \
+constexpr ComObjState comLifecycleNextState(const char* fromState, const char* eventName,
+                                            bool registryLocked, bool workerStopped) noexcept {
+#define DXCA_COM_OBJ_TRANSITION(FROM, EVT, NEXT, REQ_UNLK, REQ_STOP, MUTANT)                \
+  if (!(MUTANT) && detail::strEqCom(FROM, fromState) && detail::strEqCom(EVT, eventName)) { \
+    if ((!(REQ_UNLK) || !registryLocked) && (!(REQ_STOP) || workerStopped))                 \
+      return detail::parseComObjState(NEXT);                                                \
+    return detail::parseComObjState(FROM);                                                  \
   }
 #define DXCA_COM_WORKER_TRANSITION(FROM, EVT, NEXT)
 #include "generated/com_lifecycle_transition_table.generated.inc"
@@ -103,7 +100,7 @@ inline uint32_t& threadHeldLockMask() noexcept {
 }
 
 class ScopedLockRankTracker {
- public:
+public:
   explicit ScopedLockRankTracker(LockLevel level, bool active = true) noexcept
       : bit_(1u << static_cast<uint8_t>(level)), released_(!active) {
     if (!active) return;
@@ -132,7 +129,7 @@ class ScopedLockRankTracker {
   ScopedLockRankTracker(const ScopedLockRankTracker&) = delete;
   ScopedLockRankTracker& operator=(const ScopedLockRankTracker&) = delete;
 
- private:
+private:
   uint32_t bit_ = 0u;
   bool wasHeld_ = false;
   bool released_ = false;
@@ -142,12 +139,10 @@ class ScopedLockRankTracker {
 // CAS-based COM reference counter where tryAddRef() fails whenever count == 0,
 // making 0 -> 1 resurrection of a destructing COM object structurally impossible.
 class TryAddRefCounter {
- public:
+public:
   explicit TryAddRefCounter(int32_t initial = 1) noexcept : count_(initial) {}
 
-  int32_t addRef() noexcept {
-    return count_.fetch_add(1, std::memory_order_relaxed) + 1;
-  }
+  int32_t addRef() noexcept { return count_.fetch_add(1, std::memory_order_relaxed) + 1; }
 
   // Returns true and increments refcount iff the object is still alive (count > 0).
   bool tryAddRef() noexcept {
@@ -165,9 +160,8 @@ class TryAddRefCounter {
   int32_t release() noexcept {
     const int32_t next = count_.fetch_sub(1, std::memory_order_acq_rel) - 1;
     if (next == 0) {
-      objState_.store(
-          comLifecycleNextState("Alive", "ReleaseToZero", false, false),
-          std::memory_order_release);
+      objState_.store(comLifecycleNextState("Alive", "ReleaseToZero", false, false),
+                      std::memory_order_release);
     }
     return next;
   }
@@ -185,15 +179,11 @@ class TryAddRefCounter {
     return next;
   }
 
-  ComObjState state() const noexcept {
-    return objState_.load(std::memory_order_acquire);
-  }
+  ComObjState state() const noexcept { return objState_.load(std::memory_order_acquire); }
 
-  int32_t load() const noexcept {
-    return count_.load(std::memory_order_acquire);
-  }
+  int32_t load() const noexcept { return count_.load(std::memory_order_acquire); }
 
- private:
+private:
   std::atomic<int32_t> count_;
   std::atomic<ComObjState> objState_{ComObjState::Alive};
 };
@@ -202,7 +192,7 @@ class TryAddRefCounter {
 // Formally modeled by LockHierarchy.tla (`LockAcquireOrdered`):
 // RAII Win32 CRITICAL_SECTION guard that enforces strict descending lock-level acquisition.
 class ScopedHierarchicalCs {
- public:
+public:
   ScopedHierarchicalCs(CRITICAL_SECTION* cs, LockLevel level) noexcept
       : cs_(cs), tracker_(level, cs != nullptr) {
     if (cs_) {
@@ -223,7 +213,7 @@ class ScopedHierarchicalCs {
   ScopedHierarchicalCs(const ScopedHierarchicalCs&) = delete;
   ScopedHierarchicalCs& operator=(const ScopedHierarchicalCs&) = delete;
 
- private:
+private:
   CRITICAL_SECTION* cs_ = nullptr;
   ScopedLockRankTracker tracker_;
 };

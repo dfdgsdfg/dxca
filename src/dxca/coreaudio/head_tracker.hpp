@@ -10,7 +10,7 @@ namespace dxca::coreaudio {
 
 // Non-RT CoreMotion headphone orientation adapter publishing atomic quaternions for MixerRt.
 class HeadTracker {
- public:
+public:
   HeadTracker();
   ~HeadTracker();
 
@@ -32,7 +32,7 @@ class HeadTracker {
   // Deterministic unit-test helper.
   void setSyntheticQuaternionForTest(float w, float x, float y, float z) noexcept;
 
- private:
+private:
   void publishQuaternion(float w, float x, float y, float z) noexcept;
 
   struct Impl;
@@ -42,7 +42,7 @@ class HeadTracker {
   std::atomic<bool> ipcActive_{false};
   std::atomic<uint32_t> seq_{0u};
   std::array<std::atomic<float>, 4> quat_{};  // w, x, y, z
-  mutable std::mutex writeMu_{};              // Non-RT writer serializer (SeqLock single-writer invariant)
+  mutable std::mutex writeMu_{};  // Non-RT writer serializer (SeqLock single-writer invariant)
 };
 
 }  // namespace dxca::coreaudio

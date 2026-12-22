@@ -29,7 +29,7 @@ bool check(bool cond, const char* msg) {
 }
 
 class DummyNotifyClient final : public IMMNotificationClient {
- public:
+public:
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
     if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IMMNotificationClient)) {
@@ -56,12 +56,12 @@ class DummyNotifyClient final : public IMMNotificationClient {
     return S_OK;
   }
 
- private:
+private:
   LONG ref_ = 1;
 };
 
 class AsyncActivateHandler final : public IActivateAudioInterfaceCompletionHandler {
- public:
+public:
   explicit AsyncActivateHandler(HANDLE ev) : ev_(ev) {}
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
@@ -96,17 +96,13 @@ class AsyncActivateHandler final : public IActivateAudioInterfaceCompletionHandl
   bool completed = false;
   HRESULT hr = E_FAIL;
 
- private:
+private:
   LONG ref_ = 1;
   HANDLE ev_ = nullptr;
 };
 
-void fillSineStereo16(int16_t* dst,
-                      uint32_t frames,
-                      uint32_t startPhaseFrame,
-                      double hz,
-                      uint32_t sampleRate,
-                      double amp) {
+void fillSineStereo16(int16_t* dst, uint32_t frames, uint32_t startPhaseFrame, double hz,
+                      uint32_t sampleRate, double amp) {
   for (uint32_t i = 0u; i < frames; ++i) {
     const double t = static_cast<double>(startPhaseFrame + i) / static_cast<double>(sampleRate);
     const int16_t s =
@@ -117,9 +113,7 @@ void fillSineStereo16(int16_t* dst,
 }
 
 using FnDllGetClassObject = HRESULT(WINAPI*)(REFCLSID, REFIID, void**);
-using FnActivateAsync = HRESULT(WINAPI*)(const WCHAR*,
-                                         REFIID,
-                                         PROPVARIANT*,
+using FnActivateAsync = HRESULT(WINAPI*)(const WCHAR*, REFIID, PROPVARIANT*,
                                          IActivateAudioInterfaceCompletionHandler*,
                                          IActivateAudioInterfaceAsyncOperation**);
 using FnUnixCallCount = uint64_t(__cdecl*)(void);
@@ -166,7 +160,8 @@ int main() {
   IMMDeviceEnumerator* enumerator = nullptr;
   hr = CoCreateInstance(CLSID_MMDeviceEnumerator, nullptr, CLSCTX_INPROC_SERVER,
                         IID_IMMDeviceEnumerator, reinterpret_cast<void**>(&enumerator));
-  if (!check(SUCCEEDED(hr) && enumerator != nullptr, "CoCreateInstance(MMDeviceEnumerator) failed")) {
+  if (!check(SUCCEEDED(hr) && enumerator != nullptr,
+             "CoCreateInstance(MMDeviceEnumerator) failed")) {
     CoUninitialize();
     return 1;
   }
@@ -281,7 +276,8 @@ int main() {
   }
 
   const DWORD initFlags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM;
-  hr = audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, initFlags, 400000, 100000, &pcm44, nullptr);
+  hr =
+      audioClient->Initialize(AUDCLNT_SHAREMODE_SHARED, initFlags, 400000, 100000, &pcm44, nullptr);
   if (!check(SUCCEEDED(hr), "IAudioClient::Initialize(44.1k EVENTCALLBACK) failed")) {
     return 1;
   }
@@ -364,9 +360,11 @@ int main() {
                  "Playback GetBuffer failed")) {
         return 1;
       }
-      fillSineStereo16(reinterpret_cast<int16_t*>(chunkPtr), avail, totalPhase, 440.0, 44100u, 0.25);
+      fillSineStereo16(reinterpret_cast<int16_t*>(chunkPtr), avail, totalPhase, 440.0, 44100u,
+                       0.25);
       totalPhase += avail;
-      if (!check(SUCCEEDED(renderClient->ReleaseBuffer(avail, 0u)), "Playback ReleaseBuffer failed")) {
+      if (!check(SUCCEEDED(renderClient->ReleaseBuffer(avail, 0u)),
+                 "Playback ReleaseBuffer failed")) {
         return 1;
       }
       ++chunksWritten;
@@ -381,10 +379,9 @@ int main() {
 
   // 4. Zero-syscall check on GetCurrentPadding & IAudioClock::GetPosition under dxca.
   HMODULE winedxcaMod = GetModuleHandleA("winedxca.dll");
-  FnUnixCallCount pGetUnixCalls =
-      winedxcaMod ? reinterpret_cast<FnUnixCallCount>(
-                        GetProcAddress(winedxcaMod, "winedxca_get_pe_unix_call_count"))
-                  : nullptr;
+  FnUnixCallCount pGetUnixCalls = winedxcaMod ? reinterpret_cast<FnUnixCallCount>(GetProcAddress(
+                                                    winedxcaMod, "winedxca_get_pe_unix_call_count"))
+                                              : nullptr;
   const uint64_t callsBefore = pGetUnixCalls ? pGetUnixCalls() : 0u;
   UINT64 prevClockPos = 0u;
   for (int i = 0; i < 20; ++i) {
@@ -442,8 +439,8 @@ int main() {
              "Capture Activate failed")) {
     return 1;
   }
-  if (!check(SUCCEEDED(capClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0u, 400000, 0, &pcm44,
-                                             nullptr)),
+  if (!check(SUCCEEDED(
+                 capClient->Initialize(AUDCLNT_SHAREMODE_SHARED, 0u, 400000, 0, &pcm44, nullptr)),
              "Capture Initialize failed")) {
     return 1;
   }
@@ -475,8 +472,8 @@ int main() {
   capDev->Release();
 
   // 6. ActivateAudioInterfaceAsync check.
-  auto pActivateAsync = reinterpret_cast<FnActivateAsync>(
-      GetProcAddress(mmdevapiMod, "ActivateAudioInterfaceAsync"));
+  auto pActivateAsync =
+      reinterpret_cast<FnActivateAsync>(GetProcAddress(mmdevapiMod, "ActivateAudioInterfaceAsync"));
   if (!check(pActivateAsync != nullptr, "GetProcAddress(ActivateAudioInterfaceAsync) failed")) {
     return 1;
   }
@@ -502,8 +499,8 @@ int main() {
   HANDLE waveEv = CreateEventW(nullptr, FALSE, FALSE, nullptr);
   HWAVEOUT hWaveOut = nullptr;
   WAVEFORMATEX waveFmt = pcm44;
-  MMRESULT mmr = waveOutOpen(&hWaveOut, WAVE_MAPPER, &waveFmt,
-                             reinterpret_cast<DWORD_PTR>(waveEv), 0u, CALLBACK_EVENT);
+  MMRESULT mmr = waveOutOpen(&hWaveOut, WAVE_MAPPER, &waveFmt, reinterpret_cast<DWORD_PTR>(waveEv),
+                             0u, CALLBACK_EVENT);
   if (!check(mmr == MMSYSERR_NOERROR && hWaveOut != nullptr, "waveOutOpen failed")) {
     return 1;
   }
@@ -533,9 +530,9 @@ int main() {
   MMTIME mmt{};
   mmt.wType = TIME_SAMPLES;
   if (!check((hdr0.dwFlags & WHDR_DONE) != 0u, "waveOut WOM_DONE / WHDR_DONE not signaled") ||
-      !check(waveOutGetPosition(hWaveOut, &mmt, sizeof(mmt)) == MMSYSERR_NOERROR &&
-                 mmt.u.sample > 0u,
-             "waveOutGetPosition(TIME_SAMPLES) did not advance")) {
+      !check(
+          waveOutGetPosition(hWaveOut, &mmt, sizeof(mmt)) == MMSYSERR_NOERROR && mmt.u.sample > 0u,
+          "waveOutGetPosition(TIME_SAMPLES) did not advance")) {
     return 1;
   }
 

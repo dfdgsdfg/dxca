@@ -36,19 +36,38 @@ bool checkFrontendProtocols(LeanOracleClient& oracle, SplitMix64& rng) {
     dxca::protocol::WasapiEventRingModel m{};
     m.bufferFrames = bf;
     m.maxTotal = bf * 16u;
-    const std::string initCmd = "wasapi_init " + std::to_string(bf) + " " + std::to_string(m.maxTotal);
+    const std::string initCmd =
+        "wasapi_init " + std::to_string(bf) + " " + std::to_string(m.maxTotal);
     if (!expectEq("wasapi_init", fmtWasapi(true, m), oracle.query(initCmd))) return false;
     for (int step = 0; step < 100; ++step) {
       const uint32_t op = rng.range(0u, 5u);
       bool ok = false;
       std::string cmd;
       switch (op) {
-        case 0u: ok = m.startStream(); cmd = "wasapi_start"; break;
-        case 1u: ok = m.stopStream(); cmd = "wasapi_stop"; break;
-        case 2u: ok = m.rewindStream(); cmd = "wasapi_rewind"; break;
-        case 3u: ok = m.writeFrames(); cmd = "wasapi_write"; break;
-        case 4u: ok = m.advancePlay(); cmd = "wasapi_play"; break;
-        default: ok = m.consumeEvent(); cmd = "wasapi_consume"; break;
+        case 0u:
+          ok = m.startStream();
+          cmd = "wasapi_start";
+          break;
+        case 1u:
+          ok = m.stopStream();
+          cmd = "wasapi_stop";
+          break;
+        case 2u:
+          ok = m.rewindStream();
+          cmd = "wasapi_rewind";
+          break;
+        case 3u:
+          ok = m.writeFrames();
+          cmd = "wasapi_write";
+          break;
+        case 4u:
+          ok = m.advancePlay();
+          cmd = "wasapi_play";
+          break;
+        default:
+          ok = m.consumeEvent();
+          cmd = "wasapi_consume";
+          break;
       }
       if (!m.paddingBounded()) return false;
       if (!expectEq(cmd.c_str(), fmtWasapi(ok, m), oracle.query(cmd))) return false;
@@ -79,8 +98,8 @@ bool checkFrontendProtocols(LeanOracleClient& oracle, SplitMix64& rng) {
       }
       const uint32_t livePad = tracker.currentPaddingFrames();
       std::ostringstream cmd;
-      cmd << "wasapi_pad " << tracker.writtenFramesTotal << ' ' << tracker.playedFramesTotal
-          << ' ' << kBufFrames;
+      cmd << "wasapi_pad " << tracker.writtenFramesTotal << ' ' << tracker.playedFramesTotal << ' '
+          << kBufFrames;
       if (!expectEq("live_wasapi_tracker_padding", std::to_string(livePad),
                     oracle.query(cmd.str()))) {
         return false;
@@ -116,13 +135,34 @@ bool checkFrontendProtocols(LeanOracleClient& oracle, SplitMix64& rng) {
       bool ok = false;
       std::string cmd;
       switch (op) {
-        case 0u: ok = m.createBuffers(); cmd = "asio_create"; break;
-        case 1u: ok = m.startPump(); cmd = "asio_start"; break;
-        case 2u: ok = m.beginBufferSwitch(); cmd = "asio_begin"; break;
-        case 3u: ok = m.endBufferSwitch(); cmd = "asio_end"; break;
-        case 4u: ok = m.stopPump(); cmd = "asio_stop"; break;
-        case 5u: ok = m.disposeBuffers(); cmd = "asio_dispose"; break;
-        default: ok = m.finishDispose(); cmd = "asio_finish"; break;
+        case 0u:
+          ok = m.createBuffers();
+          cmd = "asio_create";
+          break;
+        case 1u:
+          ok = m.startPump();
+          cmd = "asio_start";
+          break;
+        case 2u:
+          ok = m.beginBufferSwitch();
+          cmd = "asio_begin";
+          break;
+        case 3u:
+          ok = m.endBufferSwitch();
+          cmd = "asio_end";
+          break;
+        case 4u:
+          ok = m.stopPump();
+          cmd = "asio_stop";
+          break;
+        case 5u:
+          ok = m.disposeBuffers();
+          cmd = "asio_dispose";
+          break;
+        default:
+          ok = m.finishDispose();
+          cmd = "asio_finish";
+          break;
       }
       if (!m.noUseDuringDispose() || !m.noBufferSwitchRace()) return false;
       if (!expectEq(cmd.c_str(), fmtAsio(ok, m), oracle.query(cmd))) return false;
@@ -142,13 +182,34 @@ bool checkFrontendProtocols(LeanOracleClient& oracle, SplitMix64& rng) {
       bool ok = false;
       std::string cmd;
       switch (op) {
-        case 0u: ok = m.startMidi(); cmd = "midi_start"; break;
-        case 1u: ok = m.stopMidi(); cmd = "midi_stop"; break;
-        case 2u: ok = m.resetMidi(); cmd = "midi_reset"; break;
-        case 3u: ok = m.ingestShort(); cmd = "midi_short"; break;
-        case 4u: ok = m.ingestSysExStart(); cmd = "midi_sysex_start"; break;
-        case 5u: ok = m.ingestSysExEnd(); cmd = "midi_sysex_end"; break;
-        default: ok = m.pollEvent(); cmd = "midi_poll"; break;
+        case 0u:
+          ok = m.startMidi();
+          cmd = "midi_start";
+          break;
+        case 1u:
+          ok = m.stopMidi();
+          cmd = "midi_stop";
+          break;
+        case 2u:
+          ok = m.resetMidi();
+          cmd = "midi_reset";
+          break;
+        case 3u:
+          ok = m.ingestShort();
+          cmd = "midi_short";
+          break;
+        case 4u:
+          ok = m.ingestSysExStart();
+          cmd = "midi_sysex_start";
+          break;
+        case 5u:
+          ok = m.ingestSysExEnd();
+          cmd = "midi_sysex_end";
+          break;
+        default:
+          ok = m.pollEvent();
+          cmd = "midi_poll";
+          break;
       }
       if (!m.queueBounded()) return false;
       if (!expectEq(cmd.c_str(), fmtMidi(ok, m), oracle.query(cmd))) return false;
@@ -355,9 +416,9 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
         uint32_t lp = 0u, lnum = 0u, lcur = 0u, lgen = 0u, lsp = 0u, lrun = 0u;
         iss >> lp >> lnum >> lcur >> lgen >> lsp >> lrun;
         if (lp != sq.pendingCount() || lnum != num || lcur != sq.currentStream() ||
-            lgen != sq.generation() || (lsp != 0u) != sq.isSpeaking() ||
-            (lrun != 0u) != running) {
-          std::fprintf(stderr, "SapiQueueState enqueue mismatch with Lean: '%s'\n", leanOut.c_str());
+            lgen != sq.generation() || (lsp != 0u) != sq.isSpeaking() || (lrun != 0u) != running) {
+          std::fprintf(stderr, "SapiQueueState enqueue mismatch with Lean: '%s'\n",
+                       leanOut.c_str());
           return false;
         }
       } else if (op == 1u) {
@@ -370,8 +431,7 @@ bool checkUpperStateMachines(LeanOracleClient& oracle, SplitMix64& rng) {
         iss >> lok >> lp >> lcur >> lgen >> lsp >> lrun;
         const bool running = (sq.runningState() == dxca::sapi::kSprsIsSpeaking);
         if ((lok != 0u) != popped || lp != sq.pendingCount() || lcur != sq.currentStream() ||
-            lgen != sq.generation() || (lsp != 0u) != sq.isSpeaking() ||
-            (lrun != 0u) != running) {
+            lgen != sq.generation() || (lsp != 0u) != sq.isSpeaking() || (lrun != 0u) != running) {
           std::fprintf(stderr, "SapiQueueState pop mismatch with Lean: '%s'\n", leanOut.c_str());
           return false;
         }
@@ -549,9 +609,9 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
   }
 
   // OpenAL Batch 3: source/listener scalars, effect types/int params, filter params, aux slot gain.
-  const uint32_t effTypes[] = {0x0000u, 0x0001u, 0x0002u, 0x0003u, 0x0004u, 0x0005u, 0x0006u,
-                               0x0007u, 0x0008u, 0x0009u, 0x000Au, 0x000Bu, 0x000Cu, 0x8000u,
-                               0x000Du};
+  const uint32_t effTypes[] = {0x0000u, 0x0001u, 0x0002u, 0x0003u, 0x0004u,
+                               0x0005u, 0x0006u, 0x0007u, 0x0008u, 0x0009u,
+                               0x000Au, 0x000Bu, 0x000Cu, 0x8000u, 0x000Du};
   for (int i = 0; i < 64; ++i) {
     const uint32_t kind = static_cast<uint32_t>(i % 6);
     const uint32_t effT = effTypes[i % 15];
@@ -580,9 +640,8 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t bm = rng.range(0u, 15u);
     const uint32_t effT = effTypes[i % 15];
     const uint32_t param = static_cast<uint32_t>(i % 24);
-    const int64_t valMicro = (i % 4 == 0)
-                                 ? static_cast<int64_t>(rng.range(0u, 50000000u)) - 2000000
-                                 : static_cast<int64_t>(rng.range(0u, 2000000u)) - 100000;
+    const int64_t valMicro = (i % 4 == 0) ? static_cast<int64_t>(rng.range(0u, 50000000u)) - 2000000
+                                          : static_cast<int64_t>(rng.range(0u, 2000000u)) - 100000;
     const uint32_t n1 = rng.range(0u, 2000u);
     const uint32_t n2 = (i % 3 == 0) ? capFmts[i % 7] : rng.range(0u, 50000u);
     const uint32_t n3 = (i == 0) ? 20000000u : rng.range(0u, 30000u);
@@ -590,18 +649,17 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
     const uint32_t op = static_cast<uint32_t>(i % 8);
 
     const auto cr = dxca::openal::stepCaptureRunState((bm & 1u) != 0u, (bm & 2u) != 0u);
-    const auto la =
-        dxca::openal::stepLoopbackAdvance(n1, n2, n3, static_cast<uint64_t>(n3) + n4, (bm & 4u) != 0u);
+    const auto la = dxca::openal::stepLoopbackAdvance(n1, n2, n3, static_cast<uint64_t>(n3) + n4,
+                                                      (bm & 4u) != 0u);
     const auto dp = dxca::openal::stepDevicePause((bm & 1u) != 0u, (bm & 2u) != 0u);
-    const auto qs = dxca::openal::stepQueueShadow(
-        op % 7u, n1 % 32u, n2, n3, (bm & 1u) != 0u, n4, (bm & 2u) != 0u, n4 % 5u);
+    const auto qs = dxca::openal::stepQueueShadow(op % 7u, n1 % 32u, n2, n3, (bm & 1u) != 0u, n4,
+                                                  (bm & 2u) != 0u, n4 % 5u);
     std::ostringstream cpp, q;
     cpp << (dxca::openal::validateFilterType(n1 % 6u) ? "1" : "0") << ' '
         << (dxca::openal::validateBoolInt(static_cast<int32_t>(n1 % 4u) - 1) ? "1" : "0") << ' '
         << dxca::openal::validateEffectFloatParamMicro(effT, param, valMicro) << ' '
-        << dxca::openal::sanitizeDedicatedGainMilli(valMicro) << ' '
-        << (cr.shouldEmit ? "1" : "0") << ' ' << (cr.nextRunning ? "1" : "0") << ' '
-        << dxca::openal::mapCaptureFormat(n2) << ' '
+        << dxca::openal::sanitizeDedicatedGainMilli(valMicro) << ' ' << (cr.shouldEmit ? "1" : "0")
+        << ' ' << (cr.nextRunning ? "1" : "0") << ' ' << dxca::openal::mapCaptureFormat(n2) << ' '
         << (dxca::openal::validateLoopbackRenderArgs(n3, n1 % 10u) ? "1" : "0") << ' '
         << (la.wrapped ? "1" : "0") << ' ' << (la.reachedEnd ? "1" : "0") << ' ' << la.nextPosMilli
         << ' ' << (dp.shouldTransition ? "1" : "0") << ' ' << (dp.nextPaused ? "1" : "0") << ' '
@@ -623,9 +681,8 @@ bool checkOpenAlAndDspBounds(LeanOracleClient& oracle, SplitMix64& rng) {
         << (qs.unixQueueCleared ? "1" : "0") << ' '
         << dxca::openal::validateEax45SlotSubOp(op % 6u, (bm & 1u) != 0u, (bm & 2u) != 0u,
                                                 static_cast<int32_t>(n1 % 4u) - 1)
-        << ' '
-        << (dxca::openal::shouldForceReattachEaxSlot(n1 % 3u, (bm & 1u) != 0u) ? "1" : "0") << ' '
-        << dxca::openal::computeEaxSendProductMilli(n1, n2) << ' '
+        << ' ' << (dxca::openal::shouldForceReattachEaxSlot(n1 % 3u, (bm & 1u) != 0u) ? "1" : "0")
+        << ' ' << dxca::openal::computeEaxSendProductMilli(n1, n2) << ' '
         << dxca::openal::resolveEffectGuidKind(n1 % 16u) << ' '
         << (dxca::openal::shouldEmitBatch((bm & 1u) != 0u) ? "1" : "0") << ' '
         << dxca::openal::validateBatchCount(static_cast<int32_t>(n1 % 5u) - 1, (bm & 2u) != 0u);

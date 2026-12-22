@@ -80,8 +80,7 @@ std::string findFirstSoundBankInDir(const std::string& dirPath) {
   return candidates.front();
 }
 
-std::string tryLoadSoundBank(AudioUnit synthUnit,
-                             const char* explicitPath,
+std::string tryLoadSoundBank(AudioUnit synthUnit, const char* explicitPath,
                              bool autoDiscoverSoundFont) noexcept {
   std::string chosen;
   if (explicitPath && *explicitPath) {
@@ -124,19 +123,17 @@ std::string DlsSynthMidi::discoverDefaultSoundFont(const char* userBanksDirOverr
   return findFirstSoundBankInDir(sysDir);
 }
 
-DlsSynthMidi::~DlsSynthMidi() { close(); }
+DlsSynthMidi::~DlsSynthMidi() {
+  close();
+}
 
-bool DlsSynthMidi::open(bool offlineGenericOutput,
-                        const char* soundFontPath,
-                        float gainDb,
+bool DlsSynthMidi::open(bool offlineGenericOutput, const char* soundFontPath, float gainDb,
                         bool autoDiscoverSoundFont) {
   std::lock_guard<std::mutex> lock(mu_);
   return openLocked(offlineGenericOutput, soundFontPath, gainDb, autoDiscoverSoundFont);
 }
 
-bool DlsSynthMidi::openLocked(bool offlineGenericOutput,
-                              const char* soundFontPath,
-                              float gainDb,
+bool DlsSynthMidi::openLocked(bool offlineGenericOutput, const char* soundFontPath, float gainDb,
                               bool autoDiscoverSoundFont) {
   teardownLocked();
 
@@ -160,8 +157,7 @@ bool DlsSynthMidi::openLocked(bool offlineGenericOutput,
   AUNode synthNode = 0;
   AUNode outNode = 0;
   if (AUGraphAddNode(graph, &synthDesc, &synthNode) != noErr ||
-      AUGraphAddNode(graph, &outDesc, &outNode) != noErr ||
-      AUGraphOpen(graph) != noErr) {
+      AUGraphAddNode(graph, &outDesc, &outNode) != noErr || AUGraphOpen(graph) != noErr) {
     DisposeAUGraph(graph);
     return false;
   }
@@ -189,8 +185,7 @@ bool DlsSynthMidi::openLocked(bool offlineGenericOutput,
                                &asbd, sizeof(asbd));
   }
 
-  const std::string loadedSf =
-      tryLoadSoundBank(synthUnit, soundFontPath, autoDiscoverSoundFont);
+  const std::string loadedSf = tryLoadSoundBank(synthUnit, soundFontPath, autoDiscoverSoundFont);
 
   if (AUGraphInitialize(graph) != noErr) {
     AUGraphClose(graph);
@@ -213,10 +208,13 @@ bool DlsSynthMidi::openLocked(bool offlineGenericOutput,
   outputUnit_ = outUnit;
   offline_ = offlineGenericOutput;
   open_ = true;
-  const int32_t rawGainCenti = std::isfinite(gainDb)
-                                   ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
-                                   : 0;
-  gainDb_ = static_cast<float>(dxca::generated::peripheral_sem::clampDlsSynthGainCenti(rawGainCenti)) * 0.01f;
+  const int32_t rawGainCenti =
+      std::isfinite(gainDb)
+          ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
+          : 0;
+  gainDb_ =
+      static_cast<float>(dxca::generated::peripheral_sem::clampDlsSynthGainCenti(rawGainCenti)) *
+      0.01f;
   loadedSoundFontPath_ = loadedSf;
   sampleCursor_ = 0u;
   applyVolumeLocked();
@@ -235,10 +233,13 @@ bool DlsSynthMidi::isOpen() const {
 
 void DlsSynthMidi::setGainDb(float gainDb) {
   std::lock_guard<std::mutex> lock(mu_);
-  const int32_t rawGainCenti = std::isfinite(gainDb)
-                                   ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
-                                   : 0;
-  gainDb_ = static_cast<float>(dxca::generated::peripheral_sem::clampDlsSynthGainCenti(rawGainCenti)) * 0.01f;
+  const int32_t rawGainCenti =
+      std::isfinite(gainDb)
+          ? static_cast<int32_t>(std::lround(std::clamp(gainDb, -1000.0f, 1000.0f) * 100.0f))
+          : 0;
+  gainDb_ =
+      static_cast<float>(dxca::generated::peripheral_sem::clampDlsSynthGainCenti(rawGainCenti)) *
+      0.01f;
   if (open_ && synthUnit_) {
     applyVolumeLocked();
   }
@@ -302,8 +303,8 @@ bool DlsSynthMidi::loadSoundBankMemory(const uint8_t* data, uint32_t byteLength)
   const uint32_t seq = sBankSeq.fetch_add(1u, std::memory_order_relaxed);
   const char* ext = (std::memcmp(data + 8, "sfbk", 4u) == 0) ? "sf2" : "dls";
   char pathBuf[256]{};
-  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-%u.%s",
-                static_cast<long>(::getpid()), seq, ext);
+  std::snprintf(pathBuf, sizeof(pathBuf), "/tmp/dxca-dls-%ld-%u.%s", static_cast<long>(::getpid()),
+                seq, ext);
 
   const int fd = ::open(pathBuf, O_RDWR | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) {
@@ -426,8 +427,9 @@ void DlsSynthMidi::applyVolumeLocked() {
   const int32_t winmmCenti =
       static_cast<int32_t>(std::lround(winmmVolumeToDb(winmmVolume_) * 100.0f));
   const int32_t gainCenti = static_cast<int32_t>(std::lround(gainDb_ * 100.0f));
-  const Float32 db = static_cast<Float32>(
-      dxca::generated::peripheral_sem::clampDlsSynthVolumeCenti(winmmCenti, gainCenti)) * 0.01f;
+  const Float32 db = static_cast<Float32>(dxca::generated::peripheral_sem::clampDlsSynthVolumeCenti(
+                         winmmCenti, gainCenti)) *
+                     0.01f;
   (void)AudioUnitSetParameter(synthUnit_, kMusicDeviceParam_Volume, kAudioUnitScope_Global, 0u, db,
                               0u);
 }

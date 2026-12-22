@@ -21,7 +21,6 @@ const char kAlExtensionsNoEax[] =
     "AL_SOFT_loop_points AL_SOFT_source_latency AL_SOFT_source_length "
     "AL_SOFT_block_alignment AL_SOFT_MSADPCM";
 
-
 }  // namespace
 
 using namespace dxca::openal::detail;
@@ -77,21 +76,11 @@ ALboolean __cdecl alIsExtensionPresent(const ALchar* extname) {
     return AL_FALSE;
   }
   static const char* const kSupported[] = {
-      "AL_EXT_FLOAT32",
-      "AL_EXT_MCFORMATS",
-      "AL_EXT_STATIC_BUFFER",
-      "AL_EXT_OFFSET",
-      "AL_EXT_LINEAR_DISTANCE",
-      "AL_EXT_EXPONENT_DISTANCE",
-      "AL_SOFT_direct_channels",
-      "AL_SOFT_source_spatialize",
-      "AL_SOFT_source_resampler",
-      "AL_SOFT_loop_points",
-      "AL_SOFT_source_latency",
-      "AL_SOFT_source_length",
-      "AL_SOFT_block_alignment",
-      "AL_SOFT_MSADPCM",
-      "AL_EXT_IMA4",
+      "AL_EXT_FLOAT32",          "AL_EXT_MCFORMATS",          "AL_EXT_STATIC_BUFFER",
+      "AL_EXT_OFFSET",           "AL_EXT_LINEAR_DISTANCE",    "AL_EXT_EXPONENT_DISTANCE",
+      "AL_SOFT_direct_channels", "AL_SOFT_source_spatialize", "AL_SOFT_source_resampler",
+      "AL_SOFT_loop_points",     "AL_SOFT_source_latency",    "AL_SOFT_source_length",
+      "AL_SOFT_block_alignment", "AL_SOFT_MSADPCM",           "AL_EXT_IMA4",
   };
   for (const char* name : kSupported) {
     if (std::strcmp(extname, name) == 0) {
@@ -106,7 +95,6 @@ ALboolean __cdecl alIsExtensionPresent(const ALchar* extname) {
   }
   return AL_FALSE;
 }
-
 
 void* __cdecl alcGetProcAddress(ALCdevice* device, const ALCchar* funcname) {
   (void)device;
@@ -155,7 +143,6 @@ void* __cdecl alcGetProcAddress(ALCdevice* device, const ALCchar* funcname) {
   }
   return alGetProcAddress(funcname);
 }
-
 
 void* __cdecl alGetProcAddress(const ALchar* fname) {
   if (!fname) {
@@ -573,10 +560,14 @@ ALboolean __cdecl alIsEnabled(ALenum capability) {
 ALboolean __cdecl alGetBoolean(ALenum param) {
   OalScopedLock lock;
   switch (param) {
-    case AL_DOPPLER_FACTOR: return gDopplerFactor != 0.0f ? AL_TRUE : AL_FALSE;
-    case AL_DOPPLER_VELOCITY: return gDopplerVelocity != 0.0f ? AL_TRUE : AL_FALSE;
-    case AL_SPEED_OF_SOUND: return gSpeedOfSound != 0.0f ? AL_TRUE : AL_FALSE;
-    case AL_DISTANCE_MODEL: return gDistanceModel != AL_NONE ? AL_TRUE : AL_FALSE;
+    case AL_DOPPLER_FACTOR:
+      return gDopplerFactor != 0.0f ? AL_TRUE : AL_FALSE;
+    case AL_DOPPLER_VELOCITY:
+      return gDopplerVelocity != 0.0f ? AL_TRUE : AL_FALSE;
+    case AL_SPEED_OF_SOUND:
+      return gSpeedOfSound != 0.0f ? AL_TRUE : AL_FALSE;
+    case AL_DISTANCE_MODEL:
+      return gDistanceModel != AL_NONE ? AL_TRUE : AL_FALSE;
     default:
       setAlError(AL_INVALID_ENUM);
       return AL_FALSE;
@@ -585,11 +576,16 @@ ALboolean __cdecl alGetBoolean(ALenum param) {
 ALint __cdecl alGetInteger(ALenum param) {
   OalScopedLock lock;
   switch (param) {
-    case AL_DISTANCE_MODEL: return gDistanceModel;
-    case AL_DOPPLER_FACTOR: return static_cast<ALint>(gDopplerFactor);
-    case AL_DOPPLER_VELOCITY: return static_cast<ALint>(gDopplerVelocity);
-    case AL_SPEED_OF_SOUND: return static_cast<ALint>(gSpeedOfSound);
-    case AL_NUM_RESAMPLERS_SOFT: return 3;
+    case AL_DISTANCE_MODEL:
+      return gDistanceModel;
+    case AL_DOPPLER_FACTOR:
+      return static_cast<ALint>(gDopplerFactor);
+    case AL_DOPPLER_VELOCITY:
+      return static_cast<ALint>(gDopplerVelocity);
+    case AL_SPEED_OF_SOUND:
+      return static_cast<ALint>(gSpeedOfSound);
+    case AL_NUM_RESAMPLERS_SOFT:
+      return 3;
     case AL_DEFAULT_RESAMPLER_SOFT: {
       const DxcaRuntimeConfig* cfg = winedxca_get_config();
       return cfg ? static_cast<ALint>(std::min<uint32_t>(cfg->resamplerMode, 2u)) : 0;
@@ -631,11 +627,21 @@ void __cdecl alGetBooleanv(ALenum param, ALboolean* values) {
   }
   OalScopedLock lock;
   switch (param) {
-    case AL_DOPPLER_FACTOR: *values = gDopplerFactor != 0.0f ? AL_TRUE : AL_FALSE; break;
-    case AL_DOPPLER_VELOCITY: *values = gDopplerVelocity != 0.0f ? AL_TRUE : AL_FALSE; break;
-    case AL_SPEED_OF_SOUND: *values = gSpeedOfSound != 0.0f ? AL_TRUE : AL_FALSE; break;
-    case AL_DISTANCE_MODEL: *values = gDistanceModel != AL_NONE ? AL_TRUE : AL_FALSE; break;
-    default: setAlError(AL_INVALID_ENUM); break;
+    case AL_DOPPLER_FACTOR:
+      *values = gDopplerFactor != 0.0f ? AL_TRUE : AL_FALSE;
+      break;
+    case AL_DOPPLER_VELOCITY:
+      *values = gDopplerVelocity != 0.0f ? AL_TRUE : AL_FALSE;
+      break;
+    case AL_SPEED_OF_SOUND:
+      *values = gSpeedOfSound != 0.0f ? AL_TRUE : AL_FALSE;
+      break;
+    case AL_DISTANCE_MODEL:
+      *values = gDistanceModel != AL_NONE ? AL_TRUE : AL_FALSE;
+      break;
+    default:
+      setAlError(AL_INVALID_ENUM);
+      break;
   }
 }
 void __cdecl alGetIntegerv(ALenum param, ALint* values) {
@@ -645,17 +651,29 @@ void __cdecl alGetIntegerv(ALenum param, ALint* values) {
   }
   OalScopedLock lock;
   switch (param) {
-    case AL_DISTANCE_MODEL: *values = gDistanceModel; break;
-    case AL_DOPPLER_FACTOR: *values = static_cast<ALint>(gDopplerFactor); break;
-    case AL_DOPPLER_VELOCITY: *values = static_cast<ALint>(gDopplerVelocity); break;
-    case AL_SPEED_OF_SOUND: *values = static_cast<ALint>(gSpeedOfSound); break;
-    case AL_NUM_RESAMPLERS_SOFT: *values = 3; break;
+    case AL_DISTANCE_MODEL:
+      *values = gDistanceModel;
+      break;
+    case AL_DOPPLER_FACTOR:
+      *values = static_cast<ALint>(gDopplerFactor);
+      break;
+    case AL_DOPPLER_VELOCITY:
+      *values = static_cast<ALint>(gDopplerVelocity);
+      break;
+    case AL_SPEED_OF_SOUND:
+      *values = static_cast<ALint>(gSpeedOfSound);
+      break;
+    case AL_NUM_RESAMPLERS_SOFT:
+      *values = 3;
+      break;
     case AL_DEFAULT_RESAMPLER_SOFT: {
       const DxcaRuntimeConfig* cfg = winedxca_get_config();
       *values = cfg ? static_cast<ALint>(std::min<uint32_t>(cfg->resamplerMode, 2u)) : 0;
       break;
     }
-    default: setAlError(AL_INVALID_ENUM); break;
+    default:
+      setAlError(AL_INVALID_ENUM);
+      break;
   }
 }
 void __cdecl alGetFloatv(ALenum param, ALfloat* values) {
@@ -664,10 +682,14 @@ void __cdecl alGetFloatv(ALenum param, ALfloat* values) {
     return;
   }
   OalScopedLock lock;
-  if (param == AL_DOPPLER_FACTOR) *values = gDopplerFactor;
-  else if (param == AL_DOPPLER_VELOCITY) *values = gDopplerVelocity;
-  else if (param == AL_SPEED_OF_SOUND) *values = gSpeedOfSound;
-  else setAlError(AL_INVALID_ENUM);
+  if (param == AL_DOPPLER_FACTOR)
+    *values = gDopplerFactor;
+  else if (param == AL_DOPPLER_VELOCITY)
+    *values = gDopplerVelocity;
+  else if (param == AL_SPEED_OF_SOUND)
+    *values = gSpeedOfSound;
+  else
+    setAlError(AL_INVALID_ENUM);
 }
 void __cdecl alGetDoublev(ALenum param, ALdouble* values) {
   if (!values) {
@@ -675,10 +697,14 @@ void __cdecl alGetDoublev(ALenum param, ALdouble* values) {
     return;
   }
   OalScopedLock lock;
-  if (param == AL_DOPPLER_FACTOR) *values = static_cast<ALdouble>(gDopplerFactor);
-  else if (param == AL_DOPPLER_VELOCITY) *values = static_cast<ALdouble>(gDopplerVelocity);
-  else if (param == AL_SPEED_OF_SOUND) *values = static_cast<ALdouble>(gSpeedOfSound);
-  else setAlError(AL_INVALID_ENUM);
+  if (param == AL_DOPPLER_FACTOR)
+    *values = static_cast<ALdouble>(gDopplerFactor);
+  else if (param == AL_DOPPLER_VELOCITY)
+    *values = static_cast<ALdouble>(gDopplerVelocity);
+  else if (param == AL_SPEED_OF_SOUND)
+    *values = static_cast<ALdouble>(gSpeedOfSound);
+  else
+    setAlError(AL_INVALID_ENUM);
 }
 
 void __cdecl alDistanceModel(ALenum distanceModel) {
@@ -799,17 +825,16 @@ void __cdecl alListenerfv(ALenum param, const ALfloat* values) {
         return;
       }
     }
-    const double cx = static_cast<double>(values[1]) * values[5] -
-                      static_cast<double>(values[2]) * values[4];
-    const double cy = static_cast<double>(values[2]) * values[3] -
-                      static_cast<double>(values[0]) * values[5];
-    const double cz = static_cast<double>(values[0]) * values[4] -
-                      static_cast<double>(values[1]) * values[3];
+    const double cx =
+        static_cast<double>(values[1]) * values[5] - static_cast<double>(values[2]) * values[4];
+    const double cy =
+        static_cast<double>(values[2]) * values[3] - static_cast<double>(values[0]) * values[5];
+    const double cz =
+        static_cast<double>(values[0]) * values[4] - static_cast<double>(values[1]) * values[3];
     const double crossNormSq = cx * cx + cy * cy + cz * cz;
-    const uint64_t crossScaled =
-        (std::isfinite(crossNormSq) && crossNormSq >= 0.0)
-            ? static_cast<uint64_t>(std::min(crossNormSq * 1.0e12, 1.0e15))
-            : 0u;
+    const uint64_t crossScaled = (std::isfinite(crossNormSq) && crossNormSq >= 0.0)
+                                     ? static_cast<uint64_t>(std::min(crossNormSq * 1.0e12, 1.0e15))
+                                     : 0u;
     if (!dxca::generated::frontend_math::validateDs3dOrientationNonCollinear(crossScaled)) {
       setAlError(AL_INVALID_VALUE);
       return;
@@ -852,7 +877,8 @@ void __cdecl alListeneriv(ALenum param, const ALint* values) {
   }
   if (param == AL_ORIENTATION) {
     ALfloat f[6];
-    for (int k = 0; k < 6; ++k) f[k] = static_cast<ALfloat>(values[k]);
+    for (int k = 0; k < 6; ++k)
+      f[k] = static_cast<ALfloat>(values[k]);
     alListenerfv(AL_ORIENTATION, f);
     return;
   }

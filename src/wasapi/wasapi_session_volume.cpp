@@ -5,10 +5,8 @@
 namespace dxca::wasapi::detail {
 
 class DxcaStandaloneSessionVolume final : public ISimpleAudioVolume {
- public:
-  DxcaStandaloneSessionVolume() {
-    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
-  }
+public:
+  DxcaStandaloneSessionVolume() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaStandaloneSessionVolume() {
     gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
   }
@@ -65,12 +63,12 @@ class DxcaStandaloneSessionVolume final : public ISimpleAudioVolume {
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaSessionEnumerator final : public IAudioSessionEnumerator {
- public:
+public:
   explicit DxcaSessionEnumerator(IAudioSessionControl* ctrl) : ctrl_(ctrl) {
     if (ctrl_) ctrl_->AddRef();
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
@@ -114,13 +112,13 @@ class DxcaSessionEnumerator final : public IAudioSessionEnumerator {
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   IAudioSessionControl* ctrl_ = nullptr;
 };
 
 class DxcaAudioSessionManager final : public IAudioSessionManager2 {
- public:
+public:
   DxcaAudioSessionManager() {
     defaultControl_ = new (std::nothrow) DxcaAudioSessionControl(GUID{});
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
@@ -149,8 +147,7 @@ class DxcaAudioSessionManager final : public IAudioSessionManager2 {
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
-  HRESULT STDMETHODCALLTYPE GetAudioSessionControl(LPCGUID,
-                                                   DWORD,
+  HRESULT STDMETHODCALLTYPE GetAudioSessionControl(LPCGUID, DWORD,
                                                    IAudioSessionControl** SessionControl) override {
     if (!SessionControl) return E_POINTER;
     if (!defaultControl_) return E_OUTOFMEMORY;
@@ -158,8 +155,7 @@ class DxcaAudioSessionManager final : public IAudioSessionManager2 {
     *SessionControl = defaultControl_;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetSimpleAudioVolume(LPCGUID,
-                                                 DWORD,
+  HRESULT STDMETHODCALLTYPE GetSimpleAudioVolume(LPCGUID, DWORD,
                                                  ISimpleAudioVolume** AudioVolume) override {
     if (!AudioVolume) return E_POINTER;
     auto* vol = new (std::nothrow) DxcaStandaloneSessionVolume();
@@ -178,27 +174,26 @@ class DxcaAudioSessionManager final : public IAudioSessionManager2 {
   HRESULT STDMETHODCALLTYPE UnregisterSessionNotification(IAudioSessionNotification* n) override {
     return n ? S_OK : E_POINTER;
   }
-  HRESULT STDMETHODCALLTYPE RegisterDuckNotification(LPCWSTR, IAudioVolumeDuckNotification* d) override {
+  HRESULT STDMETHODCALLTYPE RegisterDuckNotification(LPCWSTR,
+                                                     IAudioVolumeDuckNotification* d) override {
     return d ? S_OK : E_POINTER;
   }
   HRESULT STDMETHODCALLTYPE UnregisterDuckNotification(IAudioVolumeDuckNotification* d) override {
     return d ? S_OK : E_POINTER;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   DxcaAudioSessionControl* defaultControl_ = nullptr;
 };
 
 class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
- public:
+public:
   explicit DxcaAudioEndpointVolume(EDataFlow flow) : flow_(flow) {
     gState.ensureInit();
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  ~DxcaAudioEndpointVolume() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+  ~DxcaAudioEndpointVolume() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -220,8 +215,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE RegisterControlChangeNotify(
-      IAudioEndpointVolumeCallback* pNotify) override {
+  HRESULT STDMETHODCALLTYPE
+  RegisterControlChangeNotify(IAudioEndpointVolumeCallback* pNotify) override {
     if (!pNotify) return E_POINTER;
     EnterCriticalSection(&gState.cs);
     auto& vec = stateLocked().callbacks;
@@ -233,8 +228,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE UnregisterControlChangeNotify(
-      IAudioEndpointVolumeCallback* pNotify) override {
+  HRESULT STDMETHODCALLTYPE
+  UnregisterControlChangeNotify(IAudioEndpointVolumeCallback* pNotify) override {
     if (!pNotify) return E_POINTER;
     EnterCriticalSection(&gState.cs);
     auto& vec = stateLocked().callbacks;
@@ -257,7 +252,8 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
                                                  LPCGUID pguidEventContext) override {
     if (!std::isfinite(fLevelDB) ||
         !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
-            static_cast<int64_t>(std::llround(static_cast<double>(fLevelDB) * 1000.0)), -65250, 0)) {
+            static_cast<int64_t>(std::llround(static_cast<double>(fLevelDB) * 1000.0)), -65250,
+            0)) {
       return E_INVALIDARG;
     }
     return SetMasterVolumeLevelScalar(dxca::wasapi::dbToScalar(fLevelDB), pguidEventContext);
@@ -270,11 +266,13 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
             static_cast<int64_t>(std::llround(static_cast<double>(fLevel) * 1000.0)), 0, 1000)) {
       return E_INVALIDARG;
     }
-    applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
-      s.masterScalar = fLevel;
-      s.channelScalar[0] = fLevel;
-      s.channelScalar[1] = fLevel;
-    }, pguidEventContext);
+    applyAndNotify(
+        [&](WasapiGlobalState::EndpointVolumeState& s) {
+          s.masterScalar = fLevel;
+          s.channelScalar[0] = fLevel;
+          s.channelScalar[1] = fLevel;
+        },
+        pguidEventContext);
     return S_OK;
   }
 
@@ -295,30 +293,31 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE SetChannelVolumeLevel(UINT nChannel,
-                                                  FLOAT fLevelDB,
+  HRESULT STDMETHODCALLTYPE SetChannelVolumeLevel(UINT nChannel, FLOAT fLevelDB,
                                                   LPCGUID pguidEventContext) override {
     if (!std::isfinite(fLevelDB) ||
         !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
-            static_cast<int64_t>(std::llround(static_cast<double>(fLevelDB) * 1000.0)), -65250, 0)) {
+            static_cast<int64_t>(std::llround(static_cast<double>(fLevelDB) * 1000.0)), -65250,
+            0)) {
       return E_INVALIDARG;
     }
     return SetChannelVolumeLevelScalar(nChannel, dxca::wasapi::dbToScalar(fLevelDB),
                                        pguidEventContext);
   }
 
-  HRESULT STDMETHODCALLTYPE SetChannelVolumeLevelScalar(UINT nChannel,
-                                                        FLOAT fLevel,
+  HRESULT STDMETHODCALLTYPE SetChannelVolumeLevelScalar(UINT nChannel, FLOAT fLevel,
                                                         LPCGUID pguidEventContext) override {
     if (nChannel >= 2u || !std::isfinite(fLevel) ||
         !dxca::generated::wasapi_guards::validateWasapiRangeMilli(
             static_cast<int64_t>(std::llround(static_cast<double>(fLevel) * 1000.0)), 0, 1000)) {
       return E_INVALIDARG;
     }
-    applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
-      s.channelScalar[nChannel] = fLevel;
-      s.masterScalar = std::max(s.channelScalar[0], s.channelScalar[1]);
-    }, pguidEventContext);
+    applyAndNotify(
+        [&](WasapiGlobalState::EndpointVolumeState& s) {
+          s.channelScalar[nChannel] = fLevel;
+          s.masterScalar = std::max(s.channelScalar[0], s.channelScalar[1]);
+        },
+        pguidEventContext);
     return S_OK;
   }
 
@@ -366,30 +365,34 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
   }
 
   HRESULT STDMETHODCALLTYPE VolumeStepUp(LPCGUID pguidEventContext) override {
-    applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
-      const uint32_t cur =
-          dxca::wasapi::scalarToVolumeStep(s.masterScalar, dxca::wasapi::kEndpointStepCount);
-      const uint32_t next = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
-          cur, dxca::wasapi::kEndpointStepCount, true);
-      const float sc = dxca::wasapi::volumeStepToScalar(next, dxca::wasapi::kEndpointStepCount);
-      s.masterScalar = sc;
-      s.channelScalar[0] = sc;
-      s.channelScalar[1] = sc;
-    }, pguidEventContext);
+    applyAndNotify(
+        [&](WasapiGlobalState::EndpointVolumeState& s) {
+          const uint32_t cur =
+              dxca::wasapi::scalarToVolumeStep(s.masterScalar, dxca::wasapi::kEndpointStepCount);
+          const uint32_t next = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
+              cur, dxca::wasapi::kEndpointStepCount, true);
+          const float sc = dxca::wasapi::volumeStepToScalar(next, dxca::wasapi::kEndpointStepCount);
+          s.masterScalar = sc;
+          s.channelScalar[0] = sc;
+          s.channelScalar[1] = sc;
+        },
+        pguidEventContext);
     return S_OK;
   }
 
   HRESULT STDMETHODCALLTYPE VolumeStepDown(LPCGUID pguidEventContext) override {
-    applyAndNotify([&](WasapiGlobalState::EndpointVolumeState& s) {
-      const uint32_t cur =
-          dxca::wasapi::scalarToVolumeStep(s.masterScalar, dxca::wasapi::kEndpointStepCount);
-      const uint32_t next = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
-          cur, dxca::wasapi::kEndpointStepCount, false);
-      const float sc = dxca::wasapi::volumeStepToScalar(next, dxca::wasapi::kEndpointStepCount);
-      s.masterScalar = sc;
-      s.channelScalar[0] = sc;
-      s.channelScalar[1] = sc;
-    }, pguidEventContext);
+    applyAndNotify(
+        [&](WasapiGlobalState::EndpointVolumeState& s) {
+          const uint32_t cur =
+              dxca::wasapi::scalarToVolumeStep(s.masterScalar, dxca::wasapi::kEndpointStepCount);
+          const uint32_t next = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
+              cur, dxca::wasapi::kEndpointStepCount, false);
+          const float sc = dxca::wasapi::volumeStepToScalar(next, dxca::wasapi::kEndpointStepCount);
+          s.masterScalar = sc;
+          s.channelScalar[0] = sc;
+          s.channelScalar[1] = sc;
+        },
+        pguidEventContext);
     return S_OK;
   }
 
@@ -399,8 +402,7 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE GetVolumeRange(FLOAT* pflVolumeMindB,
-                                           FLOAT* pflVolumeMaxdB,
+  HRESULT STDMETHODCALLTYPE GetVolumeRange(FLOAT* pflVolumeMindB, FLOAT* pflVolumeMaxdB,
                                            FLOAT* pflVolumeIncrementdB) override {
     if (!pflVolumeMindB || !pflVolumeMaxdB || !pflVolumeIncrementdB) return E_POINTER;
     *pflVolumeMindB = dxca::wasapi::kEndpointMinDb;
@@ -409,15 +411,14 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE GetVolumeRangeChannel(UINT iChannel,
-                                                  FLOAT* pflVolumeMindB,
+  HRESULT STDMETHODCALLTYPE GetVolumeRangeChannel(UINT iChannel, FLOAT* pflVolumeMindB,
                                                   FLOAT* pflVolumeMaxdB,
                                                   FLOAT* pflVolumeIncrementdB) override {
     if (iChannel >= 2u) return E_INVALIDARG;
     return GetVolumeRange(pflVolumeMindB, pflVolumeMaxdB, pflVolumeIncrementdB);
   }
 
- private:
+private:
   WasapiGlobalState::EndpointVolumeState& stateLocked() noexcept {
     return gState.endpointVol[(flow_ == eCapture) ? 1u : 0u];
   }
@@ -469,13 +470,11 @@ class DxcaAudioEndpointVolume final : public IAudioEndpointVolumeEx {
 };
 
 class DxcaAudioMeterInformation final : public IAudioMeterInformation {
- public:
+public:
   explicit DxcaAudioMeterInformation(EDataFlow flow) : flow_(flow) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  ~DxcaAudioMeterInformation() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+  ~DxcaAudioMeterInformation() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -521,13 +520,13 @@ class DxcaAudioMeterInformation final : public IAudioMeterInformation {
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   EDataFlow flow_ = eRender;
 };
 
 class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
- public:
+public:
   DxcaPolicyConfig() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaPolicyConfig() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -546,7 +545,9 @@ class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
     *ppv = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(InterlockedIncrement(&refCount_)); }
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&refCount_));
+  }
   ULONG STDMETHODCALLTYPE Release() override {
     const LONG next = InterlockedDecrement(&refCount_);
     if (next == 0) delete this;
@@ -564,9 +565,7 @@ class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
   HRESULT STDMETHODCALLTYPE SetDeviceFormat(PCWSTR, WAVEFORMATEX* fmt, WAVEFORMATEX*) override {
     return fmt ? S_OK : E_POINTER;
   }
-  HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR,
-                                                INT,
-                                                INT64* defPeriod,
+  HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR, INT, INT64* defPeriod,
                                                 INT64* minPeriod) override {
     if (defPeriod) *defPeriod = kDefaultPeriodHns;
     if (minPeriod) *minPeriod = kMinimumPeriodHns;
@@ -583,22 +582,20 @@ class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
   HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, DeviceShareMode* mode) override {
     return mode ? S_OK : E_POINTER;
   }
-  HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR,
-                                             BOOL,
-                                             const PROPERTYKEY*,
+  HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*,
                                              PROPVARIANT* value) override {
     if (!value) return E_POINTER;
     PropVariantInit(value);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR,
-                                             const PROPERTYKEY*,
+  HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, const PROPERTYKEY*,
                                              PROPVARIANT* value) override {
     if (!value) return E_POINTER;
     PropVariantInit(value);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*, PROPVARIANT*) override {
+  HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, BOOL, const PROPERTYKEY*,
+                                             PROPVARIANT*) override {
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, const PROPERTYKEY*, PROPVARIANT*) override {
@@ -611,7 +608,7 @@ class DxcaPolicyConfig final : public IPolicyConfig, public IPolicyConfigVista {
     return deviceId ? S_OK : E_POINTER;
   }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 

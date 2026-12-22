@@ -183,22 +183,20 @@ struct IDirectMusicSegmentState8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetSeek(int32_t* pmtSeek) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetStartPoint(int32_t* pmtStart) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetTrackConfig(REFGUID, DWORD, DWORD, DWORD, DWORD) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetObjectInPath(
-      DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID, void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetObjectInPath(DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID,
+                                                    void**) = 0;
 };
 
 struct IDirectMusicAudioPath8Com : public IUnknown {
-  virtual HRESULT STDMETHODCALLTYPE GetObjectInPath(
-      DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID, void**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetObjectInPath(DWORD, DWORD, DWORD, REFGUID, DWORD, REFIID,
+                                                    void**) = 0;
   virtual HRESULT STDMETHODCALLTYPE Activate(BOOL fActivate) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetVolume(LONG lVolume, DWORD dwDuration) = 0;
   virtual HRESULT STDMETHODCALLTYPE ConvertPChannel(DWORD, DWORD*) = 0;
 };
 
 struct IDirectMusicLoader8Com : public IUnknown {
-  virtual HRESULT STDMETHODCALLTYPE GetObject(DmusObjectDesc* pDesc,
-                                              REFIID riid,
-                                              void** ppv) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetObject(DmusObjectDesc* pDesc, REFIID riid, void** ppv) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetObject(DmusObjectDesc*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetSearchDirectory(REFGUID, const wchar_t* pwzPath, BOOL) = 0;
   virtual HRESULT STDMETHODCALLTYPE ScanDirectory(REFGUID, const wchar_t*, const wchar_t*) = 0;
@@ -209,20 +207,20 @@ struct IDirectMusicLoader8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE EnumObject(REFGUID, DWORD, DmusObjectDesc*) = 0;
   virtual void STDMETHODCALLTYPE CollectGarbage() = 0;
   virtual HRESULT STDMETHODCALLTYPE ReleaseObjectByUnknown(IUnknown*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE LoadObjectFromFile(
-      REFGUID rguidClassID, REFIID iidInterfaceID, const wchar_t* pwzFilePath, void** ppObject) = 0;
+  virtual HRESULT STDMETHODCALLTYPE LoadObjectFromFile(REFGUID rguidClassID, REFIID iidInterfaceID,
+                                                       const wchar_t* pwzFilePath,
+                                                       void** ppObject) = 0;
 };
 
 struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Init(void** ppDirectMusic, void*, HWND hWnd) = 0;
-  virtual HRESULT STDMETHODCALLTYPE PlaySegment(
-      IDirectMusicSegment8Com* pSegment, DWORD dwFlags, int64_t i64StartTime,
-      IDirectMusicSegmentState8Com** ppSegmentState) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Stop(
-      IDirectMusicSegment8Com* pSegment, IDirectMusicSegmentState8Com* pSegState, int32_t mtTime,
-      DWORD dwFlags) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetSegmentState(
-      IDirectMusicSegmentState8Com**, int32_t) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlaySegment(IDirectMusicSegment8Com* pSegment, DWORD dwFlags,
+                                                int64_t i64StartTime,
+                                                IDirectMusicSegmentState8Com** ppSegmentState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Stop(IDirectMusicSegment8Com* pSegment,
+                                         IDirectMusicSegmentState8Com* pSegState, int32_t mtTime,
+                                         DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetSegmentState(IDirectMusicSegmentState8Com**, int32_t) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetPrepareTime(DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetPrepareTime(DWORD*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetBumperLength(DWORD) = 0;
@@ -230,8 +228,8 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE SendPMsg(void*) = 0;
   virtual HRESULT STDMETHODCALLTYPE MusicToReferenceTime(int32_t mtTime, int64_t* prtTime) = 0;
   virtual HRESULT STDMETHODCALLTYPE ReferenceToMusicTime(int64_t rtTime, int32_t* pmtTime) = 0;
-  virtual HRESULT STDMETHODCALLTYPE IsPlaying(
-      IDirectMusicSegment8Com* pSegment, IDirectMusicSegmentState8Com* pSegState) = 0;
+  virtual HRESULT STDMETHODCALLTYPE IsPlaying(IDirectMusicSegment8Com* pSegment,
+                                              IDirectMusicSegmentState8Com* pSegState) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetTime(int64_t* prtNow, int32_t* pmtNow) = 0;
   virtual HRESULT STDMETHODCALLTYPE AllocPMsg(ULONG, void**) = 0;
   virtual HRESULT STDMETHODCALLTYPE FreePMsg(void*) = 0;
@@ -246,9 +244,10 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE AssignPChannelBlock(DWORD, IUnknown*, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE AssignPChannel(DWORD, IUnknown*, DWORD, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE PChannelInfo(DWORD, IUnknown**, DWORD*, DWORD*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE DownloadInstrument(
-      IUnknown* pInst, DWORD dwPChannel, IUnknown** ppDownInst, void* pNoteRanges,
-      DWORD dwNumNoteRanges, IUnknown** ppPort, DWORD* pdwGroup, DWORD* pdwMChannel) = 0;
+  virtual HRESULT STDMETHODCALLTYPE DownloadInstrument(IUnknown* pInst, DWORD dwPChannel,
+                                                       IUnknown** ppDownInst, void* pNoteRanges,
+                                                       DWORD dwNumNoteRanges, IUnknown** ppPort,
+                                                       DWORD* pdwGroup, DWORD* pdwMChannel) = 0;
   virtual HRESULT STDMETHODCALLTYPE Invalidate(int32_t, DWORD) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetParam(REFGUID, DWORD, DWORD, int32_t, int32_t*, void*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetParam(REFGUID, DWORD, DWORD, int32_t, void*) = 0;
@@ -264,23 +263,25 @@ struct IDirectMusicPerformance8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE TimeToRhythm(int32_t, void*, WORD*, BYTE*, BYTE*, short*) = 0;
   virtual HRESULT STDMETHODCALLTYPE RhythmToTime(WORD, BYTE, BYTE, short, void*, int32_t*) = 0;
   // IDirectMusicPerformance8 additions:
-  virtual HRESULT STDMETHODCALLTYPE InitAudio(
-      void** ppDirectMusic, void** ppDirectSound, HWND hWnd, DWORD dwDefaultPathType,
-      DWORD dwPChannelCount, DWORD dwFlags, void* pParams) = 0;
-  virtual HRESULT STDMETHODCALLTYPE PlaySegmentEx(
-      IUnknown* pSource, const wchar_t*, IUnknown*, DWORD dwFlags, int64_t i64StartTime,
-      IDirectMusicSegmentState8Com** ppSegmentState, IUnknown* pFrom, IUnknown* pAudioPath) = 0;
-  virtual HRESULT STDMETHODCALLTYPE StopEx(
-      IUnknown* pObjectToStop, int64_t i64StopTime, DWORD dwFlags) = 0;
+  virtual HRESULT STDMETHODCALLTYPE InitAudio(void** ppDirectMusic, void** ppDirectSound, HWND hWnd,
+                                              DWORD dwDefaultPathType, DWORD dwPChannelCount,
+                                              DWORD dwFlags, void* pParams) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlaySegmentEx(IUnknown* pSource, const wchar_t*, IUnknown*,
+                                                  DWORD dwFlags, int64_t i64StartTime,
+                                                  IDirectMusicSegmentState8Com** ppSegmentState,
+                                                  IUnknown* pFrom, IUnknown* pAudioPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE StopEx(IUnknown* pObjectToStop, int64_t i64StopTime,
+                                           DWORD dwFlags) = 0;
   virtual HRESULT STDMETHODCALLTYPE ClonePMsg(void*, void**) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateAudioPath(IUnknown*, BOOL, IDirectMusicAudioPath8Com**) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateStandardAudioPath(
-      DWORD dwType, DWORD dwPChannelCount, BOOL fActivate,
-      IDirectMusicAudioPath8Com** ppNewPath) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateAudioPath(IUnknown*, BOOL,
+                                                    IDirectMusicAudioPath8Com**) = 0;
+  virtual HRESULT STDMETHODCALLTYPE
+  CreateStandardAudioPath(DWORD dwType, DWORD dwPChannelCount, BOOL fActivate,
+                          IDirectMusicAudioPath8Com** ppNewPath) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetDefaultAudioPath(IDirectMusicAudioPath8Com* pPath) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetDefaultAudioPath(IDirectMusicAudioPath8Com** ppPath) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetParamEx(
-      REFGUID, DWORD, DWORD, DWORD, void*, int32_t*, void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetParamEx(REFGUID, DWORD, DWORD, DWORD, void*, int32_t*,
+                                               void*) = 0;
 };
 
 struct IDirectMusicCollection8Com : public IUnknown {
@@ -312,7 +313,8 @@ struct IDirectMusicSynth8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Close() = 0;
   virtual HRESULT STDMETHODCALLTYPE SetNumChannelGroups(DWORD dwGroups) = 0;
   virtual HRESULT STDMETHODCALLTYPE Download(HANDLE* phDownload, void* pvData, BOOL* pbFree) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Unload(HANDLE hDownload, void* lpFreeHandle, HANDLE hUserData) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Unload(HANDLE hDownload, void* lpFreeHandle,
+                                           HANDLE hUserData) = 0;
   virtual HRESULT STDMETHODCALLTYPE PlayBuffer(int64_t rt, uint8_t* pbBuffer, DWORD cbBuffer) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetRunningStats(void* pStats) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetPortCaps(void* pCaps) = 0;
@@ -320,19 +322,22 @@ struct IDirectMusicSynth8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE GetLatencyClock(IUnknown** ppClock) = 0;
   virtual HRESULT STDMETHODCALLTYPE Activate(BOOL fEnable) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetSynthSink(IUnknown* pSynthSink) = 0;
-  virtual HRESULT STDMETHODCALLTYPE Render(int16_t* pBuffer, DWORD dwLength, int64_t llPosition) = 0;
+  virtual HRESULT STDMETHODCALLTYPE Render(int16_t* pBuffer, DWORD dwLength,
+                                           int64_t llPosition) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelPriority(DWORD dwGroup, DWORD dwCh, DWORD dwPrio) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetChannelPriority(DWORD dwGroup, DWORD dwCh, DWORD* pdwPrio) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetChannelPriority(DWORD dwGroup, DWORD dwCh,
+                                                       DWORD* pdwPrio) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetFormat(void* pWfx, DWORD* pdwSize) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetAppend(DWORD* pdwAppend) = 0;
-  virtual HRESULT STDMETHODCALLTYPE PlayVoice(
-      int64_t rt, DWORD dwVoiceId, DWORD dwGroup, DWORD dwCh, DWORD dwDLId, LONG prPitch,
-      LONG vrVolume, int64_t stStart, int64_t stLoopStart, int64_t stLoopEnd) = 0;
+  virtual HRESULT STDMETHODCALLTYPE PlayVoice(int64_t rt, DWORD dwVoiceId, DWORD dwGroup,
+                                              DWORD dwCh, DWORD dwDLId, LONG prPitch, LONG vrVolume,
+                                              int64_t stStart, int64_t stLoopStart,
+                                              int64_t stLoopEnd) = 0;
   virtual HRESULT STDMETHODCALLTYPE StopVoice(int64_t rt, DWORD dwVoiceId) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetVoiceState(DWORD* dwVoice, DWORD cbVoice, void* pState) = 0;
   virtual HRESULT STDMETHODCALLTYPE Refresh(DWORD dwDownloadID, DWORD dwFlags) = 0;
-  virtual HRESULT STDMETHODCALLTYPE AssignChannelToBuses(
-      DWORD dwGroup, DWORD dwCh, DWORD* pdwBuses, DWORD cBuses) = 0;
+  virtual HRESULT STDMETHODCALLTYPE AssignChannelToBuses(DWORD dwGroup, DWORD dwCh, DWORD* pdwBuses,
+                                                         DWORD cBuses) = 0;
 };
 
 struct IDirectMusicBandCom : public IUnknown {
@@ -346,17 +351,17 @@ struct IDirectMusicStyle8Com : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE EnumBand(DWORD dwIndex, wchar_t* pwszName) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetDefaultBand(IDirectMusicBandCom** ppBand) = 0;
   virtual HRESULT STDMETHODCALLTYPE EnumMotif(DWORD dwIndex, wchar_t* pwszName) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetMotif(
-      wchar_t* pwszName, IDirectMusicSegment8Com** ppSegment) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetMotif(wchar_t* pwszName,
+                                             IDirectMusicSegment8Com** ppSegment) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetDefaultChordMap(IUnknown** ppChordMap) = 0;
   virtual HRESULT STDMETHODCALLTYPE EnumChordMap(DWORD dwIndex, wchar_t* pwszName) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetChordMap(wchar_t* pwszName, IUnknown** ppChordMap) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetTimeSignature(void* pTimeSig) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetEmbellishmentLength(
-      DWORD dwType, DWORD dwLevel, DWORD* pdwMin, DWORD* pdwMax) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetEmbellishmentLength(DWORD dwType, DWORD dwLevel,
+                                                           DWORD* pdwMin, DWORD* pdwMax) = 0;
   virtual HRESULT STDMETHODCALLTYPE GetTempo(double* pTempo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE EnumPattern(
-      DWORD dwIndex, DWORD dwPatternType, wchar_t* pwszName) = 0;
+  virtual HRESULT STDMETHODCALLTYPE EnumPattern(DWORD dwIndex, DWORD dwPatternType,
+                                                wchar_t* pwszName) = 0;
 };
 
 struct IDirectMusicChordMapCom : public IUnknown {
@@ -366,18 +371,18 @@ struct IDirectMusicChordMapCom : public IUnknown {
 struct IDirectMusicScriptCom : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Init(IUnknown* pPerformance, void* pErrorInfo) = 0;
   virtual HRESULT STDMETHODCALLTYPE CallRoutine(wchar_t* pwszRoutineName, void* pErrorInfo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetVariableVariant(
-      wchar_t* pwszVariableName, VARIANT varValue, BOOL fSetRef, void* pErrorInfo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetVariableVariant(
-      wchar_t* pwszVariableName, VARIANT* pvarValue, void* pErrorInfo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetVariableNumber(
-      wchar_t* pwszVariableName, LONG lValue, void* pErrorInfo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetVariableNumber(
-      wchar_t* pwszVariableName, LONG* plValue, void* pErrorInfo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetVariableObject(
-      wchar_t* pwszVariableName, IUnknown* punkValue, void* pErrorInfo) = 0;
-  virtual HRESULT STDMETHODCALLTYPE GetVariableObject(
-      wchar_t* pwszVariableName, REFIID riid, void** ppv, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariableVariant(wchar_t* pwszVariableName, VARIANT varValue,
+                                                       BOOL fSetRef, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariableVariant(wchar_t* pwszVariableName,
+                                                       VARIANT* pvarValue, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariableNumber(wchar_t* pwszVariableName, LONG lValue,
+                                                      void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariableNumber(wchar_t* pwszVariableName, LONG* plValue,
+                                                      void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetVariableObject(wchar_t* pwszVariableName,
+                                                      IUnknown* punkValue, void* pErrorInfo) = 0;
+  virtual HRESULT STDMETHODCALLTYPE GetVariableObject(wchar_t* pwszVariableName, REFIID riid,
+                                                      void** ppv, void* pErrorInfo) = 0;
   virtual HRESULT STDMETHODCALLTYPE EnumRoutine(DWORD dwIndex, wchar_t* pwszName) = 0;
   virtual HRESULT STDMETHODCALLTYPE EnumVariable(DWORD dwIndex, wchar_t* pwszName) = 0;
 };

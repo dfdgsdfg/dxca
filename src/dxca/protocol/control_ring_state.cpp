@@ -64,9 +64,7 @@ SlabState lookupSlabNextState(const char* fromState, const char* evt) noexcept {
   return parseSlabStateRt(fromState);
 }
 
-bool canReclaimSlabFromTable(uint32_t retiredAt,
-                             uint32_t completed,
-                             bool allowUnsafe) noexcept {
+bool canReclaimSlabFromTable(uint32_t retiredAt, uint32_t completed, bool allowUnsafe) noexcept {
   bool safeStrict = true;
   uint32_t unsafeLead = 1u;
 #define DXCA_EPOCH_SLAB_TRANSITION(FROM_STATE, EVENT, NEXT_STATE)

@@ -34,8 +34,8 @@ void applyMachThreadQos(uint32_t qosClass, int32_t relativePriority, uint32_t pe
   mach_timebase_info_data_t tb{};
   const bool hasTb = (mach_timebase_info(&tb) == KERN_SUCCESS);
   const auto rtPlan = dxca::generated::system_guards::planMachRtPolicy(
-      qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO, relativePriority, periodUs,
-      hasTb ? tb.numer : 0u, hasTb ? tb.denom : 0u);
+      qosClass == DXCA_THREAD_QOS_REALTIME_AUDIO, relativePriority, periodUs, hasTb ? tb.numer : 0u,
+      hasTb ? tb.denom : 0u);
   const int relPrio = static_cast<int>(rtPlan.clampedRelPrio);
   const mach_port_t selfPort = mach_thread_self();
   if (selfPort != MACH_PORT_NULL) {

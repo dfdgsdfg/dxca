@@ -372,10 +372,8 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
 ALCboolean __cdecl alcSetThreadContext(ALCcontext* context);
 ALCcontext* __cdecl alcGetThreadContext(void);
 
-ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename,
-                                        ALCuint frequency,
-                                        ALCenum format,
-                                        ALCsizei buffersize);
+ALCdevice* __cdecl alcCaptureOpenDevice(const ALCchar* devicename, ALCuint frequency,
+                                        ALCenum format, ALCsizei buffersize);
 ALCboolean __cdecl alcCaptureCloseDevice(ALCdevice* device);
 void __cdecl alcCaptureStart(ALCdevice* device);
 void __cdecl alcCaptureStop(ALCdevice* device);
@@ -408,8 +406,10 @@ void __cdecl alSpeedOfSound(ALfloat value);
 void __cdecl alGenBuffers(ALsizei n, ALuint* buffers);
 void __cdecl alDeleteBuffers(ALsizei n, const ALuint* buffers);
 ALboolean __cdecl alIsBuffer(ALuint buffer);
-void __cdecl alBufferData(ALuint buffer, ALenum format, const ALvoid* data, ALsizei size, ALsizei freq);
-void __cdecl alBufferDataStatic(ALuint buffer, ALenum format, ALvoid* data, ALsizei len, ALsizei freq);
+void __cdecl alBufferData(ALuint buffer, ALenum format, const ALvoid* data, ALsizei size,
+                          ALsizei freq);
+void __cdecl alBufferDataStatic(ALuint buffer, ALenum format, ALvoid* data, ALsizei len,
+                                ALsizei freq);
 void __cdecl alGetBufferi(ALuint buffer, ALenum param, ALint* value);
 void __cdecl alGetBufferf(ALuint buffer, ALenum param, ALfloat* value);
 
@@ -490,8 +490,10 @@ void __cdecl alGetAuxiliaryEffectSlotiv(ALuint effectslot, ALenum param, ALint* 
 void __cdecl alGetAuxiliaryEffectSlotf(ALuint effectslot, ALenum param, ALfloat* pflValue);
 void __cdecl alGetAuxiliaryEffectSlotfv(ALuint effectslot, ALenum param, ALfloat* pflValues);
 
-ALenum __cdecl EAXSet(const ALvoid* propertySetID, ALuint property, ALuint source, ALvoid* value, ALuint size);
-ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint source, ALvoid* value, ALuint size);
+ALenum __cdecl EAXSet(const ALvoid* propertySetID, ALuint property, ALuint source, ALvoid* value,
+                      ALuint size);
+ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint source, ALvoid* value,
+                      ALuint size);
 
 const ALchar* __cdecl alGetStringiSOFT(ALenum pname, ALsizei index);
 const ALCchar* __cdecl alcGetStringiSOFT(ALCdevice* device, ALCenum paramName, ALCsizei index);
@@ -509,16 +511,19 @@ void __cdecl alGetBuffer3i(ALuint buffer, ALenum param, ALint* v1, ALint* v2, AL
 void __cdecl alGetBufferiv(ALuint buffer, ALenum param, ALint* values);
 
 void __cdecl alGetSourcei64SOFT(ALuint source, ALenum param, ALint64SOFT* value);
-void __cdecl alGetSource3i64SOFT(ALuint source, ALenum param, ALint64SOFT* v1, ALint64SOFT* v2, ALint64SOFT* v3);
+void __cdecl alGetSource3i64SOFT(ALuint source, ALenum param, ALint64SOFT* v1, ALint64SOFT* v2,
+                                 ALint64SOFT* v3);
 void __cdecl alGetSourcei64vSOFT(ALuint source, ALenum param, ALint64SOFT* values);
 void __cdecl alGetSourcedSOFT(ALuint source, ALenum param, ALdouble* value);
-void __cdecl alGetSource3dSOFT(ALuint source, ALenum param, ALdouble* v1, ALdouble* v2, ALdouble* v3);
+void __cdecl alGetSource3dSOFT(ALuint source, ALenum param, ALdouble* v1, ALdouble* v2,
+                               ALdouble* v3);
 void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values);
 
 void __cdecl alcDevicePauseSOFT(ALCdevice* device);
 void __cdecl alcDeviceResumeSOFT(ALCdevice* device);
 ALCdevice* __cdecl alcLoopbackOpenDeviceSOFT(const ALCchar* deviceName);
-ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(ALCdevice* device, ALCsizei freq, ALCenum channels, ALCenum type);
+ALCboolean __cdecl alcIsRenderFormatSupportedSOFT(ALCdevice* device, ALCsizei freq,
+                                                  ALCenum channels, ALCenum type);
 void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei samples);
 
 #ifdef __cplusplus

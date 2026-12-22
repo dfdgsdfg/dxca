@@ -14,12 +14,8 @@ constexpr float kPi = 3.14159265358979323846f;
 constexpr float kTwoPi = 6.28318530717958647692f;
 constexpr std::array<float, kHrirElBins> kElAnglesDeg = {-40.0f, -20.0f, 0.0f, 20.0f, 40.0f};
 
-void buildEarImpulse(float earSign,
-                     float azRad,
-                     float elRad,
-                     uint32_t sampleRate,
-                     std::array<float, kHrirTaps>& outTaps,
-                     uint8_t& outDelay) noexcept {
+void buildEarImpulse(float earSign, float azRad, float elRad, uint32_t sampleRate,
+                     std::array<float, kHrirTaps>& outTaps, uint8_t& outDelay) noexcept {
   // earSign = -1 for left ear, +1 for right ear; azRad > 0 is listener's right.
   const float sinTheta = std::sin(azRad) * earSign;  // +1 = ipsilateral, -1 = contralateral
   const float cosEl = std::cos(elRad);
@@ -49,13 +45,15 @@ void buildEarImpulse(float earSign,
 
   for (uint32_t k = 0u; k < kBins; ++k) {
     const float freq = (static_cast<float>(k) / static_cast<float>(kHrirTaps)) * sr;
-    const float shadowCutoff = 14000.0f - shadowStrength * 11200.0f;  // ~2.8 kHz contra .. 14 kHz ipsi
-    const float shadowGain = 1.0f / std::sqrt(1.0f + std::pow(freq / std::max(500.0f, shadowCutoff), 2.0f));
+    const float shadowCutoff =
+        14000.0f - shadowStrength * 11200.0f;  // ~2.8 kHz contra .. 14 kHz ipsi
+    const float shadowGain =
+        1.0f / std::sqrt(1.0f + std::pow(freq / std::max(500.0f, shadowCutoff), 2.0f));
 
     // Front vs back pinna spectral coloration: rear attentuates 5.5..9 kHz; front retains 7..9 kHz clarity.
     const float fPinna = (freq - 7200.0f) / 2200.0f;
-    const float frontBoost = 1.0f + (0.28f * frontFactor - 0.34f * (1.0f - frontFactor)) *
-                                        std::exp(-fPinna * fPinna);
+    const float frontBoost =
+        1.0f + (0.28f * frontFactor - 0.34f * (1.0f - frontFactor)) * std::exp(-fPinna * fPinna);
 
     // Elevation cue: raised sources reflect more strongly around 7-10 kHz vs low sources around 2 kHz.
     const float fHi = (freq - 8500.0f) / 2500.0f;
@@ -73,14 +71,13 @@ void buildEarImpulse(float earSign,
   for (uint32_t n = 0u; n < kHrirTaps; ++n) {
     float acc = mag[0];
     for (uint32_t k = 1u; k < kBins - 1u; ++k) {
-      const float phase =
-          kTwoPi * static_cast<float>(k) * (static_cast<float>(n) - kTapShift) /
-          static_cast<float>(kHrirTaps);
+      const float phase = kTwoPi * static_cast<float>(k) * (static_cast<float>(n) - kTapShift) /
+                          static_cast<float>(kHrirTaps);
       acc += 2.0f * mag[k] * std::cos(phase);
     }
     acc += mag[kBins - 1u] * std::cos(kPi * (static_cast<float>(n) - kTapShift));
     const float win = 0.54f - 0.46f * std::cos(kTwoPi * static_cast<float>(n) /
-                                                 static_cast<float>(kHrirTaps - 1u));
+                                               static_cast<float>(kHrirTaps - 1u));
     outTaps[n] = (acc / static_cast<float>(kHrirTaps)) * win;
     energySum += outTaps[n];
   }
@@ -106,7 +103,8 @@ void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept {
   for (uint32_t ei = 0u; ei < kHrirElBins; ++ei) {
     const float elRad = kElAnglesDeg[ei] * (kPi / 180.0f);
     for (uint32_t ai = 0u; ai < kHrirAzBins; ++ai) {
-      const float azDeg = -180.0f + static_cast<float>(ai) * (360.0f / static_cast<float>(kHrirAzBins));
+      const float azDeg =
+          -180.0f + static_cast<float>(ai) * (360.0f / static_cast<float>(kHrirAzBins));
       const float azRad = azDeg * (kPi / 180.0f);
       HrirEntry& entry = outTable.entries[ei * kHrirAzBins + ai];
       buildEarImpulse(-1.0f, azRad, elRad, outTable.sampleRate, entry.left, entry.delayL);
@@ -115,9 +113,7 @@ void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept {
   }
 }
 
-void sampleHrirPair(const HrirTable& table,
-                    float azDeg,
-                    float elDeg,
+void sampleHrirPair(const HrirTable& table, float azDeg, float elDeg,
                     HrirEntry& outInterp) noexcept {
   const uint32_t azBins = std::clamp<uint32_t>(table.azBins, 1u, kHrirAzBins);
   const uint32_t elBins = std::clamp<uint32_t>(table.elBins, 1u, kHrirElBins);
@@ -156,7 +152,8 @@ void sampleHrirPair(const HrirTable& table,
   const float w11 = af * ef;
 
   for (uint32_t i = 0u; i < taps; ++i) {
-    outInterp.left[i] = q00.left[i] * w00 + q10.left[i] * w10 + q01.left[i] * w01 + q11.left[i] * w11;
+    outInterp.left[i] =
+        q00.left[i] * w00 + q10.left[i] * w10 + q01.left[i] * w01 + q11.left[i] * w11;
     outInterp.right[i] =
         q00.right[i] * w00 + q10.right[i] * w10 + q01.right[i] * w01 + q11.right[i] * w11;
   }

@@ -100,39 +100,50 @@ bool AudioSession::pushRtCommandWithWait(const dsp::RtCommand& cmd) {
 }
 
 // Compile-time lockstep between shared_planes.h POD payload sizes and Lean DxcaCore.WireValidate.
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_SET_LISTENER, sizeof(DxcaCmdListenerPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_BUFFER_DATA, sizeof(DxcaCmdBufferDataPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_SET_LISTENER,
+                                                                  sizeof(DxcaCmdListenerPayload),
+                                                                  0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_BUFFER_DATA,
+                                                                  sizeof(DxcaCmdBufferDataPayload),
+                                                                  0u));
 static_assert(dxca::generated::wire::validateControlPacketPayload(
     DXCA_CMD_BUFFER_DELETE, sizeof(DxcaCmdBufferDeletePayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_VOICE_SET_PARAMS, sizeof(DxcaCmdVoiceParamsPayload), 1u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_VOICE_SET_BUFFER, sizeof(DxcaCmdVoiceBufferPayload), 1u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_FLUSH_SYNC, sizeof(DxcaCmdFlushSyncPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_SET_GLOBAL_MODEL, sizeof(DxcaCmdGlobalModelPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_VOICE_SEEK, sizeof(DxcaCmdVoiceSeekPayload), 1u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_EFX_EFFECT_SET, sizeof(DxcaCmdEfxEffectPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_EFX_FILTER_SET, sizeof(DxcaCmdEfxFilterPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_EFX_SLOT_SET, sizeof(DxcaCmdEfxSlotPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_VOICE_SET_EFX, sizeof(DxcaCmdVoiceEfxPayload), 1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_VOICE_SET_PARAMS,
+                                                                  sizeof(DxcaCmdVoiceParamsPayload),
+                                                                  1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_VOICE_SET_BUFFER,
+                                                                  sizeof(DxcaCmdVoiceBufferPayload),
+                                                                  1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_FLUSH_SYNC,
+                                                                  sizeof(DxcaCmdFlushSyncPayload),
+                                                                  0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_SET_GLOBAL_MODEL,
+                                                                  sizeof(DxcaCmdGlobalModelPayload),
+                                                                  0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_VOICE_SEEK,
+                                                                  sizeof(DxcaCmdVoiceSeekPayload),
+                                                                  1u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_EFX_EFFECT_SET,
+                                                                  sizeof(DxcaCmdEfxEffectPayload),
+                                                                  0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_EFX_FILTER_SET,
+                                                                  sizeof(DxcaCmdEfxFilterPayload),
+                                                                  0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_EFX_SLOT_SET,
+                                                                  sizeof(DxcaCmdEfxSlotPayload),
+                                                                  0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_VOICE_SET_EFX,
+                                                                  sizeof(DxcaCmdVoiceEfxPayload),
+                                                                  1u));
 static_assert(dxca::generated::wire::validateControlPacketPayload(
     DXCA_CMD_CAPTURE_CONTROL, sizeof(DxcaCmdCaptureControlPayload), 0u));
-static_assert(dxca::generated::wire::validateControlPacketPayload(
-    DXCA_CMD_BUFFER_PATCH, sizeof(DxcaCmdBufferPatchPayload), 0u));
+static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_BUFFER_PATCH,
+                                                                  sizeof(DxcaCmdBufferPatchPayload),
+                                                                  0u));
 static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_BATCH_BEGIN, 0u, 0u));
 static_assert(dxca::generated::wire::validateControlPacketPayload(DXCA_CMD_BATCH_END, 0u, 0u));
 
-void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
-                                       const uint8_t* payload) {
+void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt, const uint8_t* payload) {
   if (!protocol::validateControlPacketPayload(pkt.opcode, pkt.payloadBytes, pkt.voiceId)) {
     __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
     return;
@@ -335,10 +346,9 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
         return;
       }
       const auto& existing = activeSlabs_[patch.bufferId];
-      if (!existing ||
-          (existing->format != 0u && existing->format != patch.format) ||
+      if (!existing || (existing->format != 0u && existing->format != patch.format) ||
           !protocol::validatePcmBufferPatch(pcmPoolBytes_, patch.poolOffset, patch.byteLength,
-                                             existing->byteSize, patch.dstByteOffset)) {
+                                            existing->byteSize, patch.dstByteOffset)) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
@@ -424,8 +434,8 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
     }
 
     case DXCA_CMD_VOICE_SET_PARAMS: {
-      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceParamsPayload) ||
-          pkt.voiceId == 0u || pkt.voiceId >= dsp::kMaxVoices) {
+      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceParamsPayload) || pkt.voiceId == 0u ||
+          pkt.voiceId >= dsp::kMaxVoices) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
@@ -441,8 +451,8 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
     }
 
     case DXCA_CMD_VOICE_SET_EFX: {
-      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceEfxPayload) ||
-          pkt.voiceId == 0u || pkt.voiceId >= dsp::kMaxVoices) {
+      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceEfxPayload) || pkt.voiceId == 0u ||
+          pkt.voiceId >= dsp::kMaxVoices) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
@@ -458,8 +468,8 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
     }
 
     case DXCA_CMD_VOICE_SEEK: {
-      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceSeekPayload) ||
-          pkt.voiceId == 0u || pkt.voiceId >= dsp::kMaxVoices) {
+      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceSeekPayload) || pkt.voiceId == 0u ||
+          pkt.voiceId >= dsp::kMaxVoices) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
@@ -478,8 +488,8 @@ void AudioSession::handleControlPacket(const DxcaControlPacketHeader& pkt,
 
     case DXCA_CMD_VOICE_SET_BUFFER:
     case DXCA_CMD_VOICE_QUEUE_BUFFER: {
-      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceBufferPayload) ||
-          pkt.voiceId == 0u || pkt.voiceId >= dsp::kMaxVoices) {
+      if (pkt.payloadBytes != sizeof(DxcaCmdVoiceBufferPayload) || pkt.voiceId == 0u ||
+          pkt.voiceId >= dsp::kMaxVoices) {
         __atomic_fetch_add(&ringHdr_->droppedPackets, 1u, __ATOMIC_RELAXED);
         return;
       }
@@ -570,8 +580,7 @@ bool AudioSession::reloadHrirTableFromPath(const char* path) {
   if (!mixer_) {
     return false;
   }
-  const uint32_t sr =
-      auhal_.sampleRate() > 0u ? auhal_.sampleRate() : desc_.config.sampleRate;
+  const uint32_t sr = auhal_.sampleRate() > 0u ? auhal_.sampleRate() : desc_.config.sampleRate;
   auto loaded = loadHrirTableFromFile(path, sr > 0u ? sr : 48000u);
   if (!loaded) {
     return false;
@@ -678,8 +687,8 @@ std::unique_ptr<AudioSession::BufferSlab> AudioSession::decodePcmToFloat(const v
   uint32_t outCh = 0u;
   uint32_t outFrames = 0u;
   uint32_t outBpf = 0u;
-  if (!dsp::computeDecodedLayout(format, byteLength, &outCh, &outFrames, &outBpf) ||
-      outCh == 0u || outFrames == 0u) {
+  if (!dsp::computeDecodedLayout(format, byteLength, &outCh, &outFrames, &outBpf) || outCh == 0u ||
+      outFrames == 0u) {
     return nullptr;
   }
 

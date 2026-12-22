@@ -30,15 +30,21 @@ void notifyAllocationInRt(std::size_t bytes) noexcept {
 
 }  // namespace
 
-bool isInRtScope() noexcept { return rtScopeDepth > 0u; }
+bool isInRtScope() noexcept {
+  return rtScopeDepth > 0u;
+}
 
 void setViolationHandler(ViolationHandler handler) noexcept {
   violationHandler.store(handler, std::memory_order_release);
 }
 
-uint64_t violationCount() noexcept { return totalViolations.load(std::memory_order_acquire); }
+uint64_t violationCount() noexcept {
+  return totalViolations.load(std::memory_order_acquire);
+}
 
-ScopedRtScope::ScopedRtScope() noexcept { ++rtScopeDepth; }
+ScopedRtScope::ScopedRtScope() noexcept {
+  ++rtScopeDepth;
+}
 
 ScopedRtScope::~ScopedRtScope() noexcept {
   if (rtScopeDepth > 0u) {
@@ -66,9 +72,13 @@ void* guardedMalloc(std::size_t size) {
 
 }  // namespace
 
-void* operator new(std::size_t size) { return guardedMalloc(size); }
+void* operator new(std::size_t size) {
+  return guardedMalloc(size);
+}
 
-void* operator new[](std::size_t size) { return guardedMalloc(size); }
+void* operator new[](std::size_t size) {
+  return guardedMalloc(size);
+}
 
 void* operator new(std::size_t size, const std::nothrow_t&) noexcept {
   if (dxca::rt::isInRtScope()) {
@@ -84,12 +94,20 @@ void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
   return std::malloc((size == 0u) ? 1u : size);
 }
 
-void operator delete(void* ptr) noexcept { std::free(ptr); }
+void operator delete(void* ptr) noexcept {
+  std::free(ptr);
+}
 
-void operator delete[](void* ptr) noexcept { std::free(ptr); }
+void operator delete[](void* ptr) noexcept {
+  std::free(ptr);
+}
 
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t) noexcept {
+  std::free(ptr);
+}
 
-void operator delete[](void* ptr, std::size_t) noexcept { std::free(ptr); }
+void operator delete[](void* ptr, std::size_t) noexcept {
+  std::free(ptr);
+}
 
 #endif

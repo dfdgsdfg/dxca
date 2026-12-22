@@ -19,8 +19,7 @@ bool stagePoolSlice(const void* srcBytes, uint32_t byteLength, uint32_t* outPool
   return true;
 }
 
-bool isValidWaveFormat(const WAVEFORMATEX* wfx,
-                       WAVEFORMATEXTENSIBLE* outExt,
+bool isValidWaveFormat(const WAVEFORMATEX* wfx, WAVEFORMATEXTENSIBLE* outExt,
                        uint32_t* outDxcaFmt) {
   if (!wfx || !outExt || !outDxcaFmt) {
     return false;

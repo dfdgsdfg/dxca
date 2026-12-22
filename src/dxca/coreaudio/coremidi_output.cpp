@@ -242,9 +242,7 @@ void CoreMidiOutput::closeAll() {
   }
 }
 
-bool CoreMidiOutput::sendBytesLocked(const OutSlot& slot,
-                                     const uint8_t* data,
-                                     uint32_t byteCount) {
+bool CoreMidiOutput::sendBytesLocked(const OutSlot& slot, const uint8_t* data, uint32_t byteCount) {
   if (!data || byteCount == 0u || byteCount > kMaxSysExBytes) {
     return false;
   }
@@ -296,8 +294,8 @@ bool CoreMidiOutput::sendShortMsg(uint32_t slot, uint32_t shortMsg) {
 }
 
 bool CoreMidiOutput::sendSysEx(uint32_t slot, const uint8_t* data, uint32_t byteCount) {
-  if (!data || byteCount < 2u || byteCount > kMaxSysExBytes ||
-      data[0] != 0xF0u || data[byteCount - 1u] != 0xF7u) {
+  if (!data || byteCount < 2u || byteCount > kMaxSysExBytes || data[0] != 0xF0u ||
+      data[byteCount - 1u] != 0xF7u) {
     return false;
   }
   std::lock_guard<std::mutex> lock(mu_);

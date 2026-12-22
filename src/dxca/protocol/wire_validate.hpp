@@ -98,12 +98,11 @@ struct ControlRingDrainStep {
 };
 
 // Exact C++ mirror of DxcaCore.ControlRing.drainStep and AudioSession::drainControlRing().
-inline ControlRingDrainStep stepControlRingDrain(uint32_t capacity,
-                                                 uint64_t readOffset,
+inline ControlRingDrainStep stepControlRingDrain(uint32_t capacity, uint64_t readOffset,
                                                  uint64_t writeOffset,
                                                  uint32_t pktPayloadBytes) noexcept {
-  const auto g =
-      dxca::generated::wire::stepControlRingDrain(capacity, readOffset, writeOffset, pktPayloadBytes);
+  const auto g = dxca::generated::wire::stepControlRingDrain(capacity, readOffset, writeOffset,
+                                                             pktPayloadBytes);
   ControlRingDrainStep res{};
   switch (g.actionCode) {
     case 1u:
@@ -134,11 +133,8 @@ inline constexpr uint32_t kDxhrV1AzBins = 24u;
 inline constexpr uint32_t kDxhrV1ElBins = 5u;
 inline constexpr uint32_t kDxhrV1Taps = 32u;
 
-inline bool validateDxhrV1Header(uint32_t magic,
-                                 uint64_t fileBytes,
-                                 uint32_t azBins,
-                                 uint32_t elBins,
-                                 uint32_t taps) noexcept {
+inline bool validateDxhrV1Header(uint32_t magic, uint64_t fileBytes, uint32_t azBins,
+                                 uint32_t elBins, uint32_t taps) noexcept {
   return dxca::generated::wire::validateDxhrV1Header(magic, fileBytes, azBins, elBins, taps);
 }
 
@@ -147,9 +143,7 @@ inline constexpr uint32_t kDttsMagic = 0x53545444u;  // "DTTS" little-endian
 inline constexpr uint16_t kDttsVersion = 1u;
 inline constexpr uint32_t kDttsMaxPayloadBytes = 32u * 1024u * 1024u;
 
-inline bool validateDttsResponseHeader(uint32_t magic,
-                                       uint16_t version,
-                                       uint32_t status,
+inline bool validateDttsResponseHeader(uint32_t magic, uint16_t version, uint32_t status,
                                        uint32_t payloadBytes) noexcept {
   return dxca::generated::wire::validateDttsResponseHeader(magic, version, status, payloadBytes);
 }
@@ -165,9 +159,7 @@ enum class DhtrAction : uint8_t {
   Recenter = 2u,
 };
 
-inline DhtrAction validateDhtrDatagramHeader(uint64_t datagramLen,
-                                             uint32_t magic,
-                                             uint16_t version,
+inline DhtrAction validateDhtrDatagramHeader(uint64_t datagramLen, uint32_t magic, uint16_t version,
                                              uint16_t flags) noexcept {
   return static_cast<DhtrAction>(
       dxca::generated::wire::validateDhtrDatagramHeader(datagramLen, magic, version, flags));
@@ -178,38 +170,27 @@ inline constexpr uint32_t kWbndMagic = 0x444E4257u;  // "WBND" little-endian
 inline constexpr uint64_t kWbndMinBytes = 52u;
 inline constexpr uint32_t kWbndMaxEntries = 65536u;
 
-inline bool validateWaveBankHeader(uint32_t magic,
-                                   uint32_t version,
-                                   uint64_t fileBytes,
-                                   uint32_t bankDataOff,
-                                   uint32_t bankDataLen,
-                                   uint32_t entryMetaOff,
-                                   uint32_t entryMetaLen,
-                                   uint32_t waveDataOff,
-                                   uint32_t waveDataLen,
-                                   uint32_t entryCount,
-                                   uint32_t elemMetaSize,
-                                   bool compactFormat) noexcept {
+inline bool validateWaveBankHeader(uint32_t magic, uint32_t version, uint64_t fileBytes,
+                                   uint32_t bankDataOff, uint32_t bankDataLen,
+                                   uint32_t entryMetaOff, uint32_t entryMetaLen,
+                                   uint32_t waveDataOff, uint32_t waveDataLen, uint32_t entryCount,
+                                   uint32_t elemMetaSize, bool compactFormat) noexcept {
   return dxca::generated::wire::validateWaveBankHeader(
-      magic, version, fileBytes, bankDataOff, bankDataLen, entryMetaOff, entryMetaLen,
-      waveDataOff, waveDataLen, entryCount, elemMetaSize, compactFormat);
+      magic, version, fileBytes, bankDataOff, bankDataLen, entryMetaOff, entryMetaLen, waveDataOff,
+      waveDataLen, entryCount, elemMetaSize, compactFormat);
 }
 
-inline bool validateWaveEntrySlice(uint64_t fileBytes,
-                                   uint32_t waveDataBaseOff,
-                                   uint32_t playOffset,
-                                   uint32_t playLength) noexcept {
+inline bool validateWaveEntrySlice(uint64_t fileBytes, uint32_t waveDataBaseOff,
+                                   uint32_t playOffset, uint32_t playLength) noexcept {
   return dxca::generated::wire::validateWaveEntrySlice(fileBytes, waveDataBaseOff, playOffset,
                                                        playLength);
 }
 
-inline bool validateWaveEntryNameSlice(uint64_t fileBytes,
-                                       uint32_t entryNamesOff,
-                                       uint32_t entryNamesLen,
-                                       uint32_t elemNameSize,
+inline bool validateWaveEntryNameSlice(uint64_t fileBytes, uint32_t entryNamesOff,
+                                       uint32_t entryNamesLen, uint32_t elemNameSize,
                                        uint32_t idx) noexcept {
-  return dxca::generated::wire::validateWaveEntryNameSlice(fileBytes, entryNamesOff,
-                                                           entryNamesLen, elemNameSize, idx);
+  return dxca::generated::wire::validateWaveEntryNameSlice(fileBytes, entryNamesOff, entryNamesLen,
+                                                           elemNameSize, idx);
 }
 
 // Area 5 (Candidate 2): Generic 64-bit table entry slices, XACT SDBK/XGSF, DMusic SMF/RIFF, ADPCM/xWMA.
@@ -220,38 +201,26 @@ inline constexpr uint32_t kMaxSmfTracks = 64u;
 inline constexpr uint16_t kWaveFormatWmaAudio2 = 0x0161u;
 inline constexpr uint16_t kWaveFormatWmaAudio3 = 0x0162u;
 
-inline bool validateTableEntrySlice(uint64_t fileBytes,
-                                    uint32_t tableOff,
-                                    uint32_t idx,
+inline bool validateTableEntrySlice(uint64_t fileBytes, uint32_t tableOff, uint32_t idx,
                                     uint32_t stride) noexcept {
   return dxca::generated::wire::validateTableEntrySlice(fileBytes, tableOff, idx, stride);
 }
 
-inline bool validateSoundBankHeader(uint32_t magic,
-                                    uint32_t version,
-                                    uint64_t fileBytes,
-                                    uint32_t simpleCount,
-                                    uint32_t complexCount) noexcept {
+inline bool validateSoundBankHeader(uint32_t magic, uint32_t version, uint64_t fileBytes,
+                                    uint32_t simpleCount, uint32_t complexCount) noexcept {
   return dxca::generated::wire::validateSoundBankHeader(magic, version, fileBytes, simpleCount,
                                                         complexCount);
 }
 
-inline bool validateGlobalSettingsHeader(uint32_t magic,
-                                         uint32_t version,
-                                         uint64_t fileBytes,
-                                         uint32_t catCount,
-                                         uint32_t varCount,
+inline bool validateGlobalSettingsHeader(uint32_t magic, uint32_t version, uint64_t fileBytes,
+                                         uint32_t catCount, uint32_t varCount,
                                          uint32_t rpcCount) noexcept {
   return dxca::generated::wire::validateGlobalSettingsHeader(magic, version, fileBytes, catCount,
                                                              varCount, rpcCount);
 }
 
-inline bool validateSmfHeader(uint32_t magic,
-                              uint64_t fileBytes,
-                              uint32_t hdrLen,
-                              uint16_t format,
-                              uint16_t numTracks,
-                              uint16_t division) noexcept {
+inline bool validateSmfHeader(uint32_t magic, uint64_t fileBytes, uint32_t hdrLen, uint16_t format,
+                              uint16_t numTracks, uint16_t division) noexcept {
   return dxca::generated::wire::validateSmfHeader(magic, fileBytes, hdrLen, format, numTracks,
                                                   division);
 }
@@ -284,26 +253,19 @@ inline uint32_t imaAdpcmDefaultSamplesPerBlock(uint16_t channels, uint16_t block
   return dxca::generated::wire::imaAdpcmDefaultSamplesPerBlock(channels, blockAlign);
 }
 
-inline bool validateXwmaFormat(uint16_t resolvedTag,
-                               uint16_t channels,
-                               uint32_t sampleRate,
+inline bool validateXwmaFormat(uint16_t resolvedTag, uint16_t channels, uint32_t sampleRate,
                                uint16_t blockAlign) noexcept {
   return dxca::generated::wire::validateXwmaFormat(resolvedTag, channels, sampleRate, blockAlign);
 }
 
 // Area 6 (Candidate 3): SharedPcmPool upload & patch slice bounds.
-inline bool validatePcmPoolSlice(uint64_t poolBytes,
-                                 uint32_t poolOffset,
-                                 uint32_t byteLength,
+inline bool validatePcmPoolSlice(uint64_t poolBytes, uint32_t poolOffset, uint32_t byteLength,
                                  bool allowEmpty) noexcept {
   return dxca::generated::wire::validatePcmPoolSlice(poolBytes, poolOffset, byteLength, allowEmpty);
 }
 
-inline bool validatePcmBufferPatch(uint64_t poolBytes,
-                                   uint32_t poolOffset,
-                                   uint32_t byteLength,
-                                   uint64_t dstBytes,
-                                   uint32_t dstOffset) noexcept {
+inline bool validatePcmBufferPatch(uint64_t poolBytes, uint32_t poolOffset, uint32_t byteLength,
+                                   uint64_t dstBytes, uint32_t dstOffset) noexcept {
   return dxca::generated::wire::validatePcmBufferPatch(poolBytes, poolOffset, byteLength, dstBytes,
                                                        dstOffset);
 }
@@ -324,9 +286,7 @@ struct PeWritePlan {
   uint64_t nextWrite = 0u;
 };
 
-inline PeWritePlan planPeControlWrite(uint32_t capacity,
-                                      uint64_t readOffset,
-                                      uint64_t writeOffset,
+inline PeWritePlan planPeControlWrite(uint32_t capacity, uint64_t readOffset, uint64_t writeOffset,
                                       uint32_t payloadBytes) noexcept {
   const auto g =
       dxca::generated::wire::planPeControlWrite(capacity, readOffset, writeOffset, payloadBytes);
@@ -355,12 +315,9 @@ struct PcmAllocPlan {
   bool needsFlush = false;
 };
 
-inline PcmAllocPlan planPcmPoolAlloc(uint32_t poolBytes,
-                                     uint32_t cursor,
-                                     uint32_t byteSize,
+inline PcmAllocPlan planPcmPoolAlloc(uint32_t poolBytes, uint32_t cursor, uint32_t byteSize,
                                      uint32_t alignment) noexcept {
-  const auto g =
-      dxca::generated::wire::planPcmPoolAlloc(poolBytes, cursor, byteSize, alignment);
+  const auto g = dxca::generated::wire::planPcmPoolAlloc(poolBytes, cursor, byteSize, alignment);
   return PcmAllocPlan{
       g.ok,
       static_cast<uint32_t>(g.offset),
@@ -385,12 +342,9 @@ struct CapturePushPlan {
   uint64_t nextWriteOff = 0u;
 };
 
-inline CapturePushPlan planCaptureRingPush(uint64_t writeOff,
-                                           uint64_t readOff,
-                                           uint32_t capBytes,
+inline CapturePushPlan planCaptureRingPush(uint64_t writeOff, uint64_t readOff, uint32_t capBytes,
                                            uint32_t byteSize) noexcept {
-  const auto g =
-      dxca::generated::wire::planCaptureRingPush(writeOff, readOff, capBytes, byteSize);
+  const auto g = dxca::generated::wire::planCaptureRingPush(writeOff, readOff, capBytes, byteSize);
   return CapturePushPlan{
       g.valid,
       static_cast<uint32_t>(g.srcSkip),
@@ -421,29 +375,23 @@ inline constexpr uint32_t kXaVoiceKindSource = 0u;
 inline constexpr uint32_t kXaVoiceKindSubmix = 1u;
 inline constexpr uint32_t kXaVoiceKindMastering = 2u;
 
-inline bool xaudio2SendEdgeAllowed(uint32_t srcKind,
-                                   uint32_t srcStage,
-                                   uint32_t dstKind,
+inline bool xaudio2SendEdgeAllowed(uint32_t srcKind, uint32_t srcStage, uint32_t dstKind,
                                    uint32_t dstStage) noexcept {
   return dxca::generated::wire::xaudio2SendEdgeAllowed(srcKind, srcStage, dstKind, dstStage);
 }
 
-inline constexpr uint32_t kDxhrV2Magic = 0x32485844u;  // "DXH2" little-endian (disjoint from "DXHR")
+inline constexpr uint32_t kDxhrV2Magic =
+    0x32485844u;  // "DXH2" little-endian (disjoint from "DXHR")
 inline constexpr uint16_t kDxhrV2Version = 2u;
 inline constexpr uint16_t kDxhrV2ValidFlagsMask = 0x0003u;
 inline constexpr uint32_t kDxhrV2MaxAzBins = 72u;
 inline constexpr uint32_t kDxhrV2MaxElBins = 13u;
 
-inline bool validateDxhrV2Header(uint32_t magic,
-                                 uint16_t version,
-                                 uint16_t flags,
-                                 uint64_t fileBytes,
-                                 uint32_t sampleRate,
-                                 uint32_t azBins,
-                                 uint32_t elBins,
-                                 uint32_t taps) noexcept {
-  return dxca::generated::wire::validateDxhrV2Spec(
-      magic, version, flags, fileBytes, sampleRate, azBins, elBins, taps);
+inline bool validateDxhrV2Header(uint32_t magic, uint16_t version, uint16_t flags,
+                                 uint64_t fileBytes, uint32_t sampleRate, uint32_t azBins,
+                                 uint32_t elBins, uint32_t taps) noexcept {
+  return dxca::generated::wire::validateDxhrV2Spec(magic, version, flags, fileBytes, sampleRate,
+                                                   azBins, elBins, taps);
 }
 
 struct HrirBilinearIdx {
@@ -454,12 +402,9 @@ struct HrirBilinearIdx {
   uint32_t i11 = 0u;
 };
 
-inline HrirBilinearIdx planHrirBilinearLookup(uint32_t azBins,
-                                              uint32_t elBins,
-                                              uint32_t azIdx,
+inline HrirBilinearIdx planHrirBilinearLookup(uint32_t azBins, uint32_t elBins, uint32_t azIdx,
                                               uint32_t elIdx) noexcept {
-  const auto g =
-      dxca::generated::wire::planHrirBilinearLookup(azBins, elBins, azIdx, elIdx);
+  const auto g = dxca::generated::wire::planHrirBilinearLookup(azBins, elBins, azIdx, elIdx);
   return HrirBilinearIdx{
       g.valid,
       static_cast<uint32_t>(g.i00),
@@ -474,16 +419,13 @@ inline uint32_t wrapResampleIndex(int64_t idx, uint32_t frameCount, bool wrapLoo
   return dxca::generated::wire::wrapResampleIndex(idx, frameCount, wrapLoop);
 }
 
-inline uint32_t hrirHistoryReadIdx(uint32_t writeIdx,
-                                   uint32_t delay,
-                                   uint32_t tap,
+inline uint32_t hrirHistoryReadIdx(uint32_t writeIdx, uint32_t delay, uint32_t tap,
                                    uint32_t taps) noexcept {
   return dxca::generated::wire::hrirHistoryReadIdx(writeIdx, delay, tap, taps);
 }
 
 // Area 13: Control-ring command framing, EFX ID bounds, and atomic batch drain cutoff (DxcaCore.WireValidate).
-inline bool validateControlPacketPayload(uint32_t opcode,
-                                         uint32_t payloadBytes,
+inline bool validateControlPacketPayload(uint32_t opcode, uint32_t payloadBytes,
                                          uint32_t voiceId) noexcept {
   return dxca::generated::wire::validateControlPacketPayload(opcode, payloadBytes, voiceId);
 }
@@ -492,20 +434,17 @@ inline bool validateEfxCommandIds(uint32_t opcode, uint32_t id1, uint32_t id2) n
   return dxca::generated::wire::validateEfxCommandIds(opcode, id1, id2);
 }
 
-inline bool validateVoiceEfxSlots(uint32_t directFlt,
-                                  const uint32_t auxSlots[4],
+inline bool validateVoiceEfxSlots(uint32_t directFlt, const uint32_t auxSlots[4],
                                   const uint32_t auxFilters[4]) noexcept {
-  return dxca::generated::wire::validateVoiceEfxSlots(
-      directFlt, auxSlots[0], auxSlots[1], auxSlots[2], auxSlots[3],
-      auxFilters[0], auxFilters[1], auxFilters[2], auxFilters[3]);
+  return dxca::generated::wire::validateVoiceEfxSlots(directFlt, auxSlots[0], auxSlots[1],
+                                                      auxSlots[2], auxSlots[3], auxFilters[0],
+                                                      auxFilters[1], auxFilters[2], auxFilters[3]);
 }
 
-inline uint32_t planBatchSafeDrainCount(uint32_t pendingCount,
-                                        uint32_t lastSafeCount,
-                                        uint32_t openBatchDepth,
-                                        uint32_t cap) noexcept {
-  return dxca::generated::wire::planBatchSafeDrainCount(
-      pendingCount, lastSafeCount, openBatchDepth, cap);
+inline uint32_t planBatchSafeDrainCount(uint32_t pendingCount, uint32_t lastSafeCount,
+                                        uint32_t openBatchDepth, uint32_t cap) noexcept {
+  return dxca::generated::wire::planBatchSafeDrainCount(pendingCount, lastSafeCount, openBatchDepth,
+                                                        cap);
 }
 
 }  // namespace dxca::protocol

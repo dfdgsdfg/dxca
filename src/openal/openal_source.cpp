@@ -3,7 +3,6 @@
 #include "openal_source.hpp"
 #include "openal_buffer.hpp"
 
-
 namespace dxca::openal::detail {
 
 void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
@@ -15,8 +14,7 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
   if (gEaxActive) {
     const uint32_t ver = (s.activeEaxVersion != 0u) ? s.activeEaxVersion : 2u;
     const auto eaxSrcMb = dxca::efx_ir::selectActiveEaxSourceMb(
-        ver,
-        s.eaxCommitted.lDirect, s.eaxCommitted.lOcclusion, s.eaxCommitted.lObstruction,
+        ver, s.eaxCommitted.lDirect, s.eaxCommitted.lOcclusion, s.eaxCommitted.lObstruction,
         s.eax30Committed.lDirect, s.eax30Committed.lOcclusion, s.eax30Committed.lObstruction,
         s.eax45Committed.base.lDirect, s.eax45Committed.base.lOcclusion,
         s.eax45Committed.base.lObstruction);
@@ -25,10 +23,13 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
     int32_t rHf = s.eaxCommitted.lRoomHF;
     int32_t excl = 0;
     int64_t occDirR = 1000;
-    int64_t occRoomR = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionRoomRatio, 1000.0, 1500);
+    int64_t occRoomR =
+        dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flOcclusionRoomRatio, 1000.0, 1500);
     int32_t outVolHf = s.eaxCommitted.lOutsideVolumeHF;
-    int64_t airAbs = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flAirAbsorptionFactor, 1000.0, 1000);
-    int64_t roomRoll = dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flRoomRolloffFactor, 1000.0, 0);
+    int64_t airAbs =
+        dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flAirAbsorptionFactor, 1000.0, 1000);
+    int64_t roomRoll =
+        dxca::efx_ir::quantizeFiniteI64(s.eaxCommitted.flRoomRolloffFactor, 1000.0, 0);
     int64_t srcRoll = 0;
     int64_t srcDopp = 0;
     if (ver == 4u) {
@@ -36,11 +37,15 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
       rMb = s.eax45Committed.base.lRoom;
       rHf = s.eax45Committed.base.lRoomHF;
       excl = s.eax45Committed.base.lExclusion;
-      occDirR = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionDirectRatio, 1000.0, 1000);
-      occRoomR = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionRoomRatio, 1000.0, 1500);
+      occDirR = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionDirectRatio,
+                                                1000.0, 1000);
+      occRoomR =
+          dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flOcclusionRoomRatio, 1000.0, 1500);
       outVolHf = s.eax45Committed.base.lOutsideVolumeHF;
-      airAbs = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flAirAbsorptionFactor, 1000.0, 1000);
-      roomRoll = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flRoomRolloffFactor, 1000.0, 0);
+      airAbs = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flAirAbsorptionFactor, 1000.0,
+                                               1000);
+      roomRoll =
+          dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flRoomRolloffFactor, 1000.0, 0);
       srcRoll = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flRolloffFactor, 1000.0, 0);
       srcDopp = dxca::efx_ir::quantizeFiniteI64(s.eax45Committed.base.flDopplerFactor, 1000.0, 0);
     } else if (ver == 3u) {
@@ -48,10 +53,13 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
       rMb = s.eax30Committed.lRoom;
       rHf = s.eax30Committed.lRoomHF;
       excl = s.eax30Committed.lExclusion;
-      occDirR = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionDirectRatio, 1000.0, 1000);
-      occRoomR = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionRoomRatio, 1000.0, 1500);
+      occDirR =
+          dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionDirectRatio, 1000.0, 1000);
+      occRoomR =
+          dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flOcclusionRoomRatio, 1000.0, 1500);
       outVolHf = s.eax30Committed.lOutsideVolumeHF;
-      airAbs = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flAirAbsorptionFactor, 1000.0, 1000);
+      airAbs =
+          dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flAirAbsorptionFactor, 1000.0, 1000);
       roomRoll = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flRoomRolloffFactor, 1000.0, 0);
       srcRoll = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flRolloffFactor, 1000.0, 0);
       srcDopp = dxca::efx_ir::quantizeFiniteI64(s.eax30Committed.flDopplerFactor, 1000.0, 0);
@@ -138,9 +146,9 @@ void detachSourceAllBuffersLocked(SourceMeta& src) {
     const uint32_t idx = (src.fifoHead + i) % kMaxSourceFifo;
     detachBufferRefLocked(src.fifo[idx]);
   }
-  const auto qs = dxca::openal::stepQueueShadow(
-      5u, src.fifoCount, src.nextQueueSeq, src.unqueuedTotal, src.optimisticStop,
-      src.optimisticStopSeq, src.unixQueueCleared, 0u);
+  const auto qs = dxca::openal::stepQueueShadow(5u, src.fifoCount, src.nextQueueSeq,
+                                                src.unqueuedTotal, src.optimisticStop,
+                                                src.optimisticStopSeq, src.unixQueueCleared, 0u);
   src.fifoHead = 0u;
   src.fifoCount = static_cast<uint32_t>(qs.fifoCount);
   src.nextQueueSeq = static_cast<uint32_t>(qs.nextSeq);
@@ -165,16 +173,16 @@ uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src) {
       rtProcessed = __atomic_load_n(&slot->buffersProcessed, __ATOMIC_RELAXED);
     }
   }
-  return dxca::openal::computeProcessedCount(
-      lb, src.loopbackQueueIdx, src.fifoCount, doneSeq, src.lastLifecycleSeq, rtProcessed,
-      src.optimisticStop, src.optimisticStopSeq, src.unqueuedTotal);
+  return dxca::openal::computeProcessedCount(lb, src.loopbackQueueIdx, src.fifoCount, doneSeq,
+                                             src.lastLifecycleSeq, rtProcessed, src.optimisticStop,
+                                             src.optimisticStopSeq, src.unqueuedTotal);
 }
 
 ALenum querySourceStateLocked(ALuint sid, const SourceMeta& src) {
   const bool lb = isCurrentContextLoopback();
   if (lb) {
-    return static_cast<ALenum>(
-        dxca::openal::resolveSourceState(true, static_cast<uint32_t>(src.expectedState), 0u, 0u, 0u));
+    return static_cast<ALenum>(dxca::openal::resolveSourceState(
+        true, static_cast<uint32_t>(src.expectedState), 0u, 0u, 0u));
   }
   const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
   winedxca_inc_cursor_poll();
@@ -192,11 +200,11 @@ uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src) {
     if (src.expectedState != AL_PLAYING && src.expectedState != AL_PAUSED) {
       return 0u;
     }
-    const ALuint bid = src.queueMode
-                           ? (src.loopbackQueueIdx < src.fifoCount
-                                  ? src.fifo[(src.fifoHead + src.loopbackQueueIdx) % src.fifo.size()]
-                                  : 0u)
-                           : src.staticBufferId;
+    const ALuint bid =
+        src.queueMode ? (src.loopbackQueueIdx < src.fifoCount
+                             ? src.fifo[(src.fifoHead + src.loopbackQueueIdx) % src.fifo.size()]
+                             : 0u)
+                      : src.staticBufferId;
     uint32_t bpf = 2u;
     uint32_t maxFrames = 0u;
     if (dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&
@@ -288,10 +296,11 @@ void __cdecl alDeleteSources(ALsizei n, const ALuint* sources) {
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = sources[i];
-    const bool inRange = dxca::openal::validateObjectId(sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT);
-    if (dxca::openal::validateDeleteResource(
-            sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT,
-            inRange ? gSources[sid].allocated : false, false) != 0u) {
+    const bool inRange =
+        dxca::openal::validateObjectId(sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT);
+    if (dxca::openal::validateDeleteResource(sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT,
+                                             inRange ? gSources[sid].allocated : false,
+                                             false) != 0u) {
       setAlError(AL_INVALID_NAME);
       return;
     }
@@ -764,19 +773,31 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       break;
     }
     case AL_DIRECT_FILTER_GAINHF_AUTO:
-      if (!dxca::openal::validateBoolInt(value)) { setAlError(AL_INVALID_VALUE); return; }
+      if (!dxca::openal::validateBoolInt(value)) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
       s.directFilterGainHfAuto = value;
       break;
     case AL_AUXILIARY_SEND_FILTER_GAIN_AUTO:
-      if (!dxca::openal::validateBoolInt(value)) { setAlError(AL_INVALID_VALUE); return; }
+      if (!dxca::openal::validateBoolInt(value)) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
       s.auxSendFilterGainAuto = value;
       break;
     case AL_AUXILIARY_SEND_FILTER_GAINHF_AUTO:
-      if (!dxca::openal::validateBoolInt(value)) { setAlError(AL_INVALID_VALUE); return; }
+      if (!dxca::openal::validateBoolInt(value)) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
       s.auxSendFilterGainHfAuto = value;
       break;
     case AL_DIRECT_CHANNELS_SOFT:
-      if (!dxca::openal::validateBoolInt(value)) { setAlError(AL_INVALID_VALUE); return; }
+      if (!dxca::openal::validateBoolInt(value)) {
+        setAlError(AL_INVALID_VALUE);
+        return;
+      }
       s.directChannelsSoft = value;
       break;
     case AL_SOURCE_SPATIALIZE_SOFT:
@@ -962,8 +983,7 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
             totalBytes += gBuffers[bid].byteSize;
             totalFrames += gBuffers[bid].frameCount;
             if (gBuffers[bid].sampleRate > 0u) {
-              totalSec +=
-                  static_cast<double>(gBuffers[bid].frameCount) / gBuffers[bid].sampleRate;
+              totalSec += static_cast<double>(gBuffers[bid].frameCount) / gBuffers[bid].sampleRate;
             }
           }
         }
@@ -1118,8 +1138,7 @@ void __cdecl alGetSourcef(ALuint source, ALenum param, ALfloat* value) {
             totalBytes += gBuffers[bid].byteSize;
             totalFrames += gBuffers[bid].frameCount;
             if (gBuffers[bid].sampleRate > 0u) {
-              totalSec +=
-                  static_cast<double>(gBuffers[bid].frameCount) / gBuffers[bid].sampleRate;
+              totalSec += static_cast<double>(gBuffers[bid].frameCount) / gBuffers[bid].sampleRate;
             }
           }
         }
@@ -1198,8 +1217,8 @@ void __cdecl alGetSourcei64SOFT(ALuint source, ALenum param, ALint64SOFT* value)
   }
 }
 
-void __cdecl alGetSource3i64SOFT(
-    ALuint source, ALenum param, ALint64SOFT* v1, ALint64SOFT* v2, ALint64SOFT* v3) {
+void __cdecl alGetSource3i64SOFT(ALuint source, ALenum param, ALint64SOFT* v1, ALint64SOFT* v2,
+                                 ALint64SOFT* v3) {
   if (!v1 || !v2 || !v3) {
     setAlError(AL_INVALID_VALUE);
     return;
@@ -1276,8 +1295,8 @@ void __cdecl alGetSourcedSOFT(ALuint source, ALenum param, ALdouble* value) {
   }
 }
 
-void __cdecl alGetSource3dSOFT(
-    ALuint source, ALenum param, ALdouble* v1, ALdouble* v2, ALdouble* v3) {
+void __cdecl alGetSource3dSOFT(ALuint source, ALenum param, ALdouble* v1, ALdouble* v2,
+                               ALdouble* v3) {
   if (!v1 || !v2 || !v3) {
     setAlError(AL_INVALID_VALUE);
     return;
@@ -1312,13 +1331,14 @@ void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
     const bool validBuf =
         dxca::openal::validateObjectId(bid, kOpenAlBufferBase, DXCA_OPENAL_BUFFER_COUNT) &&
         gBuffers[bid].allocated;
-    const uint32_t bpf = (validBuf && gBuffers[bid].bytesPerFrame > 0u) ? gBuffers[bid].bytesPerFrame : 2u;
-    const uint32_t sr = (validBuf && gBuffers[bid].sampleRate > 0u) ? gBuffers[bid].sampleRate : 48000u;
-    const double frames = lb
-                              ? ((s.expectedState == AL_PLAYING || s.expectedState == AL_PAUSED)
-                                     ? std::max(0.0, s.loopbackFramePos)
-                                     : 0.0)
-                              : static_cast<double>(querySourcePlayBytesLocked(source, s)) / bpf;
+    const uint32_t bpf =
+        (validBuf && gBuffers[bid].bytesPerFrame > 0u) ? gBuffers[bid].bytesPerFrame : 2u;
+    const uint32_t sr =
+        (validBuf && gBuffers[bid].sampleRate > 0u) ? gBuffers[bid].sampleRate : 48000u;
+    const double frames = lb ? ((s.expectedState == AL_PLAYING || s.expectedState == AL_PAUSED)
+                                    ? std::max(0.0, s.loopbackFramePos)
+                                    : 0.0)
+                             : static_cast<double>(querySourcePlayBytesLocked(source, s)) / bpf;
     values[0] = frames / static_cast<double>(sr);
     values[1] = lb ? 0.0 : static_cast<double>(computeOutputLatencyNs()) / 1.0e9;
     return;
@@ -1362,9 +1382,9 @@ void __cdecl alSourcePlay(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  const auto qs = dxca::openal::stepQueueShadow(
-      2u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal, s.optimisticStop, s.optimisticStopSeq,
-      s.unixQueueCleared, 0u);
+  const auto qs =
+      dxca::openal::stepQueueShadow(2u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal,
+                                    s.optimisticStop, s.optimisticStopSeq, s.unixQueueCleared, 0u);
   s.optimisticStop = qs.optimisticStop;
   s.optimisticStopSeq = static_cast<uint32_t>(qs.optimisticStopSeq);
   s.unixQueueCleared = qs.unixQueueCleared;
@@ -1394,9 +1414,9 @@ void __cdecl alSourceStop(ALuint source) {
   s.expectedState = static_cast<ALenum>(
       dxca::openal::stepSourceState(static_cast<uint32_t>(s.expectedState), 1u, false));
   if (s.queueMode) {
-    const auto qs = dxca::openal::stepQueueShadow(
-        1u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal, s.optimisticStop, s.optimisticStopSeq,
-        s.unixQueueCleared, 0u);
+    const auto qs = dxca::openal::stepQueueShadow(1u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal,
+                                                  s.optimisticStop, s.optimisticStopSeq,
+                                                  s.unixQueueCleared, 0u);
     s.optimisticStop = qs.optimisticStop;
     s.optimisticStopSeq = static_cast<uint32_t>(qs.optimisticStopSeq);
     s.unixQueueCleared = qs.unixQueueCleared;
@@ -1445,9 +1465,9 @@ void __cdecl alSourceRewind(ALuint source) {
     winedxca_submit_packet(DXCA_CMD_VOICE_REWIND, source, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
-  const auto qs = dxca::openal::stepQueueShadow(
-      3u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal, s.optimisticStop, s.optimisticStopSeq,
-      s.unixQueueCleared, 0u);
+  const auto qs =
+      dxca::openal::stepQueueShadow(3u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal,
+                                    s.optimisticStop, s.optimisticStopSeq, s.unixQueueCleared, 0u);
   s.optimisticStop = qs.optimisticStop;
   s.optimisticStopSeq = static_cast<uint32_t>(qs.optimisticStopSeq);
   if (!s.queueMode) {
@@ -1459,7 +1479,10 @@ void __cdecl alSourceRewind(ALuint source) {
 
 void __cdecl alSourcePlayv(ALsizei n, const ALuint* sources) {
   const uint32_t bv = dxca::openal::validateBatchCount(n, sources != nullptr);
-  if (bv == 2u) { setAlError(AL_INVALID_VALUE); return; }
+  if (bv == 2u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
@@ -1470,11 +1493,15 @@ void __cdecl alSourcePlayv(ALsizei n, const ALuint* sources) {
     }
   }
   OalBatchGuard batch;
-  for (ALsizei i = 0; i < n; ++i) alSourcePlay(sources[i]);
+  for (ALsizei i = 0; i < n; ++i)
+    alSourcePlay(sources[i]);
 }
 void __cdecl alSourceStopv(ALsizei n, const ALuint* sources) {
   const uint32_t bv = dxca::openal::validateBatchCount(n, sources != nullptr);
-  if (bv == 2u) { setAlError(AL_INVALID_VALUE); return; }
+  if (bv == 2u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
@@ -1485,11 +1512,15 @@ void __cdecl alSourceStopv(ALsizei n, const ALuint* sources) {
     }
   }
   OalBatchGuard batch;
-  for (ALsizei i = 0; i < n; ++i) alSourceStop(sources[i]);
+  for (ALsizei i = 0; i < n; ++i)
+    alSourceStop(sources[i]);
 }
 void __cdecl alSourcePausev(ALsizei n, const ALuint* sources) {
   const uint32_t bv = dxca::openal::validateBatchCount(n, sources != nullptr);
-  if (bv == 2u) { setAlError(AL_INVALID_VALUE); return; }
+  if (bv == 2u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
@@ -1500,11 +1531,15 @@ void __cdecl alSourcePausev(ALsizei n, const ALuint* sources) {
     }
   }
   OalBatchGuard batch;
-  for (ALsizei i = 0; i < n; ++i) alSourcePause(sources[i]);
+  for (ALsizei i = 0; i < n; ++i)
+    alSourcePause(sources[i]);
 }
 void __cdecl alSourceRewindv(ALsizei n, const ALuint* sources) {
   const uint32_t bv = dxca::openal::validateBatchCount(n, sources != nullptr);
-  if (bv == 2u) { setAlError(AL_INVALID_VALUE); return; }
+  if (bv == 2u) {
+    setAlError(AL_INVALID_VALUE);
+    return;
+  }
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
@@ -1515,7 +1550,8 @@ void __cdecl alSourceRewindv(ALsizei n, const ALuint* sources) {
     }
   }
   OalBatchGuard batch;
-  for (ALsizei i = 0; i < n; ++i) alSourceRewind(sources[i]);
+  for (ALsizei i = 0; i < n; ++i)
+    alSourceRewind(sources[i]);
 }
 
 void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffers) {
@@ -1534,8 +1570,8 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
     return;
   }
   SourceMeta& s = gSources[source];
-  const uint32_t qv = dxca::openal::validateQueueBuffers(
-      s.queueMode, s.staticBufferId, s.fifoCount, static_cast<uint32_t>(nb), kMaxSourceFifo);
+  const uint32_t qv = dxca::openal::validateQueueBuffers(s.queueMode, s.staticBufferId, s.fifoCount,
+                                                         static_cast<uint32_t>(nb), kMaxSourceFifo);
   if (qv == 1u) {
     setAlError(AL_INVALID_OPERATION);
     return;
@@ -1561,9 +1597,9 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
     s.optimisticStopSeq = 0u;
   }
   const bool lb = isCurrentContextLoopback();
-  const auto qs = dxca::openal::stepQueueShadow(
-      0u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal, s.optimisticStop, s.optimisticStopSeq,
-      s.unixQueueCleared, static_cast<uint32_t>(nb));
+  const auto qs = dxca::openal::stepQueueShadow(0u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal,
+                                                s.optimisticStop, s.optimisticStopSeq,
+                                                s.unixQueueCleared, static_cast<uint32_t>(nb));
   for (ALsizei i = 0; i < nb; ++i) {
     const uint32_t tail = (s.fifoHead + s.fifoCount) % kMaxSourceFifo;
     s.fifo[tail] = buffers[i];
@@ -1614,9 +1650,9 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
       s.loopbackSeekPending, 4u, static_cast<uint64_t>(nb));
   s.loopbackQueueIdx = static_cast<uint32_t>(lbUnq.queueIdx);
   s.loopbackSeekPending = lbUnq.seekPending;
-  const auto qs = dxca::openal::stepQueueShadow(
-      4u, prevFifoCount, s.nextQueueSeq, s.unqueuedTotal, s.optimisticStop, s.optimisticStopSeq,
-      s.unixQueueCleared, static_cast<uint32_t>(nb));
+  const auto qs = dxca::openal::stepQueueShadow(4u, prevFifoCount, s.nextQueueSeq, s.unqueuedTotal,
+                                                s.optimisticStop, s.optimisticStopSeq,
+                                                s.unixQueueCleared, static_cast<uint32_t>(nb));
   s.fifoCount = static_cast<uint32_t>(qs.fifoCount);
   s.unqueuedTotal = static_cast<uint32_t>(qs.unqueuedTotal);
   s.optimisticStop = qs.optimisticStop;

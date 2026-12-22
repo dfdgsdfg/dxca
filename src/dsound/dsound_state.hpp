@@ -60,7 +60,7 @@ inline constexpr GUID kClsidDirectSoundPrivate = {
     0x11ab3ec0u, 0x25ecu, 0x11d1u, {0xa4u, 0xd8u, 0x00u, 0xc0u, 0x4fu, 0xc2u, 0x8au, 0xcau}};
 
 class DsGlobalState {
- public:
+public:
   void ensureInit() {
     if (__atomic_load_n(&csInitState_, __ATOMIC_ACQUIRE) == 2) {
       return;
@@ -263,11 +263,11 @@ inline bool areValidOrientationVecs(const D3DVECTOR& f, const D3DVECTOR& t) noex
   const float cz = f.x * t.y - f.y * t.x;
   const float crossSq = cx * cx + cy * cy + cz * cz;
   if (!std::isfinite(crossSq)) return false;
-  const uint64_t crossSqMicro = (crossSq > 1e-12f)
-                                    ? std::max<uint64_t>(
-                                          1u, static_cast<uint64_t>(std::min<double>(
-                                                  static_cast<double>(crossSq) * 1.0e6, 1.0e15)))
-                                    : 0u;
+  const uint64_t crossSqMicro =
+      (crossSq > 1e-12f)
+          ? std::max<uint64_t>(1u, static_cast<uint64_t>(std::min<double>(
+                                       static_cast<double>(crossSq) * 1.0e6, 1.0e15)))
+          : 0u;
   return dxca::dsound::validateDs3dOrientationNonCollinear(crossSqMicro);
 }
 
@@ -283,10 +283,7 @@ inline float flipZFloat(float z) noexcept {
   return out;
 }
 
-
 bool stagePoolSlice(const void* srcBytes, uint32_t byteLength, uint32_t* outPoolOffset);
-bool isValidWaveFormat(const WAVEFORMATEX* wfx,
-                       WAVEFORMATEXTENSIBLE* outExt,
-                       uint32_t* outDxcaFmt);
+bool isValidWaveFormat(const WAVEFORMATEX* wfx, WAVEFORMATEXTENSIBLE* outExt, uint32_t* outDxcaFmt);
 
 }  // namespace dxca::dsound::detail

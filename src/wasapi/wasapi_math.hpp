@@ -32,9 +32,7 @@ inline constexpr WasapiRingTableRow kWasapiRingTransitions[] = {
 #undef DXCA_WASAPI_RING_TRANSITION
 };
 
-inline bool stepWasapiRingLifecycle(bool running,
-                                    const char* event,
-                                    bool& outNextRunning,
+inline bool stepWasapiRingLifecycle(bool running, const char* event, bool& outNextRunning,
                                     bool& outResetsCursors) noexcept {
   const char* cur = running ? "Running" : "Stopped";
   for (const auto& r : kWasapiRingTransitions) {
@@ -60,12 +58,10 @@ inline int64_t framesToHns(uint64_t frames, uint32_t sampleRate) noexcept {
   return dxca::generated::frontend_math::framesToHns(frames, sampleRate);
 }
 
-inline uint32_t computeWasapiPaddingFrames(uint64_t writtenFramesTotal,
-                                           uint64_t playedFramesTotal,
+inline uint32_t computeWasapiPaddingFrames(uint64_t writtenFramesTotal, uint64_t playedFramesTotal,
                                            uint32_t bufferFrames) noexcept {
-  return dxca::generated::frontend_math::computeWasapiPaddingFrames(writtenFramesTotal,
-                                                                    playedFramesTotal,
-                                                                    bufferFrames);
+  return dxca::generated::frontend_math::computeWasapiPaddingFrames(
+      writtenFramesTotal, playedFramesTotal, bufferFrames);
 }
 
 inline uint64_t computeWasapiClockPosition(uint64_t playedFramesTotal,
@@ -124,14 +120,11 @@ struct WasapiRingTracker {
     hasStartedSample = false;
   }
 
-  void observeCursor(uint64_t rawPlayByteOffset,
-                     uint32_t notifyEpoch,
-                     bool running,
+  void observeCursor(uint64_t rawPlayByteOffset, uint32_t notifyEpoch, bool running,
                      bool writeLocked = false) noexcept {
     const auto step = dxca::generated::frontend_math::wasapiObserveCursor(
-        bufferFrames, blockAlign, writeFramePos, lastPlayFrame,
-        writtenFramesTotal, playedFramesTotal, rawPlayByteOffset,
-        notifyEpoch, startLifecycleSeq, running, writeLocked);
+        bufferFrames, blockAlign, writeFramePos, lastPlayFrame, writtenFramesTotal,
+        playedFramesTotal, rawPlayByteOffset, notifyEpoch, startLifecycleSeq, running, writeLocked);
     if (!step.updated) {
       return;
     }
@@ -153,8 +146,8 @@ struct WasapiRingTracker {
 
   void onReleaseWrite(uint32_t framesWritten) noexcept {
     const auto step = dxca::generated::frontend_math::wasapiReleaseWrite(
-        bufferFrames, writeFramePos, lastPlayFrame, framesWritten,
-        writtenFramesTotal, playedFramesTotal);
+        bufferFrames, writeFramePos, lastPlayFrame, framesWritten, writtenFramesTotal,
+        playedFramesTotal);
     writeFramePos = static_cast<uint32_t>(step.nextWriteFramePos);
     writtenFramesTotal = step.nextWrittenTotal;
   }
@@ -168,12 +161,8 @@ struct WasapiRingTracker {
   }
 };
 
-inline void computeStereoGainPan(const float* chVols,
-                                   uint32_t channels,
-                                   float masterVol,
-                                   bool muted,
-                                   float& outGain,
-                                   float& outPan) noexcept {
+inline void computeStereoGainPan(const float* chVols, uint32_t channels, float masterVol,
+                                 bool muted, float& outGain, float& outPan) noexcept {
   auto toMilli = [](float v) noexcept -> uint32_t {
     if (!std::isfinite(v) || v <= 0.0f) return 0u;
     const float c = std::clamp(v, 0.0f, 1.0f);
@@ -250,47 +239,87 @@ inline bool isValidLoopbackRequest(bool isRenderEndpoint, uint32_t streamFlags) 
 }
 
 inline float computeSampleRatePitchRatio(float targetRate, uint32_t baseRate) noexcept {
-  if (!std::isfinite(targetRate) || targetRate < 100.0f || targetRate > 200000.0f || baseRate == 0u) {
+  if (!std::isfinite(targetRate) || targetRate < 100.0f || targetRate > 200000.0f ||
+      baseRate == 0u) {
     return 0.0f;
   }
-  const uint64_t rateMilli = static_cast<uint64_t>(std::llround(static_cast<double>(targetRate) * 1000.0));
-  const uint32_t ratioMicro = dxca::generated::spatial_ca::computeWasapiPitchRatioMicro(rateMilli, baseRate);
+  const uint64_t rateMilli =
+      static_cast<uint64_t>(std::llround(static_cast<double>(targetRate) * 1000.0));
+  const uint32_t ratioMicro =
+      dxca::generated::spatial_ca::computeWasapiPitchRatioMicro(rateMilli, baseRate);
   return static_cast<float>(ratioMicro) * 1.0e-6f;
 }
 
-inline void spatialObjectTypeToPosition(uint32_t objTypeMask,
-                                        float& outX,
-                                        float& outY,
+inline void spatialObjectTypeToPosition(uint32_t objTypeMask, float& outX, float& outY,
                                         float& outZ) noexcept {
   // AudioObjectType bit masks mapped to canonical right-handed OpenAL/WASAPI speaker directions.
   switch (objTypeMask) {
-    case 0x2u:     // FrontLeft
-      outX = -0.7071f; outY = 0.0f; outZ = -0.7071f; return;
-    case 0x4u:     // FrontRight
-      outX = 0.7071f; outY = 0.0f; outZ = -0.7071f; return;
-    case 0x8u:     // FrontCenter
-    case 0x10u:    // LowFrequency
-      outX = 0.0f; outY = 0.0f; outZ = -1.0f; return;
-    case 0x20u:    // SideLeft
-      outX = -1.0f; outY = 0.0f; outZ = 0.0f; return;
-    case 0x40u:    // SideRight
-      outX = 1.0f; outY = 0.0f; outZ = 0.0f; return;
-    case 0x80u:    // BackLeft
-      outX = -0.7071f; outY = 0.0f; outZ = 0.7071f; return;
-    case 0x100u:   // BackRight
-      outX = 0.7071f; outY = 0.0f; outZ = 0.7071f; return;
-    case 0x200u:   // TopFrontLeft
-      outX = -0.577f; outY = 0.577f; outZ = -0.577f; return;
-    case 0x400u:   // TopFrontRight
-      outX = 0.577f; outY = 0.577f; outZ = -0.577f; return;
-    case 0x800u:   // TopBackLeft
-      outX = -0.577f; outY = 0.577f; outZ = 0.577f; return;
+    case 0x2u:  // FrontLeft
+      outX = -0.7071f;
+      outY = 0.0f;
+      outZ = -0.7071f;
+      return;
+    case 0x4u:  // FrontRight
+      outX = 0.7071f;
+      outY = 0.0f;
+      outZ = -0.7071f;
+      return;
+    case 0x8u:   // FrontCenter
+    case 0x10u:  // LowFrequency
+      outX = 0.0f;
+      outY = 0.0f;
+      outZ = -1.0f;
+      return;
+    case 0x20u:  // SideLeft
+      outX = -1.0f;
+      outY = 0.0f;
+      outZ = 0.0f;
+      return;
+    case 0x40u:  // SideRight
+      outX = 1.0f;
+      outY = 0.0f;
+      outZ = 0.0f;
+      return;
+    case 0x80u:  // BackLeft
+      outX = -0.7071f;
+      outY = 0.0f;
+      outZ = 0.7071f;
+      return;
+    case 0x100u:  // BackRight
+      outX = 0.7071f;
+      outY = 0.0f;
+      outZ = 0.7071f;
+      return;
+    case 0x200u:  // TopFrontLeft
+      outX = -0.577f;
+      outY = 0.577f;
+      outZ = -0.577f;
+      return;
+    case 0x400u:  // TopFrontRight
+      outX = 0.577f;
+      outY = 0.577f;
+      outZ = -0.577f;
+      return;
+    case 0x800u:  // TopBackLeft
+      outX = -0.577f;
+      outY = 0.577f;
+      outZ = 0.577f;
+      return;
     case 0x1000u:  // TopBackRight
-      outX = 0.577f; outY = 0.577f; outZ = 0.577f; return;
-    case 0x20000u: // BackCenter
-      outX = 0.0f; outY = 0.0f; outZ = 1.0f; return;
+      outX = 0.577f;
+      outY = 0.577f;
+      outZ = 0.577f;
+      return;
+    case 0x20000u:  // BackCenter
+      outX = 0.0f;
+      outY = 0.0f;
+      outZ = 1.0f;
+      return;
     default:
-      outX = 0.0f; outY = 0.0f; outZ = -1.0f; return;
+      outX = 0.0f;
+      outY = 0.0f;
+      outZ = -1.0f;
+      return;
   }
 }
 

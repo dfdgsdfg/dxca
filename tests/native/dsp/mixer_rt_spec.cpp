@@ -36,8 +36,9 @@ int main() {
     dxca::dsp::RtCommand cmd{};
     cmd.op = dxca::dsp::RtOp::BindBuffer;
     cmd.argU32 = 1u;
-    cmd.bufferView = {sine.data(), kFrames, 1u, kSampleRate,
-                      static_cast<uint32_t>(sine.size() * sizeof(float)), 4u, 1u};
+    cmd.bufferView = {
+        sine.data(), kFrames, 1u, kSampleRate, static_cast<uint32_t>(sine.size() * sizeof(float)),
+        4u,          1u};
     if (!check(mixer->tryPushCommand(cmd), "push bind buffer")) {
       return 1;
     }
@@ -106,8 +107,9 @@ int main() {
     dxca::dsp::RtCommand cmd{};
     cmd.op = dxca::dsp::RtOp::BindBuffer;
     cmd.argU32 = 1u;
-    cmd.bufferView = {sine.data(), kFrames, 1u, kSampleRate,
-                      static_cast<uint32_t>(sine.size() * sizeof(float)), 4u, 1u};
+    cmd.bufferView = {
+        sine.data(), kFrames, 1u, kSampleRate, static_cast<uint32_t>(sine.size() * sizeof(float)),
+        4u,          1u};
     mixer->tryPushCommand(cmd);
 
     cmd = {};
@@ -220,8 +222,7 @@ int main() {
     const int32_t pcm32[2] = {1073741824, -1073741824};
     float decoded32[2] = {};
     if (!check(dxca::dsp::decodePcmToFloat(pcm32, sizeof(pcm32), DXCA_FMT_MONO32, decoded32, 2u) &&
-                   std::fabs(decoded32[0] - 0.5f) < 1e-5f &&
-                   std::fabs(decoded32[1] + 0.5f) < 1e-5f,
+                   std::fabs(decoded32[0] - 0.5f) < 1e-5f && std::fabs(decoded32[1] + 0.5f) < 1e-5f,
                "int32 decode check failed")) {
       return 1;
     }
@@ -229,10 +230,9 @@ int main() {
     // 7.1 full-scale float32 downmix must stay <= 1.0f peak.
     const std::array<float, 8> ch71 = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     float decoded71[2] = {};
-    if (!check(dxca::dsp::decodePcmToFloat(ch71.data(), sizeof(ch71), DXCA_FMT_71CHN_F32,
-                                           decoded71, 2u) &&
-                   decoded71[0] > 0.5f && decoded71[0] <= 1.0001f &&
-                   decoded71[1] <= 1.0001f,
+    if (!check(dxca::dsp::decodePcmToFloat(ch71.data(), sizeof(ch71), DXCA_FMT_71CHN_F32, decoded71,
+                                           2u) &&
+                   decoded71[0] > 0.5f && decoded71[0] <= 1.0001f && decoded71[1] <= 1.0001f,
                "7.1 downmix normalization check failed")) {
       return 1;
     }
@@ -241,10 +241,10 @@ int main() {
     const float badF32[2] = {std::numeric_limits<float>::quiet_NaN(),
                              std::numeric_limits<float>::infinity()};
     float sanitized[2] = {1.0f, 1.0f};
-    if (!check(dxca::dsp::decodePcmToFloat(badF32, sizeof(badF32), DXCA_FMT_MONO_F32, sanitized,
-                                           2u) &&
-                   sanitized[0] == 0.0f && sanitized[1] == 0.0f,
-               "NaN/Inf sanitization failed")) {
+    if (!check(
+            dxca::dsp::decodePcmToFloat(badF32, sizeof(badF32), DXCA_FMT_MONO_F32, sanitized, 2u) &&
+                sanitized[0] == 0.0f && sanitized[1] == 0.0f,
+            "NaN/Inf sanitization failed")) {
       return 1;
     }
   }
@@ -266,8 +266,13 @@ int main() {
     cmd = {};
     cmd.op = dxca::dsp::RtOp::BindBuffer;
     cmd.argU32 = 1u;
-    cmd.bufferView = {resampSrc.data(), 2048u, 1u, 24000u,
-                      static_cast<uint32_t>(resampSrc.size() * sizeof(float)), 4u, 1u};
+    cmd.bufferView = {resampSrc.data(),
+                      2048u,
+                      1u,
+                      24000u,
+                      static_cast<uint32_t>(resampSrc.size() * sizeof(float)),
+                      4u,
+                      1u};
     mixer->tryPushCommand(cmd);
 
     cmd = {};
@@ -358,7 +363,8 @@ int main() {
     std::vector<float> out(256u * 2u, 0.0f);
     mixer->renderBlock(out.data(), 256u, kSampleRate, cursors.data(), 4u);
     std::vector<float> chL(256u);
-    for (uint32_t i = 0u; i < 256u; ++i) chL[i] = out[i * 2u];
+    for (uint32_t i = 0u; i < 256u; ++i)
+      chL[i] = out[i * 2u];
     return dxca::test::analyzeMono(chL).peak;
   };
 
@@ -371,7 +377,7 @@ int main() {
     return 1;
   }
   if (!check(measureDistanceAmp(DXCA_DIST_INVERSE_CLAMPED, 4.0f) <
-                 measureDistanceAmp(DXCA_DIST_INVERSE, 2.0f) &&
+                     measureDistanceAmp(DXCA_DIST_INVERSE, 2.0f) &&
                  measureDistanceAmp(DXCA_DIST_EXPONENT_CLAMPED, 4.0f) <
                      measureDistanceAmp(DXCA_DIST_EXPONENT, 2.0f) &&
                  measureDistanceAmp(DXCA_DIST_LINEAR, 6.0f) < 0.3f,
@@ -425,7 +431,8 @@ int main() {
     std::vector<float> out(256u * 2u, 0.0f);
     mixer->renderBlock(out.data(), 256u, kSampleRate, cursors.data(), 4u);
     std::vector<float> chL(256u);
-    for (uint32_t i = 0u; i < 256u; ++i) chL[i] = out[i * 2u];
+    for (uint32_t i = 0u; i < 256u; ++i)
+      chL[i] = out[i * 2u];
     return dxca::test::analyzeMono(chL).rms;
   };
   if (!check(measureConeRms(1.0f, 0.1f) > measureConeRms(-1.0f, 0.1f) * 5.0f,
@@ -470,7 +477,8 @@ int main() {
     std::vector<float> out(1024u * 2u, 0.0f);
     mixer->renderBlock(out.data(), 1024u, kSampleRate, cursors.data(), 4u);
     std::vector<float> chL(1024u);
-    for (uint32_t i = 0u; i < 1024u; ++i) chL[i] = out[i * 2u];
+    for (uint32_t i = 0u; i < 1024u; ++i)
+      chL[i] = out[i * 2u];
     const double dopFreq = dxca::test::estimateDominantFreqHz(chL, kSampleRate);
     if (!check(dopFreq > 1150.0, "approaching Doppler expected frequency shift up")) {
       return 1;
@@ -547,7 +555,8 @@ int main() {
     }
     auto rmsStereo = [](const std::vector<float>& buf) -> double {
       double acc = 0.0;
-      for (float x : buf) acc += static_cast<double>(x) * x;
+      for (float x : buf)
+        acc += static_cast<double>(x) * x;
       return std::sqrt(acc / static_cast<double>(buf.size()));
     };
     const double e1 = rmsStereo(tail1);
@@ -632,7 +641,8 @@ int main() {
     std::vector<float> lpOut(1024u * 2u, 0.0f);
     mixer->renderBlock(lpOut.data(), 1024u, kSampleRate, cursors.data(), 4u);
     std::vector<float> lpL(512u);
-    for (uint32_t i = 0u; i < 512u; ++i) lpL[i] = lpOut[(512u + i) * 2u];
+    for (uint32_t i = 0u; i < 512u; ++i)
+      lpL[i] = lpOut[(512u + i) * 2u];
     if (!check(dxca::test::analyzeMono(lpL).rms < 0.05f,
                "lowpass filter failed to attenuate 12 kHz tone")) {
       return 1;
@@ -726,8 +736,7 @@ int main() {
     std::vector<float> out(256u * 2u, 0.0f);
     mixer->renderBlock(out.data(), 256u, kSampleRate, cursors.data(),
                        static_cast<uint32_t>(cursors.size()));
-    if (!check(std::fabs(out[200u * 2u] - 0.6f) < 0.08f &&
-                   std::fabs(out[200u * 2u + 1u]) < 0.02f,
+    if (!check(std::fabs(out[200u * 2u] - 0.6f) < 0.08f && std::fabs(out[200u * 2u + 1u]) < 0.02f,
                "DirectSound pan/seek mismatch")) {
       return 1;
     }
@@ -902,7 +911,8 @@ int main() {
     echo.reflectionsGain = 0.5f;
     echo.diffusion = 0.5f;
     echo.gain = 1.0f;
-    if (!check(runAuxEffectTest(echo, 4u) > 0.01, "EFX Echo must produce RT-clean delayed output")) {
+    if (!check(runAuxEffectTest(echo, 4u) > 0.01,
+               "EFX Echo must produce RT-clean delayed output")) {
       return 1;
     }
 
@@ -1046,8 +1056,9 @@ int main() {
       dxca::dsp::RtCommand cmd{};
       cmd.op = dxca::dsp::RtOp::BindBuffer;
       cmd.argU32 = 1u;
-      cmd.bufferView = {tone.data(), static_cast<uint32_t>(tone.size()), 1u, kSampleRate,
-                        static_cast<uint32_t>(tone.size() * 2u), 2u, 1u};
+      cmd.bufferView = {tone.data(), static_cast<uint32_t>(tone.size()),      1u,
+                        kSampleRate, static_cast<uint32_t>(tone.size() * 2u), 2u,
+                        1u};
       mixer->tryPushCommand(cmd);
 
       cmd = {};
@@ -1121,8 +1132,13 @@ int main() {
       dxca::dsp::RtCommand cmd{};
       cmd.op = dxca::dsp::RtOp::BindBuffer;
       cmd.argU32 = 1u;
-      cmd.bufferView = {activeTone.data(), static_cast<uint32_t>(activeTone.size()), 1u,
-                        kSampleRate, static_cast<uint32_t>(activeTone.size() * 2u), 2u, 1u};
+      cmd.bufferView = {activeTone.data(),
+                        static_cast<uint32_t>(activeTone.size()),
+                        1u,
+                        kSampleRate,
+                        static_cast<uint32_t>(activeTone.size() * 2u),
+                        2u,
+                        1u};
       mixer->tryPushCommand(cmd);
 
       cmd = {};

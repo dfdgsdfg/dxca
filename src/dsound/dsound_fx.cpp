@@ -4,9 +4,8 @@
 namespace dxca::dsound::detail {
 
 class DxcaFxGargle final : public IDirectSoundFXGargle, public DxcaFxNode {
- public:
-  DxcaFxGargle(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
-      : owner_(owner), auxSlot_(auxSlot) {}
+public:
+  DxcaFxGargle(DxcaDirectSoundBuffer* owner, uint32_t auxSlot) : owner_(owner), auxSlot_(auxSlot) {}
 
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -55,7 +54,7 @@ class DxcaFxGargle final : public IDirectSoundFXGargle, public DxcaFxNode {
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -63,9 +62,8 @@ class DxcaFxGargle final : public IDirectSoundFXGargle, public DxcaFxNode {
 };
 
 class DxcaFxChorus final : public IDirectSoundFXChorus, public DxcaFxNode {
- public:
-  DxcaFxChorus(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
-      : owner_(owner), auxSlot_(auxSlot) {}
+public:
+  DxcaFxChorus(DxcaDirectSoundBuffer* owner, uint32_t auxSlot) : owner_(owner), auxSlot_(auxSlot) {}
 
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -84,9 +82,9 @@ class DxcaFxChorus final : public IDirectSoundFXChorus, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXChorus* p) override {
-    if (!p || !dxca::dsound::validateDsfxChorus(p->fWetDryMix, p->fDepth, p->fFeedback,
-                                                p->fFrequency, p->lWaveform, p->fDelay,
-                                                p->lPhase)) {
+    if (!p ||
+        !dxca::dsound::validateDsfxChorus(p->fWetDryMix, p->fDepth, p->fFeedback, p->fFrequency,
+                                          p->lWaveform, p->fDelay, p->lPhase)) {
       return DSERR_INVALIDPARAM;
     }
     params_ = *p;
@@ -117,7 +115,7 @@ class DxcaFxChorus final : public IDirectSoundFXChorus, public DxcaFxNode {
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -125,7 +123,7 @@ class DxcaFxChorus final : public IDirectSoundFXChorus, public DxcaFxNode {
 };
 
 class DxcaFxFlanger final : public IDirectSoundFXFlanger, public DxcaFxNode {
- public:
+public:
   DxcaFxFlanger(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
       : owner_(owner), auxSlot_(auxSlot) {}
 
@@ -146,9 +144,9 @@ class DxcaFxFlanger final : public IDirectSoundFXFlanger, public DxcaFxNode {
     return static_cast<ULONG>(next);
   }
   HRESULT WINAPI SetAllParameters(const DSFXFlanger* p) override {
-    if (!p || !dxca::dsound::validateDsfxFlanger(p->fWetDryMix, p->fDepth, p->fFeedback,
-                                                 p->fFrequency, p->lWaveform, p->fDelay,
-                                                 p->lPhase)) {
+    if (!p ||
+        !dxca::dsound::validateDsfxFlanger(p->fWetDryMix, p->fDepth, p->fFeedback, p->fFrequency,
+                                           p->lWaveform, p->fDelay, p->lPhase)) {
       return DSERR_INVALIDPARAM;
     }
     params_ = *p;
@@ -179,17 +177,17 @@ class DxcaFxFlanger final : public IDirectSoundFXFlanger, public DxcaFxNode {
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
-  DSFXFlanger params_{50.0f, 100.0f, -50.0f, 0.25f, DSFXFLANGER_WAVE_SIN, 2.0f, DSFXFLANGER_PHASE_ZERO};
+  DSFXFlanger params_{
+      50.0f, 100.0f, -50.0f, 0.25f, DSFXFLANGER_WAVE_SIN, 2.0f, DSFXFLANGER_PHASE_ZERO};
 };
 
 class DxcaFxEcho final : public IDirectSoundFXEcho, public DxcaFxNode {
- public:
-  DxcaFxEcho(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
-      : owner_(owner), auxSlot_(auxSlot) {}
+public:
+  DxcaFxEcho(DxcaDirectSoundBuffer* owner, uint32_t auxSlot) : owner_(owner), auxSlot_(auxSlot) {}
 
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -232,15 +230,15 @@ class DxcaFxEcho final : public IDirectSoundFXEcho, public DxcaFxNode {
   void pushToUnix() override {
     if (!owner_ || auxSlot_ == 0u || auxSlot_ > 4u) return;
     const uint32_t effId = kFxEffectBaseId + (auxSlot_ - 1u);
-    const DxcaCmdEfxEffectPayload eff = dxca::dsound::lowerDsfxEcho(
-        effId, params_.fWetDryMix, params_.fFeedback, params_.fLeftDelay, params_.fRightDelay,
-        params_.lPanDelay);
+    const DxcaCmdEfxEffectPayload eff =
+        dxca::dsound::lowerDsfxEcho(effId, params_.fWetDryMix, params_.fFeedback,
+                                    params_.fLeftDelay, params_.fRightDelay, params_.lPanDelay);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
     DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -248,7 +246,7 @@ class DxcaFxEcho final : public IDirectSoundFXEcho, public DxcaFxNode {
 };
 
 class DxcaFxDistortion final : public IDirectSoundFXDistortion, public DxcaFxNode {
- public:
+public:
   DxcaFxDistortion(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
       : owner_(owner), auxSlot_(auxSlot) {}
 
@@ -301,7 +299,7 @@ class DxcaFxDistortion final : public IDirectSoundFXDistortion, public DxcaFxNod
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -309,7 +307,7 @@ class DxcaFxDistortion final : public IDirectSoundFXDistortion, public DxcaFxNod
 };
 
 class DxcaFxCompressor final : public IDirectSoundFXCompressor, public DxcaFxNode {
- public:
+public:
   DxcaFxCompressor(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
       : owner_(owner), auxSlot_(auxSlot) {}
 
@@ -354,14 +352,15 @@ class DxcaFxCompressor final : public IDirectSoundFXCompressor, public DxcaFxNod
   void pushToUnix() override {
     if (!owner_ || auxSlot_ == 0u || auxSlot_ > 4u) return;
     const uint32_t effId = kFxEffectBaseId + (auxSlot_ - 1u);
-    const DxcaCmdEfxEffectPayload eff = dxca::dsound::lowerDsfxCompressor(
-        effId, params_.fGain, params_.fAttack, params_.fRelease, params_.fThreshold, params_.fRatio);
+    const DxcaCmdEfxEffectPayload eff =
+        dxca::dsound::lowerDsfxCompressor(effId, params_.fGain, params_.fAttack, params_.fRelease,
+                                          params_.fThreshold, params_.fRatio);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
     DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -369,7 +368,7 @@ class DxcaFxCompressor final : public IDirectSoundFXCompressor, public DxcaFxNod
 };
 
 class DxcaFxParamEq final : public IDirectSoundFXParamEq, public DxcaFxNode {
- public:
+public:
   DxcaFxParamEq(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
       : owner_(owner), auxSlot_(auxSlot) {}
 
@@ -420,7 +419,7 @@ class DxcaFxParamEq final : public IDirectSoundFXParamEq, public DxcaFxNode {
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -428,7 +427,7 @@ class DxcaFxParamEq final : public IDirectSoundFXParamEq, public DxcaFxNode {
 };
 
 class DxcaFxWavesReverb final : public IDirectSoundFXWavesReverb, public DxcaFxNode {
- public:
+public:
   DxcaFxWavesReverb(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
       : owner_(owner), auxSlot_(auxSlot) {}
 
@@ -474,14 +473,13 @@ class DxcaFxWavesReverb final : public IDirectSoundFXWavesReverb, public DxcaFxN
     if (!owner_ || auxSlot_ == 0u || auxSlot_ > 4u) return;
     const uint32_t effId = kFxEffectBaseId + (auxSlot_ - 1u);
     const DxcaCmdEfxEffectPayload eff = dxca::dsound::lowerDsfxWavesReverb(
-        effId, params_.fInGain, params_.fReverbMix, params_.fReverbTime,
-        params_.fHighFreqRTRatio);
+        effId, params_.fInGain, params_.fReverbMix, params_.fReverbTime, params_.fHighFreqRTRatio);
     winedxca_submit_packet(DXCA_CMD_EFX_EFFECT_SET, 0u, &eff, sizeof(eff), 0, nullptr);
     DxcaCmdEfxSlotPayload slot{kFxAuxSlotBase + (auxSlot_ - 1u), effId, 1.0f, 1u};
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
@@ -489,7 +487,7 @@ class DxcaFxWavesReverb final : public IDirectSoundFXWavesReverb, public DxcaFxN
 };
 
 class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxNode {
- public:
+public:
   DxcaFxI3dl2Reverb(DxcaDirectSoundBuffer* owner, uint32_t auxSlot)
       : owner_(owner), auxSlot_(auxSlot) {}
 
@@ -583,17 +581,18 @@ class DxcaFxI3dl2Reverb final : public IDirectSoundFXI3DL2Reverb, public DxcaFxN
     winedxca_submit_packet(DXCA_CMD_EFX_SLOT_SET, 0u, &slot, sizeof(slot), 0, nullptr);
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   DxcaDirectSoundBuffer* owner_ = nullptr;
   uint32_t auxSlot_ = 0u;
   DWORD preset_ = 0u;
   LONG quality_ = 2;
-  DSFXI3DL2Reverb params_{-1000, -100, 0.0f, 1.49f, 0.83f, -2602, 0.007f, 200, 0.011f, 100.0f, 100.0f, 5000.0f};
+  DSFXI3DL2Reverb params_{-1000,  -100, 0.0f,   1.49f,  0.83f,  -2602,
+                          0.007f, 200,  0.011f, 100.0f, 100.0f, 5000.0f};
 };
 
 class DxcaMemMediaBuffer final : public IMediaBuffer {
- public:
+public:
   DxcaMemMediaBuffer(BYTE* ptr, DWORD len, DWORD cap) : ptr_(ptr), len_(len), cap_(cap) {}
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -627,7 +626,7 @@ class DxcaMemMediaBuffer final : public IMediaBuffer {
     return S_OK;
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter ref_{1};
   BYTE* ptr_;
   DWORD len_;
@@ -635,10 +634,8 @@ class DxcaMemMediaBuffer final : public IMediaBuffer {
 };
 
 class DxcaFxCustomDmo final : public DxcaFxNode {
- public:
-  static DxcaFxCustomDmo* create(REFCLSID clsid,
-                                 DxcaDirectSoundBuffer* owner,
-                                 uint32_t auxSlot,
+public:
+  static DxcaFxCustomDmo* create(REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_t auxSlot,
                                  const WAVEFORMATEX* wfx) {
     IMediaObjectInPlace* inPlace = nullptr;
     IMediaObject* dmo = nullptr;
@@ -744,13 +741,9 @@ class DxcaFxCustomDmo final : public DxcaFxNode {
     }
   }
 
- private:
-  DxcaFxCustomDmo(REFCLSID clsid,
-                  DxcaDirectSoundBuffer* owner,
-                  uint32_t auxSlot,
-                  IMediaObjectInPlace* inPlace,
-                  IMediaObject* dmo,
-                  DWORD avgBps)
+private:
+  DxcaFxCustomDmo(REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_t auxSlot,
+                  IMediaObjectInPlace* inPlace, IMediaObject* dmo, DWORD avgBps)
       : clsid_(clsid),
         owner_(owner),
         auxSlot_(auxSlot),
@@ -767,8 +760,8 @@ class DxcaFxCustomDmo final : public DxcaFxNode {
   DWORD avgBytesPerSec_ = 176400u;
 };
 
-DxcaFxNode* createDsfxNode(
-    REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_t auxSlot, const WAVEFORMATEX* wfx) {
+DxcaFxNode* createDsfxNode(REFCLSID clsid, DxcaDirectSoundBuffer* owner, uint32_t auxSlot,
+                           const WAVEFORMATEX* wfx) {
   if (IsEqualGUID(clsid, GUID_DSFX_STANDARD_GARGLE))
     return new (std::nothrow) DxcaFxGargle(owner, auxSlot);
   if (IsEqualGUID(clsid, GUID_DSFX_STANDARD_CHORUS))
@@ -790,9 +783,7 @@ DxcaFxNode* createDsfxNode(
   return DxcaFxCustomDmo::create(clsid, owner, auxSlot, wfx);
 }
 
-
-HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
-                                            LPDSEFFECTDESC pDSFXDesc,
+HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC pDSFXDesc,
                                             LPDWORD pdwResultCodes) {
   dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
   DWORD curPlay = 0u;
@@ -835,8 +826,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
       anyBadParam = true;
       continue;
     }
-    DxcaFxNode* node = createDsfxNode(
-        pDSFXDesc[i].guidDSFXClass, this, 0u, slab_ ? &slab_->fmt.Format : nullptr);
+    DxcaFxNode* node =
+        createDsfxNode(pDSFXDesc[i].guidDSFXClass, this, 0u, slab_ ? &slab_->fmt.Format : nullptr);
     const uint32_t clsFinal = dxca::dsound::classifyDsEffectDesc(
         pDSFXDesc[i].dwSize, static_cast<uint32_t>(sizeof(DSEFFECTDESC)), pDSFXDesc[i].dwFlags,
         static_cast<uint32_t>(pDSFXDesc[i].dwReserved1),
@@ -873,8 +864,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetFX(DWORD dwEffectsCount,
   return DS_OK;
 }
 
-HRESULT WINAPI DxcaDirectSoundBuffer::AcquireResources(DWORD dwFlags,
-                                                       DWORD dwEffectsCount,
+HRESULT WINAPI DxcaDirectSoundBuffer::AcquireResources(DWORD dwFlags, DWORD dwEffectsCount,
                                                        LPDWORD pdwResultCodes) {
   dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
   const uint32_t verdict = dxca::dsound::validateAcquireResources(
@@ -891,10 +881,8 @@ HRESULT WINAPI DxcaDirectSoundBuffer::AcquireResources(DWORD dwFlags,
   return DS_OK;
 }
 
-HRESULT WINAPI DxcaDirectSoundBuffer::GetObjectInPath(REFGUID rguidObject,
-                                                      DWORD dwIndex,
-                                                      REFGUID rguidInterface,
-                                                      LPVOID* ppObject) {
+HRESULT WINAPI DxcaDirectSoundBuffer::GetObjectInPath(REFGUID rguidObject, DWORD dwIndex,
+                                                      REFGUID rguidInterface, LPVOID* ppObject) {
   if (!ppObject) {
     return DSERR_INVALIDPARAM;
   }

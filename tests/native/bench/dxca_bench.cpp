@@ -36,8 +36,13 @@ bool runVoiceTier(uint32_t voiceCount, uint32_t iters) {
     dxca::dsp::RtCommand cmd{};
     cmd.op = dxca::dsp::RtOp::BindBuffer;
     cmd.argU32 = 1u;
-    cmd.bufferView = {sineBuf.data(), kBufFrames, 1u, kSampleRate,
-                      static_cast<uint32_t>(sineBuf.size() * sizeof(float)), 4u, 1u};
+    cmd.bufferView = {sineBuf.data(),
+                      kBufFrames,
+                      1u,
+                      kSampleRate,
+                      static_cast<uint32_t>(sineBuf.size() * sizeof(float)),
+                      4u,
+                      1u};
     mixer->tryPushCommand(cmd);
 
     cmd = {};
@@ -82,7 +87,8 @@ bool runVoiceTier(uint32_t voiceCount, uint32_t iters) {
       cmd.sequenceId = 1u;
       mixer->tryPushCommand(cmd);
 
-      const float angle = (2.0f * 3.14159265f * static_cast<float>(v)) / static_cast<float>(voiceCount);
+      const float angle =
+          (2.0f * 3.14159265f * static_cast<float>(v)) / static_cast<float>(voiceCount);
       cmd = {};
       cmd.op = dxca::dsp::RtOp::VoiceSetParams;
       cmd.voiceId = v;
@@ -101,8 +107,7 @@ bool runVoiceTier(uint32_t voiceCount, uint32_t iters) {
       cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_MIN_GAIN |
                                   DXCA_VPARAM_MAX_GAIN | DXCA_VPARAM_REF_DIST |
                                   DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF |
-                                  DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY |
-                                  DXCA_VPARAM_LOOPING;
+                                  DXCA_VPARAM_POSITION | DXCA_VPARAM_VELOCITY | DXCA_VPARAM_LOOPING;
       mixer->tryPushCommand(cmd);
 
       cmd = {};
@@ -176,12 +181,15 @@ bool runVoiceTier(uint32_t voiceCount, uint32_t iters) {
   const uint64_t maxNs = samplesNs.back();
   const double pctPeriod = (meanNs / kPeriodNs) * 100.0;
 
-  std::printf("[dxca-bench] voices=%3u mean=%8.0f ns (%5.2f%% of 5.33ms) p50=%llu ns p99=%llu ns max=%llu ns\n",
-              voiceCount, meanNs, pctPeriod, static_cast<unsigned long long>(p50Ns),
-              static_cast<unsigned long long>(p99Ns), static_cast<unsigned long long>(maxNs));
+  std::printf(
+      "[dxca-bench] voices=%3u mean=%8.0f ns (%5.2f%% of 5.33ms) p50=%llu ns p99=%llu ns max=%llu "
+      "ns\n",
+      voiceCount, meanNs, pctPeriod, static_cast<unsigned long long>(p50Ns),
+      static_cast<unsigned long long>(p99Ns), static_cast<unsigned long long>(maxNs));
 
   if (meanNs >= 533000.0) {
-    std::fprintf(stderr, "[dxca-bench] FAIL: mean %.0f ns >= 533000 ns (10%% period gate)\n", meanNs);
+    std::fprintf(stderr, "[dxca-bench] FAIL: mean %.0f ns >= 533000 ns (10%% period gate)\n",
+                 meanNs);
     return false;
   }
   return true;

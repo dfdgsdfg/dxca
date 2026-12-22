@@ -33,21 +33,26 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
   {
     std::vector<uint8_t> canonical(384u, 0u);
     std::memcpy(canonical.data(), "WBND", 4u);
-    putU32Le(canonical, 4u, 46u);   // version
-    putU32Le(canonical, 8u, 44u);   // headerVersion
+    putU32Le(canonical, 4u, 46u);  // version
+    putU32Le(canonical, 8u, 44u);  // headerVersion
     // 5 segments starting at offset 12: BankData(52,80), EntryMeta(132,48), EntryNames(180,128), Extra(0,0), WaveData(320,64)
-    putU32Le(canonical, 12u, 52u);  putU32Le(canonical, 16u, 80u);
-    putU32Le(canonical, 20u, 132u); putU32Le(canonical, 24u, 48u);
-    putU32Le(canonical, 28u, 180u); putU32Le(canonical, 32u, 128u);
-    putU32Le(canonical, 44u, 320u); putU32Le(canonical, 48u, 64u);
+    putU32Le(canonical, 12u, 52u);
+    putU32Le(canonical, 16u, 80u);
+    putU32Le(canonical, 20u, 132u);
+    putU32Le(canonical, 24u, 48u);
+    putU32Le(canonical, 28u, 180u);
+    putU32Le(canonical, 32u, 128u);
+    putU32Le(canonical, 44u, 320u);
+    putU32Le(canonical, 48u, 64u);
     // BankData @ 52
-    putU32Le(canonical, 52u, 0u);   // flags (non-compact)
-    putU32Le(canonical, 56u, 2u);   // entryCount
+    putU32Le(canonical, 52u, 0u);  // flags (non-compact)
+    putU32Le(canonical, 56u, 2u);  // entryCount
     std::memcpy(canonical.data() + 60u, "DIFF_WB", 7u);
-    putU32Le(canonical, 124u, 24u); // elemMetaSize
-    putU32Le(canonical, 128u, 64u); // elemNameSize
+    putU32Le(canonical, 124u, 24u);  // elemMetaSize
+    putU32Le(canonical, 128u, 64u);  // elemNameSize
     // EntryMeta @ 132 (2 * 24B)
-    const uint32_t pcmFmt = dxca::xact::encodePackedWaveFormat(dxca::xact::CodecTag::Pcm, 1u, 48000u, 2u, true);
+    const uint32_t pcmFmt =
+        dxca::xact::encodePackedWaveFormat(dxca::xact::CodecTag::Pcm, 1u, 48000u, 2u, true);
     for (uint32_t e = 0u; e < 2u; ++e) {
       const size_t eo = 132u + e * 24u;
       putU32Le(canonical, eo + 0u, 16u << 4u);
@@ -71,17 +76,37 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
       std::vector<uint8_t> mut = canonical;
       const uint32_t kind = rng.range(0u, 9u);
       switch (kind) {
-        case 0u: mut[0] = 'X'; break;                                  // bad magic
-        case 1u: putU32Le(mut, 4u, rng.range(0u, 90u)); break;         // version
-        case 2u: putU32Le(mut, 12u, rng.range(0u, 512u)); break;       // bankDataOff
-        case 3u: putU32Le(mut, 16u, rng.range(0u, 128u)); break;       // bankDataLen
-        case 4u: putU32Le(mut, 20u, rng.range(0u, 512u)); break;       // entryMetaOff
-        case 5u: putU32Le(mut, 24u, rng.range(0u, 96u)); break;        // entryMetaLen
-        case 6u: putU32Le(mut, 44u, rng.range(0u, 512u)); break;       // waveDataOff
-        case 7u: putU32Le(mut, 56u, rng.range(0u, 200000u)); break;    // entryCount
-        case 8u: putU32Le(mut, 140u, rng.range(0u, 512u));             // entry0 playOff
-                 putU32Le(mut, 144u, rng.range(0u, 512u)); break;      // entry0 playLen
-        default: mut.resize(rng.range(0u, 380u)); break;               // file truncation
+        case 0u:
+          mut[0] = 'X';
+          break;  // bad magic
+        case 1u:
+          putU32Le(mut, 4u, rng.range(0u, 90u));
+          break;  // version
+        case 2u:
+          putU32Le(mut, 12u, rng.range(0u, 512u));
+          break;  // bankDataOff
+        case 3u:
+          putU32Le(mut, 16u, rng.range(0u, 128u));
+          break;  // bankDataLen
+        case 4u:
+          putU32Le(mut, 20u, rng.range(0u, 512u));
+          break;  // entryMetaOff
+        case 5u:
+          putU32Le(mut, 24u, rng.range(0u, 96u));
+          break;  // entryMetaLen
+        case 6u:
+          putU32Le(mut, 44u, rng.range(0u, 512u));
+          break;  // waveDataOff
+        case 7u:
+          putU32Le(mut, 56u, rng.range(0u, 200000u));
+          break;  // entryCount
+        case 8u:
+          putU32Le(mut, 140u, rng.range(0u, 512u));  // entry0 playOff
+          putU32Le(mut, 144u, rng.range(0u, 512u));
+          break;  // entry0 playLen
+        default:
+          mut.resize(rng.range(0u, 380u));
+          break;  // file truncation
       }
       dxca::xact::ParsedWaveBank parsed{};
       const bool cppOk = dxca::xact::parseWaveBank(mut, parsed);
@@ -133,13 +158,13 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
   {
     std::vector<uint8_t> canonical(160u, 0u);
     std::memcpy(canonical.data(), "SDBK", 4u);
-    putU16Le(canonical, 6u, 46u);   // version
-    putU16Le(canonical, 18u, 1u);   // simpleCount
-    putU16Le(canonical, 20u, 0u);   // complexCount
-    canonical[24u] = 1u;            // wbCount
-    putU32Le(canonical, 28u, 112u); // simpleCuesOff
-    putU32Le(canonical, 36u, 128u); // cueNamesOff
-    putU32Le(canonical, 40u, 44u);  // wbNamesOff
+    putU16Le(canonical, 6u, 46u);    // version
+    putU16Le(canonical, 18u, 1u);    // simpleCount
+    putU16Le(canonical, 20u, 0u);    // complexCount
+    canonical[24u] = 1u;             // wbCount
+    putU32Le(canonical, 28u, 112u);  // simpleCuesOff
+    putU32Le(canonical, 36u, 128u);  // cueNamesOff
+    putU32Le(canonical, 40u, 44u);   // wbNamesOff
     std::memcpy(canonical.data() + 44u, "WB0", 3u);
     std::memcpy(canonical.data() + 128u, "cue0", 4u);
 
@@ -152,11 +177,21 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
       std::vector<uint8_t> mut = canonical;
       const uint32_t kind = rng.range(0u, 4u);
       switch (kind) {
-        case 0u: mut[0] = 'Z'; break;
-        case 1u: putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 90u))); break;
-        case 2u: putU16Le(mut, 18u, static_cast<uint16_t>(rng.range(0u, 45000u))); break;
-        case 3u: putU16Le(mut, 20u, static_cast<uint16_t>(rng.range(0u, 45000u))); break;
-        default: mut.resize(rng.range(0u, 64u)); break;
+        case 0u:
+          mut[0] = 'Z';
+          break;
+        case 1u:
+          putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 90u)));
+          break;
+        case 2u:
+          putU16Le(mut, 18u, static_cast<uint16_t>(rng.range(0u, 45000u)));
+          break;
+        case 3u:
+          putU16Le(mut, 20u, static_cast<uint16_t>(rng.range(0u, 45000u)));
+          break;
+        default:
+          mut.resize(rng.range(0u, 64u));
+          break;
       }
       dxca::xact::ParsedSoundBank parsed{};
       const bool cppOk = dxca::xact::parseSoundBank(mut, parsed);
@@ -174,13 +209,13 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
   {
     std::vector<uint8_t> canonical(96u, 0u);
     std::memcpy(canonical.data(), "XGSF", 4u);
-    putU16Le(canonical, 6u, 46u);  // version
-    putU16Le(canonical, 8u, 1u);   // catCount
-    putU16Le(canonical, 10u, 1u);  // varCount
-    putU16Le(canonical, 12u, 0u);  // rpcCount
-    putU32Le(canonical, 16u, 32u); // catsOff
-    putU32Le(canonical, 20u, 44u); // varsOff
-    putU32Le(canonical, 28u, 64u); // namesOff
+    putU16Le(canonical, 6u, 46u);   // version
+    putU16Le(canonical, 8u, 1u);    // catCount
+    putU16Le(canonical, 10u, 1u);   // varCount
+    putU16Le(canonical, 12u, 0u);   // rpcCount
+    putU32Le(canonical, 16u, 32u);  // catsOff
+    putU32Le(canonical, 20u, 44u);  // varsOff
+    putU32Le(canonical, 28u, 64u);  // namesOff
     std::memcpy(canonical.data() + 64u, "Global\0Var0\0", 12u);
 
     dxca::xact::ParsedGlobalSettings gs{};
@@ -192,12 +227,24 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
       std::vector<uint8_t> mut = canonical;
       const uint32_t kind = rng.range(0u, 5u);
       switch (kind) {
-        case 0u: mut[0] = 'Q'; break;
-        case 1u: putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 90u))); break;
-        case 2u: putU16Le(mut, 8u, static_cast<uint16_t>(rng.range(0u, 120u))); break;
-        case 3u: putU16Le(mut, 10u, static_cast<uint16_t>(rng.range(0u, 400u))); break;
-        case 4u: putU16Le(mut, 12u, static_cast<uint16_t>(rng.range(0u, 1500u))); break;
-        default: mut.resize(rng.range(0u, 48u)); break;
+        case 0u:
+          mut[0] = 'Q';
+          break;
+        case 1u:
+          putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 90u)));
+          break;
+        case 2u:
+          putU16Le(mut, 8u, static_cast<uint16_t>(rng.range(0u, 120u)));
+          break;
+        case 3u:
+          putU16Le(mut, 10u, static_cast<uint16_t>(rng.range(0u, 400u)));
+          break;
+        case 4u:
+          putU16Le(mut, 12u, static_cast<uint16_t>(rng.range(0u, 1500u)));
+          break;
+        default:
+          mut.resize(rng.range(0u, 48u));
+          break;
       }
       dxca::xact::ParsedGlobalSettings parsed{};
       const bool cppOk = dxca::xact::parseGlobalSettings(mut, parsed);
@@ -215,10 +262,10 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
 
   // 4. Real DirectMusic SMF ("MThd") parser mutation checks against Lean val_smf
   {
-    std::vector<uint8_t> canonical = {
-        'M', 'T', 'h', 'd', 0x00u, 0x00u, 0x00u, 0x06u, 0x00u, 0x00u, 0x00u, 0x01u, 0x01u, 0xE0u,
-        'M', 'T', 'r', 'k', 0x00u, 0x00u, 0x00u, 0x08u, 0x00u, 0x90u, 0x3Cu, 0x64u, 0x00u, 0xFFu,
-        0x2Fu, 0x00u};
+    std::vector<uint8_t> canonical = {'M',   'T',   'h',   'd',   0x00u, 0x00u, 0x00u, 0x06u,
+                                      0x00u, 0x00u, 0x00u, 0x01u, 0x01u, 0xE0u, 'M',   'T',
+                                      'r',   'k',   0x00u, 0x00u, 0x00u, 0x08u, 0x00u, 0x90u,
+                                      0x3Cu, 0x64u, 0x00u, 0xFFu, 0x2Fu, 0x00u};
     dxca::dmusic::DmusSegmentData seg{};
     if (!dxca::dmusic::parseSmfEvents(canonical, seg) || seg.midiEvents.empty()) {
       std::fprintf(stderr, "Canonical SMF parse failed!\n");
@@ -228,12 +275,24 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
       std::vector<uint8_t> mut = canonical;
       const uint32_t kind = rng.range(0u, 5u);
       switch (kind) {
-        case 0u: mut[0] = 'X'; break;
-        case 1u: putU32Be(mut, 4u, rng.range(0u, 48u)); break;
-        case 2u: putU16Be(mut, 8u, static_cast<uint16_t>(rng.range(0u, 4u))); break;
-        case 3u: putU16Be(mut, 10u, static_cast<uint16_t>(rng.range(0u, 90u))); break;
-        case 4u: putU16Be(mut, 12u, (i % 3 == 0) ? 0x8001u : static_cast<uint16_t>(rng.range(0u, 960u))); break;
-        default: mut.resize(rng.range(0u, 20u)); break;
+        case 0u:
+          mut[0] = 'X';
+          break;
+        case 1u:
+          putU32Be(mut, 4u, rng.range(0u, 48u));
+          break;
+        case 2u:
+          putU16Be(mut, 8u, static_cast<uint16_t>(rng.range(0u, 4u)));
+          break;
+        case 3u:
+          putU16Be(mut, 10u, static_cast<uint16_t>(rng.range(0u, 90u)));
+          break;
+        case 4u:
+          putU16Be(mut, 12u, (i % 3 == 0) ? 0x8001u : static_cast<uint16_t>(rng.range(0u, 960u)));
+          break;
+        default:
+          mut.resize(rng.range(0u, 20u));
+          break;
       }
       dxca::dmusic::DmusSegmentData parsed{};
       const bool cppOk = dxca::dmusic::parseSmfEvents(mut, parsed);
@@ -284,15 +343,28 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
       std::vector<uint8_t> mut = canonV1;
       const uint32_t kind = rng.range(0u, 5u);
       switch (kind) {
-        case 0u: mut[0] = 'B'; break;
-        case 1u: putU32Le(mut, 8u, rng.range(0u, 32u)); break;
-        case 2u: putU32Le(mut, 12u, rng.range(0u, 10u)); break;
-        case 3u: putU32Le(mut, 16u, rng.range(0u, 64u)); break;
-        case 4u: mut.resize(rng.range(0u, static_cast<uint32_t>(kV1Size - 1u))); break;
-        default: putF32Le(mut, 22u, std::numeric_limits<float>::quiet_NaN()); break;
+        case 0u:
+          mut[0] = 'B';
+          break;
+        case 1u:
+          putU32Le(mut, 8u, rng.range(0u, 32u));
+          break;
+        case 2u:
+          putU32Le(mut, 12u, rng.range(0u, 10u));
+          break;
+        case 3u:
+          putU32Le(mut, 16u, rng.range(0u, 64u));
+          break;
+        case 4u:
+          mut.resize(rng.range(0u, static_cast<uint32_t>(kV1Size - 1u)));
+          break;
+        default:
+          putF32Le(mut, 22u, std::numeric_limits<float>::quiet_NaN());
+          break;
       }
       if (!tmp.write(mut)) return false;
-      const bool cppOk = (dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u) != nullptr);
+      const bool cppOk =
+          (dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u) != nullptr);
       const uint32_t magic = (mut.size() >= 4u) ? dxca::xact::readU32Le(mut, 0u) : 0u;
       const uint32_t az = (mut.size() >= 12u) ? dxca::xact::readU32Le(mut, 8u) : 0u;
       const uint32_t el = (mut.size() >= 16u) ? dxca::xact::readU32Le(mut, 12u) : 0u;
@@ -329,17 +401,34 @@ bool checkProductionBinaryMutations(LeanOracleClient& oracle, SplitMix64& rng) {
       std::vector<uint8_t> mut = canonV2;
       const uint32_t kind = rng.range(0u, 7u);
       switch (kind) {
-        case 0u: mut[3] = '9'; break;
-        case 1u: putU16Le(mut, 4u, static_cast<uint16_t>(rng.range(0u, 4u))); break;
-        case 2u: putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 5u))); break;
-        case 3u: putU32Le(mut, 8u, rng.range(1000u, 250000u)); break;
-        case 4u: putU32Le(mut, 12u, rng.range(0u, 80u)); break;
-        case 5u: putU32Le(mut, 20u, rng.range(0u, 140u)); break;
-        case 6u: mut.resize(rng.range(0u, static_cast<uint32_t>(kV2Size - 1u))); break;
-        default: putF32Le(mut, 24u + 4u * kEl, std::numeric_limits<float>::infinity()); break;
+        case 0u:
+          mut[3] = '9';
+          break;
+        case 1u:
+          putU16Le(mut, 4u, static_cast<uint16_t>(rng.range(0u, 4u)));
+          break;
+        case 2u:
+          putU16Le(mut, 6u, static_cast<uint16_t>(rng.range(0u, 5u)));
+          break;
+        case 3u:
+          putU32Le(mut, 8u, rng.range(1000u, 250000u));
+          break;
+        case 4u:
+          putU32Le(mut, 12u, rng.range(0u, 80u));
+          break;
+        case 5u:
+          putU32Le(mut, 20u, rng.range(0u, 140u));
+          break;
+        case 6u:
+          mut.resize(rng.range(0u, static_cast<uint32_t>(kV2Size - 1u)));
+          break;
+        default:
+          putF32Le(mut, 24u + 4u * kEl, std::numeric_limits<float>::infinity());
+          break;
       }
       if (!tmp.write(mut)) return false;
-      const bool cppOk = (dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u) != nullptr);
+      const bool cppOk =
+          (dxca::runtime::loadHrirTableFromFile(tmp.path.c_str(), 48000u) != nullptr);
       const uint32_t magic = (mut.size() >= 4u) ? dxca::xact::readU32Le(mut, 0u) : 0u;
       const uint16_t ver = (mut.size() >= 6u) ? dxca::xact::readU16Le(mut, 4u) : 0u;
       const uint16_t flg = (mut.size() >= 8u) ? dxca::xact::readU16Le(mut, 6u) : 0u;

@@ -316,7 +316,8 @@ typedef struct DxcaCmdVoiceEfxPayload {
   float airAbsorptionFactor;
   float roomRolloffFactor;
   uint32_t updateMask;
-  uint32_t inlineFilterFlags; /* bit0 = direct inline LPF active, bits 1..4 = aux[0..3] inline LPF active */
+  uint32_t
+      inlineFilterFlags; /* bit0 = direct inline LPF active, bits 1..4 = aux[0..3] inline LPF active */
   float directInlineGain;
   float directInlineGainHf;
   float auxInlineGain[4];

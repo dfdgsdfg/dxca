@@ -38,10 +38,14 @@ struct AsioPumpTableRow {
 
 constexpr const char* asioPumpStateName(uint32_t st) noexcept {
   switch (st) {
-    case 0u: return "Idle";
-    case 1u: return "Prepared";
-    case 2u: return "Running";
-    default: return "Disposing";
+    case 0u:
+      return "Idle";
+    case 1u:
+      return "Prepared";
+    case 2u:
+      return "Running";
+    default:
+      return "Disposing";
   }
 }
 
@@ -169,10 +173,10 @@ LRESULT CALLBACK asioPanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CREATE: {
       if (!st) return 0;
       const HFONT font = static_cast<HFONT>(GetStockObject(DEFAULT_GUI_FONT));
-      auto makeCtrl = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y,
-                          int w, int h, int id) -> HWND {
-        HWND child = CreateWindowExW(0u, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h,
-                                     hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+      auto makeCtrl = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w,
+                          int h, int id) -> HWND {
+        HWND child = CreateWindowExW(0u, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, w, h, hwnd,
+                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
                                      gModuleHandle, nullptr);
         if (child && font) {
           SendMessageW(child, WM_SETFONT, reinterpret_cast<WPARAM>(font), FALSE);
@@ -180,9 +184,8 @@ LRESULT CALLBACK asioPanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return child;
       };
       (void)makeCtrl(L"STATIC", L"Buffer Size (Frames):", SS_LEFT, 16, 18, 130, 20, 0);
-      st->bufCombo =
-          makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 14, 118, 160,
-                   kCtrlBufComboId);
+      st->bufCombo = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 14,
+                              118, 160, kCtrlBufComboId);
       for (long opt : kPanelBufferOptions) {
         char ascii[32]{};
         wchar_t label[32]{};
@@ -196,9 +199,8 @@ LRESULT CALLBACK asioPanelWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                    static_cast<WPARAM>(nearestBufferOptionIndex(st->settings.bufferFrames)), 0);
 
       (void)makeCtrl(L"STATIC", L"Sample Rate (Hz):", SS_LEFT, 16, 52, 130, 20, 0);
-      st->rateCombo =
-          makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152, 48, 118, 140,
-                   kCtrlRateComboId);
+      st->rateCombo = makeCtrl(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 152,
+                               48, 118, 140, kCtrlRateComboId);
       for (double rate : kPanelSampleRateOptions) {
         char ascii[32]{};
         wchar_t label[32]{};
@@ -322,8 +324,8 @@ uint64_t qpcToNs(int64_t ticks, int64_t freq) noexcept {
     return 0ull;
   }
   if (freq <= 0xFFFFFFFFLL) {
-    return dxca::generated::frontend_math::framesToHns(
-               static_cast<uint64_t>(ticks), static_cast<uint32_t>(freq)) *
+    return dxca::generated::frontend_math::framesToHns(static_cast<uint64_t>(ticks),
+                                                       static_cast<uint32_t>(freq)) *
            100ull;
   }
   const double sec = static_cast<double>(ticks) / static_cast<double>(freq);
@@ -338,7 +340,7 @@ void copyAsciiTrunc(char* dst, size_t cap, const char* src) noexcept {
 }
 
 class DxcaAsioDriver final : public IAsioDriverCom {
- public:
+public:
   DxcaAsioDriver() {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
@@ -442,8 +444,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioHwm;
     }
     voiceSlotOwned_ = true;
-    voiceId_ = dxca::generated::id_space::slotLeaseId(
-        true, voiceSlot_, kAsioVoiceBaseId, kAsioVoiceCount);
+    voiceId_ =
+        dxca::generated::id_space::slotLeaseId(true, voiceSlot_, kAsioVoiceBaseId, kAsioVoiceCount);
     bufferBaseId_ = dxca::generated::id_space::slotLeaseId(
         true, voiceSlot_ * kAsioBufferPerVoice, kAsioBufferBaseId, DXCA_ASIO_BUFFER_COUNT);
 
@@ -464,8 +466,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     vp.maxGain = 1.0f;
     vp.looping = 0u;
     vp.sourceRelative = 1u;
-    vp.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING |
-                   DXCA_VPARAM_SOURCE_REL;
+    vp.paramMask =
+        DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
 
     if (activeInputCount_ > 0u) {
@@ -541,8 +543,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     return kAsioOk;
   }
 
-  long DXCA_ASIO_THISCALL getBufferSize(
-      long* minSize, long* maxSize, long* preferredSize, long* granularity) override {
+  long DXCA_ASIO_THISCALL getBufferSize(long* minSize, long* maxSize, long* preferredSize,
+                                        long* granularity) override {
     if (minSize) *minSize = kMinBufferFrames;
     if (maxSize) *maxSize = kMaxBufferFrames;
     if (preferredSize) *preferredSize = preferredBufferSize_;
@@ -619,8 +621,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       return kAsioInvalidParameter;
     }
     if (info->isInput) {
-      if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
-              info->channel, kMaxInputChannels, false)) {
+      if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(info->channel,
+                                                                        kMaxInputChannels, false)) {
         return kAsioInvalidParameter;
       }
       info->isActive = (inActive_[static_cast<size_t>(info->channel)]) ? 1 : 0;
@@ -629,8 +631,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       std::snprintf(info->name, sizeof(info->name), "dxca In %ld", info->channel + 1);
       return kAsioOk;
     }
-    if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
-            info->channel, kMaxOutputChannels, false)) {
+    if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(info->channel,
+                                                                      kMaxOutputChannels, false)) {
       return kAsioInvalidParameter;
     }
     info->isActive = (outActive_[static_cast<size_t>(info->channel)]) ? 1 : 0;
@@ -640,16 +642,13 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     return kAsioOk;
   }
 
-  long DXCA_ASIO_THISCALL createBuffers(AsioBufferInfo* bufferInfos,
-                                        long numChannels,
-                                        long bufferSize,
-                                        AsioCallbacks* callbacks) override {
-    const bool hasAnyCb =
-        callbacks != nullptr && (callbacks->bufferSwitch != nullptr ||
-                                 callbacks->bufferSwitchTimeInfo != nullptr);
+  long DXCA_ASIO_THISCALL createBuffers(AsioBufferInfo* bufferInfos, long numChannels,
+                                        long bufferSize, AsioCallbacks* callbacks) override {
+    const bool hasAnyCb = callbacks != nullptr && (callbacks->bufferSwitch != nullptr ||
+                                                   callbacks->bufferSwitchTimeInfo != nullptr);
     if (!dxca::generated::peripheral_guards::validateAsioCreateBuffersArgs(
-            bufferInfos != nullptr, numChannels, callbacks != nullptr, hasAnyCb,
-            bufferSize, kMinBufferFrames, kMaxBufferFrames, kBufferGranularity)) {
+            bufferInfos != nullptr, numChannels, callbacks != nullptr, hasAnyCb, bufferSize,
+            kMinBufferFrames, kMaxBufferFrames, kBufferGranularity)) {
       if (bufferSize < kMinBufferFrames || bufferSize > kMaxBufferFrames ||
           (bufferSize % kBufferGranularity) != 0) {
         copyAsciiTrunc(lastErr_, sizeof(lastErr_), "unsupported ASIO bufferSize");
@@ -671,9 +670,9 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     for (long i = 0; i < numChannels; ++i) {
       AsioBufferInfo& bi = bufferInfos[i];
       if (bi.isInput) {
-        const bool alreadyIn = (bi.channelNum >= 0 &&
-                                bi.channelNum < static_cast<long>(kMaxInputChannels)) &&
-                               inActive_[static_cast<size_t>(bi.channelNum)];
+        const bool alreadyIn =
+            (bi.channelNum >= 0 && bi.channelNum < static_cast<long>(kMaxInputChannels)) &&
+            inActive_[static_cast<size_t>(bi.channelNum)];
         if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
                 bi.channelNum, kMaxInputChannels, alreadyIn)) {
           freeBuffersLocked();
@@ -688,9 +687,9 @@ class DxcaAsioDriver final : public IAsioDriverCom {
         inActive_[ch] = true;
         ++activeInputCount_;
       } else {
-        const bool alreadyOut = (bi.channelNum >= 0 &&
-                                 bi.channelNum < static_cast<long>(kMaxOutputChannels)) &&
-                                outActive_[static_cast<size_t>(bi.channelNum)];
+        const bool alreadyOut =
+            (bi.channelNum >= 0 && bi.channelNum < static_cast<long>(kMaxOutputChannels)) &&
+            outActive_[static_cast<size_t>(bi.channelNum)];
         if (!dxca::generated::peripheral_guards::validateAsioChannelIndex(
                 bi.channelNum, kMaxOutputChannels, alreadyOut)) {
           freeBuffersLocked();
@@ -798,7 +797,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     return kAsioOk;
   }
 
- private:
+private:
   void freeBuffersLocked() {
     const auto dispStep = dxca::generated::frontend_math::asioPumpStep(
         pumpState_, pumpActiveBuf_, 5u /*DisposeBuffers*/, pumpHostInCb_, pumpHostBuf_);
@@ -846,11 +845,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     }
   }
 
-  void submitOutputBlock(uint32_t bufId,
-                         const float* interleavedStereo,
-                         uint32_t frames,
-                         uint32_t sampleRate,
-                         bool ensurePlay) {
+  void submitOutputBlock(uint32_t bufId, const float* interleavedStereo, uint32_t frames,
+                         uint32_t sampleRate, bool ensurePlay) {
     const uint32_t byteSize = frames * 2u * sizeof(float);
     uint32_t poolOff = 0u;
     if (winedxca_alloc_pcm_slice(byteSize, 16u, &poolOff)) {
@@ -911,8 +907,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     auto readRingI16 = [data, cap](uint64_t off) noexcept -> int16_t {
       const uint32_t p0 = static_cast<uint32_t>(off % cap);
       const uint32_t p1 = static_cast<uint32_t>((off + 1u) % cap);
-      const uint16_t u =
-          static_cast<uint16_t>(data[p0]) | (static_cast<uint16_t>(data[p1]) << 8u);
+      const uint16_t u = static_cast<uint16_t>(data[p0]) | (static_cast<uint16_t>(data[p1]) << 8u);
       return static_cast<int16_t>(u);
     };
     if (gotFrames > 0u && captureF32Scratch_.size() >= static_cast<size_t>(frames) * 2u) {
@@ -939,8 +934,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
   void pumpLoop() {
     const uint32_t frames = static_cast<uint32_t>(bufferSize_);
     const uint32_t rate = static_cast<uint32_t>(std::lround(sampleRate_));
-    const uint32_t blockUs =
-        std::max<uint32_t>(500u, static_cast<uint32_t>((static_cast<uint64_t>(frames) * 1000000ull) / rate));
+    const uint32_t blockUs = std::max<uint32_t>(
+        500u, static_cast<uint32_t>((static_cast<uint64_t>(frames) * 1000000ull) / rate));
 
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     (void)winedxca_set_thread_qos(DXCA_THREAD_QOS_REALTIME_AUDIO, 0, blockUs);
@@ -952,8 +947,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     LARGE_INTEGER freqLi{};
     QueryPerformanceFrequency(&freqLi);
     const int64_t qpcFreq = freqLi.QuadPart;
-    const double blockTicksD = (static_cast<double>(frames) * static_cast<double>(qpcFreq)) /
-                               static_cast<double>(rate);
+    const double blockTicksD =
+        (static_cast<double>(frames) * static_cast<double>(qpcFreq)) / static_cast<double>(rate);
 
     LARGE_INTEGER startLi{};
     QueryPerformanceCounter(&startLi);
@@ -963,8 +958,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
     while (!stopReq_.load(std::memory_order_acquire)) {
       const auto swBegin = dxca::generated::frontend_math::asioPumpStep(
           pumpState_, pumpActiveBuf_, 2u /*BeginSwitch*/, pumpHostInCb_, pumpHostBuf_);
-      const uint32_t activeHalf =
-          swBegin.ok ? static_cast<uint32_t>(swBegin.nextHostBuf) : halfIdx;
+      const uint32_t activeHalf = swBegin.ok ? static_cast<uint32_t>(swBegin.nextHostBuf) : halfIdx;
       if (swBegin.ok) {
         pumpActiveBuf_ = static_cast<uint32_t>(swBegin.nextActiveBuf);
         pumpHostInCb_ = swBegin.nextHostInCb;
@@ -1013,7 +1007,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
       // After pre-priming block 0 and submitting block 1, pace to (blockSeq) * blockTicksD
       // BEFORE incrementing blockSeq so steady-state keeps exact 1-block headroom (not 2).
       const int64_t nextTarget =
-          startLi.QuadPart + static_cast<int64_t>(std::llround(static_cast<double>(blockSeq) * blockTicksD));
+          startLi.QuadPart +
+          static_cast<int64_t>(std::llround(static_cast<double>(blockSeq) * blockTicksD));
       ++blockSeq;
       halfIdx ^= 1u;
       for (;;) {
@@ -1026,7 +1021,8 @@ class DxcaAsioDriver final : public IAsioDriverCom {
         if (remTicks <= 0) {
           break;
         }
-        const double remMs = (static_cast<double>(remTicks) * 1000.0) / static_cast<double>(qpcFreq);
+        const double remMs =
+            (static_cast<double>(remTicks) * 1000.0) / static_cast<double>(qpcFreq);
         if (remMs > 1.5) {
           Sleep(static_cast<DWORD>(remMs - 1.0));
         } else {
@@ -1077,7 +1073,7 @@ class DxcaAsioDriver final : public IAsioDriverCom {
 };
 
 class DxcaAsioClassFactory final : public IClassFactory {
- public:
+public:
   DxcaAsioClassFactory() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaAsioClassFactory() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -1111,7 +1107,7 @@ class DxcaAsioClassFactory final : public IClassFactory {
   }
   HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
@@ -1171,8 +1167,8 @@ HRESULT WINAPI DllRegisterServer(void) {
   bool ok = true;
   ok &= writeRegSz(HKEY_CLASSES_ROOT, kClsidRegSubkey, nullptr, L"dxca ASIO Driver");
   ok &= writeRegSz(HKEY_CLASSES_ROOT,
-                   L"CLSID\\{D9CA4510-7A21-4E8B-9C31-445843410101}\\InprocServer32",
-                   nullptr, modPath);
+                   L"CLSID\\{D9CA4510-7A21-4E8B-9C31-445843410101}\\InprocServer32", nullptr,
+                   modPath);
   ok &= writeRegSz(HKEY_CLASSES_ROOT,
                    L"CLSID\\{D9CA4510-7A21-4E8B-9C31-445843410101}\\InprocServer32",
                    L"ThreadingModel", L"Apartment");

@@ -47,8 +47,7 @@ struct EfxProcs {
     deleteFilters = reinterpret_cast<FnDeleteFilters>(alGetProcAddress("alDeleteFilters"));
     filteri = reinterpret_cast<FnFilteri>(alGetProcAddress("alFilteri"));
     filterf = reinterpret_cast<FnFilterf>(alGetProcAddress("alFilterf"));
-    genAuxSlots =
-        reinterpret_cast<FnGenAuxSlots>(alGetProcAddress("alGenAuxiliaryEffectSlots"));
+    genAuxSlots = reinterpret_cast<FnGenAuxSlots>(alGetProcAddress("alGenAuxiliaryEffectSlots"));
     deleteAuxSlots =
         reinterpret_cast<FnDeleteAuxSlots>(alGetProcAddress("alDeleteAuxiliaryEffectSlots"));
     auxSloti = reinterpret_cast<FnAuxSloti>(alGetProcAddress("alAuxiliaryEffectSloti"));
@@ -136,9 +135,8 @@ int main(int argc, char** argv) {
   for (uint32_t i = 0u; i < kNumSamples; ++i) {
     const double t = static_cast<double>(i) / static_cast<double>(kSampleRate);
     const double env = (t < 0.35) ? std::exp(-t * 5.0) : 0.18;
-    const double s =
-        0.55 * std::sin(2.0 * 3.14159265358979 * 330.0 * t) +
-        0.25 * std::sin(2.0 * 3.14159265358979 * 660.0 * t);
+    const double s = 0.55 * std::sin(2.0 * 3.14159265358979 * 330.0 * t) +
+                     0.25 * std::sin(2.0 * 3.14159265358979 * 660.0 * t);
     pcm[i] = static_cast<int16_t>(env * s * 14000.0);
   }
 
@@ -192,10 +190,9 @@ int main(int argc, char** argv) {
     QueryPerformanceCounter(&t0);
 
     const float phase = static_cast<float>(tick) * 0.04f;
-    const ALfloat ori[6] = {std::sin(phase * 0.3f), 0.0f, -std::cos(phase * 0.3f), 0.0f, 1.0f,
-                            0.0f};
-    alListener3f(AL_POSITION, 0.5f * std::sin(phase * 0.2f), 0.0f,
-                 0.5f * std::cos(phase * 0.2f));
+    const ALfloat ori[6] = {
+        std::sin(phase * 0.3f), 0.0f, -std::cos(phase * 0.3f), 0.0f, 1.0f, 0.0f};
+    alListener3f(AL_POSITION, 0.5f * std::sin(phase * 0.2f), 0.0f, 0.5f * std::cos(phase * 0.2f));
     alListenerfv(AL_ORIENTATION, ori);
 
     playingCount = 0;

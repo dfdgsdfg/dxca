@@ -33,10 +33,7 @@ struct ProducerCtx {
   dxca::runtime::AudioSession* session = nullptr;
   uint32_t nextSeq = 1u;
 
-  bool submit(uint16_t opcode,
-              uint32_t voiceId,
-              const void* payload,
-              uint32_t payloadBytes,
+  bool submit(uint16_t opcode, uint32_t voiceId, const void* payload, uint32_t payloadBytes,
               uint32_t* outSeq = nullptr) {
     const uint32_t mask = kRingCap - 1u;
     const uint32_t total = static_cast<uint32_t>(sizeof(DxcaControlPacketHeader)) + payloadBytes;
@@ -94,12 +91,8 @@ struct CopTargetModel {
   bool expectInitialCheck = false;
 };
 
-void writeTestPcmSlice(uint8_t* pool,
-                       uint32_t poolOffset,
-                       uint32_t byteLen,
-                       bool stereo,
-                       uint32_t sampleRate,
-                       double freqHz) {
+void writeTestPcmSlice(uint8_t* pool, uint32_t poolOffset, uint32_t byteLen, bool stereo,
+                       uint32_t sampleRate, double freqHz) {
   auto* dst = reinterpret_cast<int16_t*>(pool + poolOffset);
   const uint32_t ch = stereo ? 2u : 1u;
   const uint32_t frames = byteLen / (ch * sizeof(int16_t));
@@ -314,8 +307,7 @@ int main() {
               } else {
                 const uint32_t st = __atomic_load_n(&slot.voiceState, __ATOMIC_RELAXED);
                 if (st != DXCA_VOICE_PLAYING) {
-                  prod.submit(DXCA_CMD_VOICE_PLAY, tgt.voiceId, nullptr, 0u,
-                              &tgt.lastLifecycleSeq);
+                  prod.submit(DXCA_CMD_VOICE_PLAY, tgt.voiceId, nullptr, 0u, &tgt.lastLifecycleSeq);
                   hits.hit("target_underrun_restart");
                 }
               }
@@ -393,9 +385,11 @@ int main() {
           vp.maxDist = 80.0f;
           vp.rolloff = 0.75f;
           vp.sourceRelative = tgt.is2d ? 1u : 0u;
-          vp.pos[0] = tgt.is2d ? 0.0f : static_cast<float>(static_cast<int32_t>(rng.range(0u, 21u)) - 10);
+          vp.pos[0] =
+              tgt.is2d ? 0.0f : static_cast<float>(static_cast<int32_t>(rng.range(0u, 21u)) - 10);
           vp.pos[1] = 0.5f;
-          vp.pos[2] = tgt.is2d ? 0.0f : -static_cast<float>(static_cast<int32_t>(rng.range(1u, 15u)));
+          vp.pos[2] =
+              tgt.is2d ? 0.0f : -static_cast<float>(static_cast<int32_t>(rng.range(1u, 15u)));
           vp.gain = 0.12f;
           vp.pitch = 0.9f + 0.05f * static_cast<float>(rng.range(0u, 5u));
           vp.paramMask = DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF |
@@ -444,7 +438,8 @@ int main() {
               const auto& slot = cursorTable[tgt.voiceId];
               if (__atomic_load_n(&slot.notifyEpoch, __ATOMIC_ACQUIRE) >= tgt.lastLifecycleSeq) {
                 if (__atomic_load_n(&slot.voiceState, __ATOMIC_RELAXED) != DXCA_VOICE_INITIAL) {
-                  trace.dumpFailure(kSeed, c, step, "stop + detach(AL_BUFFER=0) did not reset to INITIAL");
+                  trace.dumpFailure(kSeed, c, step,
+                                    "stop + detach(AL_BUFFER=0) did not reset to INITIAL");
                   return 1;
                 }
                 tgt.expectInitialCheck = false;

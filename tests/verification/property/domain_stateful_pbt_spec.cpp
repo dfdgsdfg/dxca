@@ -104,8 +104,8 @@ bool huntLayer1TransportAndBridge(dxca::test::SplitMix64& rng, dxca::test::Scena
   desc.pcmPoolBytes = kPoolBytes;
   desc.cursorSlotCount = kCursors;
 
-  auto session = dxca::runtime::AudioSession::createSteppable(
-      desc, ringMem.data(), pool.data(), cursors.data(), nullptr);
+  auto session = dxca::runtime::AudioSession::createSteppable(desc, ringMem.data(), pool.data(),
+                                                              cursors.data(), nullptr);
   if (!session) {
     std::fprintf(stderr, "L1: AudioSession::createSteppable failed\n");
     return false;
@@ -171,8 +171,8 @@ bool huntLayer1TransportAndBridge(dxca::test::SplitMix64& rng, dxca::test::Scena
       }
       case 2u: {
         DxcaCmdVoiceBufferPayload vb{bid, 0u};
-        pushPkt(rng.coin(1u, 2u) ? DXCA_CMD_VOICE_SET_BUFFER : DXCA_CMD_VOICE_QUEUE_BUFFER,
-                vid, &vb, sizeof(vb));
+        pushPkt(rng.coin(1u, 2u) ? DXCA_CMD_VOICE_SET_BUFFER : DXCA_CMD_VOICE_QUEUE_BUFFER, vid,
+                &vb, sizeof(vb));
         break;
       }
       case 3u: {
@@ -255,9 +255,8 @@ bool huntLayer1TransportAndBridge(dxca::test::SplitMix64& rng, dxca::test::Scena
       std::fprintf(stderr, "L1: Mach relPrio out of [-15,0]\n");
       return false;
     }
-    if (mach.useRt &&
-        !(1ull <= mach.compTicks && mach.compTicks <= mach.constraintTicks &&
-          mach.constraintTicks <= mach.periodTicks)) {
+    if (mach.useRt && !(1ull <= mach.compTicks && mach.compTicks <= mach.constraintTicks &&
+                        mach.constraintTicks <= mach.periodTicks)) {
       std::fprintf(stderr, "L1: Mach RT invariant violated\n");
       return false;
     }
@@ -266,7 +265,8 @@ bool huntLayer1TransportAndBridge(dxca::test::SplitMix64& rng, dxca::test::Scena
     const bool hasOut = rng.coin(1u, 2u);
     const uint32_t cls = dxca::generated::system_guards::classifyBridgeTtsSynthOut(
         needB, 64ull * 1024ull * 1024ull, hasOut, capB);
-    if (cls == 0u && needB > 0ull && (!hasOut || capB < needB || needB > 64ull * 1024ull * 1024ull)) {
+    if (cls == 0u && needB > 0ull &&
+        (!hasOut || capB < needB || needB > 64ull * 1024ull * 1024ull)) {
       std::fprintf(stderr, "L1: TTS synth out ok on unsafe buffer\n");
       return false;
     }
@@ -437,7 +437,8 @@ bool huntLayer3HardRtDsp(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& 
       cmd.voiceParams.pos[1] = rng.genAdversarialFloat(-50.0f, 50.0f);
       cmd.voiceParams.pos[2] = rng.genAdversarialFloat(-50.0f, 50.0f);
       cmd.voiceParams.looping = 1u;
-      cmd.voiceParams.paramMask = DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION | DXCA_VPARAM_LOOPING;
+      cmd.voiceParams.paramMask =
+          DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_POSITION | DXCA_VPARAM_LOOPING;
       (void)mixer->tryPushCommand(cmd);
     } else if (op == 3u) {
       cmd.op = dxca::dsp::RtOp::SetEfxEffect;
@@ -471,10 +472,9 @@ bool huntLayer3HardRtDsp(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& 
       cmd.op = dxca::dsp::RtOp::VoicePlay;
       (void)mixer->tryPushCommand(cmd);
     } else if (op == 6u) {
-      mixer->setHeadTrackQuaternion(rng.genAdversarialFloat(-1.0f, 1.0f),
-                                    rng.genAdversarialFloat(-1.0f, 1.0f),
-                                    rng.genAdversarialFloat(-1.0f, 1.0f),
-                                    rng.genAdversarialFloat(-1.0f, 1.0f));
+      mixer->setHeadTrackQuaternion(
+          rng.genAdversarialFloat(-1.0f, 1.0f), rng.genAdversarialFloat(-1.0f, 1.0f),
+          rng.genAdversarialFloat(-1.0f, 1.0f), rng.genAdversarialFloat(-1.0f, 1.0f));
     } else {
       {
         dxca::rt::ScopedRtScope rtScope;
@@ -524,8 +524,8 @@ bool huntLayer4FrontendGuards(dxca::test::SplitMix64& rng, dxca::test::ScenarioH
     }
     const uint32_t stepCount = std::max<uint32_t>(1u, rng.range(1u, 128u));
     const uint32_t curStep = rng.range(0u, stepCount);
-    const uint32_t nxtStep = dxca::generated::wasapi_guards::stepWasapiVolumeStep(
-        curStep, stepCount, rng.coin(1u, 2u));
+    const uint32_t nxtStep =
+        dxca::generated::wasapi_guards::stepWasapiVolumeStep(curStep, stepCount, rng.coin(1u, 2u));
     if (nxtStep >= stepCount) {
       std::fprintf(stderr, "L4: WASAPI volume step OOB\n");
       return false;
@@ -621,7 +621,8 @@ bool huntLayer5HostBackends(dxca::test::SplitMix64& rng, dxca::test::ScenarioHit
   r1.join();
   r2.join();
   if (badRead.load(std::memory_order_acquire)) {
-    std::fprintf(stderr, "L5: HeadTracker SeqLock produced non-finite or unnormalized quaternion\n");
+    std::fprintf(stderr,
+                 "L5: HeadTracker SeqLock produced non-finite or unnormalized quaternion\n");
     return false;
   }
   hits.hit("l5_headtracker_seqlock");

@@ -104,8 +104,8 @@ void copyInputDeviceNameUtf8(AudioDeviceID deviceId, char* outBuf, size_t outCap
   UInt32 size = sizeof(cfName);
   if (AudioObjectGetPropertyData(deviceId, &nameAddr, 0, nullptr, &size, &cfName) == noErr &&
       cfName != nullptr) {
-    const Boolean ok = CFStringGetCString(cfName, outBuf, static_cast<CFIndex>(outCap),
-                                          kCFStringEncodingUTF8);
+    const Boolean ok =
+        CFStringGetCString(cfName, outBuf, static_cast<CFIndex>(outCap), kCFStringEncodingUTF8);
     CFRelease(cfName);
     if (ok && outBuf[0] != '\0') {
       return;
@@ -135,10 +135,8 @@ void AuhalCapture::syncRtBridge() noexcept {
   rtBridge_.ioEncodedScratchBytes = static_cast<uint32_t>(ioEncodedScratch_.size());
 }
 
-void AuhalCapture::attachRing(DxcaSharedCaptureRingHeader* hdr,
-                              uint8_t* ringData,
-                              uint32_t capBytes,
-                              uint32_t captureMode,
+void AuhalCapture::attachRing(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData,
+                              uint32_t capBytes, uint32_t captureMode,
                               bool forceSilenceClock) noexcept {
   stop();
   hdr_ = hdr;
@@ -159,8 +157,7 @@ void AuhalCapture::attachRing(DxcaSharedCaptureRingHeader* hdr,
   syncRtBridge();
 }
 
-void AuhalCapture::configure(uint32_t sampleRate,
-                             uint32_t channels,
+void AuhalCapture::configure(uint32_t sampleRate, uint32_t channels,
                              uint32_t sampleFormat) noexcept {
   const bool wasStarted = started_.load(std::memory_order_acquire);
   if (wasStarted) {
@@ -196,8 +193,9 @@ bool AuhalCapture::tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept {
 
   UInt32 enableInput = 1u;
   UInt32 disableOutput = 0u;
-  OSStatus status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO,
-                                         kAudioUnitScope_Input, 1, &enableInput, sizeof(enableInput));
+  OSStatus status =
+      AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1,
+                           &enableInput, sizeof(enableInput));
   if (status == noErr) {
     status = AudioUnitSetProperty(unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output,
                                   0, &disableOutput, sizeof(disableOutput));
@@ -275,10 +273,8 @@ void AuhalCapture::closeHardwareInput() noexcept {
   }
 }
 
-int32_t AuhalCapture::handleInputCallback(void* unitVoid,
-                                          uint32_t* ioActionFlags,
-                                          const void* inTimeStamp,
-                                          uint32_t inBusNumber,
+int32_t AuhalCapture::handleInputCallback(void* unitVoid, uint32_t* ioActionFlags,
+                                          const void* inTimeStamp, uint32_t inBusNumber,
                                           uint32_t inNumberFrames) noexcept {
   (void)unitVoid;
   return dxcaAudioHalInputCallback(&rtBridge_, ioActionFlags,
@@ -286,8 +282,7 @@ int32_t AuhalCapture::handleInputCallback(void* unitVoid,
                                    inNumberFrames, nullptr);
 }
 
-void AuhalCapture::encodeAndPushFloat(const float* inFloat,
-                                      uint32_t frames,
+void AuhalCapture::encodeAndPushFloat(const float* inFloat, uint32_t frames,
                                       uint32_t srcCh) noexcept {
   rtEncodeAndPushFloat(&rtBridge_, inFloat, frames, srcCh);
 }
@@ -303,8 +298,7 @@ void AuhalCapture::pushSilenceFrames(uint32_t frames) noexcept {
   const auto spec = dxca::generated::lookupPcmFormat(sampleFormat_);
   const uint32_t bpf = bytesPerFrameForFormat(sampleFormat_, channels_);
   uint32_t remaining = frames * bpf;
-  const uint8_t fillByte =
-      (spec.valid && !spec.isFloat && spec.sampleBits == 8u) ? 128u : 0u;
+  const uint8_t fillByte = (spec.valid && !spec.isFloat && spec.sampleBits == 8u) ? 128u : 0u;
   std::array<uint8_t, 4096u> zeros{};
   zeros.fill(fillByte);
   while (remaining > 0u) {

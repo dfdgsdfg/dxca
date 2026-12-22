@@ -5,11 +5,8 @@
 
 int main(void) {
   const std::array<uint8_t, 5> ringActions = {
-      DXCA_EP_RING_CONS_TRY_SLEEP,
-      DXCA_EP_RING_PROD_WRITE,
-      DXCA_EP_RING_PROD_CHECK_DOORBELL,
-      DXCA_EP_RING_CONS_SET_SLEEP,
-      DXCA_EP_RING_CONS_RECHECK,
+      DXCA_EP_RING_CONS_TRY_SLEEP, DXCA_EP_RING_PROD_WRITE,   DXCA_EP_RING_PROD_CHECK_DOORBELL,
+      DXCA_EP_RING_CONS_SET_SLEEP, DXCA_EP_RING_CONS_RECHECK,
   };
   DxcaEphyraRunResult safeRes{};
   if (dxca_ephyra_ring_run_trace(2u, 0u, ringActions.data(),
@@ -31,11 +28,8 @@ int main(void) {
 
   // EpochLifetimeModel
   const std::array<uint8_t, 5> epochActions = {
-      DXCA_EP_EPOCH_START_RENDER,
-      DXCA_EP_EPOCH_RETIRE_SLAB,
-      DXCA_EP_EPOCH_RECLAIM_SLAB,
-      DXCA_EP_EPOCH_FINISH_RENDER,
-      DXCA_EP_EPOCH_RECLAIM_SLAB,
+      DXCA_EP_EPOCH_START_RENDER,  DXCA_EP_EPOCH_RETIRE_SLAB,  DXCA_EP_EPOCH_RECLAIM_SLAB,
+      DXCA_EP_EPOCH_FINISH_RENDER, DXCA_EP_EPOCH_RECLAIM_SLAB,
   };
   DxcaEphyraRunResult epochSafe{};
   DxcaEphyraRunResult epochMut{};
@@ -49,10 +43,9 @@ int main(void) {
   }
 
   const std::array<uint8_t, 8> cursorActions = {
-      DXCA_EP_CURSOR_BEGIN_SAFE_LOCK, DXCA_EP_CURSOR_ADVANCE_PLAY,
-      DXCA_EP_CURSOR_END_LOCK,        DXCA_EP_CURSOR_BEGIN_OVERLAP_LOCK,
-      DXCA_EP_CURSOR_ADVANCE_PLAY,    DXCA_EP_CURSOR_ADVANCE_PLAY,
-      DXCA_EP_CURSOR_ADVANCE_PLAY,    DXCA_EP_CURSOR_ADVANCE_PLAY,
+      DXCA_EP_CURSOR_BEGIN_SAFE_LOCK,    DXCA_EP_CURSOR_ADVANCE_PLAY, DXCA_EP_CURSOR_END_LOCK,
+      DXCA_EP_CURSOR_BEGIN_OVERLAP_LOCK, DXCA_EP_CURSOR_ADVANCE_PLAY, DXCA_EP_CURSOR_ADVANCE_PLAY,
+      DXCA_EP_CURSOR_ADVANCE_PLAY,       DXCA_EP_CURSOR_ADVANCE_PLAY,
   };
   const std::array<uint32_t, 8> cursorArgs = {1u, 1u, 1u, 1u, 1u, 1u, 1u, 1u};
   DxcaEphyraRunResult cursorSafe{};

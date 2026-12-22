@@ -21,11 +21,8 @@ constexpr bool kCaptureRingClampReadOnOverrun =
     ;
 }  // namespace
 
-void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr,
-                       uint8_t* ringData,
-                       uint32_t capBytes,
-                       const uint8_t* bytes,
-                       uint32_t byteSize) noexcept {
+void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint32_t capBytes,
+                       const uint8_t* bytes, uint32_t byteSize) noexcept {
   if (!hdr || !ringData || capBytes == 0u || !bytes || byteSize == 0u) {
     return;
   }
@@ -46,9 +43,7 @@ void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr,
   __atomic_store_n(&hdr->writeByteOffset, plan.nextWriteOff, __ATOMIC_RELEASE);
 }
 
-void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge,
-                          const float* inFloat,
-                          uint32_t frames,
+void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge, const float* inFloat, uint32_t frames,
                           uint32_t srcCh) noexcept {
   if (!bridge || !inFloat || frames == 0u || srcCh == 0u || !bridge->ioEncodedScratch ||
       bridge->ioEncodedScratchBytes == 0u) {
@@ -99,13 +94,15 @@ void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge,
           const long v = std::lround(s * 127.0f) + 128L;
           dst[bytePos] = static_cast<uint8_t>(std::clamp(v, 0L, 255L));
         } else if (!isFloat && sampleBits == 24u) {
-          const double scaled = std::clamp(static_cast<double>(s) * 8388607.0, -8388608.0, 8388607.0);
+          const double scaled =
+              std::clamp(static_cast<double>(s) * 8388607.0, -8388608.0, 8388607.0);
           const int32_t i24 = static_cast<int32_t>(std::llround(scaled));
           dst[bytePos + 0u] = static_cast<uint8_t>(i24 & 0xFF);
           dst[bytePos + 1u] = static_cast<uint8_t>((i24 >> 8) & 0xFF);
           dst[bytePos + 2u] = static_cast<uint8_t>((i24 >> 16) & 0xFF);
         } else if (!isFloat && sampleBits == 32u) {
-          const double scaled = std::clamp(static_cast<double>(s) * 2147483647.0, -2147483648.0, 2147483647.0);
+          const double scaled =
+              std::clamp(static_cast<double>(s) * 2147483647.0, -2147483648.0, 2147483647.0);
           const int32_t i32 = static_cast<int32_t>(std::llround(scaled));
           std::memcpy(dst + bytePos, &i32, sizeof(int32_t));
         } else {
@@ -126,8 +123,7 @@ void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge,
 
 extern "C" OSStatus dxcaAudioHalInputCallback(void* inRefCon,
                                               AudioUnitRenderActionFlags* ioActionFlags,
-                                              const AudioTimeStamp* inTimeStamp,
-                                              UInt32 inBusNumber,
+                                              const AudioTimeStamp* inTimeStamp, UInt32 inBusNumber,
                                               UInt32 inNumberFrames,
                                               AudioBufferList* ioData) noexcept {
   (void)ioData;

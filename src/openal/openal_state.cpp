@@ -10,8 +10,12 @@ DWORD gTlsCtxSlot = TLS_OUT_OF_INDEXES;
 uint64_t gNextContextGen = 1u;
 static thread_local uint64_t gTlsCtxGen = 0u;
 
-uint64_t getTlsCtxGen() noexcept { return gTlsCtxGen; }
-void setTlsCtxGen(uint64_t gen) noexcept { gTlsCtxGen = gen; }
+uint64_t getTlsCtxGen() noexcept {
+  return gTlsCtxGen;
+}
+void setTlsCtxGen(uint64_t gen) noexcept {
+  gTlsCtxGen = gen;
+}
 
 ALCdevice_struct gDevice{};
 ALCdevice_struct gCaptureDevice{};
@@ -52,7 +56,6 @@ char gDefaultOutputName[128] = "dxca CoreAudio";
 bool gCaptureListCached = false;
 char gCaptureMultiSz[2048] = "dxca Silence Capture\0";
 char gDefaultCaptureName[128] = "dxca Silence Capture";
-
 
 bool isOutputDeviceOpen(const ALCdevice* dev) {
   return (dev == &gDevice || dev == &gLoopbackDevice) && dev->open;
@@ -123,11 +126,11 @@ void setAlcError(ALCdevice* dev, ALCenum err) {
   }
   OalScopedLock lock;
   if (dev == &gDevice || dev == &gCaptureDevice || dev == &gLoopbackDevice) {
-    dev->lastError = static_cast<ALCenum>(
-        dxca::openal::latchError(static_cast<uint32_t>(dev->lastError), static_cast<uint32_t>(err)));
+    dev->lastError = static_cast<ALCenum>(dxca::openal::latchError(
+        static_cast<uint32_t>(dev->lastError), static_cast<uint32_t>(err)));
   } else {
-    gAlcGlobalError = static_cast<ALCenum>(
-        dxca::openal::latchError(static_cast<uint32_t>(gAlcGlobalError), static_cast<uint32_t>(err)));
+    gAlcGlobalError = static_cast<ALCenum>(dxca::openal::latchError(
+        static_cast<uint32_t>(gAlcGlobalError), static_cast<uint32_t>(err)));
   }
 }
 
@@ -138,11 +141,11 @@ void setAlError(ALenum err) {
   OalScopedLock lock;
   ALCcontext* ctx = activeContext();
   if (ctx) {
-    ctx->lastError = static_cast<ALenum>(
-        dxca::openal::latchError(static_cast<uint32_t>(ctx->lastError), static_cast<uint32_t>(err)));
+    ctx->lastError = static_cast<ALenum>(dxca::openal::latchError(
+        static_cast<uint32_t>(ctx->lastError), static_cast<uint32_t>(err)));
   } else {
-    gAlGlobalError = static_cast<ALenum>(
-        dxca::openal::latchError(static_cast<uint32_t>(gAlGlobalError), static_cast<uint32_t>(err)));
+    gAlGlobalError = static_cast<ALenum>(dxca::openal::latchError(
+        static_cast<uint32_t>(gAlGlobalError), static_cast<uint32_t>(err)));
   }
 }
 
@@ -181,37 +184,23 @@ void pushListenerState() {
   winedxca_submit_packet(DXCA_CMD_SET_LISTENER, 0u, &p, sizeof(p), 0, nullptr);
 }
 
-
-bool mapAlFormat(ALenum alFmt,
-                 uint32_t* outDxcaFmt,
-                 uint32_t* outChannels,
-                 uint32_t* outBits,
+bool mapAlFormat(ALenum alFmt, uint32_t* outDxcaFmt, uint32_t* outChannels, uint32_t* outBits,
                  uint32_t* outBytesPerFrame) {
   struct Entry {
     ALenum al;
     uint32_t dxca;
   };
   static const Entry kTable[] = {
-      {AL_FORMAT_MONO8, DXCA_FMT_MONO8},
-      {AL_FORMAT_MONO16, DXCA_FMT_MONO16},
-      {AL_FORMAT_STEREO8, DXCA_FMT_STEREO8},
-      {AL_FORMAT_STEREO16, DXCA_FMT_STEREO16},
-      {AL_FORMAT_MONO_FLOAT32, DXCA_FMT_MONO_F32},
-      {AL_FORMAT_STEREO_FLOAT32, DXCA_FMT_STEREO_F32},
-      {AL_FORMAT_QUAD8, DXCA_FMT_QUAD8},
-      {AL_FORMAT_QUAD16, DXCA_FMT_QUAD16},
-      {AL_FORMAT_QUAD32, DXCA_FMT_QUAD_F32},
-      {AL_FORMAT_REAR8, DXCA_FMT_REAR8},
-      {AL_FORMAT_REAR16, DXCA_FMT_REAR16},
-      {AL_FORMAT_REAR32, DXCA_FMT_REAR_F32},
-      {AL_FORMAT_51CHN8, DXCA_FMT_51CHN8},
-      {AL_FORMAT_51CHN16, DXCA_FMT_51CHN16},
-      {AL_FORMAT_51CHN32, DXCA_FMT_51CHN_F32},
-      {AL_FORMAT_61CHN8, DXCA_FMT_61CHN8},
-      {AL_FORMAT_61CHN16, DXCA_FMT_61CHN16},
-      {AL_FORMAT_61CHN32, DXCA_FMT_61CHN_F32},
-      {AL_FORMAT_71CHN8, DXCA_FMT_71CHN8},
-      {AL_FORMAT_71CHN16, DXCA_FMT_71CHN16},
+      {AL_FORMAT_MONO8, DXCA_FMT_MONO8},           {AL_FORMAT_MONO16, DXCA_FMT_MONO16},
+      {AL_FORMAT_STEREO8, DXCA_FMT_STEREO8},       {AL_FORMAT_STEREO16, DXCA_FMT_STEREO16},
+      {AL_FORMAT_MONO_FLOAT32, DXCA_FMT_MONO_F32}, {AL_FORMAT_STEREO_FLOAT32, DXCA_FMT_STEREO_F32},
+      {AL_FORMAT_QUAD8, DXCA_FMT_QUAD8},           {AL_FORMAT_QUAD16, DXCA_FMT_QUAD16},
+      {AL_FORMAT_QUAD32, DXCA_FMT_QUAD_F32},       {AL_FORMAT_REAR8, DXCA_FMT_REAR8},
+      {AL_FORMAT_REAR16, DXCA_FMT_REAR16},         {AL_FORMAT_REAR32, DXCA_FMT_REAR_F32},
+      {AL_FORMAT_51CHN8, DXCA_FMT_51CHN8},         {AL_FORMAT_51CHN16, DXCA_FMT_51CHN16},
+      {AL_FORMAT_51CHN32, DXCA_FMT_51CHN_F32},     {AL_FORMAT_61CHN8, DXCA_FMT_61CHN8},
+      {AL_FORMAT_61CHN16, DXCA_FMT_61CHN16},       {AL_FORMAT_61CHN32, DXCA_FMT_61CHN_F32},
+      {AL_FORMAT_71CHN8, DXCA_FMT_71CHN8},         {AL_FORMAT_71CHN16, DXCA_FMT_71CHN16},
       {AL_FORMAT_71CHN32, DXCA_FMT_71CHN_F32},
   };
   for (const auto& e : kTable) {
@@ -229,6 +218,5 @@ bool mapAlFormat(ALenum alFmt,
   }
   return false;
 }
-
 
 }  // namespace dxca::openal::detail

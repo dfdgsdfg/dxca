@@ -27,9 +27,7 @@ struct HotSwitchTableRow {
   bool updatesRate;
 };
 
-constexpr bool hotSwitchBarrierCheck(const char* fromState,
-                                     const char* event,
-                                     bool inCallback,
+constexpr bool hotSwitchBarrierCheck(const char* fromState, const char* event, bool inCallback,
                                      bool& outUpdatesRate) noexcept {
   constexpr HotSwitchTableRow kRows[] = {
 #define DXCA_HOT_SWITCH_TRANSITION(FromSt, Evt, NextSt, ReqIdle, UpdRate) \
@@ -151,8 +149,8 @@ void copyDeviceNameUtf8(AudioDeviceID deviceId, char* outBuf, size_t outCap) noe
   UInt32 size = sizeof(cfName);
   if (AudioObjectGetPropertyData(deviceId, &nameAddr, 0, nullptr, &size, &cfName) == noErr &&
       cfName != nullptr) {
-    const Boolean ok = CFStringGetCString(cfName, outBuf, static_cast<CFIndex>(outCap),
-                                          kCFStringEncodingUTF8);
+    const Boolean ok =
+        CFStringGetCString(cfName, outBuf, static_cast<CFIndex>(outCap), kCFStringEncodingUTF8);
     CFRelease(cfName);
     if (ok && outBuf[0] != '\0') {
       return;
@@ -161,10 +159,8 @@ void copyDeviceNameUtf8(AudioDeviceID deviceId, char* outBuf, size_t outCap) noe
   std::snprintf(outBuf, outCap, "CoreAudio Output %u", static_cast<unsigned>(deviceId));
 }
 
-OSStatus propertyListenerProc(AudioObjectID inObjectID,
-                              UInt32 inNumberAddresses,
-                              const AudioObjectPropertyAddress* inAddresses,
-                              void* inClientData) {
+OSStatus propertyListenerProc(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+                              const AudioObjectPropertyAddress* inAddresses, void* inClientData) {
   (void)inObjectID;
   (void)inNumberAddresses;
   (void)inAddresses;
@@ -413,13 +409,9 @@ void AuhalOutput::stopFallbackClock() noexcept {
   fallbackActive_.store(false, std::memory_order_release);
 }
 
-bool AuhalOutput::start(uint32_t requestedSampleRate,
-                        uint32_t requestedPeriodFrames,
-                        bool forceFallbackClock,
-                        RenderCallbackFn callback,
-                        void* userData,
-                        DeviceChangeFn onDeviceChange,
-                        void* deviceChangeUserData,
+bool AuhalOutput::start(uint32_t requestedSampleRate, uint32_t requestedPeriodFrames,
+                        bool forceFallbackClock, RenderCallbackFn callback, void* userData,
+                        DeviceChangeFn onDeviceChange, void* deviceChangeUserData,
                         bool btPopGuardEnabled) noexcept {
   if (started_.load(std::memory_order_acquire) || !callback) {
     return false;
@@ -477,8 +469,8 @@ void AuhalOutput::stop() noexcept {
 
 bool AuhalOutput::pollReconfigure() noexcept {
   const bool isStarted = started_.load(std::memory_order_acquire);
-  const bool wasPending = isStarted ? reconfigPending_.exchange(false, std::memory_order_acq_rel)
-                                    : false;
+  const bool wasPending =
+      isStarted ? reconfigPending_.exchange(false, std::memory_order_acq_rel) : false;
   if (!dxca::generated::wire::canBeginHotSwitchBarrier(isStarted, wasPending)) {
     return false;
   }
@@ -495,7 +487,8 @@ bool AuhalOutput::pollReconfigure() noexcept {
 
   const uint32_t simRate = simulatedSampleRate_.exchange(0u, std::memory_order_acq_rel);
   const uint32_t nomRate = queryDeviceNominalRate(queryDefaultOutputDeviceId(), 48000u);
-  const uint32_t reqRate = (simRate >= 44100u && simRate <= 192000u) ? simRate : requestedSampleRate_;
+  const uint32_t reqRate =
+      (simRate >= 44100u && simRate <= 192000u) ? simRate : requestedSampleRate_;
   const uint32_t newRate = dxca::generated::spatial_ca::negotiateAuhalRate(reqRate, nomRate);
   sampleRate_.store(newRate, std::memory_order_release);
 
@@ -512,9 +505,9 @@ bool AuhalOutput::pollReconfigure() noexcept {
 }
 
 void AuhalOutput::simulateHotSwitch(uint32_t newSampleRate) noexcept {
-  if (!dxca::generated::wire::canRequestHotSwitch(
-          started_.load(std::memory_order_acquire), newSampleRate,
-          sampleRate_.load(std::memory_order_acquire))) {
+  if (!dxca::generated::wire::canRequestHotSwitch(started_.load(std::memory_order_acquire),
+                                                  newSampleRate,
+                                                  sampleRate_.load(std::memory_order_acquire))) {
     return;
   }
   simulatedSampleRate_.store(newSampleRate, std::memory_order_release);
@@ -541,10 +534,8 @@ void AuhalOutput::fallbackThreadLoop() noexcept {
   }
 }
 
-void AuhalOutput::classifyOutputDevice(uint32_t transportType,
-                                       uint32_t dataSource,
-                                       const char* deviceNameUtf8,
-                                       bool* outIsHeadphone,
+void AuhalOutput::classifyOutputDevice(uint32_t transportType, uint32_t dataSource,
+                                       const char* deviceNameUtf8, bool* outIsHeadphone,
                                        bool* outIsBluetooth) noexcept {
   constexpr uint32_t kTransportBluetooth = 0x626C7565u;     // 'blue'
   constexpr uint32_t kTransportBluetoothLe = 0x626C6561u;   // 'blea'
@@ -553,14 +544,13 @@ void AuhalOutput::classifyOutputDevice(uint32_t transportType,
 
   const bool isBt =
       (transportType == kTransportBluetooth || transportType == kTransportBluetoothLe);
-  const bool nameHp =
-      containsIgnoreCase(deviceNameUtf8, "headphone") ||
-      containsIgnoreCase(deviceNameUtf8, "airpods") ||
-      containsIgnoreCase(deviceNameUtf8, "beats") ||
-      containsIgnoreCase(deviceNameUtf8, "headset") ||
-      containsIgnoreCase(deviceNameUtf8, "earbud") ||
-      containsIgnoreCase(deviceNameUtf8, "wh-1000") ||
-      containsIgnoreCase(deviceNameUtf8, "wf-1000");
+  const bool nameHp = containsIgnoreCase(deviceNameUtf8, "headphone") ||
+                      containsIgnoreCase(deviceNameUtf8, "airpods") ||
+                      containsIgnoreCase(deviceNameUtf8, "beats") ||
+                      containsIgnoreCase(deviceNameUtf8, "headset") ||
+                      containsIgnoreCase(deviceNameUtf8, "earbud") ||
+                      containsIgnoreCase(deviceNameUtf8, "wh-1000") ||
+                      containsIgnoreCase(deviceNameUtf8, "wf-1000");
 
   bool isHp = isBt || (dataSource == kSourceHeadphones) || nameHp;
   if (dataSource == kSourceInternalSpeaker && !isBt && !nameHp) {

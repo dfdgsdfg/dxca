@@ -35,7 +35,7 @@ struct DataKeyNode {
 };
 
 class SpDataKey final : public ISpDataKeyCom {
- public:
+public:
   SpDataKey() : node_(std::make_shared<DataKeyNode>()) {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
@@ -73,8 +73,8 @@ class SpDataKey final : public ISpDataKeyCom {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE SetData(
-      const wchar_t* pszValueName, ULONG cbData, const BYTE* pData) override {
+  HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
+                                    const BYTE* pData) override {
     if (cbData > 0u && !pData) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -83,8 +83,8 @@ class SpDataKey final : public ISpDataKeyCom {
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetData(
-      const wchar_t* pszValueName, ULONG* pcbData, BYTE* pData) override {
+  HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
+                                    BYTE* pData) override {
     if (!pcbData) return E_POINTER;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -107,8 +107,8 @@ class SpDataKey final : public ISpDataKeyCom {
     LeaveCriticalSection(&cs_);
     return (n < need) ? HRESULT_FROM_WIN32(ERROR_MORE_DATA) : S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetStringValue(
-      const wchar_t* pszValueName, const wchar_t* pszValue) override {
+  HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
+                                           const wchar_t* pszValue) override {
     if (!pszValue) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -116,8 +116,8 @@ class SpDataKey final : public ISpDataKeyCom {
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetStringValue(
-      const wchar_t* pszValueName, wchar_t** ppszValue) override {
+  HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
+                                           wchar_t** ppszValue) override {
     if (!ppszValue) return E_POINTER;
     *ppszValue = nullptr;
     EnterCriticalSection(&cs_);
@@ -195,8 +195,7 @@ class SpDataKey final : public ISpDataKeyCom {
   HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t* pszValueName) override {
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
-    const size_t n =
-        node_->strings.erase(key) + node_->dwords.erase(key) + node_->blobs.erase(key);
+    const size_t n = node_->strings.erase(key) + node_->dwords.erase(key) + node_->blobs.erase(key);
     LeaveCriticalSection(&cs_);
     return (n > 0u) ? S_OK : SPERR_NOT_FOUND_FALLBACK;
   }
@@ -241,7 +240,7 @@ class SpDataKey final : public ISpDataKeyCom {
     return (*ppszValueName) ? S_OK : E_OUTOFMEMORY;
   }
 
- private:
+private:
   static constexpr HRESULT SPERR_NOT_FOUND_FALLBACK = static_cast<HRESULT>(0x8004503Au);
   static constexpr HRESULT SPERR_NO_MORE_ITEMS_FALLBACK = static_cast<HRESULT>(0x80045039u);
 
@@ -255,26 +254,21 @@ class SpDataKey final : public ISpDataKeyCom {
 // ============================================================================
 
 class SpObjectToken final : public ISpObjectTokenCom {
- public:
+public:
   SpObjectToken() {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  SpObjectToken(std::wstring categoryId,
-                std::wstring tokenId,
-                const DxcaTtsVoiceInfo& voice)
-      : categoryId_(std::move(categoryId)),
-        tokenId_(std::move(tokenId)),
-        voice_(voice) {
+  SpObjectToken(std::wstring categoryId, std::wstring tokenId, const DxcaTtsVoiceInfo& voice)
+      : categoryId_(std::move(categoryId)), tokenId_(std::move(tokenId)), voice_(voice) {
     InitializeCriticalSection(&cs_);
     gActiveObjects.fetch_add(1, std::memory_order_relaxed);
     const std::wstring wName = utf8ToWide(voice_.nameUtf8);
     const std::wstring wId = utf8ToWide(voice_.idUtf8);
     const std::wstring wLangHex = languageHexFromBcp47(voice_.langUtf8);
     const std::wstring wLangCode = utf8ToWide(voice_.langUtf8);
-    const wchar_t* wGender = (voice_.gender == 1u)
-                                 ? L"Male"
-                                 : ((voice_.gender == 2u) ? L"Female" : L"Neutral");
+    const wchar_t* wGender =
+        (voice_.gender == 1u) ? L"Male" : ((voice_.gender == 2u) ? L"Female" : L"Neutral");
 
     dataKey_.strings[L""] = wName;
     dataKey_.strings[L"name"] = wName;
@@ -321,8 +315,8 @@ class SpObjectToken final : public ISpObjectTokenCom {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE SetData(
-      const wchar_t* pszValueName, ULONG cbData, const BYTE* pData) override {
+  HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
+                                    const BYTE* pData) override {
     if (cbData > 0u && !pData) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -331,8 +325,8 @@ class SpObjectToken final : public ISpObjectTokenCom {
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetData(
-      const wchar_t* pszValueName, ULONG* pcbData, BYTE* pData) override {
+  HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
+                                    BYTE* pData) override {
     if (!pcbData) return E_POINTER;
     EnterCriticalSection(&cs_);
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
@@ -359,16 +353,16 @@ class SpObjectToken final : public ISpObjectTokenCom {
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE SetStringValue(
-      const wchar_t* pszValueName, const wchar_t* pszValue) override {
+  HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
+                                           const wchar_t* pszValue) override {
     if (!pszValue) return E_INVALIDARG;
     EnterCriticalSection(&cs_);
     dataKey_.strings[pszValueName ? toLowerW(pszValueName) : std::wstring{}] = pszValue;
     LeaveCriticalSection(&cs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE GetStringValue(
-      const wchar_t* pszValueName, wchar_t** ppszValue) override {
+  HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
+                                           wchar_t** ppszValue) override {
     if (!ppszValue) return E_POINTER;
     *ppszValue = nullptr;
     EnterCriticalSection(&cs_);
@@ -490,8 +484,8 @@ class SpObjectToken final : public ISpObjectTokenCom {
     return (*ppszValueName) ? S_OK : E_OUTOFMEMORY;
   }
 
-  HRESULT STDMETHODCALLTYPE SetId(
-      const wchar_t* pszCategoryId, const wchar_t* pszTokenId, BOOL) override {
+  HRESULT STDMETHODCALLTYPE SetId(const wchar_t* pszCategoryId, const wchar_t* pszTokenId,
+                                  BOOL) override {
     EnterCriticalSection(&cs_);
     if (pszCategoryId) categoryId_ = pszCategoryId;
     if (pszTokenId) tokenId_ = pszTokenId;
@@ -506,30 +500,29 @@ class SpObjectToken final : public ISpObjectTokenCom {
     return (*ppszCoMemTokenId) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE GetCategory(void** ppTokenCategory) override;
-  HRESULT STDMETHODCALLTYPE CreateInstance(
-      IUnknown* pUnkOuter, DWORD, REFIID riid, void** ppvObject) override;
-  HRESULT STDMETHODCALLTYPE GetStorageFileName(
-      REFCLSID, const wchar_t*, const wchar_t*, ULONG, wchar_t** ppszFilePath) override {
+  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, DWORD, REFIID riid,
+                                           void** ppvObject) override;
+  HRESULT STDMETHODCALLTYPE GetStorageFileName(REFCLSID, const wchar_t*, const wchar_t*, ULONG,
+                                               wchar_t** ppszFilePath) override {
     if (ppszFilePath) *ppszFilePath = nullptr;
     return E_NOTIMPL;
   }
-  HRESULT STDMETHODCALLTYPE RemoveStorageFileName(
-      REFCLSID, const wchar_t*, BOOL) override {
+  HRESULT STDMETHODCALLTYPE RemoveStorageFileName(REFCLSID, const wchar_t*, BOOL) override {
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE Remove(const CLSID*) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE IsUISupported(
-      const wchar_t*, void*, ULONG, IUnknown*, BOOL* pfSupported) override {
+  HRESULT STDMETHODCALLTYPE IsUISupported(const wchar_t*, void*, ULONG, IUnknown*,
+                                          BOOL* pfSupported) override {
     if (!pfSupported) return E_POINTER;
     *pfSupported = FALSE;
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE DisplayUI(
-      HWND, const wchar_t*, const wchar_t*, void*, ULONG, IUnknown*) override {
+  HRESULT STDMETHODCALLTYPE DisplayUI(HWND, const wchar_t*, const wchar_t*, void*, ULONG,
+                                      IUnknown*) override {
     return E_NOTIMPL;
   }
-  HRESULT STDMETHODCALLTYPE MatchesAttributes(
-      const wchar_t* pszAttributes, BOOL* pfMatches) override {
+  HRESULT STDMETHODCALLTYPE MatchesAttributes(const wchar_t* pszAttributes,
+                                              BOOL* pfMatches) override {
     if (!pfMatches) return E_POINTER;
     if (!pszAttributes || !*pszAttributes) {
       *pfMatches = TRUE;
@@ -570,7 +563,7 @@ class SpObjectToken final : public ISpObjectTokenCom {
     return S_OK;
   }
 
- private:
+private:
   std::atomic<LONG> ref_{1};
   CRITICAL_SECTION cs_;
   std::wstring categoryId_;

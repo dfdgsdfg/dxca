@@ -17,7 +17,8 @@ inline void appendWideStr(wchar_t* dst, size_t cap, size_t& pos, const wchar_t* 
   dst[pos] = L'\0';
 }
 
-inline void appendHexDigitsW(wchar_t* dst, size_t cap, size_t& pos, uint32_t val, int digits) noexcept {
+inline void appendHexDigitsW(wchar_t* dst, size_t cap, size_t& pos, uint32_t val,
+                             int digits) noexcept {
   static constexpr wchar_t kHex[] = L"0123456789ABCDEF";
   for (int i = digits - 1; i >= 0; --i) {
     if (pos + 1u >= cap) break;
@@ -45,7 +46,8 @@ inline void formatGuidW(const GUID& g, wchar_t* dst, size_t cap) noexcept {
   appendWideStr(dst, cap, pos, L"}");
 }
 
-inline void makeClsidSubkeyW(const GUID& g, const wchar_t* suffix, wchar_t* dst, size_t cap) noexcept {
+inline void makeClsidSubkeyW(const GUID& g, const wchar_t* suffix, wchar_t* dst,
+                             size_t cap) noexcept {
   if (!dst || cap == 0u) return;
   size_t pos = 0u;
   appendWideStr(dst, cap, pos, L"CLSID\\");

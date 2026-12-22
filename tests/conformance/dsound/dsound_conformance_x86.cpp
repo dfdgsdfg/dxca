@@ -97,8 +97,9 @@ bool suiteDsoundCore() {
     caps.dwSize = sizeof(DSCAPS);
     ctx.expect(rawDs->GetCaps(&caps) == DSERR_UNINITIALIZED, "GetCaps before Initialize");
     ctx.expect(rawDs->Compact() == DSERR_UNINITIALIZED, "Compact before Initialize");
-    ctx.expect(rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_PRIORITY) == DSERR_UNINITIALIZED,
-               "SetCooperativeLevel before Initialize");
+    ctx.expect(
+        rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_PRIORITY) == DSERR_UNINITIALIZED,
+        "SetCooperativeLevel before Initialize");
     ctx.expect(SUCCEEDED(rawDs->Initialize(nullptr)), "Initialize(nullptr)");
     ctx.expect(rawDs->Initialize(nullptr) == DSERR_ALREADYINITIALIZED, "Double Initialize");
     ctx.expect(rawDs->Compact() == DSERR_PRIOLEVELNEEDED, "Compact without SetCooperativeLevel");
@@ -107,9 +108,9 @@ bool suiteDsoundCore() {
     ctx.expect(rawDs->Compact() == DSERR_PRIOLEVELNEEDED, "Compact under DSSCL_NORMAL");
     ctx.expect(rawDs->SetCooperativeLevel(nullptr, DSSCL_WRITEPRIMARY) == DSERR_INVALIDPARAM,
                "SetCooperativeLevel(NULL, WRITEPRIMARY) == INVALIDPARAM");
-    ctx.expect(rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_WRITEPRIMARY) ==
-                   DSERR_UNSUPPORTED,
-               "SetCooperativeLevel(WRITEPRIMARY) == UNSUPPORTED");
+    ctx.expect(
+        rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_WRITEPRIMARY) == DSERR_UNSUPPORTED,
+        "SetCooperativeLevel(WRITEPRIMARY) == UNSUPPORTED");
     ctx.expect(SUCCEEDED(rawDs->SetCooperativeLevel(GetDesktopWindow(), DSSCL_PRIORITY)),
                "SetCooperativeLevel(PRIORITY)");
     ctx.expect(rawDs->Compact() == DS_OK, "Compact under DSSCL_PRIORITY");
@@ -117,8 +118,8 @@ bool suiteDsoundCore() {
     DWORD spk = 0u;
     ctx.expect(rawDs->GetSpeakerConfig(nullptr) == DSERR_INVALIDPARAM, "GetSpeakerConfig(NULL)");
     ctx.expect(SUCCEEDED(rawDs->GetSpeakerConfig(&spk)), "GetSpeakerConfig");
-    ctx.expect(SUCCEEDED(rawDs->SetSpeakerConfig(DSSPEAKER_COMBINED(DSSPEAKER_STEREO,
-                                                                    DSSPEAKER_GEOMETRY_WIDE))),
+    ctx.expect(SUCCEEDED(rawDs->SetSpeakerConfig(
+                   DSSPEAKER_COMBINED(DSSPEAKER_STEREO, DSSPEAKER_GEOMETRY_WIDE))),
                "SetSpeakerConfig");
 
     DSBUFFERDESC primDesc{};
@@ -132,9 +133,9 @@ bool suiteDsoundCore() {
       ctx.expect(prim->SetFormat(&fmt) == DS_OK, "Primary SetFormat under PRIORITY");
       WAVEFORMATEX got{};
       DWORD written = 0u;
-      ctx.expect(SUCCEEDED(prim->GetFormat(&got, sizeof(got), &written)) &&
-                     got.nSamplesPerSec == 48000u,
-                 "Primary GetFormat round-trip");
+      ctx.expect(
+          SUCCEEDED(prim->GetFormat(&got, sizeof(got), &written)) && got.nSamplesPerSec == 48000u,
+          "Primary GetFormat round-trip");
       prim->Release();
     }
     rawDs->Release();
@@ -145,8 +146,9 @@ bool suiteDsoundCore() {
   ctx.expect(SUCCEEDED(GetDeviceID(&DSDEVID_DefaultPlayback, &devGuid)), "GetDeviceID(playback)");
 
   IDirectSound* ds1 = nullptr;
-  ctx.expect(DirectSoundCreate(nullptr, &ds1, reinterpret_cast<IUnknown*>(0x1)) == DSERR_NOAGGREGATION,
-             "DirectSoundCreate(pUnkOuter != NULL)");
+  ctx.expect(
+      DirectSoundCreate(nullptr, &ds1, reinterpret_cast<IUnknown*>(0x1)) == DSERR_NOAGGREGATION,
+      "DirectSoundCreate(pUnkOuter != NULL)");
   ctx.expect(SUCCEEDED(DirectSoundCreate(nullptr, &ds1, nullptr)) && ds1 != nullptr,
              "DirectSoundCreate(nullptr)");
   if (ds1) {
@@ -161,9 +163,8 @@ bool suiteDsoundCore() {
     WAVEFORMATEX wfx = makePcmStereo48k();
     DSBUFFERDESC ds7Sec{};
     ds7Sec.dwSize = sizeof(DSBUFFERDESC);
-    ds7Sec.dwFlags = DSBCAPS_CTRL3D | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLPAN |
-                     DSBCAPS_CTRLVOLUME | DSBCAPS_GETCURRENTPOSITION2 |
-                     DSBCAPS_MUTE3DATMAXDISTANCE;
+    ds7Sec.dwFlags = DSBCAPS_CTRL3D | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLPAN | DSBCAPS_CTRLVOLUME |
+                     DSBCAPS_GETCURRENTPOSITION2 | DSBCAPS_MUTE3DATMAXDISTANCE;
     ds7Sec.dwBufferBytes = 4096u;
     ds7Sec.lpwfxFormat = &wfx;
     LPDIRECTSOUNDBUFFER ds7Buf = nullptr;
@@ -181,8 +182,8 @@ bool suiteDsoundCore() {
     ds1->Release();
   }
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -203,7 +204,8 @@ bool suiteDsound8Surface() {
       DSCAPS caps;
       uint32_t canary[8];
     } guarded{};
-    for (uint32_t& c : guarded.canary) c = 0xCAFEBABEu;
+    for (uint32_t& c : guarded.canary)
+      c = 0xCAFEBABEu;
     guarded.caps.dwSize = sizeof(DSCAPS) + 32u;
     ctx.expect(ds8->GetCaps(&guarded.caps) == DSERR_INVALIDPARAM,
                "GetCaps rejects oversized dwSize");
@@ -214,7 +216,8 @@ bool suiteDsound8Surface() {
     ctx.expect(canaryIntact, "GetCaps oversized dwSize does not overwrite adjacent stack");
 
     DWORD cert = 0u;
-    ctx.expect(ds8->VerifyCertification(nullptr) == DSERR_INVALIDPARAM, "VerifyCertification(NULL)");
+    ctx.expect(ds8->VerifyCertification(nullptr) == DSERR_INVALIDPARAM,
+               "VerifyCertification(NULL)");
     ctx.expect(SUCCEEDED(ds8->VerifyCertification(&cert)) && cert == DS_CERTIFIED,
                "VerifyCertification");
     ctx.expect(SUCCEEDED(ds8->SetCooperativeLevel(GetDesktopWindow(), DSSCL_PRIORITY)),
@@ -236,8 +239,8 @@ bool suiteDsound8Surface() {
                "Primary CreateSoundBuffer");
     if (prim) {
       LPDIRECTSOUNDBUFFER8 prim8 = nullptr;
-      ctx.expect(prim->QueryInterface(IID_IDirectSoundBuffer8,
-                                      reinterpret_cast<void**>(&prim8)) == E_NOINTERFACE,
+      ctx.expect(prim->QueryInterface(IID_IDirectSoundBuffer8, reinterpret_cast<void**>(&prim8)) ==
+                     E_NOINTERFACE,
                  "Primary rejects IID_IDirectSoundBuffer8");
       prim->Release();
     }
@@ -303,8 +306,8 @@ bool suiteDsound8Surface() {
     ds8->Release();
   }
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -408,8 +411,8 @@ bool suiteDs3dLegacy() {
     ds->Release();
   }
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -492,8 +495,9 @@ bool suiteDs3d8Deferred() {
           rc = oblBuf8->Release();
           ++bufIters;
         }
-        ctx.expect(rc == 0u && bufIters == 2u,
-                   "Per-interface buffer Release loop terminates cleanly without deleting 3D iface");
+        ctx.expect(
+            rc == 0u && bufIters == 2u,
+            "Per-interface buffer Release loop terminates cleanly without deleting 3D iface");
         D3DVALUE stillAliveDist = 0.0f;
         ctx.expect(SUCCEEDED(obl3d->GetMinDistance(&stillAliveDist)),
                    "IDirectSound3DBuffer remains valid after IDirectSoundBuffer8 refcount hits 0");
@@ -517,8 +521,8 @@ bool suiteDs3d8Deferred() {
     ds8->Release();
   }
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -562,9 +566,9 @@ bool suiteCaptureSurface() {
       DWORD st = 0u;
       ctx.expect(SUCCEEDED(capBuf->GetStatus(&st)) && st == 0u, "Initial capture status == 0");
       ctx.expect(SUCCEEDED(capBuf->Start(DSCBSTART_LOOPING)), "Capture Start(LOOPING)");
-      ctx.expect(SUCCEEDED(capBuf->GetStatus(&st)) &&
-                     st == (DSCBSTATUS_CAPTURING | DSCBSTATUS_LOOPING),
-                 "Active capture status");
+      ctx.expect(
+          SUCCEEDED(capBuf->GetStatus(&st)) && st == (DSCBSTATUS_CAPTURING | DSCBSTATUS_LOOPING),
+          "Active capture status");
       Sleep(40);
       DWORD capPos = 0u;
       DWORD readPos = 0u;
@@ -575,17 +579,18 @@ bool suiteCaptureSurface() {
       LPVOID p2 = nullptr;
       DWORD n1 = 0u;
       DWORD n2 = 0u;
-      ctx.expect(SUCCEEDED(capBuf->Lock(desc.dwBufferBytes - 512u, 1024u, &p1, &n1, &p2, &n2, 0u)) &&
-                     n1 == 512u && n2 == 512u && SUCCEEDED(capBuf->Unlock(p1, n1, p2, n2)),
-                 "Capture wrap Lock/Unlock");
+      ctx.expect(
+          SUCCEEDED(capBuf->Lock(desc.dwBufferBytes - 512u, 1024u, &p1, &n1, &p2, &n2, 0u)) &&
+              n1 == 512u && n2 == 512u && SUCCEEDED(capBuf->Unlock(p1, n1, p2, n2)),
+          "Capture wrap Lock/Unlock");
       ctx.expect(SUCCEEDED(capBuf->Stop()), "Capture Stop");
       capBuf->Release();
     }
     dsc->Release();
   }
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -621,8 +626,8 @@ bool suiteDuplexSurface() {
   if (cap8) cap8->Release();
   if (play8) play8->Release();
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -643,9 +648,10 @@ bool suitePropsetNotify() {
                "Create notify/propset buffer");
     if (sec) {
       LPKSPROPERTYSET ks = nullptr;
-      ctx.expect(SUCCEEDED(sec->QueryInterface(IID_IKsPropertySet, reinterpret_cast<void**>(&ks))) &&
-                     ks != nullptr,
-                 "QI IKsPropertySet");
+      ctx.expect(
+          SUCCEEDED(sec->QueryInterface(IID_IKsPropertySet, reinterpret_cast<void**>(&ks))) &&
+              ks != nullptr,
+          "QI IKsPropertySet");
       if (ks) {
         ULONG sup = 0u;
         ctx.expect(ks->QuerySupport(kBogusPropSetGuid, 0u, &sup) == DSERR_UNSUPPORTED,
@@ -696,9 +702,9 @@ bool suitePropsetNotify() {
         ctx.expect(SUCCEEDED(ks->Set(kEax50ContextGuid, 8u, nullptr, 0u, &sess, sizeof(sess))),
                    "EAX5.0 EAXCONTEXT_EAXSESSION (8) Set");
         GUID echoEff = kEaxEffectEcho;
-        ctx.expect(SUCCEEDED(ks->Set(kEax50Slot1Guid, 0x10002u, nullptr, 0u, &echoEff,
-                                     sizeof(echoEff))),
-                   "EAX5.0 FXSlot1 LOADEFFECT real EAX_ECHO_EFFECT");
+        ctx.expect(
+            SUCCEEDED(ks->Set(kEax50Slot1Guid, 0x10002u, nullptr, 0u, &echoEff, sizeof(echoEff))),
+            "EAX5.0 FXSlot1 LOADEFFECT real EAX_ECHO_EFFECT");
         ctx.expect(SUCCEEDED(ks->QuerySupport(kDsPropSetVoiceManagerGuid, 0u, &sup)),
                    "DSPROPSETID_VoiceManager QuerySupport");
 
@@ -710,9 +716,9 @@ bool suitePropsetNotify() {
                    "EAX4.0 EAXSOURCE_ACTIVEFXSLOTID (0x1B) Get 0x20B");
 
         GUID activeSet[2] = {kEax40SlotGuids[0], kEax40SlotGuids[1]};
-        ctx.expect(SUCCEEDED(ks->Set(kEax40SourceGuid, 0x1Bu, nullptr, 0u, activeSet,
-                                     sizeof(activeSet))),
-                   "EAX4.0 EAXSOURCE_ACTIVEFXSLOTID (0x1B) Set 0x20B");
+        ctx.expect(
+            SUCCEEDED(ks->Set(kEax40SourceGuid, 0x1Bu, nullptr, 0u, activeSet, sizeof(activeSet))),
+            "EAX4.0 EAXSOURCE_ACTIVEFXSLOTID (0x1B) Set 0x20B");
         ret = 0u;
         ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x1Bu, nullptr, 0u, activeOut,
                                      sizeof(activeOut), &ret)) &&
@@ -735,8 +741,8 @@ bool suitePropsetNotify() {
                    "EAX4.0 EAXSOURCE_SENDPARAMETERS (0x17) Set 0x60B");
         Eax4SendWire sendOut[4]{};
         ret = 0u;
-        ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x17u, nullptr, 0u, sendOut,
-                                     sizeof(sendOut), &ret)) &&
+        ctx.expect(SUCCEEDED(ks->Get(kEax40SourceGuid, 0x17u, nullptr, 0u, sendOut, sizeof(sendOut),
+                                     &ret)) &&
                        ret == 0x60u && IsEqualGUID(sendOut[1].slot, kEax40SlotGuids[1]) &&
                        sendOut[1].lSend == -1000 && sendOut[1].lSendHF == -200,
                    "EAX4.0 EAXSOURCE_SENDPARAMETERS (0x17) Get 0x60B round-trip");
@@ -802,8 +808,8 @@ bool suitePropsetNotify() {
     ds8->Release();
   }
 
-  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name,
-              ctx.failures == 0 ? "PASS" : "FAIL", ctx.checks);
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
   return ctx.failures == 0;
 }
 
@@ -813,12 +819,9 @@ struct SuiteEntry {
 };
 
 constexpr SuiteEntry kSuites[] = {
-    {"dsound_core", suiteDsoundCore},
-    {"dsound8_surface", suiteDsound8Surface},
-    {"ds3d_legacy", suiteDs3dLegacy},
-    {"ds3d8_deferred", suiteDs3d8Deferred},
-    {"capture_surface", suiteCaptureSurface},
-    {"duplex_surface", suiteDuplexSurface},
+    {"dsound_core", suiteDsoundCore},         {"dsound8_surface", suiteDsound8Surface},
+    {"ds3d_legacy", suiteDs3dLegacy},         {"ds3d8_deferred", suiteDs3d8Deferred},
+    {"capture_surface", suiteCaptureSurface}, {"duplex_surface", suiteDuplexSurface},
     {"propset_notify", suitePropsetNotify},
 };
 

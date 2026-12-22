@@ -22,9 +22,9 @@ struct TtsVoiceEntry {
 struct TtsSynthRequest {
   std::string textUtf8;
   std::string voiceNameOrId;
-  int32_t rate = 0;       // SAPI scale: -10 .. +10
-  int32_t pitch = 0;      // SAPI scale: -10 .. +10
-  uint32_t volume = 100u; // SAPI scale: 0 .. 100
+  int32_t rate = 0;        // SAPI scale: -10 .. +10
+  int32_t pitch = 0;       // SAPI scale: -10 .. +10
+  uint32_t volume = 100u;  // SAPI scale: 0 .. 100
   uint32_t backend = DXCA_TTS_BACKEND_AVSPEECH;
   bool allowFallback = true;
 };
@@ -38,14 +38,14 @@ struct TtsSynthResult {
 
 // Pluggable TTS backend abstraction implemented by avspeech, say, ipc, and tone.
 class ITtsBackend {
- public:
+public:
   virtual ~ITtsBackend() = default;
   virtual std::vector<TtsVoiceEntry> enumerateVoices() = 0;
   virtual TtsSynthResult synthesize(const TtsSynthRequest& req) = 0;
 };
 
 class MacosTtsEngine {
- public:
+public:
   MacosTtsEngine() = default;
   ~MacosTtsEngine() = default;
 
@@ -72,17 +72,12 @@ class MacosTtsEngine {
 
   // Pure parsing / resampling helpers exposed for unit testing.
   static std::vector<TtsVoiceEntry> parseSayVoiceList(std::string_view output);
-  static bool parseWavToMono22050(const uint8_t* data,
-                                  size_t size,
-                                  uint32_t volume,
+  static bool parseWavToMono22050(const uint8_t* data, size_t size, uint32_t volume,
                                   std::vector<int16_t>& outPcm);
-  static void resampleFloatToMono22050(const float* srcMono,
-                                       size_t srcFrames,
-                                       uint32_t srcRate,
-                                       uint32_t volume,
-                                       std::vector<int16_t>& outPcm);
+  static void resampleFloatToMono22050(const float* srcMono, size_t srcFrames, uint32_t srcRate,
+                                       uint32_t volume, std::vector<int16_t>& outPcm);
 
- private:
+private:
   mutable std::mutex socketMu_;
   std::string ipcSocketPath_ = "/tmp/dxca-tts.sock";
 };

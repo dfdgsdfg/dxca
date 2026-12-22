@@ -37,7 +37,7 @@ static_assert(sizeof(DxcaTraceEvent) == 32u);
 
 // Hard-RT bounded SPSC trace ring (zero heap alloc, zero mutex, zero ObjC).
 class RtTraceRing {
- public:
+public:
   static constexpr uint32_t kCapacity = 256u;
 
   bool tryPush(const DxcaTraceEvent& ev) noexcept;
@@ -45,7 +45,7 @@ class RtTraceRing {
   uint64_t droppedCount() const noexcept;
   uint32_t approxSize() const noexcept;
 
- private:
+private:
   DxcaTraceEvent slots_[kCapacity]{};
   alignas(64) std::atomic<uint64_t> writeIdx_{0u};
   alignas(64) std::atomic<uint64_t> readIdx_{0u};

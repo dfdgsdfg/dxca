@@ -8,7 +8,9 @@ namespace {
 
 std::atomic<uint32_t> rtAllocs{0u};
 
-void onViolation(std::size_t) { rtAllocs.fetch_add(1u, std::memory_order_relaxed); }
+void onViolation(std::size_t) {
+  rtAllocs.fetch_add(1u, std::memory_order_relaxed);
+}
 
 }  // namespace
 

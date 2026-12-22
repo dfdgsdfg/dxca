@@ -45,7 +45,8 @@ bool testUtfConversionAndXmlParser() {
   const std::u16string origU16 = u"Hello \uC548\uB155 \U0001F50A";
   const std::string utf8 = utf16ToUtf8(origU16);
   const std::u16string roundTrip = utf8ToUtf16(utf8);
-  if (!require(roundTrip == origU16, "UTF-16 <-> UTF-8 roundtrip preserves BMP + surrogate pairs")) {
+  if (!require(roundTrip == origU16,
+               "UTF-16 <-> UTF-8 roundtrip preserves BMP + surrogate pairs")) {
     return false;
   }
 
@@ -105,7 +106,8 @@ bool testUtfConversionAndXmlParser() {
     return false;
   }
   q.finishCurrent(2u);
-  if (!require(q.isIdle() && q.runningState() == kSprsDone, "finishCurrent returns queue to SPRS_DONE")) {
+  if (!require(q.isIdle() && q.runningState() == kSprsDone,
+               "finishCurrent returns queue to SPRS_DONE")) {
     return false;
   }
   return true;
@@ -283,14 +285,12 @@ bool testIpcBackendAndFallback() {
       }
       const uint16_t op =
           static_cast<uint16_t>(reqHdr[6]) | (static_cast<uint16_t>(reqHdr[7]) << 8u);
-      const uint32_t vLen = static_cast<uint32_t>(reqHdr[20]) |
-                            (static_cast<uint32_t>(reqHdr[21]) << 8u) |
-                            (static_cast<uint32_t>(reqHdr[22]) << 16u) |
-                            (static_cast<uint32_t>(reqHdr[23]) << 24u);
-      const uint32_t tLen = static_cast<uint32_t>(reqHdr[24]) |
-                            (static_cast<uint32_t>(reqHdr[25]) << 8u) |
-                            (static_cast<uint32_t>(reqHdr[26]) << 16u) |
-                            (static_cast<uint32_t>(reqHdr[27]) << 24u);
+      const uint32_t vLen =
+          static_cast<uint32_t>(reqHdr[20]) | (static_cast<uint32_t>(reqHdr[21]) << 8u) |
+          (static_cast<uint32_t>(reqHdr[22]) << 16u) | (static_cast<uint32_t>(reqHdr[23]) << 24u);
+      const uint32_t tLen =
+          static_cast<uint32_t>(reqHdr[24]) | (static_cast<uint32_t>(reqHdr[25]) << 8u) |
+          (static_cast<uint32_t>(reqHdr[26]) << 16u) | (static_cast<uint32_t>(reqHdr[27]) << 24u);
       std::vector<uint8_t> body(vLen + tLen);
       size_t bg = 0u;
       while (bg < body.size()) {
@@ -344,9 +344,9 @@ bool testIpcBackendAndFallback() {
 
   engine.setIpcSocketPath(sockPath);
   const auto ipcVoices = engine.enumerateVoices(DXCA_TTS_BACKEND_IPC);
-  if (!require(ipcVoices.size() == 1u && ipcVoices[0].name == "Kokoro 82M" &&
-                   ipcVoices[0].gender == 2u,
-               "IPC backend parses DTTS ENUM_VOICES")) {
+  if (!require(
+          ipcVoices.size() == 1u && ipcVoices[0].name == "Kokoro 82M" && ipcVoices[0].gender == 2u,
+          "IPC backend parses DTTS ENUM_VOICES")) {
     close(srvFd);
     srvThread.join();
     unlink(sockPath.c_str());

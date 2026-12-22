@@ -104,7 +104,8 @@ bool checkWasapiProps(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hit
           float g = 0.0f;
           float p = 0.0f;
           dxca::wasapi::computeStereoGainPan(chv.data(), 2u, scalar, rng.coin(1u, 3u), g, p);
-          if (!std::isfinite(g) || !std::isfinite(p) || g < 0.0f || g > 1.0f || p < -1.0f || p > 1.0f) {
+          if (!std::isfinite(g) || !std::isfinite(p) || g < 0.0f || g > 1.0f || p < -1.0f ||
+              p > 1.0f) {
             std::fprintf(stderr, "WASAPI stereo gain/pan bounds failed\n");
             return false;
           }
@@ -127,8 +128,8 @@ bool checkWasapiProps(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hit
       const uint32_t padding = tracker.currentPaddingFrames();
       const uint32_t avail = tracker.availableWriteFrames();
       if (padding > bufFrames || padding + avail != bufFrames) {
-        std::fprintf(stderr, "WASAPI padding invariant failed: pad=%u avail=%u buf=%u\n",
-                     padding, avail, bufFrames);
+        std::fprintf(stderr, "WASAPI padding invariant failed: pad=%u avail=%u buf=%u\n", padding,
+                     avail, bufFrames);
         return false;
       }
       const uint64_t clockPos = tracker.clockPositionBytes();
@@ -148,9 +149,10 @@ bool checkXAudio2Props(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hi
   for (uint32_t c = 0u; c < 512u; ++c) {
     // 1. Randomized MS-ADPCM / IMA-ADPCM decoding safety.
     const uint16_t ch = rng.coin(1u, 16u) ? 0u : (rng.coin(1u, 2u) ? 1u : 2u);
-    const uint16_t ba = rng.coin(1u, 16u)
-        ? 2u
-        : static_cast<uint16_t>(std::max<uint16_t>(1u, ch) * 7u + rng.range(0u, 128u));
+    const uint16_t ba =
+        rng.coin(1u, 16u)
+            ? 2u
+            : static_cast<uint16_t>(std::max<uint16_t>(1u, ch) * 7u + rng.range(0u, 128u));
     const uint32_t byteLen = rng.range(0u, 320u);
     std::vector<uint8_t> raw(byteLen);
     for (uint8_t& b : raw) {
@@ -218,8 +220,8 @@ bool checkXAudio2Props(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hi
     rev.wetDryMix = static_cast<float>(rng.range(0u, 150u));
     rev.roomFilterMain = rng.coin(1u, 8u) ? std::numeric_limits<float>::quiet_NaN() : -6.0f;
     const auto rEfx = dxca::xaudio2::reverbParamsToEfx(rev);
-    if (!std::isfinite(rEfx.density) || !std::isfinite(rEfx.gain) ||
-        rEfx.decayTime < 0.1f || rEfx.decayTime > 20.0f) {
+    if (!std::isfinite(rEfx.density) || !std::isfinite(rEfx.gain) || rEfx.decayTime < 0.1f ||
+        rEfx.decayTime > 20.0f) {
       std::fprintf(stderr, "XAudio2 reverb lowering violated bounds\n");
       return false;
     }
@@ -259,8 +261,10 @@ bool checkXAudio2Props(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hi
 }
 
 bool checkAsioAvrtProps(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& hits) {
-  static constexpr std::array<double, 6> kRates{44100.0, 48000.0, 88200.0, 96000.0, 22050.0, 192000.0};
-  static constexpr std::array<const char*, 5> kTasks{"Pro Audio", "pro audio", "Audio", "Games", "UnknownTask"};
+  static constexpr std::array<double, 6> kRates{44100.0, 48000.0, 88200.0,
+                                                96000.0, 22050.0, 192000.0};
+  static constexpr std::array<const char*, 5> kTasks{"Pro Audio", "pro audio", "Audio", "Games",
+                                                     "UnknownTask"};
 
   for (uint32_t c = 0u; c < 512u; ++c) {
     const uint64_t val64 = rng.nextU64();
@@ -455,13 +459,27 @@ bool checkProtocolModels(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& 
       if (cap.overrunCount > 0u) hits.hit("proto_capture_overrun");
 
       switch (rng.range(0u, 7u)) {
-        case 0u: hs.enterCallback(); break;
-        case 1u: hs.exitCallback(); break;
-        case 2u: hs.requestSwitch(44100u); break;
-        case 3u: hs.requestSwitch(96000u); break;
-        case 4u: hs.requestSwitch(48000u); break;
-        case 5u: hs.pauseForSwitch(); break;
-        default: hs.completeSwitchBarrier(); break;
+        case 0u:
+          hs.enterCallback();
+          break;
+        case 1u:
+          hs.exitCallback();
+          break;
+        case 2u:
+          hs.requestSwitch(44100u);
+          break;
+        case 3u:
+          hs.requestSwitch(96000u);
+          break;
+        case 4u:
+          hs.requestSwitch(48000u);
+          break;
+        case 5u:
+          hs.pauseForSwitch();
+          break;
+        default:
+          hs.completeSwitchBarrier();
+          break;
       }
       if (!hs.noStaleRateMix()) {
         std::fprintf(stderr, "HotSwitchModel invariant failed\n");
@@ -470,29 +488,56 @@ bool checkProtocolModels(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& 
       if (hs.reconfigCount > 0u) hits.hit("proto_hotswitch_barrier");
 
       switch (rng.range(0u, 6u)) {
-        case 0u: wasapi.startStream(); break;
-        case 1u: wasapi.stopStream(); break;
-        case 2u: wasapi.rewindStream(); break;
-        case 3u: wasapi.writeFrames(); break;
-        case 4u: wasapi.advancePlay(); break;
-        default: wasapi.consumeEvent(); break;
+        case 0u:
+          wasapi.startStream();
+          break;
+        case 1u:
+          wasapi.stopStream();
+          break;
+        case 2u:
+          wasapi.rewindStream();
+          break;
+        case 3u:
+          wasapi.writeFrames();
+          break;
+        case 4u:
+          wasapi.advancePlay();
+          break;
+        default:
+          wasapi.consumeEvent();
+          break;
       }
       if (!wasapi.paddingBounded()) {
         std::fprintf(stderr, "WasapiEventRingModel invariant failed\n");
         return false;
       }
-      if (wasapi.written >= wasapi.played && (wasapi.written - wasapi.played) == wasapi.bufferFrames) {
+      if (wasapi.written >= wasapi.played &&
+          (wasapi.written - wasapi.played) == wasapi.bufferFrames) {
         hits.hit("proto_wasapi_full");
       }
 
       switch (rng.range(0u, 7u)) {
-        case 0u: asio.createBuffers(); break;
-        case 1u: asio.startPump(); break;
-        case 2u: asio.beginBufferSwitch(); break;
-        case 3u: asio.endBufferSwitch(); break;
-        case 4u: asio.stopPump(); break;
-        case 5u: asio.disposeBuffers(); break;
-        default: asio.finishDispose(); break;
+        case 0u:
+          asio.createBuffers();
+          break;
+        case 1u:
+          asio.startPump();
+          break;
+        case 2u:
+          asio.beginBufferSwitch();
+          break;
+        case 3u:
+          asio.endBufferSwitch();
+          break;
+        case 4u:
+          asio.stopPump();
+          break;
+        case 5u:
+          asio.disposeBuffers();
+          break;
+        default:
+          asio.finishDispose();
+          break;
       }
       if (!asio.noUseDuringDispose() || !asio.noBufferSwitchRace()) {
         std::fprintf(stderr, "AsioPumpModel invariant failed\n");
@@ -501,13 +546,27 @@ bool checkProtocolModels(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& 
       if (asio.switchesCompleted > 0u) hits.hit("proto_asio_switch");
 
       switch (rng.range(0u, 7u)) {
-        case 0u: midi.startMidi(); break;
-        case 1u: midi.stopMidi(); break;
-        case 2u: midi.resetMidi(); break;
-        case 3u: midi.ingestShort(); break;
-        case 4u: midi.ingestSysExStart(); break;
-        case 5u: midi.ingestSysExEnd(); break;
-        default: midi.pollEvent(); break;
+        case 0u:
+          midi.startMidi();
+          break;
+        case 1u:
+          midi.stopMidi();
+          break;
+        case 2u:
+          midi.resetMidi();
+          break;
+        case 3u:
+          midi.ingestShort();
+          break;
+        case 4u:
+          midi.ingestSysExStart();
+          break;
+        case 5u:
+          midi.ingestSysExEnd();
+          break;
+        default:
+          midi.pollEvent();
+          break;
       }
       if (!midi.queueBounded()) {
         std::fprintf(stderr, "MidiInFifoModel invariant failed\n");
@@ -516,17 +575,29 @@ bool checkProtocolModels(dxca::test::SplitMix64& rng, dxca::test::ScenarioHits& 
       if (midi.droppedCount > 0u) hits.hit("proto_midi_drop");
 
       switch (rng.range(0u, 7u)) {
-        case 0u: xa2.submitBuffer(); break;
-        case 1u: xa2.flushBuffers(); break;
-        case 2u: xa2.routeToSubmix(); break;
-        case 3u: xa2.routeToMaster(); break;
-        case 4u: xa2.processTick(); break;
+        case 0u:
+          xa2.submitBuffer();
+          break;
+        case 1u:
+          xa2.flushBuffers();
+          break;
+        case 2u:
+          xa2.routeToSubmix();
+          break;
+        case 3u:
+          xa2.routeToMaster();
+          break;
+        case 4u:
+          xa2.processTick();
+          break;
         case 5u:
           if (!xa2.destroySubmix() && xa2.submixState == dxca::protocol::Xa2VoiceState::Active) {
             hits.hit("proto_xa2_reject_submix");
           }
           break;
-        default: xa2.destroySource(); break;
+        default:
+          xa2.destroySource();
+          break;
       }
       if (!xa2.noDanglingSendTarget() || !xa2.queueDepthBounded()) {
         std::fprintf(stderr, "XAudio2GraphModel invariant failed\n");

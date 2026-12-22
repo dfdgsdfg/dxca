@@ -37,7 +37,7 @@ struct IDirectSoundCaptureFXNoiseSuppress : public IUnknown {
 #endif
 
 class DxcaCaptureFxNode {
- public:
+public:
   virtual ~DxcaCaptureFxNode() = default;
   virtual HRESULT queryFx(REFIID riid, void** ppv) = 0;
   virtual ULONG addRefFx() = 0;
@@ -47,7 +47,7 @@ class DxcaCaptureFxNode {
 };
 
 class DxcaCaptureFxAec final : public IDirectSoundCaptureFXAec, public DxcaCaptureFxNode {
- public:
+public:
   DxcaCaptureFxAec(GUID cls, GUID inst) : cls_(cls), inst_(inst) {}
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -90,7 +90,7 @@ class DxcaCaptureFxAec final : public IDirectSoundCaptureFXAec, public DxcaCaptu
   REFCLSID fxClass() const noexcept override { return cls_; }
   REFCLSID fxInstance() const noexcept override { return inst_; }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   GUID cls_{};
   GUID inst_{};
@@ -98,7 +98,7 @@ class DxcaCaptureFxAec final : public IDirectSoundCaptureFXAec, public DxcaCaptu
 };
 
 class DxcaCaptureFxNs final : public IDirectSoundCaptureFXNoiseSuppress, public DxcaCaptureFxNode {
- public:
+public:
   DxcaCaptureFxNs(GUID cls, GUID inst) : cls_(cls), inst_(inst) {}
   HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -136,7 +136,7 @@ class DxcaCaptureFxNs final : public IDirectSoundCaptureFXNoiseSuppress, public 
   REFCLSID fxClass() const noexcept override { return cls_; }
   REFCLSID fxInstance() const noexcept override { return inst_; }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   GUID cls_{};
   GUID inst_{};
@@ -144,9 +144,9 @@ class DxcaCaptureFxNs final : public IDirectSoundCaptureFXNoiseSuppress, public 
 };
 
 class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
- public:
+public:
   class CaptureNotifyTearoff final : public IDirectSoundNotify {
-   public:
+  public:
     explicit CaptureNotifyTearoff(DxcaCaptureBuffer* owner) : owner_(owner) {}
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override {
       return owner_->QueryInterface(riid, ppv);
@@ -157,15 +157,12 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
       return owner_->setNotifies(c, p);
     }
 
-   private:
+  private:
     DxcaCaptureBuffer* owner_;
   };
 
-  DxcaCaptureBuffer(IDirectSoundCapture* parent,
-                    const WAVEFORMATEXTENSIBLE& fmt,
-                    uint32_t dxcaFmt,
-                    DWORD bufBytes,
-                    DWORD flags)
+  DxcaCaptureBuffer(IDirectSoundCapture* parent, const WAVEFORMATEXTENSIBLE& fmt, uint32_t dxcaFmt,
+                    DWORD bufBytes, DWORD flags)
       : parent_(parent), fmt_(fmt), dxcaFmt_(dxcaFmt), bufBytes_(bufBytes), flags_(flags) {
     InitializeCriticalSection(&refCs_);
     InitializeCriticalSection(&cs_);
@@ -211,9 +208,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     }
   }
 
-  void stopNotifyThread() {
-    dxca::protocol::joinWorkerThread(notifyThread_, notifyStopEvent_);
-  }
+  void stopNotifyThread() { dxca::protocol::joinWorkerThread(notifyThread_, notifyStopEvent_); }
 
   void setIsDs8(bool v) noexcept { isDs8_ = v; }
 
@@ -230,8 +225,8 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
       } else if (IsEqualGUID(descs[i].guidDSCFXClass, GUID_DSCFX_CLASS_NS) ||
                  IsEqualGUID(descs[i].guidDSCFXInstance, GUID_DSCFX_MS_NS) ||
                  IsEqualGUID(descs[i].guidDSCFXInstance, GUID_DSCFX_SYSTEM_NS)) {
-        auto* n = new (std::nothrow)
-            DxcaCaptureFxNs(descs[i].guidDSCFXClass, descs[i].guidDSCFXInstance);
+        auto* n =
+            new (std::nothrow) DxcaCaptureFxNs(descs[i].guidDSCFXClass, descs[i].guidDSCFXInstance);
         if (n) fxChain_.push_back(n);
       }
     }
@@ -285,9 +280,8 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
   ULONG WINAPI Release() override { return releaseInterface(refBuf_); }
 
   HRESULT WINAPI GetCaps(LPDSCBCAPS lpCaps) override {
-    if (!lpCaps ||
-        !dxca::dsound::validateDsStructSize(lpCaps->dwSize,
-                                            static_cast<uint32_t>(sizeof(DSCBCAPS)))) {
+    if (!lpCaps || !dxca::dsound::validateDsStructSize(lpCaps->dwSize,
+                                                       static_cast<uint32_t>(sizeof(DSCBCAPS)))) {
       return DSERR_INVALIDPARAM;
     }
     lpCaps->dwFlags = flags_;
@@ -368,8 +362,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
 
   HRESULT WINAPI GetFormat(LPWAVEFORMATEX lpwfx, DWORD cb, LPDWORD pcb) override {
     const bool isExt = (fmt_.Format.wFormatTag == WAVE_FORMAT_EXTENSIBLE);
-    const auto plan =
-        dxca::dsound::planDsGetFormat(isExt, lpwfx != nullptr, cb, pcb != nullptr);
+    const auto plan = dxca::dsound::planDsGetFormat(isExt, lpwfx != nullptr, cb, pcb != nullptr);
     if (!plan.ok) {
       if (pcb) *pcb = 0u;
       return DSERR_INVALIDPARAM;
@@ -392,13 +385,8 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     return DSERR_ALREADYINITIALIZED;
   }
 
-  HRESULT WINAPI Lock(DWORD dwReadCursor,
-                      DWORD dwReadBytes,
-                      LPVOID* pp1,
-                      LPDWORD pb1,
-                      LPVOID* pp2,
-                      LPDWORD pb2,
-                      DWORD dwFlags) override {
+  HRESULT WINAPI Lock(DWORD dwReadCursor, DWORD dwReadBytes, LPVOID* pp1, LPDWORD pb1, LPVOID* pp2,
+                      LPDWORD pb2, DWORD dwFlags) override {
     if (!dxca::dsound::validateDsCaptureLockArgs(dwFlags, pp1 != nullptr, pb1 != nullptr,
                                                  pp2 != nullptr, pb2 != nullptr)) {
       return DSERR_INVALIDPARAM;
@@ -510,9 +498,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     }
     return found ? DS_OK : DSERR_INVALIDPARAM;
   }
-  HRESULT WINAPI GetObjectInPath(REFGUID rguidObject,
-                                 DWORD dwIndex,
-                                 REFGUID rguidInterface,
+  HRESULT WINAPI GetObjectInPath(REFGUID rguidObject, DWORD dwIndex, REFGUID rguidInterface,
                                  LPVOID* ppObj) override {
     if (!ppObj) return DSERR_INVALIDPARAM;
     *ppObj = nullptr;
@@ -565,7 +551,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
     return DS_OK;
   }
 
- private:
+private:
   IDirectSoundCapture* parent_;
   bool isDs8_ = true;
   WAVEFORMATEXTENSIBLE fmt_;
@@ -591,7 +577,7 @@ class DxcaCaptureBuffer final : public IDirectSoundCaptureBuffer8 {
 };
 
 class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
- public:
+public:
   explicit DxcaDirectSoundCapture(bool isDs8 = true) : isDs8_(isDs8) { gState.addObjCount(); }
   ~DxcaDirectSoundCapture() {
     if (sessionAcquired_) gState.releaseSession();
@@ -616,11 +602,10 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
   }
 
   HRESULT WINAPI Initialize(LPCGUID lpcGuid) override {
-    const bool guidAllowed =
-        (lpcGuid == nullptr || IsEqualGUID(*lpcGuid, GUID_NULL) ||
-         IsEqualGUID(*lpcGuid, DSDEVID_DefaultCapture) ||
-         IsEqualGUID(*lpcGuid, DSDEVID_DefaultVoiceCapture) ||
-         isEnumeratedGuid(*lpcGuid, kDefaultCaptureGuid));
+    const bool guidAllowed = (lpcGuid == nullptr || IsEqualGUID(*lpcGuid, GUID_NULL) ||
+                              IsEqualGUID(*lpcGuid, DSDEVID_DefaultCapture) ||
+                              IsEqualGUID(*lpcGuid, DSDEVID_DefaultVoiceCapture) ||
+                              isEnumeratedGuid(*lpcGuid, kDefaultCaptureGuid));
     const uint32_t iv = dxca::dsound::validateDsInit(initialized_, guidAllowed);
     if (iv == 1u) return DSERR_ALREADYINITIALIZED;
     if (iv == 2u) return DSERR_NODRIVER;
@@ -632,9 +617,8 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
 
   HRESULT WINAPI GetCaps(LPDSCCAPS lpCaps) override {
     if (!initialized_) return DSERR_UNINITIALIZED;
-    if (!lpCaps ||
-        !dxca::dsound::validateDsStructSize(lpCaps->dwSize,
-                                            static_cast<uint32_t>(sizeof(DSCCAPS)))) {
+    if (!lpCaps || !dxca::dsound::validateDsStructSize(lpCaps->dwSize,
+                                                       static_cast<uint32_t>(sizeof(DSCCAPS)))) {
       return DSERR_INVALIDPARAM;
     }
     lpCaps->dwFlags = 0u;
@@ -643,8 +627,7 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
     return DS_OK;
   }
 
-  HRESULT WINAPI CreateCaptureBuffer(LPCDSCBUFFERDESC desc,
-                                     LPDIRECTSOUNDCAPTUREBUFFER* ppBuf,
+  HRESULT WINAPI CreateCaptureBuffer(LPCDSCBUFFERDESC desc, LPDIRECTSOUNDCAPTUREBUFFER* ppBuf,
                                      LPUNKNOWN pUnkOuter) override {
     if (pUnkOuter) return DSERR_NOAGGREGATION;
     if (!initialized_) return DSERR_UNINITIALIZED;
@@ -674,8 +657,8 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
         return DSERR_INVALIDPARAM;
       }
     }
-    auto* buf = new (std::nothrow)
-        DxcaCaptureBuffer(this, ext, fmt, desc->dwBufferBytes, desc->dwFlags);
+    auto* buf =
+        new (std::nothrow) DxcaCaptureBuffer(this, ext, fmt, desc->dwBufferBytes, desc->dwFlags);
     if (!buf) return DSERR_OUTOFMEMORY;
     buf->setIsDs8(isDs8_);
     if (fxCount > 0u && fxDescs) {
@@ -685,19 +668,18 @@ class DxcaDirectSoundCapture final : public IDirectSoundCapture8 {
     return DS_OK;
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   bool isDs8_ = true;
   bool initialized_ = false;
   bool sessionAcquired_ = false;
 };
 
-
 constexpr GUID kPropSetDirectSoundDevice = {
     0x84624f82u, 0x25ecu, 0x11d1u, {0xa4u, 0xd8u, 0x00u, 0xc0u, 0x4fu, 0xc2u, 0x8au, 0xcau}};
 
 class DxcaDirectSoundPrivate final : public IKsPropertySet {
- public:
+public:
   DxcaDirectSoundPrivate() { gState.addObjCount(); }
   ~DxcaDirectSoundPrivate() { gState.decObjCount(); }
 
@@ -717,13 +699,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
-  HRESULT WINAPI Get(REFGUID guidPropSet,
-                     ULONG dwPropID,
-                     LPVOID,
-                     ULONG,
-                     LPVOID pPropData,
-                     ULONG cbPropData,
-                     PULONG pcbReturned) override {
+  HRESULT WINAPI Get(REFGUID guidPropSet, ULONG dwPropID, LPVOID, ULONG, LPVOID pPropData,
+                     ULONG cbPropData, PULONG pcbReturned) override {
     if (!IsEqualGUID(guidPropSet, kPropSetDirectSoundDevice)) {
       return DSERR_UNSUPPORTED;
     }
@@ -809,8 +786,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
         return DS_OK;
       }
       case 2u: {  // DESCRIPTION_1
-        if (!dxca::dsound::validateDsPrivatePropSize(
-                kind, cbPropData, static_cast<uint32_t>(sizeof(DsPropDesc1)))) {
+        if (!dxca::dsound::validateDsPrivatePropSize(kind, cbPropData,
+                                                     static_cast<uint32_t>(sizeof(DsPropDesc1)))) {
           return DSERR_INVALIDPARAM;
         }
         auto* d = static_cast<DsPropDesc1*>(pPropData);
@@ -835,8 +812,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
         return DS_OK;
       }
       case 5u: {  // DESCRIPTION_A
-        if (!dxca::dsound::validateDsPrivatePropSize(
-                kind, cbPropData, static_cast<uint32_t>(sizeof(DsPropDescA)))) {
+        if (!dxca::dsound::validateDsPrivatePropSize(kind, cbPropData,
+                                                     static_cast<uint32_t>(sizeof(DsPropDescA)))) {
           return DSERR_INVALIDPARAM;
         }
         auto* d = static_cast<DsPropDescA*>(pPropData);
@@ -857,8 +834,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
         return DS_OK;
       }
       case 6u: {  // DESCRIPTION_W
-        if (!dxca::dsound::validateDsPrivatePropSize(
-                kind, cbPropData, static_cast<uint32_t>(sizeof(DsPropDescW)))) {
+        if (!dxca::dsound::validateDsPrivatePropSize(kind, cbPropData,
+                                                     static_cast<uint32_t>(sizeof(DsPropDescW)))) {
           return DSERR_INVALIDPARAM;
         }
         auto* d = static_cast<DsPropDescW*>(pPropData);
@@ -879,8 +856,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
         return DS_OK;
       }
       case 3u: {  // ENUMERATE_1
-        if (!dxca::dsound::validateDsPrivatePropSize(
-                kind, cbPropData, static_cast<uint32_t>(sizeof(DsPropEnum1)))) {
+        if (!dxca::dsound::validateDsPrivatePropSize(kind, cbPropData,
+                                                     static_cast<uint32_t>(sizeof(DsPropEnum1)))) {
           return DSERR_INVALIDPARAM;
         }
         auto* e = static_cast<DsPropEnum1*>(pPropData);
@@ -900,8 +877,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
         return DS_OK;
       }
       case 7u: {  // ENUMERATE_A
-        if (!dxca::dsound::validateDsPrivatePropSize(
-                kind, cbPropData, static_cast<uint32_t>(sizeof(DsPropEnumA)))) {
+        if (!dxca::dsound::validateDsPrivatePropSize(kind, cbPropData,
+                                                     static_cast<uint32_t>(sizeof(DsPropEnumA)))) {
           return DSERR_INVALIDPARAM;
         }
         auto* e = static_cast<DsPropEnumA*>(pPropData);
@@ -921,8 +898,8 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
         return DS_OK;
       }
       case 8u: {  // ENUMERATE_W
-        if (!dxca::dsound::validateDsPrivatePropSize(
-                kind, cbPropData, static_cast<uint32_t>(sizeof(DsPropEnumW)))) {
+        if (!dxca::dsound::validateDsPrivatePropSize(kind, cbPropData,
+                                                     static_cast<uint32_t>(sizeof(DsPropEnumW)))) {
           return DSERR_INVALIDPARAM;
         }
         auto* e = static_cast<DsPropEnumW*>(pPropData);
@@ -960,7 +937,7 @@ class DxcaDirectSoundPrivate final : public IKsPropertySet {
     return DSERR_UNSUPPORTED;
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
 };
 
@@ -983,7 +960,6 @@ HRESULT createDirectSoundCaptureInit(bool isDs8, LPCGUID lpcGuid, void** ppOut) 
   *ppOut = static_cast<IDirectSoundCapture8*>(obj);
   return DS_OK;
 }
-
 
 HRESULT createDirectSoundPrivateInstance(REFIID riid, void** ppv) {
   auto* obj = new (std::nothrow) DxcaDirectSoundPrivate();

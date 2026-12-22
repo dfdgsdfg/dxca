@@ -10,7 +10,7 @@ namespace {
 HINSTANCE gModuleHandle = nullptr;
 
 class DxcaXactClassFactory final : public IClassFactory {
- public:
+public:
   DxcaXactClassFactory() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   ~DxcaXactClassFactory() { gActiveObjects.fetch_sub(1, std::memory_order_relaxed); }
 
@@ -44,7 +44,7 @@ class DxcaXactClassFactory final : public IClassFactory {
   }
   HRESULT STDMETHODCALLTYPE LockServer(BOOL) override { return S_OK; }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 

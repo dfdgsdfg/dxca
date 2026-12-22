@@ -48,10 +48,9 @@ HRESULT WINAPI DxcaDirectSound::QueryInterface(REFIID riid, void** ppv) {
   if (!ppv) {
     return E_POINTER;
   }
-  const uint32_t riidKind =
-      (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSound))
-          ? 0u
-          : (IsEqualGUID(riid, IID_IDirectSound8) ? 1u : 2u);
+  const uint32_t riidKind = (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, IID_IDirectSound))
+                                ? 0u
+                                : (IsEqualGUID(riid, IID_IDirectSound8) ? 1u : 2u);
   if (dxca::dsound::resolveDsDeviceQi(isDs8_, riidKind)) {
     *ppv = static_cast<IDirectSound8*>(this);
     AddRef();
@@ -74,11 +73,10 @@ ULONG WINAPI DxcaDirectSound::Release() {
 }
 
 HRESULT WINAPI DxcaDirectSound::Initialize(LPCGUID lpcGuid) {
-  const bool guidAllowed =
-      (lpcGuid == nullptr || IsEqualGUID(*lpcGuid, GUID_NULL) ||
-       IsEqualGUID(*lpcGuid, DSDEVID_DefaultPlayback) ||
-       IsEqualGUID(*lpcGuid, DSDEVID_DefaultVoicePlayback) ||
-       isEnumeratedGuid(*lpcGuid, kDefaultPlaybackGuid));
+  const bool guidAllowed = (lpcGuid == nullptr || IsEqualGUID(*lpcGuid, GUID_NULL) ||
+                            IsEqualGUID(*lpcGuid, DSDEVID_DefaultPlayback) ||
+                            IsEqualGUID(*lpcGuid, DSDEVID_DefaultVoicePlayback) ||
+                            isEnumeratedGuid(*lpcGuid, kDefaultPlaybackGuid));
   const uint32_t iv = dxca::dsound::validateDsInit(initialized_, guidAllowed);
   if (iv == 1u) return DSERR_ALREADYINITIALIZED;
   if (iv == 2u) return DSERR_NODRIVER;
@@ -184,7 +182,6 @@ HRESULT WINAPI DxcaDirectSound::VerifyCertification(LPDWORD pdwCertified) {
   return DS_OK;
 }
 
-
 HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDesc,
                                                   LPLPDIRECTSOUNDBUFFER lplpDirectSoundBuffer,
                                                   IUnknown* pUnkOuter) {
@@ -198,9 +195,9 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
     return DSERR_INVALIDPARAM;
   }
   *lplpDirectSoundBuffer = nullptr;
-  if (!dxca::dsound::validateDsVersionedStructSize(
-          lpcDSBufferDesc->dwSize, static_cast<uint32_t>(sizeof(DSBUFFERDESC1)),
-          static_cast<uint32_t>(sizeof(DSBUFFERDESC)))) {
+  if (!dxca::dsound::validateDsVersionedStructSize(lpcDSBufferDesc->dwSize,
+                                                   static_cast<uint32_t>(sizeof(DSBUFFERDESC1)),
+                                                   static_cast<uint32_t>(sizeof(DSBUFFERDESC)))) {
     return DSERR_INVALIDPARAM;
   }
 
@@ -221,14 +218,14 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
                                                        dxca::protocol::LockLevel::Voice);
           existing->flags_ |= lpcDSBufferDesc->dwFlags;
         }
-        *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
-            reinterpret_cast<IDirectSoundBuffer*>(existing));
+        *lplpDirectSoundBuffer =
+            static_cast<IDirectSoundBuffer*>(reinterpret_cast<IDirectSoundBuffer*>(existing));
         return DS_OK;
       }
     }
 
-    auto* buf = new (std::nothrow)
-        DxcaDirectSoundBuffer(this, true, lpcDSBufferDesc->dwFlags, nullptr, 0u);
+    auto* buf =
+        new (std::nothrow) DxcaDirectSoundBuffer(this, true, lpcDSBufferDesc->dwFlags, nullptr, 0u);
     if (!buf) {
       return DSERR_OUTOFMEMORY;
     }
@@ -243,15 +240,15 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
         }
         devLock.unlock();
         delete buf;
-        *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
-            reinterpret_cast<IDirectSoundBuffer*>(existing));
+        *lplpDirectSoundBuffer =
+            static_cast<IDirectSoundBuffer*>(reinterpret_cast<IDirectSoundBuffer*>(existing));
         return DS_OK;
       }
       buffers_.push_back(buf);
       primaryBuffer_ = buf;
     }
-    *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
-        reinterpret_cast<IDirectSoundBuffer*>(buf));
+    *lplpDirectSoundBuffer =
+        static_cast<IDirectSoundBuffer*>(reinterpret_cast<IDirectSoundBuffer*>(buf));
     return DS_OK;
   }
 
@@ -322,8 +319,8 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
   buf->pushVoiceParams();
   registerBuffer(buf);
 
-  *lplpDirectSoundBuffer = static_cast<IDirectSoundBuffer*>(
-      reinterpret_cast<IDirectSoundBuffer*>(buf));
+  *lplpDirectSoundBuffer =
+      static_cast<IDirectSoundBuffer*>(reinterpret_cast<IDirectSoundBuffer*>(buf));
   return DS_OK;
 }
 
@@ -366,8 +363,8 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
   }
 
   orig->slab_->addRef();
-  auto* dup = new (std::nothrow)
-      DxcaDirectSoundBuffer(this, false, orig->flags_, orig->slab_, newVoiceId);
+  auto* dup =
+      new (std::nothrow) DxcaDirectSoundBuffer(this, false, orig->flags_, orig->slab_, newVoiceId);
   if (!dup) {
     orig->slab_->release();
     gState.freeVoice(newVoiceId);
@@ -385,14 +382,12 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
   dup->pushVoiceParams();
   registerBuffer(dup);
 
-  *lplpDsbDuplicate = static_cast<IDirectSoundBuffer*>(
-      reinterpret_cast<IDirectSoundBuffer*>(dup));
+  *lplpDsbDuplicate = static_cast<IDirectSoundBuffer*>(reinterpret_cast<IDirectSoundBuffer*>(dup));
   return DS_OK;
 }
 
-
 class DxcaDirectSoundFullDuplex final : public IDirectSoundFullDuplex {
- public:
+public:
   explicit DxcaDirectSoundFullDuplex(bool initialized) : initialized_(initialized) {
     gState.addObjCount();
   }
@@ -414,33 +409,27 @@ class DxcaDirectSoundFullDuplex final : public IDirectSoundFullDuplex {
     if (next == 0) delete this;
     return static_cast<ULONG>(next);
   }
-  HRESULT WINAPI Initialize(LPCGUID pcGuidCapture,
-                            LPCGUID pcGuidRender,
-                            LPCDSCBUFFERDESC pcDSCBufferDesc,
-                            LPCDSBUFFERDESC pcDSBufferDesc,
-                            HWND hWnd,
-                            DWORD dwLevel,
-                            LPLPDIRECTSOUNDCAPTUREBUFFER8 ppDSCBuffer8,
+  HRESULT WINAPI Initialize(LPCGUID pcGuidCapture, LPCGUID pcGuidRender,
+                            LPCDSCBUFFERDESC pcDSCBufferDesc, LPCDSBUFFERDESC pcDSBufferDesc,
+                            HWND hWnd, DWORD dwLevel, LPLPDIRECTSOUNDCAPTUREBUFFER8 ppDSCBuffer8,
                             LPLPDIRECTSOUNDBUFFER8 ppDSBuffer8) override {
     if (initialized_) return DSERR_ALREADYINITIALIZED;
-    const HRESULT hr = DirectSoundFullDuplexCreate(
-        pcGuidCapture, pcGuidRender, pcDSCBufferDesc, pcDSBufferDesc, hWnd, dwLevel, nullptr,
-        ppDSCBuffer8, ppDSBuffer8, nullptr);
+    const HRESULT hr =
+        DirectSoundFullDuplexCreate(pcGuidCapture, pcGuidRender, pcDSCBufferDesc, pcDSBufferDesc,
+                                    hWnd, dwLevel, nullptr, ppDSCBuffer8, ppDSBuffer8, nullptr);
     if (SUCCEEDED(hr)) {
       initialized_ = true;
     }
     return hr;
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   bool initialized_;
 };
 
-
-
 class DxcaClassFactory final : public IClassFactory {
- public:
+public:
   enum class Kind { Render7, Render8, Capture7, Capture8, FullDuplex, Private };
   explicit DxcaClassFactory(Kind kind) : kind_(kind) { gState.addObjCount(); }
   ~DxcaClassFactory() { gState.decObjCount(); }
@@ -493,7 +482,7 @@ class DxcaClassFactory final : public IClassFactory {
     return S_OK;
   }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   Kind kind_;
 };
@@ -582,8 +571,7 @@ HRESULT WINAPI DirectSoundEnumerateW(LPDSENUMCALLBACKW cb, LPVOID ctx) {
   return DS_OK;
 }
 
-HRESULT WINAPI DirectSoundCaptureCreate(LPCGUID lpcGuid,
-                                        LPDIRECTSOUNDCAPTURE* ppDSC,
+HRESULT WINAPI DirectSoundCaptureCreate(LPCGUID lpcGuid, LPDIRECTSOUNDCAPTURE* ppDSC,
                                         LPUNKNOWN pUnkOuter) {
   if (pUnkOuter) return DSERR_NOAGGREGATION;
   if (!ppDSC) return DSERR_INVALIDPARAM;
@@ -595,8 +583,7 @@ HRESULT WINAPI DirectSoundCaptureCreate(LPCGUID lpcGuid,
   return DS_OK;
 }
 
-HRESULT WINAPI DirectSoundCaptureCreate8(LPCGUID lpcGuid,
-                                         LPDIRECTSOUNDCAPTURE8* ppDSC8,
+HRESULT WINAPI DirectSoundCaptureCreate8(LPCGUID lpcGuid, LPDIRECTSOUNDCAPTURE8* ppDSC8,
                                          LPUNKNOWN pUnkOuter) {
   if (pUnkOuter) return DSERR_NOAGGREGATION;
   if (!ppDSC8) return DSERR_INVALIDPARAM;
@@ -659,12 +646,17 @@ HRESULT WINAPI DirectSoundCaptureEnumerateW(LPDSENUMCALLBACKW cb, LPVOID ctx) {
 HRESULT WINAPI GetDeviceID(LPCGUID pGuidSrc, LPGUID pGuidDest) {
   if (!pGuidSrc || !pGuidDest) return DSERR_INVALIDPARAM;
   uint32_t srcKind = 0u;
-  if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultPlayback)) srcKind = 1u;
-  else if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultVoicePlayback)) srcKind = 2u;
-  else if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultCapture)) srcKind = 3u;
-  else if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultVoiceCapture)) srcKind = 4u;
+  if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultPlayback))
+    srcKind = 1u;
+  else if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultVoicePlayback))
+    srcKind = 2u;
+  else if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultCapture))
+    srcKind = 3u;
+  else if (IsEqualGUID(*pGuidSrc, DSDEVID_DefaultVoiceCapture))
+    srcKind = 4u;
   else if (isEnumeratedGuid(*pGuidSrc, kDefaultPlaybackGuid) ||
-           isEnumeratedGuid(*pGuidSrc, kDefaultCaptureGuid)) srcKind = 5u;
+           isEnumeratedGuid(*pGuidSrc, kDefaultCaptureGuid))
+    srcKind = 5u;
   const uint32_t res = dxca::dsound::resolveDsGetDeviceId(srcKind);
   if (res == 1u) {
     *pGuidDest = kDefaultPlaybackGuid;
@@ -681,16 +673,12 @@ HRESULT WINAPI GetDeviceID(LPCGUID pGuidSrc, LPGUID pGuidDest) {
   return DSERR_NODRIVER;
 }
 
-HRESULT WINAPI DirectSoundFullDuplexCreate(LPCGUID pcGuidCapture,
-                                           LPCGUID pcGuidRender,
+HRESULT WINAPI DirectSoundFullDuplexCreate(LPCGUID pcGuidCapture, LPCGUID pcGuidRender,
                                            LPCDSCBUFFERDESC pcDSCBufferDesc,
-                                           LPCDSBUFFERDESC pcDSBufferDesc,
-                                           HWND hWnd,
-                                           DWORD dwLevel,
+                                           LPCDSBUFFERDESC pcDSBufferDesc, HWND hWnd, DWORD dwLevel,
                                            LPDIRECTSOUNDFULLDUPLEX* ppDSFD,
                                            LPDIRECTSOUNDCAPTUREBUFFER8* ppDSCBuffer8,
-                                           LPDIRECTSOUNDBUFFER8* ppDSBuffer8,
-                                           LPUNKNOWN pUnkOuter) {
+                                           LPDIRECTSOUNDBUFFER8* ppDSBuffer8, LPUNKNOWN pUnkOuter) {
   if (pUnkOuter) return DSERR_NOAGGREGATION;
   if (!pcDSCBufferDesc || !pcDSBufferDesc || !ppDSCBuffer8 || !ppDSBuffer8) {
     return DSERR_INVALIDPARAM;
@@ -726,8 +714,8 @@ HRESULT WINAPI DirectSoundFullDuplexCreate(LPCGUID pcGuidCapture,
     capBuf->Release();
     return hr;
   }
-  const HRESULT hrCapQi =
-      capBuf->QueryInterface(IID_IDirectSoundCaptureBuffer8, reinterpret_cast<void**>(ppDSCBuffer8));
+  const HRESULT hrCapQi = capBuf->QueryInterface(IID_IDirectSoundCaptureBuffer8,
+                                                 reinterpret_cast<void**>(ppDSCBuffer8));
   capBuf->Release();
   const HRESULT hrDsQi =
       dsBuf->QueryInterface(IID_IDirectSoundBuffer8, reinterpret_cast<void**>(ppDSBuffer8));

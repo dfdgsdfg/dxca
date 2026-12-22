@@ -34,12 +34,12 @@ void recordPacket(void* ctx, const uint8_t* bytes, uint32_t len) {
 void testShortMsgEncoding() {
   uint8_t b[3]{};
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x00403C90u, b) == 3u && b[0] == 0x90u &&
-         b[1] == 0x3Cu && b[2] == 0x40u);
+               b[1] == 0x3Cu && b[2] == 0x40u);
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000018C2u, b) == 2u && b[0] == 0xC2u &&
-         b[1] == 0x18u);
+               b[1] == 0x18u);
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000000F8u, b) == 1u && b[0] == 0xF8u);
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x00407FB0u, b) == 3u && b[0] == 0xB0u &&
-         b[1] == 0x7Fu && b[2] == 0x40u);
+               b[1] == 0x7Fu && b[2] == 0x40u);
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x0000003Cu, b) == 0u);
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000000F0u, b) == 0u);
   DXCA_REQUIRE(CoreMidiOutput::encodeShortMsgBytes(0x000000F7u, b) == 0u);

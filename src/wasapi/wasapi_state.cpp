@@ -65,8 +65,7 @@ uint32_t mapPcmFormat(uint16_t channels, uint16_t bits, bool isFloat) noexcept {
   return dxca::generated::findPcmFormat(channels, bits, isFloat);
 }
 
-bool parseClientWaveFormat(const WAVEFORMATEX* wfx,
-                           WAVEFORMATEXTENSIBLE* outExt,
+bool parseClientWaveFormat(const WAVEFORMATEX* wfx, WAVEFORMATEXTENSIBLE* outExt,
                            uint32_t* outDxcaFmt) noexcept {
   if (!wfx || !outExt || !outDxcaFmt) {
     return false;
@@ -81,10 +80,9 @@ bool parseClientWaveFormat(const WAVEFORMATEX* wfx,
   bool isFloat = (wfx->wFormatTag == WAVE_FORMAT_IEEE_FLOAT);
   if (wfx->wFormatTag == WAVE_FORMAT_EXTENSIBLE) {
     const auto* ext = reinterpret_cast<const WAVEFORMATEXTENSIBLE*>(wfx);
-    const uint32_t sfKind =
-        IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)
-            ? 2u
-            : (IsEqualGUID(ext->SubFormat, kSubformatPcm) ? 1u : 0u);
+    const uint32_t sfKind = IsEqualGUID(ext->SubFormat, kSubformatIeeeFloat)
+                                ? 2u
+                                : (IsEqualGUID(ext->SubFormat, kSubformatPcm) ? 1u : 0u);
     if (!dxca::generated::wasapi_guards::validateWasapiWaveExtensible(
             ext->Samples.wValidBitsPerSample, wfx->wBitsPerSample, sfKind)) {
       return false;
@@ -114,9 +112,9 @@ uint64_t queryQpcInHns() noexcept {
       freq.QuadPart <= 0) {
     return 0u;
   }
-  return static_cast<uint64_t>(
-      dxca::wasapi::framesToHns(static_cast<uint64_t>(counter.QuadPart),
-                                static_cast<uint32_t>(std::min<LONGLONG>(freq.QuadPart, 0xFFFFFFFFLL))));
+  return static_cast<uint64_t>(dxca::wasapi::framesToHns(
+      static_cast<uint64_t>(counter.QuadPart),
+      static_cast<uint32_t>(std::min<LONGLONG>(freq.QuadPart, 0xFFFFFFFFLL))));
 }
 
 bool stagePoolSlice(const void* srcBytes, uint32_t byteLength, uint32_t* outPoolOffset) {
@@ -177,6 +175,5 @@ void buildEndpointList(EDataFlow flowFilter, std::vector<EndpointDesc>& out) {
     appendFlow(eCapture, L"dxca-capture", "dxca CoreAudio Input");
   }
 }
-
 
 }  // namespace dxca::wasapi::detail

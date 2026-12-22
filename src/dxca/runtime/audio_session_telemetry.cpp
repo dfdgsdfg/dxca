@@ -63,8 +63,8 @@ void AudioSession::openWavTap(const char* path) {
   std::memcpy(header + 8, "WAVE", 4u);
   std::memcpy(header + 12, "fmt ", 4u);
   writeU32Le(header + 16, 16u);
-  writeU16Le(header + 20, 1u);   // PCM16
-  writeU16Le(header + 22, 2u);   // Stereo
+  writeU16Le(header + 20, 1u);  // PCM16
+  writeU16Le(header + 22, 2u);  // Stereo
   const uint32_t rate = desc_.config.sampleRate >= 44100u ? desc_.config.sampleRate : 48000u;
   writeU32Le(header + 24, rate);
   writeU32Le(header + 28, rate * 4u);
@@ -168,10 +168,8 @@ void AudioSession::drainWavTap() {
         }
       }
       if (outBytes > 0u) {
-        const uint64_t writeCursor =
-            __atomic_load_n(&capHdr_->writeByteOffset, __ATOMIC_RELAXED);
-        const uint64_t readCursor =
-            __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
+        const uint64_t writeCursor = __atomic_load_n(&capHdr_->writeByteOffset, __ATOMIC_RELAXED);
+        const uint64_t readCursor = __atomic_load_n(&capHdr_->readByteOffset, __ATOMIC_ACQUIRE);
         const auto plan =
             protocol::planCaptureRingPush(writeCursor, readCursor, capDataBytes_, outBytes);
         if (plan.valid) {
@@ -195,8 +193,8 @@ void AudioSession::closeWavTap() noexcept {
     return;
   }
   const uint32_t rate = auhal_.sampleRate() >= 44100u ? auhal_.sampleRate() : 48000u;
-  const uint32_t dataBytes = static_cast<uint32_t>(
-      std::min<uint64_t>(wavTapDataBytes_, 0xffffffffull - 36ull));
+  const uint32_t dataBytes =
+      static_cast<uint32_t>(std::min<uint64_t>(wavTapDataBytes_, 0xffffffffull - 36ull));
   uint8_t patch[8] = {};
   std::fseek(wavTapFile_, 4, SEEK_SET);
   writeU32Le(patch, 36u + dataBytes);
@@ -226,30 +224,26 @@ bool AudioSession::openTraceFile(const char* path) {
                "{\"traceEvents\":[{\"name\":\"dxca_clock_snapshot\",\"cat\":\"clock\",\"ph\":\"i\","
                "\"ts\":%.3f,\"pid\":1,\"tid\":0,\"args\":{\"host_uptime_ns\":%llu,"
                "\"host_continuous_ns\":%llu}}",
-               static_cast<double>(uptimeNs) / 1000.0,
-               static_cast<unsigned long long>(uptimeNs),
+               static_cast<double>(uptimeNs) / 1000.0, static_cast<unsigned long long>(uptimeNs),
                static_cast<unsigned long long>(monotonicNs));
   traceFirstEvent_ = false;
   traceEnabled_.store(true, std::memory_order_release);
   return true;
 }
 
-void AudioSession::writeTraceEventJson(uint32_t eventId,
-                                         uint16_t category,
-                                         uint8_t phase,
-                                         uint64_t tsNs,
-                                         uint32_t tid,
-                                         uint64_t arg0,
-                                         uint32_t arg1) noexcept {
+void AudioSession::writeTraceEventJson(uint32_t eventId, uint16_t category, uint8_t phase,
+                                       uint64_t tsNs, uint32_t tid, uint64_t arg0,
+                                       uint32_t arg1) noexcept {
   if (!traceFile_) {
     return;
   }
   const double tsUs = static_cast<double>(tsNs) / 1000.0;
-  std::fprintf(traceFile_,
-               "%s{\"name\":\"ev_%u\",\"cat\":\"%s\",\"ph\":\"%c\",\"ts\":%.3f,\"pid\":1,\"tid\":%u,"
-               "\"args\":{\"arg0\":%llu,\"arg1\":%u}}",
-               traceFirstEvent_ ? "" : ",", eventId, traceCategoryName(category),
-               static_cast<char>(phase), tsUs, tid, static_cast<unsigned long long>(arg0), arg1);
+  std::fprintf(
+      traceFile_,
+      "%s{\"name\":\"ev_%u\",\"cat\":\"%s\",\"ph\":\"%c\",\"ts\":%.3f,\"pid\":1,\"tid\":%u,"
+      "\"args\":{\"arg0\":%llu,\"arg1\":%u}}",
+      traceFirstEvent_ ? "" : ",", eventId, traceCategoryName(category), static_cast<char>(phase),
+      tsUs, tid, static_cast<unsigned long long>(arg0), arg1);
   traceFirstEvent_ = false;
 }
 
@@ -302,8 +296,8 @@ void AudioSession::openLiveStatusFile() noexcept {
     ::unlink(pathBuf);
     return;
   }
-  void* mapped = ::mmap(nullptr, sizeof(DxcaLiveStatusSnapshot), PROT_READ | PROT_WRITE, MAP_SHARED,
-                        fd, 0);
+  void* mapped =
+      ::mmap(nullptr, sizeof(DxcaLiveStatusSnapshot), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
   if (mapped == MAP_FAILED) {
     ::close(fd);
     ::unlink(pathBuf);
@@ -339,9 +333,9 @@ void AudioSession::publishLiveStatus(bool force) noexcept {
   snap.maxVoices = desc_.config.maxVoices != 0u ? desc_.config.maxVoices : dsp::kMaxVoices;
 
   const uint32_t atten =
-      ringHdr_ ? std::min<uint32_t>(__atomic_load_n(&ringHdr_->focusAttenMilli, __ATOMIC_RELAXED),
-                                    1000u)
-               : 0u;
+      ringHdr_
+          ? std::min<uint32_t>(__atomic_load_n(&ringHdr_->focusAttenMilli, __ATOMIC_RELAXED), 1000u)
+          : 0u;
   uint32_t flags = 0u;
   if (mixer_ && mixer_->hrtfMode() != 0u) flags |= DXCA_STATUS_FLAG_HRTF_ACTIVE;
   if (auhal_.isHeadphoneOutput()) flags |= DXCA_STATUS_FLAG_HEADPHONE;
@@ -361,10 +355,9 @@ void AudioSession::publishLiveStatus(bool force) noexcept {
   snap.renderBlockNsMax = renderBlockNsMax_.load(std::memory_order_relaxed);
   snap.reconfigureCount = auhal_.reconfigureCount();
   snap.droppedPackets = droppedPacketCount();
-  snap.updatedAtMs = static_cast<uint64_t>(
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          std::chrono::system_clock::now().time_since_epoch())
-          .count());
+  snap.updatedAtMs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                               std::chrono::system_clock::now().time_since_epoch())
+                                               .count());
 
 #if defined(__APPLE__)
   const char* pname = getprogname();

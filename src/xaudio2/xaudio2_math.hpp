@@ -28,13 +28,18 @@ inline constexpr uint16_t kWaveFormatExtensible = 0xFFFEu;
 
 inline constexpr uint32_t kX3dCalculateMatrix = dxca::generated::frontend_math::kX3dCalcMatrix;
 inline constexpr uint32_t kX3dCalculateDelay = dxca::generated::frontend_math::kX3dCalcDelay;
-inline constexpr uint32_t kX3dCalculateLpfDirect = dxca::generated::frontend_math::kX3dCalcLpfDirect;
-inline constexpr uint32_t kX3dCalculateLpfReverb = dxca::generated::frontend_math::kX3dCalcLpfReverb;
+inline constexpr uint32_t kX3dCalculateLpfDirect =
+    dxca::generated::frontend_math::kX3dCalcLpfDirect;
+inline constexpr uint32_t kX3dCalculateLpfReverb =
+    dxca::generated::frontend_math::kX3dCalcLpfReverb;
 inline constexpr uint32_t kX3dCalculateReverb = dxca::generated::frontend_math::kX3dCalcReverb;
 inline constexpr uint32_t kX3dCalculateDoppler = dxca::generated::frontend_math::kX3dCalcDoppler;
-inline constexpr uint32_t kX3dCalculateEmitterAngle = dxca::generated::frontend_math::kX3dCalcEmitterAngle;
-inline constexpr uint32_t kX3dCalculateZeroCenter = dxca::generated::frontend_math::kX3dCalcZeroCenter;
-inline constexpr uint32_t kX3dCalculateRedirectToLfe = dxca::generated::frontend_math::kX3dCalcRedirectToLfe;
+inline constexpr uint32_t kX3dCalculateEmitterAngle =
+    dxca::generated::frontend_math::kX3dCalcEmitterAngle;
+inline constexpr uint32_t kX3dCalculateZeroCenter =
+    dxca::generated::frontend_math::kX3dCalcZeroCenter;
+inline constexpr uint32_t kX3dCalculateRedirectToLfe =
+    dxca::generated::frontend_math::kX3dCalcRedirectToLfe;
 
 using dxca::protocol::clampS16;
 using dxca::protocol::decodeImaAdpcmToS16;
@@ -150,10 +155,7 @@ inline uint64_t x3dToNonnegMilli(float v, uint64_t fallback) noexcept {
   return static_cast<uint64_t>(std::llround(scaled));
 }
 
-inline float evalCurve(const X3dDistancePoint* pts,
-                       uint32_t count,
-                       float normDist,
-                       float fallback,
+inline float evalCurve(const X3dDistancePoint* pts, uint32_t count, float normDist, float fallback,
                        uint64_t maxValMilli = 2000u) {
   if (!pts || count == 0u || !std::isfinite(normDist)) {
     return fallback;
@@ -163,9 +165,8 @@ inline float evalCurve(const X3dDistancePoint* pts,
   const uint64_t d0 = x3dToNonnegMilli(pts[0].distance, 0u);
   const uint64_t v0 = x3dToNonnegMilli(pts[0].dspSetting, fbMilli);
   if (count == 1u || dxca::generated::spatial_ca::x3dCurveSegmentMatches(ndMilli, d0)) {
-    return static_cast<float>(
-               dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
-                   d0, v0, d0, v0, ndMilli, maxValMilli)) *
+    return static_cast<float>(dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
+               d0, v0, d0, v0, ndMilli, maxValMilli)) *
            0.001f;
   }
   for (uint32_t i = 1; i < count; ++i) {
@@ -174,17 +175,15 @@ inline float evalCurve(const X3dDistancePoint* pts,
     if (dxca::generated::spatial_ca::x3dCurveSegmentMatches(ndMilli, segD1)) {
       const uint64_t segV0 = x3dToNonnegMilli(pts[i - 1].dspSetting, fbMilli);
       const uint64_t segV1 = x3dToNonnegMilli(pts[i].dspSetting, fbMilli);
-      return static_cast<float>(
-                 dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
-                     segD0, segV0, segD1, segV1, ndMilli, maxValMilli)) *
+      return static_cast<float>(dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
+                 segD0, segV0, segD1, segV1, ndMilli, maxValMilli)) *
              0.001f;
     }
   }
   const uint64_t dLast = x3dToNonnegMilli(pts[count - 1].distance, 0u);
   const uint64_t vLast = x3dToNonnegMilli(pts[count - 1].dspSetting, fbMilli);
-  return static_cast<float>(
-             dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
-                 dLast, vLast, dLast, vLast, ndMilli, maxValMilli)) *
+  return static_cast<float>(dxca::generated::spatial_ca::x3dLerpCurveSegmentMilli(
+             dLast, vLast, dLast, vLast, ndMilli, maxValMilli)) *
          0.001f;
 }
 
@@ -195,19 +194,18 @@ inline float evalConeGain(const X3dCone& cone, float cosAngle, bool isLpf, bool 
   const float outerVal = isLpf ? cone.outerLpf : (isReverb ? cone.outerReverb : cone.outerVolume);
   const uint64_t maxMilli = isLpf ? 1000u : 2000u;
   const uint32_t resMilli = dxca::generated::spatial_ca::x3dEvalConeMilli(
-      x3dToNonnegMilli(angle, 0u),
-      x3dToNonnegMilli(cone.innerAngle, 0u),
-      x3dToNonnegMilli(cone.outerAngle, 0u),
-      x3dToNonnegMilli(innerVal, isLpf ? 0u : 1000u),
-      x3dToNonnegMilli(outerVal, isLpf ? 0u : 1000u),
-      maxMilli);
+      x3dToNonnegMilli(angle, 0u), x3dToNonnegMilli(cone.innerAngle, 0u),
+      x3dToNonnegMilli(cone.outerAngle, 0u), x3dToNonnegMilli(innerVal, isLpf ? 0u : 1000u),
+      x3dToNonnegMilli(outerVal, isLpf ? 0u : 1000u), maxMilli);
   return static_cast<float>(resMilli) * 0.001f;
 }
 
-inline bool x3dAudioInit(uint32_t speakerChannelMask, float speedOfSound, X3dHandleState& outState) {
-  const int64_t speedMmPerSec = (std::isfinite(speedOfSound) && speedOfSound > 0.0f)
-      ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(speedOfSound, 1000.0, 1))
-      : 0;
+inline bool x3dAudioInit(uint32_t speakerChannelMask, float speedOfSound,
+                         X3dHandleState& outState) {
+  const int64_t speedMmPerSec =
+      (std::isfinite(speedOfSound) && speedOfSound > 0.0f)
+          ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(speedOfSound, 1000.0, 1))
+          : 0;
   const uint32_t resolvedMask =
       dxca::generated::spatial_ca::x3dResolveInitMask(speakerChannelMask, speedMmPerSec);
   if (resolvedMask == 0u) {
@@ -218,12 +216,8 @@ inline bool x3dAudioInit(uint32_t speakerChannelMask, float speedOfSound, X3dHan
   return true;
 }
 
-inline void x3dAudioCalculate(
-    const X3dHandleState& state,
-    const X3dListenerDesc& listener,
-    const X3dEmitterDesc& emitter,
-    uint32_t flags,
-    X3dSettingsOut& out) {
+inline void x3dAudioCalculate(const X3dHandleState& state, const X3dListenerDesc& listener,
+                              const X3dEmitterDesc& emitter, uint32_t flags, X3dSettingsOut& out) {
   const X3dVec3 delta{
       (std::isfinite(emitter.position.x) ? emitter.position.x : 0.0f) -
           (std::isfinite(listener.position.x) ? listener.position.x : 0.0f),
@@ -234,16 +228,18 @@ inline void x3dAudioCalculate(
   };
   const float rawDistSq = dot3(delta, delta);
   const float dist = (std::isfinite(rawDistSq) && rawDistSq > 0.0f) ? std::sqrt(rawDistSq) : 0.0f;
-  const float scaler = (std::isfinite(emitter.curveDistanceScaler) && emitter.curveDistanceScaler > 0.0f)
-      ? emitter.curveDistanceScaler
-      : 1.0f;
+  const float scaler =
+      (std::isfinite(emitter.curveDistanceScaler) && emitter.curveDistanceScaler > 0.0f)
+          ? emitter.curveDistanceScaler
+          : 1.0f;
   const float normDist = dist / scaler;
   const uint64_t normDistMilli = x3dToNonnegMilli(normDist, 0u);
   const uint64_t distMm = x3dToNonnegMilli(dist, 0u);
   const X3dVec3 forward = normalizeOr(listener.orientFront, {0.0f, 0.0f, 1.0f});
   const X3dVec3 top = normalizeOr(listener.orientTop, {0.0f, 1.0f, 0.0f});
   const X3dVec3 right = normalizeOr(cross3(top, forward), {1.0f, 0.0f, 0.0f});
-  const X3dVec3 toEmitter = dist > 1e-6f ? X3dVec3{delta.x / dist, delta.y / dist, delta.z / dist} : forward;
+  const X3dVec3 toEmitter =
+      dist > 1e-6f ? X3dVec3{delta.x / dist, delta.y / dist, delta.z / dist} : forward;
 
   const X3dVec3 safeEmVel{
       std::isfinite(emitter.velocity.x) ? emitter.velocity.x : 0.0f,
@@ -270,34 +266,48 @@ inline void x3dAudioCalculate(
   // Lean-proved X3DAudio default curves: inverse-distance Volume, linear LFE,
   // (0,1)->(1,0.75) LPFDirect, flat 0.75 LPFReverb, and (0,0)->(1,0.25) Reverb.
   const float defaultVol =
-      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultVolumeGainMilli(normDistMilli)) * 0.001f;
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultVolumeGainMilli(normDistMilli)) *
+      0.001f;
   const float defaultLfe =
-      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLfeGainMilli(normDistMilli)) * 0.001f;
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLfeGainMilli(normDistMilli)) *
+      0.001f;
   const float defaultLpfDirect =
-      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLpfDirectMilli(normDistMilli)) * 0.001f;
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLpfDirectMilli(normDistMilli)) *
+      0.001f;
   const float defaultLpfReverb =
-      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLpfReverbMilli(normDistMilli)) * 0.001f;
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultLpfReverbMilli(normDistMilli)) *
+      0.001f;
   const float defaultReverb =
-      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultReverbGainMilli(normDistMilli)) * 0.001f;
+      static_cast<float>(dxca::generated::spatial_ca::x3dDefaultReverbGainMilli(normDistMilli)) *
+      0.001f;
 
   uint32_t distGainMilli = static_cast<uint32_t>(x3dToNonnegMilli(
       evalCurve(emitter.volumeCurve, emitter.volumeCurveCount, normDist, defaultVol, 2000u), 0u));
-  uint32_t lpfDirectMilli = static_cast<uint32_t>(x3dToNonnegMilli(
-      evalCurve(emitter.lpfDirectCurve, emitter.lpfDirectCurveCount, normDist, defaultLpfDirect, 1000u), 1000u));
-  uint32_t lpfReverbMilli = static_cast<uint32_t>(x3dToNonnegMilli(
-      evalCurve(emitter.lpfReverbCurve, emitter.lpfReverbCurveCount, normDist, defaultLpfReverb, 1000u), 750u));
+  uint32_t lpfDirectMilli = static_cast<uint32_t>(
+      x3dToNonnegMilli(evalCurve(emitter.lpfDirectCurve, emitter.lpfDirectCurveCount, normDist,
+                                 defaultLpfDirect, 1000u),
+                       1000u));
+  uint32_t lpfReverbMilli = static_cast<uint32_t>(
+      x3dToNonnegMilli(evalCurve(emitter.lpfReverbCurve, emitter.lpfReverbCurveCount, normDist,
+                                 defaultLpfReverb, 1000u),
+                       750u));
   uint32_t reverbLevelMilli = static_cast<uint32_t>(x3dToNonnegMilli(
-      evalCurve(emitter.reverbCurve, emitter.reverbCurveCount, normDist, defaultReverb, 2000u), 0u));
+      evalCurve(emitter.reverbCurve, emitter.reverbCurveCount, normDist, defaultReverb, 2000u),
+      0u));
 
   auto applyCone = [&](const X3dCone& cone, float cosAngle) {
     const uint64_t volConeM = x3dToNonnegMilli(evalConeGain(cone, cosAngle, false, false), 1000u);
     const uint64_t lpfRawM = x3dToNonnegMilli(evalConeGain(cone, cosAngle, true, false), 0u);
     const uint32_t lpfFactorM = dxca::generated::spatial_ca::x3dCombineConeLpfMilli(lpfRawM);
     const uint64_t revConeM = x3dToNonnegMilli(evalConeGain(cone, cosAngle, false, true), 1000u);
-    distGainMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(distGainMilli, volConeM, 2000u);
-    lpfDirectMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(lpfDirectMilli, lpfFactorM, 1000u);
-    lpfReverbMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(lpfReverbMilli, lpfFactorM, 1000u);
-    reverbLevelMilli = dxca::generated::spatial_ca::x3dCombineGainMilli(reverbLevelMilli, revConeM, 2000u);
+    distGainMilli =
+        dxca::generated::spatial_ca::x3dCombineGainMilli(distGainMilli, volConeM, 2000u);
+    lpfDirectMilli =
+        dxca::generated::spatial_ca::x3dCombineGainMilli(lpfDirectMilli, lpfFactorM, 1000u);
+    lpfReverbMilli =
+        dxca::generated::spatial_ca::x3dCombineGainMilli(lpfReverbMilli, lpfFactorM, 1000u);
+    reverbLevelMilli =
+        dxca::generated::spatial_ca::x3dCombineGainMilli(reverbLevelMilli, revConeM, 2000u);
   };
 
   if (emitter.cone != nullptr) {
@@ -340,8 +350,7 @@ inline void x3dAudioCalculate(
     const uint64_t lfeGainMilli = x3dToNonnegMilli(
         evalCurve(emitter.lfeCurve, emitter.lfeCurveCount, normDist, defaultLfe, 2000u), 0u);
     const uint32_t innerSpreadMilli = dxca::generated::spatial_ca::x3dComputeInnerSpreadMilli(
-        distMm,
-        x3dToNonnegMilli(emitter.innerRadius, 0u),
+        distMm, x3dToNonnegMilli(emitter.innerRadius, 0u),
         x3dToNonnegMilli(emitter.innerRadiusAngle, 0u));
     const float innerSpread = static_cast<float>(innerSpreadMilli) * 0.001f;
     const bool hasSurround =
@@ -352,19 +361,18 @@ inline void x3dAudioCalculate(
       std::fill(row, row + dstCh, 0.0f);
 
       // X3DAudio spec: channel azimuth >= X3DAUDIO_2PI (~6.283 rad) marks a dedicated LFE source channel.
-      const bool isDedicatedLfeSrc =
-          (srcCh > 1u && emitter.channelAzimuths != nullptr &&
-           std::isfinite(emitter.channelAzimuths[s]) &&
-           dxca::generated::spatial_ca::x3dIsDedicatedLfeAzimuth(
-               x3dToNonnegMilli(emitter.channelAzimuths[s], 0u)));
+      const bool isDedicatedLfeSrc = (srcCh > 1u && emitter.channelAzimuths != nullptr &&
+                                      std::isfinite(emitter.channelAzimuths[s]) &&
+                                      dxca::generated::spatial_ca::x3dIsDedicatedLfeAzimuth(
+                                          x3dToNonnegMilli(emitter.channelAzimuths[s], 0u)));
       if (isDedicatedLfeSrc) {
         for (uint32_t d = 0u; d < dstCh; ++d) {
-          const uint32_t role =
-              dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(state.speakerChannelMask, d, dstCh);
-          row[d] = static_cast<float>(
-                       dxca::generated::spatial_ca::x3dComputeDedicatedLfeSlotGainMilli(
-                           role, lfeGainMilli)) *
-                   0.001f;
+          const uint32_t role = dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(
+              state.speakerChannelMask, d, dstCh);
+          row[d] =
+              static_cast<float>(dxca::generated::spatial_ca::x3dComputeDedicatedLfeSlotGainMilli(
+                  role, lfeGainMilli)) *
+              0.001f;
         }
         continue;
       }
@@ -394,16 +402,8 @@ inline void x3dAudioCalculate(
         const uint32_t role =
             dxca::generated::spatial_ca::x3dSpeakerRoleForSlot(state.speakerChannelMask, d, dstCh);
         const uint32_t slotGainM = dxca::generated::spatial_ca::x3dComputeSpeakerSlotGainMilli(
-            role,
-            flags,
-            emitter.lfeCurve != nullptr,
-            hasSurround,
-            distGainMilli,
-            lBaseMilli,
-            rBaseMilli,
-            lfeGainMilli,
-            panMilli,
-            frontDotMilli);
+            role, flags, emitter.lfeCurve != nullptr, hasSurround, distGainMilli, lBaseMilli,
+            rBaseMilli, lfeGainMilli, panMilli, frontDotMilli);
         row[d] = static_cast<float>(slotGainM) * 0.001f;
       }
     }
@@ -535,17 +535,14 @@ inline EfxReverbScalarParams reverbParamsToEfx(const DxcaXAudio2FxReverbParams& 
   const auto xr = dxca::efx_ir::lowerXa2ReverbIr(
       dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 100000),
       dxca::efx_ir::quantizeFiniteI64(in.density, 1000.0, 100000),
-      static_cast<int64_t>(in.lateDiffusion),
-      static_cast<int64_t>(in.highEqGain),
+      static_cast<int64_t>(in.lateDiffusion), static_cast<int64_t>(in.highEqGain),
       dxca::efx_ir::quantizeFiniteMb(in.roomFilterMain, -10000),
       dxca::efx_ir::quantizeFiniteMb(in.roomFilterHf, -10000),
       dxca::efx_ir::quantizeFiniteMb(in.reflectionsGain, -10000),
       dxca::efx_ir::quantizeFiniteMb(in.reverbGain, -10000),
-      static_cast<int64_t>(in.reflectionsDelay),
-      static_cast<int64_t>(in.reverbDelay),
+      static_cast<int64_t>(in.reflectionsDelay), static_cast<int64_t>(in.reverbDelay),
       dxca::efx_ir::quantizeFiniteI64(in.decayTime, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.roomFilterFreq, 1.0, 5000),
-      disableLateField);
+      dxca::efx_ir::quantizeFiniteI64(in.roomFilterFreq, 1.0, 5000), disableLateField);
   const auto& r = xr.reverb;
   EfxReverbScalarParams out{};
   out.density = static_cast<float>(r.densityMilli) * 0.001f;
@@ -579,10 +576,10 @@ struct EfxFilterScalarParams {
   float gainLf = 1.0f;
 };
 
-inline EfxFilterScalarParams filterParamsToEfx(XaFilterType type, float omegaRadians, float oneOverQ) {
+inline EfxFilterScalarParams filterParamsToEfx(XaFilterType type, float omegaRadians,
+                                               float oneOverQ) {
   const auto f = dxca::efx_ir::lowerXa2FilterIr(
-      static_cast<uint32_t>(type),
-      dxca::efx_ir::quantizeFiniteI64(omegaRadians, 1000.0, 1000),
+      static_cast<uint32_t>(type), dxca::efx_ir::quantizeFiniteI64(omegaRadians, 1000.0, 1000),
       dxca::efx_ir::quantizeFiniteI64(oneOverQ, 1000.0, 1000));
   EfxFilterScalarParams out{};
   out.filterType = static_cast<uint32_t>(f.filterType);
@@ -592,13 +589,8 @@ inline EfxFilterScalarParams filterParamsToEfx(XaFilterType type, float omegaRad
   return out;
 }
 
-inline void computeMatrixGainPan(
-    uint32_t srcChannels,
-    uint32_t dstChannels,
-    const float* matrix,
-    float voiceVolume,
-    float& outLinearGain,
-    float& outPan) {
+inline void computeMatrixGainPan(uint32_t srcChannels, uint32_t dstChannels, const float* matrix,
+                                 float voiceVolume, float& outLinearGain, float& outPan) {
   const float clampedVol = std::isfinite(voiceVolume) ? std::max(0.0f, voiceVolume) : 1.0f;
   if (!matrix || srcChannels == 0u || dstChannels == 0u) {
     outLinearGain = clampedVol;
@@ -682,7 +674,7 @@ struct XaCallbackEvent {
 };
 
 class XAudio2QueueShadow {
- public:
+public:
   void reset() {
     entries_.clear();
     baseCompletedSamples_ = 0u;
@@ -699,7 +691,8 @@ class XAudio2QueueShadow {
   void enqueue(const XaQueuedBufferDesc& desc) {
     Entry e{};
     e.desc = desc;
-    const uint64_t effFrames = desc.effectiveFrames > 0u ? desc.effectiveFrames : desc.decodedFrames;
+    const uint64_t effFrames =
+        desc.effectiveFrames > 0u ? desc.effectiveFrames : desc.decodedFrames;
     e.effectiveFrames = effFrames;
     e.startCumulativeByte = nextCumulativeByte_;
     const uint64_t spanBytes = effFrames * static_cast<uint64_t>(totalBytesPerFrame_);
@@ -708,10 +701,8 @@ class XAudio2QueueShadow {
     entries_.push_back(e);
   }
 
-  uint32_t advanceCursor(
-      uint64_t rawPlayByteOffset,
-      uint32_t rawBuffersProcessed,
-      std::vector<XaCallbackEvent>& outEvents) {
+  uint32_t advanceCursor(uint64_t rawPlayByteOffset, uint32_t rawBuffersProcessed,
+                         std::vector<XaCallbackEvent>& outEvents) {
     outEvents.clear();
     lastRawPlayBytes_ = rawPlayByteOffset;
     if (entries_.empty()) {
@@ -724,7 +715,8 @@ class XAudio2QueueShadow {
     for (size_t i = 0u; i < entries_.size(); ++i) {
       auto& e = entries_[i];
       const bool doneByBufferCount = i < static_cast<size_t>(countPlan.completed);
-      const bool doneByByte = e.endCumulativeByte > e.startCumulativeByte && rawPlayByteOffset >= e.endCumulativeByte;
+      const bool doneByByte =
+          e.endCumulativeByte > e.startCumulativeByte && rawPlayByteOffset >= e.endCumulativeByte;
       const bool done = doneByBufferCount || doneByByte;
 
       if (!e.started && (rawPlayByteOffset >= e.startCumulativeByte || done || i == 0u)) {
@@ -766,18 +758,16 @@ class XAudio2QueueShadow {
         ++flushed;
       }
     }
-    processedBeforeQueueReset_ =
-        (flushed == static_cast<uint32_t>(plan.flushed))
-            ? static_cast<uint32_t>(plan.nextWatermark)
-            : (processedBeforeQueueReset_ + flushed);
+    processedBeforeQueueReset_ = (flushed == static_cast<uint32_t>(plan.flushed))
+                                     ? static_cast<uint32_t>(plan.nextWatermark)
+                                     : (processedBeforeQueueReset_ + flushed);
     entries_.clear();
     return flushed;
   }
 
   // Watermark-based FIFO advance used by live SourceVoiceCore (where SharedCursorSlot::playByteOffset
   // is per-buffer rather than cumulative across queued buffers).
-  uint32_t advanceByProcessed(uint32_t rawBuffersProcessed,
-                              bool voicePlaying,
+  uint32_t advanceByProcessed(uint32_t rawBuffersProcessed, bool voicePlaying,
                               std::vector<XaCallbackEvent>& outEvents,
                               std::vector<uint32_t>& outCompletedBufferIds) {
     if (entries_.empty()) {
@@ -834,10 +824,9 @@ class XAudio2QueueShadow {
         outFlushedBufferIds.push_back(e.desc.bufferId);
       }
     }
-    processedBeforeQueueReset_ =
-        (flushed == static_cast<uint32_t>(plan.flushed))
-            ? static_cast<uint32_t>(plan.nextWatermark)
-            : (processedBeforeQueueReset_ + flushed);
+    processedBeforeQueueReset_ = (flushed == static_cast<uint32_t>(plan.flushed))
+                                     ? static_cast<uint32_t>(plan.nextWatermark)
+                                     : (processedBeforeQueueReset_ + flushed);
     entries_.clear();
     return flushed;
   }
@@ -857,13 +846,9 @@ class XAudio2QueueShadow {
     processedBeforeQueueReset_ = rawBuffersProcessed;
   }
 
-  uint32_t processedWatermark() const noexcept {
-    return processedBeforeQueueReset_;
-  }
+  uint32_t processedWatermark() const noexcept { return processedBeforeQueueReset_; }
 
-  uint32_t buffersQueued() const {
-    return static_cast<uint32_t>(entries_.size());
-  }
+  uint32_t buffersQueued() const { return static_cast<uint32_t>(entries_.size()); }
 
   uintptr_t currentBufferContext() const {
     return entries_.empty() ? 0u : entries_.front().desc.context;
@@ -877,12 +862,13 @@ class XAudio2QueueShadow {
     if (rawPlayByteOffset <= head.startCumulativeByte) {
       return baseCompletedSamples_;
     }
-    const uint64_t relBytes = std::min(rawPlayByteOffset, head.endCumulativeByte) - head.startCumulativeByte;
+    const uint64_t relBytes =
+        std::min(rawPlayByteOffset, head.endCumulativeByte) - head.startCumulativeByte;
     const uint64_t relFrames = relBytes / static_cast<uint64_t>(totalBytesPerFrame_);
     return baseCompletedSamples_ + relFrames;
   }
 
- private:
+private:
   struct Entry {
     XaQueuedBufferDesc desc{};
     uint64_t effectiveFrames = 0u;
@@ -946,19 +932,19 @@ inline float clampFiniteOr(float v, float lo, float hi, float fallback) {
 }
 
 inline FxEffectEfxMapping fxEqParamsToEfx(const DxcaFxEqParams& in) {
-  const auto ir = dxca::efx_ir::lowerXa2FxEqIr(
-      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter0, 1.0, 100),
-      dxca::efx_ir::quantizeFiniteI64(in.gain0, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.bandwidth0, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter1, 1.0, 800),
-      dxca::efx_ir::quantizeFiniteI64(in.gain1, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.bandwidth1, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter2, 1.0, 2000),
-      dxca::efx_ir::quantizeFiniteI64(in.gain2, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.bandwidth2, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter3, 1.0, 10000),
-      dxca::efx_ir::quantizeFiniteI64(in.gain3, 1000.0, 1000),
-      dxca::efx_ir::quantizeFiniteI64(in.bandwidth3, 1000.0, 1000));
+  const auto ir =
+      dxca::efx_ir::lowerXa2FxEqIr(dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter0, 1.0, 100),
+                                   dxca::efx_ir::quantizeFiniteI64(in.gain0, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.bandwidth0, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter1, 1.0, 800),
+                                   dxca::efx_ir::quantizeFiniteI64(in.gain1, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.bandwidth1, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter2, 1.0, 2000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.gain2, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.bandwidth2, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.frequencyCenter3, 1.0, 10000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.gain3, 1000.0, 1000),
+                                   dxca::efx_ir::quantizeFiniteI64(in.bandwidth3, 1000.0, 1000));
   FxEffectEfxMapping out{};
   out.effect = dxca::efx_ir::packEqualizerPayload(0u, ir);
   out.wetGain = 1.0f;
@@ -966,10 +952,10 @@ inline FxEffectEfxMapping fxEqParamsToEfx(const DxcaFxEqParams& in) {
 }
 
 inline FxEffectEfxMapping fxEchoParamsToEfx(const DxcaFxEchoParams& in) {
-  const auto xe = dxca::efx_ir::lowerXa2FxEchoIr(
-      dxca::efx_ir::quantizeFiniteI64(in.delay, 1000.0, 500000),
-      dxca::efx_ir::quantizeFiniteI64(in.feedback, 1000.0, 500),
-      dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 500));
+  const auto xe =
+      dxca::efx_ir::lowerXa2FxEchoIr(dxca::efx_ir::quantizeFiniteI64(in.delay, 1000.0, 500000),
+                                     dxca::efx_ir::quantizeFiniteI64(in.feedback, 1000.0, 500),
+                                     dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 500));
   FxEffectEfxMapping out{};
   out.effect = dxca::efx_ir::packEchoPayload(0u, xe.echo);
   out.wetGain = static_cast<float>(xe.wetGainMilli) * 0.001f;
@@ -985,9 +971,9 @@ inline FxEffectEfxMapping fxLimiterParamsToEfx(const DxcaFxLimiterParams& in) {
 }
 
 inline FxEffectEfxMapping fxReverbSimpleToEfx(const DxcaFxReverbSimpleParams& in) {
-  const auto xr = dxca::efx_ir::lowerXa2FxReverbIr(
-      dxca::efx_ir::quantizeFiniteI64(in.diffusion, 1000.0, 900),
-      dxca::efx_ir::quantizeFiniteI64(in.roomSize, 1000.0, 600));
+  const auto xr =
+      dxca::efx_ir::lowerXa2FxReverbIr(dxca::efx_ir::quantizeFiniteI64(in.diffusion, 1000.0, 900),
+                                       dxca::efx_ir::quantizeFiniteI64(in.roomSize, 1000.0, 600));
   FxEffectEfxMapping out{};
   out.effect = dxca::efx_ir::packReverbPayload(0u, DXCA_EFX_EFFECT_REVERB, xr.reverb);
   out.wetGain = static_cast<float>(xr.wetGainMilli) * 0.001f;
@@ -1018,19 +1004,14 @@ inline void reverbConvertI3dl2ToNative(const DxcaXAudio2FxReverbI3dl2Params& in,
                                        DxcaXAudio2FxReverbParams29& out,
                                        bool sevenDotOneReverb = false) noexcept {
   const auto n = dxca::efx_ir::convertI3dl2ToXa2Reverb(
-      dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 100000),
-      in.room,
-      in.roomHf,
+      dxca::efx_ir::quantizeFiniteI64(in.wetDryMix, 1000.0, 100000), in.room, in.roomHf,
       dxca::efx_ir::quantizeFiniteI64(in.decayTime, 1000.0, 1490),
-      dxca::efx_ir::quantizeFiniteI64(in.decayHfRatio, 1000.0, 830),
-      in.reflections,
-      dxca::efx_ir::quantizeFiniteI64(in.reflectionsDelay, 1000000.0, 7000),
-      in.reverb,
+      dxca::efx_ir::quantizeFiniteI64(in.decayHfRatio, 1000.0, 830), in.reflections,
+      dxca::efx_ir::quantizeFiniteI64(in.reflectionsDelay, 1000000.0, 7000), in.reverb,
       dxca::efx_ir::quantizeFiniteI64(in.reverbDelay, 1000000.0, 11000),
       dxca::efx_ir::quantizeFiniteI64(in.diffusion, 1000.0, 100000),
       dxca::efx_ir::quantizeFiniteI64(in.density, 1000.0, 100000),
-      dxca::efx_ir::quantizeFiniteI64(in.hfReference, 1.0, 5000),
-      sevenDotOneReverb);
+      dxca::efx_ir::quantizeFiniteI64(in.hfReference, 1.0, 5000), sevenDotOneReverb);
   out = DxcaXAudio2FxReverbParams29{};
   out.wetDryMix = static_cast<float>(n.wetDryMixMilli) * 0.001f;
   out.reflectionsDelay = static_cast<uint32_t>(n.reflectionsDelayMs);

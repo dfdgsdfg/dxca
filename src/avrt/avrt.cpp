@@ -163,8 +163,8 @@ HANDLE WINAPI AvSetMmThreadCharacteristicsW(LPCWSTR TaskName, LPDWORD TaskIndex)
   return registerTaskProfile(profile, TaskIndex);
 }
 
-HANDLE WINAPI AvSetMmMaxThreadCharacteristicsA(
-    LPCSTR FirstTask, LPCSTR SecondTask, LPDWORD TaskIndex) {
+HANDLE WINAPI AvSetMmMaxThreadCharacteristicsA(LPCSTR FirstTask, LPCSTR SecondTask,
+                                               LPDWORD TaskIndex) {
   if (!FirstTask || !SecondTask || !TaskIndex) {
     SetLastError(ERROR_INVALID_PARAMETER);
     return nullptr;
@@ -178,8 +178,8 @@ HANDLE WINAPI AvSetMmMaxThreadCharacteristicsA(
   return registerTaskProfile(combineMaxAvrtTask(p1, p2), TaskIndex);
 }
 
-HANDLE WINAPI AvSetMmMaxThreadCharacteristicsW(
-    LPCWSTR FirstTask, LPCWSTR SecondTask, LPDWORD TaskIndex) {
+HANDLE WINAPI AvSetMmMaxThreadCharacteristicsW(LPCWSTR FirstTask, LPCWSTR SecondTask,
+                                               LPDWORD TaskIndex) {
   if (!FirstTask || !SecondTask || !TaskIndex) {
     SetLastError(ERROR_INVALID_PARAMETER);
     return nullptr;
@@ -266,7 +266,8 @@ WINBOOL WINAPI AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY Priority) 
     for (AvrtRegistration* other : avrtRegs()) {
       if (other && other->threadId == ownerTid) {
         AvrtTaskProfile eff{};
-        (void)resolveAvrtPriority(other->baseProfile, static_cast<int32_t>(other->curPriority), eff);
+        (void)resolveAvrtPriority(other->baseProfile, static_cast<int32_t>(other->curPriority),
+                                  eff);
         if (!hasEffective) {
           effective = eff;
           hasEffective = true;
@@ -278,7 +279,8 @@ WINBOOL WINAPI AvSetMmThreadPriority(HANDLE AvrtHandle, AVRT_PRIORITY Priority) 
   }
   if (hasEffective && ownerTid == GetCurrentThreadId()) {
     SetThreadPriority(GetCurrentThread(), effective.winThreadPriority);
-    (void)winedxca_set_thread_qos(effective.qosClass, effective.relativePriority, effective.periodUs);
+    (void)winedxca_set_thread_qos(effective.qosClass, effective.relativePriority,
+                                  effective.periodUs);
   }
   return TRUE;
 }
@@ -299,17 +301,14 @@ WINBOOL WINAPI AvQuerySystemResponsiveness(HANDLE AvrtHandle, PULONG SystemRespo
   return TRUE;
 }
 
-WINBOOL WINAPI AvRtCreateThreadOrderingGroup(
-    PHANDLE Context, PLARGE_INTEGER Period, GUID* ThreadOrderingGuid, PLARGE_INTEGER Timeout) {
+WINBOOL WINAPI AvRtCreateThreadOrderingGroup(PHANDLE Context, PLARGE_INTEGER Period,
+                                             GUID* ThreadOrderingGuid, PLARGE_INTEGER Timeout) {
   return AvRtCreateThreadOrderingGroupExW(Context, Period, ThreadOrderingGuid, Timeout, nullptr);
 }
 
-WINBOOL WINAPI AvRtCreateThreadOrderingGroupExA(
-    PHANDLE Context,
-    PLARGE_INTEGER Period,
-    GUID* ThreadOrderingGuid,
-    PLARGE_INTEGER Timeout,
-    LPCSTR TaskName) {
+WINBOOL WINAPI AvRtCreateThreadOrderingGroupExA(PHANDLE Context, PLARGE_INTEGER Period,
+                                                GUID* ThreadOrderingGuid, PLARGE_INTEGER Timeout,
+                                                LPCSTR TaskName) {
   if (TaskName) {
     wchar_t wideBuf[128] = {};
     const int n = MultiByteToWideChar(CP_ACP, 0, TaskName, -1, wideBuf, 128);
@@ -322,12 +321,9 @@ WINBOOL WINAPI AvRtCreateThreadOrderingGroupExA(
   return AvRtCreateThreadOrderingGroupExW(Context, Period, ThreadOrderingGuid, Timeout, nullptr);
 }
 
-WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(
-    PHANDLE Context,
-    PLARGE_INTEGER Period,
-    GUID* ThreadOrderingGuid,
-    PLARGE_INTEGER,
-    LPCWSTR TaskName) {
+WINBOOL WINAPI AvRtCreateThreadOrderingGroupExW(PHANDLE Context, PLARGE_INTEGER Period,
+                                                GUID* ThreadOrderingGuid, PLARGE_INTEGER,
+                                                LPCWSTR TaskName) {
   if (!dxca::generated::system_guards::validateAvrtCreateGroupArgs(
           Context != nullptr, Period != nullptr, Period ? Period->QuadPart : 0,
           ThreadOrderingGuid != nullptr)) {
@@ -425,10 +421,9 @@ WINBOOL WINAPI AvRtLeaveThreadOrderingGroup(HANDLE Context) {
   }
   const DWORD tid = GetCurrentThreadId();
   std::lock_guard<std::mutex> tLock(g->targetMu);
-  g->threadTargets.erase(
-      std::remove_if(g->threadTargets.begin(), g->threadTargets.end(),
-                     [tid](const auto& kv) { return kv.first == tid; }),
-      g->threadTargets.end());
+  g->threadTargets.erase(std::remove_if(g->threadTargets.begin(), g->threadTargets.end(),
+                                        [tid](const auto& kv) { return kv.first == tid; }),
+                         g->threadTargets.end());
   return TRUE;
 }
 

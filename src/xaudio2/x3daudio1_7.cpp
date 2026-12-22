@@ -12,16 +12,14 @@ extern "C" {
 
 extern "C" {
 
-HRESULT CDECL X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedOfSound, X3DAUDIO_HANDLE Instance) {
+HRESULT CDECL X3DAudioInitialize(UINT32 SpeakerChannelMask, float SpeedOfSound,
+                                 X3DAUDIO_HANDLE Instance) {
   return dxca::xaudio2::x3dAudioInitializeImpl(SpeakerChannelMask, SpeedOfSound, Instance);
 }
 
-void CDECL X3DAudioCalculate(
-    const X3DAUDIO_HANDLE Instance,
-    const X3DAUDIO_LISTENER* pListener,
-    const X3DAUDIO_EMITTER* pEmitter,
-    UINT32 Flags,
-    X3DAUDIO_DSP_SETTINGS* pDSPSettings) {
+void CDECL X3DAudioCalculate(const X3DAUDIO_HANDLE Instance, const X3DAUDIO_LISTENER* pListener,
+                             const X3DAUDIO_EMITTER* pEmitter, UINT32 Flags,
+                             X3DAUDIO_DSP_SETTINGS* pDSPSettings) {
   dxca::xaudio2::x3dAudioCalculateImpl(Instance, pListener, pEmitter, Flags, pDSPSettings);
 }
 

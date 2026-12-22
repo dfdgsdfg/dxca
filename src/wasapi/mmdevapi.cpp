@@ -12,14 +12,12 @@
 namespace dxca::wasapi::detail {
 
 class DxcaPropertyStore final : public IPropertyStore {
- public:
+public:
   explicit DxcaPropertyStore(const EndpointDesc& desc) : desc_(desc) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
 
-  ~DxcaPropertyStore() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+  ~DxcaPropertyStore() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) {
@@ -34,13 +32,9 @@ class DxcaPropertyStore final : public IPropertyStore {
     return E_NOINTERFACE;
   }
 
-  ULONG STDMETHODCALLTYPE AddRef() override {
-    return static_cast<ULONG>(refCount_.addRef());
-  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(refCount_.addRef()); }
 
-  bool tryAddRef() noexcept {
-    return refCount_.tryAddRef();
-  }
+  bool tryAddRef() noexcept { return refCount_.tryAddRef(); }
 
   ULONG STDMETHODCALLTYPE Release() override {
     const int32_t next = refCount_.release();
@@ -116,9 +110,9 @@ class DxcaPropertyStore final : public IPropertyStore {
     }
     if (propKeyEqual(key, PKEY_AudioEndpoint_GUID)) {
       pv->vt = VT_LPWSTR;
-      pv->pwszVal = dupCoTaskWideString(
-          (desc_.flow == eCapture) ? L"{DEF00001-9C6D-47ED-AAF1-4DDA8F2B5C03}"
-                                   : L"{DEF00000-9C6D-47ED-AAF1-4DDA8F2B5C03}");
+      pv->pwszVal =
+          dupCoTaskWideString((desc_.flow == eCapture) ? L"{DEF00001-9C6D-47ED-AAF1-4DDA8F2B5C03}"
+                                                       : L"{DEF00000-9C6D-47ED-AAF1-4DDA8F2B5C03}");
       return pv->pwszVal ? S_OK : E_OUTOFMEMORY;
     }
     if (propKeyEqual(key, PKEY_AudioEngine_DeviceFormat)) {
@@ -142,19 +136,17 @@ class DxcaPropertyStore final : public IPropertyStore {
 
   HRESULT STDMETHODCALLTYPE Commit() override { return STG_E_ACCESSDENIED; }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   EndpointDesc desc_{};
 };
 
 class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
- public:
+public:
   explicit DxcaMMDevice(const EndpointDesc& desc) : desc_(desc) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  ~DxcaMMDevice() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+  ~DxcaMMDevice() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) {
@@ -174,13 +166,9 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
     return E_NOINTERFACE;
   }
 
-  ULONG STDMETHODCALLTYPE AddRef() override {
-    return static_cast<ULONG>(refCount_.addRef());
-  }
+  ULONG STDMETHODCALLTYPE AddRef() override { return static_cast<ULONG>(refCount_.addRef()); }
 
-  bool tryAddRef() noexcept {
-    return refCount_.tryAddRef();
-  }
+  bool tryAddRef() noexcept { return refCount_.tryAddRef(); }
 
   ULONG STDMETHODCALLTYPE Release() override {
     const int32_t next = refCount_.release();
@@ -189,10 +177,7 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
     }
     return static_cast<ULONG>(next);
   }
-  HRESULT STDMETHODCALLTYPE Activate(REFIID iid,
-                                     DWORD,
-                                     PROPVARIANT*,
-                                     void** ppv) override {
+  HRESULT STDMETHODCALLTYPE Activate(REFIID iid, DWORD, PROPVARIANT*, void** ppv) override {
     if (!ppv) {
       return E_POINTER;
     }
@@ -201,8 +186,7 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
         IsEqualGUID(iid, IID_IAudioClient3)) {
       return createAudioClientInstance(desc_.flow, iid, ppv);
     }
-    if (IsEqualGUID(iid, IID_IAudioSessionManager) ||
-        IsEqualGUID(iid, IID_IAudioSessionManager2)) {
+    if (IsEqualGUID(iid, IID_IAudioSessionManager) || IsEqualGUID(iid, IID_IAudioSessionManager2)) {
       return createAudioSessionManagerInstance(iid, ppv);
     }
     if (IsEqualGUID(iid, IID_IAudioEndpointVolume) ||
@@ -213,7 +197,8 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       return createAudioMeterInformationInstance(desc_.flow, iid, ppv);
     }
     if (IsEqualGUID(iid, IID_ISpatialAudioClient) || IsEqualGUID(iid, kIidISpatialAudioClient2)) {
-      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture, 1u)) {
+      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture,
+                                                                          1u)) {
         return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
       }
       return createSpatialAudioClientInstance(iid, ppv);
@@ -222,16 +207,16 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
         IsEqualGUID(iid, kIidDirectSoundCapture) || IsEqualGUID(iid, kIidDirectSoundCapture8)) {
       const bool wantCap =
           IsEqualGUID(iid, kIidDirectSoundCapture) || IsEqualGUID(iid, kIidDirectSoundCapture8);
-      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(
-              desc_.flow == eCapture, wantCap ? 3u : 2u)) {
+      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture,
+                                                                          wantCap ? 3u : 2u)) {
         return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
       }
       static std::atomic<HMODULE> sDsoundMod{nullptr};
       HMODULE dsMod = dxca::protocol::loadCachedSystemModule(sDsoundMod, L"dsound.dll");
       if (!dsMod) return E_FAIL;
       using FnDsCreate = HRESULT(WINAPI*)(LPCGUID, void**, IUnknown*);
-      const char* sym = IsEqualGUID(iid, kIidDirectSound)         ? "DirectSoundCreate"
-                        : IsEqualGUID(iid, kIidDirectSound8)      ? "DirectSoundCreate8"
+      const char* sym = IsEqualGUID(iid, kIidDirectSound)          ? "DirectSoundCreate"
+                        : IsEqualGUID(iid, kIidDirectSound8)       ? "DirectSoundCreate8"
                         : IsEqualGUID(iid, kIidDirectSoundCapture) ? "DirectSoundCaptureCreate"
                                                                    : "DirectSoundCaptureCreate8";
       auto fn = reinterpret_cast<FnDsCreate>(GetProcAddress(dsMod, sym));
@@ -239,14 +224,14 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
       return fn(nullptr, ppv, nullptr);
     }
     if (IsEqualGUID(iid, IID_ISpatialAudioMetadataClient)) {
-      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture, 1u)) {
+      if (!dxca::generated::wasapi_guards::validateWasapiEndpointActivate(desc_.flow == eCapture,
+                                                                          1u)) {
         return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
       }
       return createSpatialAudioMetadataClientInstance(iid, ppv);
     }
     return E_NOINTERFACE;
   }
-
 
   HRESULT STDMETHODCALLTYPE OpenPropertyStore(DWORD, IPropertyStore** ppProperties) override {
     if (!ppProperties) {
@@ -283,7 +268,7 @@ class DxcaMMDevice final : public IMMDevice, public IMMEndpoint {
 
   const wchar_t* id() const noexcept { return desc_.id; }
 
- private:
+private:
   dxca::protocol::TryAddRefCounter refCount_{1};
   EndpointDesc desc_{};
 };
@@ -309,14 +294,12 @@ DxcaMMDevice* getOrCreateCanonicalDevice(const EndpointDesc& desc) {
 }
 
 class DxcaDeviceCollection final : public IMMDeviceCollection {
- public:
+public:
   explicit DxcaDeviceCollection(std::vector<EndpointDesc> endpoints)
       : endpoints_(std::move(endpoints)) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  ~DxcaDeviceCollection() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+  ~DxcaDeviceCollection() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -356,19 +339,15 @@ class DxcaDeviceCollection final : public IMMDeviceCollection {
     return dev ? S_OK : E_OUTOFMEMORY;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   std::vector<EndpointDesc> endpoints_{};
 };
 
 class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
- public:
-  DxcaDeviceEnumerator() {
-    gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
-  }
-  ~DxcaDeviceEnumerator() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+public:
+  DxcaDeviceEnumerator() { gState.activeComObjects.fetch_add(1, std::memory_order_relaxed); }
+  ~DxcaDeviceEnumerator() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -391,13 +370,12 @@ class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE EnumAudioEndpoints(EDataFlow dataFlow,
-                                               DWORD dwStateMask,
+  HRESULT STDMETHODCALLTYPE EnumAudioEndpoints(EDataFlow dataFlow, DWORD dwStateMask,
                                                IMMDeviceCollection** ppDevices) override {
     if (!ppDevices) return E_POINTER;
     *ppDevices = nullptr;
-    if (!dxca::generated::wasapi_guards::validateWasapiEndpointEnum(
-            static_cast<uint32_t>(dataFlow), 0u, false)) {
+    if (!dxca::generated::wasapi_guards::validateWasapiEndpointEnum(static_cast<uint32_t>(dataFlow),
+                                                                    0u, false)) {
       return E_INVALIDARG;
     }
     std::vector<EndpointDesc> list{};
@@ -409,8 +387,7 @@ class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
     return col ? S_OK : E_OUTOFMEMORY;
   }
 
-  HRESULT STDMETHODCALLTYPE GetDefaultAudioEndpoint(EDataFlow dataFlow,
-                                                    ERole role,
+  HRESULT STDMETHODCALLTYPE GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role,
                                                     IMMDevice** ppEndpoint) override {
     if (!ppEndpoint) return E_POINTER;
     *ppEndpoint = nullptr;
@@ -444,28 +421,26 @@ class DxcaDeviceEnumerator final : public IMMDeviceEnumerator {
     return E_NOTFOUND;
   }
 
-  HRESULT STDMETHODCALLTYPE RegisterEndpointNotificationCallback(
-      IMMNotificationClient* pClient) override {
+  HRESULT STDMETHODCALLTYPE
+  RegisterEndpointNotificationCallback(IMMNotificationClient* pClient) override {
     return gState.registerNotify(pClient);
   }
 
-  HRESULT STDMETHODCALLTYPE UnregisterEndpointNotificationCallback(
-      IMMNotificationClient* pClient) override {
+  HRESULT STDMETHODCALLTYPE
+  UnregisterEndpointNotificationCallback(IMMNotificationClient* pClient) override {
     return gState.unregisterNotify(pClient);
   }
 
- private:
+private:
   LONG refCount_ = 1;
 };
 
 class DxcaClassFactory final : public IClassFactory {
- public:
+public:
   explicit DxcaClassFactory(bool policyConfig = false) : policyConfig_(policyConfig) {
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
   }
-  ~DxcaClassFactory() {
-    gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
-  }
+  ~DxcaClassFactory() { gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed); }
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppv) override {
     if (!ppv) return E_POINTER;
@@ -488,12 +463,12 @@ class DxcaClassFactory final : public IClassFactory {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter,
-                                           REFIID riid,
+  HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, REFIID riid,
                                            void** ppvObject) override {
     if (!ppvObject) return E_POINTER;
     *ppvObject = nullptr;
-    if (pUnkOuter) return CLASS_E_NOAGGREGATION;    if (policyConfig_) {
+    if (pUnkOuter) return CLASS_E_NOAGGREGATION;
+    if (policyConfig_) {
       return createPolicyConfigInstance(riid, ppvObject);
     }
     auto* enumerator = new (std::nothrow) DxcaDeviceEnumerator();
@@ -505,13 +480,13 @@ class DxcaClassFactory final : public IClassFactory {
 
   HRESULT STDMETHODCALLTYPE LockServer(WINBOOL) override { return S_OK; }
 
- private:
+private:
   bool policyConfig_ = false;
   LONG refCount_ = 1;
 };
 
 class DxcaActivateAsyncOp final : public IActivateAudioInterfaceAsyncOperation {
- public:
+public:
   DxcaActivateAsyncOp(HRESULT hr, IUnknown* iface) : activateHr_(hr), iface_(iface) {
     if (iface_) iface_->AddRef();
     gState.activeComObjects.fetch_add(1, std::memory_order_relaxed);
@@ -558,7 +533,7 @@ class DxcaActivateAsyncOp final : public IActivateAudioInterfaceAsyncOperation {
     return S_OK;
   }
 
- private:
+private:
   LONG refCount_ = 1;
   HRESULT activateHr_ = E_FAIL;
   IUnknown* iface_ = nullptr;
@@ -609,8 +584,7 @@ HRESULT WINAPI DllCanUnloadNow(void) {
   return (gState.activeComObjects.load(std::memory_order_acquire) <= cached) ? S_OK : S_FALSE;
 }
 
-static HRESULT registerComInprocClass(const wchar_t* clsidStr,
-                                      const wchar_t* classDesc,
+static HRESULT registerComInprocClass(const wchar_t* clsidStr, const wchar_t* classDesc,
                                       const wchar_t* modPath) {
   wchar_t clsidSubkey[96]{};
   wchar_t inprocSubkey[128]{};
@@ -658,18 +632,18 @@ HRESULT WINAPI DllRegisterServer(void) {
       modPath[MAX_PATH - 1u] = L'\0';
     }
   }
-  HRESULT hr = registerComInprocClass(
-      L"{BCDE0395-E52F-467C-8E3D-C4579291692E}", L"MMDeviceEnumerator class", modPath);
+  HRESULT hr = registerComInprocClass(L"{BCDE0395-E52F-467C-8E3D-C4579291692E}",
+                                      L"MMDeviceEnumerator class", modPath);
   if (FAILED(hr)) {
     return hr;
   }
-  hr = registerComInprocClass(
-      L"{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}", L"CPolicyConfigClient class", modPath);
+  hr = registerComInprocClass(L"{870AF99C-171D-4F9E-AF0D-E63DF40C2BC9}",
+                              L"CPolicyConfigClient class", modPath);
   if (FAILED(hr)) {
     return hr;
   }
-  return registerComInprocClass(
-      L"{294935CE-F637-4E7C-A41B-AB255460B862}", L"CPolicyConfigVistaClient class", modPath);
+  return registerComInprocClass(L"{294935CE-F637-4E7C-A41B-AB255460B862}",
+                                L"CPolicyConfigVistaClient class", modPath);
 }
 
 HRESULT WINAPI DllUnregisterServer(void) {
@@ -686,9 +660,7 @@ HRESULT WINAPI DllUnregisterServer(void) {
 }
 
 HRESULT WINAPI ActivateAudioInterfaceAsync(
-    const WCHAR* deviceInterfacePath,
-    REFIID riid,
-    PROPVARIANT* activationParams,
+    const WCHAR* deviceInterfacePath, REFIID riid, PROPVARIANT* activationParams,
     IActivateAudioInterfaceCompletionHandler* completionHandler,
     IActivateAudioInterfaceAsyncOperation** activationOperation) {
   if (!deviceInterfacePath || !activationOperation || !completionHandler) {
@@ -713,8 +685,8 @@ HRESULT WINAPI ActivateAudioInterfaceAsync(
   }
   DxcaMMDevice dev(eps[0]);
   IUnknown* activated = nullptr;
-  const HRESULT actHr = dev.Activate(riid, CLSCTX_ALL, activationParams,
-                                     reinterpret_cast<void**>(&activated));
+  const HRESULT actHr =
+      dev.Activate(riid, CLSCTX_ALL, activationParams, reinterpret_cast<void**>(&activated));
   auto* op = new (std::nothrow) DxcaActivateAsyncOp(actHr, activated);
   if (activated) {
     activated->Release();

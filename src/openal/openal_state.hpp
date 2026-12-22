@@ -622,10 +622,7 @@ struct OalScopedLock {
       : guard((ensureOalLockReady(), &gOalCs), dxca::protocol::LockLevel::Lifecycle) {}
   void unlock() noexcept { guard.unlock(); }
 };
-bool mapAlFormat(ALenum alFmt,
-                 uint32_t* outDxcaFmt,
-                 uint32_t* outChannels,
-                 uint32_t* outBits,
+bool mapAlFormat(ALenum alFmt, uint32_t* outDxcaFmt, uint32_t* outChannels, uint32_t* outBits,
                  uint32_t* outBytesPerFrame);
 
 }  // namespace dxca::openal::detail

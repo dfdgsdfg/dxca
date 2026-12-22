@@ -170,8 +170,7 @@ bool AsioPumpModel::startPump() noexcept {
 }
 
 bool AsioPumpModel::beginBufferSwitch() noexcept {
-  if (pumpState != AsioPumpState::Running || hostInCallback ||
-      switchesCompleted >= maxSwitches) {
+  if (pumpState != AsioPumpState::Running || hostInCallback || switchesCompleted >= maxSwitches) {
     return false;
   }
   const uint32_t nextBuf = 1u - activeBuf;

@@ -12,7 +12,7 @@ namespace dxca::coreaudio {
 // Kept outside dxca_dsp_rt and AudioSession so MIDI synthesis never allocates
 // inside or blocks the primary AUHAL mixer IOProc.
 class DlsSynthMidi {
- public:
+public:
   DlsSynthMidi() = default;
   ~DlsSynthMidi();
 
@@ -22,10 +22,8 @@ class DlsSynthMidi {
   static std::string discoverDefaultSoundFont(const char* userBanksDirOverride = nullptr,
                                               const char* systemBanksDirOverride = nullptr);
 
-  bool open(bool offlineGenericOutput = false,
-            const char* soundFontPath = nullptr,
-            float gainDb = 0.0f,
-            bool autoDiscoverSoundFont = true);
+  bool open(bool offlineGenericOutput = false, const char* soundFontPath = nullptr,
+            float gainDb = 0.0f, bool autoDiscoverSoundFont = true);
   void close();
 
   bool isOpen() const;
@@ -40,10 +38,8 @@ class DlsSynthMidi {
   uint32_t getVolume() const;
   bool renderOfflineFrames(float* outStereoInterleaved, uint32_t frames);
 
- private:
-  bool openLocked(bool offlineGenericOutput,
-                  const char* soundFontPath,
-                  float gainDb,
+private:
+  bool openLocked(bool offlineGenericOutput, const char* soundFontPath, float gainDb,
                   bool autoDiscoverSoundFont);
   void applyVolumeLocked();
   void teardownLocked();

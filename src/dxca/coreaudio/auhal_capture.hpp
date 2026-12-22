@@ -11,18 +11,15 @@
 namespace dxca::coreaudio {
 
 class AuhalCapture {
- public:
+public:
   AuhalCapture() = default;
   ~AuhalCapture();
 
   AuhalCapture(const AuhalCapture&) = delete;
   AuhalCapture& operator=(const AuhalCapture&) = delete;
 
-  void attachRing(DxcaSharedCaptureRingHeader* hdr,
-                  uint8_t* ringData,
-                  uint32_t capBytes,
-                  uint32_t captureMode,
-                  bool forceSilenceClock = false) noexcept;
+  void attachRing(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint32_t capBytes,
+                  uint32_t captureMode, bool forceSilenceClock = false) noexcept;
 
   void setVoiceProcessing(bool enabled) noexcept { voiceProcessingEnabled_ = enabled; }
   bool voiceProcessingEnabled() const noexcept { return voiceProcessingEnabled_; }
@@ -38,13 +35,10 @@ class AuhalCapture {
 
   static bool enumerateCaptureDevice(uint32_t index, DxcaDeviceInfo* outInfo) noexcept;
 
-  int32_t handleInputCallback(void* unitVoid,
-                              uint32_t* ioActionFlags,
-                              const void* inTimeStamp,
-                              uint32_t inBusNumber,
-                              uint32_t inNumberFrames) noexcept;
+  int32_t handleInputCallback(void* unitVoid, uint32_t* ioActionFlags, const void* inTimeStamp,
+                              uint32_t inBusNumber, uint32_t inNumberFrames) noexcept;
 
- private:
+private:
   void syncRtBridge() noexcept;
   bool tryOpenInputUnit(uint32_t subType, uint32_t inDev) noexcept;
   bool openHardwareInput() noexcept;

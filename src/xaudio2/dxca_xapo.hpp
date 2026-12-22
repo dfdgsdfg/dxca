@@ -74,7 +74,7 @@ inline void copyWstrBounded(wchar_t* dst, size_t dstCap, const wchar_t* src) {
 }
 
 class DxcaXapoHost {
- public:
+public:
   virtual ~DxcaXapoHost() = default;
   virtual void onXapoParametersChanged() = 0;
 };
@@ -85,7 +85,7 @@ struct DxcaXapoHostSlot {
 };
 
 class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
- public:
+public:
   enum class Kind {
     Reverb,
     VolumeMeter,
@@ -112,8 +112,8 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
 
   Kind kind() const { return kind_; }
   bool isUnixFxKind() const {
-    return kind_ == Kind::FxReverb || kind_ == Kind::FxEq ||
-           kind_ == Kind::FxEcho || kind_ == Kind::FxMasteringLimiter;
+    return kind_ == Kind::FxReverb || kind_ == Kind::FxEq || kind_ == Kind::FxEcho ||
+           kind_ == Kind::FxMasteringLimiter;
   }
   DxcaXAudio2FxReverbParams reverbParams() const {
     std::lock_guard<std::recursive_mutex> lock(mu_);
@@ -153,7 +153,8 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     if (!ppvObject) {
       return E_POINTER;
     }
-    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAPO) || IsEqualGUID(riid, kIidIXAPO27)) {
+    if (IsEqualGUID(riid, IID_IUnknown) || IsEqualGUID(riid, kIidIXAPO) ||
+        IsEqualGUID(riid, kIidIXAPO27)) {
       *ppvObject = static_cast<IXAPO*>(this);
       AddRef();
       return S_OK;
@@ -185,22 +186,29 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     return static_cast<ULONG>(next);
   }
 
-  HRESULT STDMETHODCALLTYPE GetRegistrationProperties(XAPO_REGISTRATION_PROPERTIES** props) override {
+  HRESULT STDMETHODCALLTYPE
+  GetRegistrationProperties(XAPO_REGISTRATION_PROPERTIES** props) override {
     if (!props) {
       return E_POINTER;
     }
-    auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(CoTaskMemAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
+    auto* p = static_cast<XAPO_REGISTRATION_PROPERTIES*>(
+        CoTaskMemAlloc(sizeof(XAPO_REGISTRATION_PROPERTIES)));
     if (!p) {
       return E_OUTOFMEMORY;
     }
     std::memset(p, 0, sizeof(*p));
     p->clsid = clsid_;
     const wchar_t* friendly = L"dxca XAPO";
-    if (kind_ == Kind::Reverb) friendly = L"dxca AudioReverb";
-    else if (kind_ == Kind::FxReverb) friendly = L"dxca FXReverb";
-    else if (kind_ == Kind::FxEq) friendly = L"dxca FXEQ";
-    else if (kind_ == Kind::FxEcho) friendly = L"dxca FXEcho";
-    else if (kind_ == Kind::FxMasteringLimiter) friendly = L"dxca FXMasteringLimiter";
+    if (kind_ == Kind::Reverb)
+      friendly = L"dxca AudioReverb";
+    else if (kind_ == Kind::FxReverb)
+      friendly = L"dxca FXReverb";
+    else if (kind_ == Kind::FxEq)
+      friendly = L"dxca FXEQ";
+    else if (kind_ == Kind::FxEcho)
+      friendly = L"dxca FXEcho";
+    else if (kind_ == Kind::FxMasteringLimiter)
+      friendly = L"dxca FXMasteringLimiter";
     copyWstrBounded(p->FriendlyName, 256, friendly);
     copyWstrBounded(p->CopyrightInfo, 256, L"LGPL-2.1-or-later Clean-Room dxca");
     p->MajorVersion = 2;
@@ -215,13 +223,15 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     return S_OK;
   }
 
-  HRESULT STDMETHODCALLTYPE IsInputFormatSupported(
-      const WAVEFORMATEX*, const WAVEFORMATEX* inputFmt, WAVEFORMATEX**) override {
+  HRESULT STDMETHODCALLTYPE IsInputFormatSupported(const WAVEFORMATEX*,
+                                                   const WAVEFORMATEX* inputFmt,
+                                                   WAVEFORMATEX**) override {
     return inputFmt ? S_OK : E_POINTER;
   }
 
-  HRESULT STDMETHODCALLTYPE IsOutputFormatSupported(
-      const WAVEFORMATEX*, const WAVEFORMATEX* outputFmt, WAVEFORMATEX**) override {
+  HRESULT STDMETHODCALLTYPE IsOutputFormatSupported(const WAVEFORMATEX*,
+                                                    const WAVEFORMATEX* outputFmt,
+                                                    WAVEFORMATEX**) override {
     return outputFmt ? S_OK : E_POINTER;
   }
 
@@ -231,9 +241,10 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
         float maxDelay = 500.0f;
         std::memcpy(&maxDelay, data, sizeof(float));
         std::lock_guard<std::recursive_mutex> lock(mu_);
-        const int64_t rawMilli = std::isfinite(maxDelay)
-            ? static_cast<int64_t>(std::llround(static_cast<double>(maxDelay) * 1000.0))
-            : 500000;
+        const int64_t rawMilli =
+            std::isfinite(maxDelay)
+                ? static_cast<int64_t>(std::llround(static_cast<double>(maxDelay) * 1000.0))
+                : 500000;
         fxEchoMaxDelayMs_ =
             static_cast<float>(dxca::generated::xa2_guards::clampXa2EchoMaxDelayMilli(rawMilli)) *
             0.001f;
@@ -262,11 +273,10 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
 
   void STDMETHODCALLTYPE Reset() override {}
 
-  HRESULT STDMETHODCALLTYPE LockForProcess(
-      UINT32 inCount,
-      const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS* inParams,
-      UINT32,
-      const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*) override {
+  HRESULT STDMETHODCALLTYPE LockForProcess(UINT32 inCount,
+                                           const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS* inParams,
+                                           UINT32,
+                                           const XAPO_LOCKFORPROCESS_BUFFER_PARAMETERS*) override {
     uint32_t ch = 1u;
     if (inCount > 0u && inParams && inParams[0].pFormat && inParams[0].pFormat->nChannels > 0u) {
       ch = inParams[0].pFormat->nChannels;
@@ -277,14 +287,12 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
 
   void STDMETHODCALLTYPE UnlockForProcess() override {}
 
-  void STDMETHODCALLTYPE Process(
-      UINT32,
-      const XAPO_PROCESS_BUFFER_PARAMETERS* inParams,
-      UINT32,
-      XAPO_PROCESS_BUFFER_PARAMETERS* outParams,
-      WINBOOL enabled) override {
+  void STDMETHODCALLTYPE Process(UINT32, const XAPO_PROCESS_BUFFER_PARAMETERS* inParams, UINT32,
+                                 XAPO_PROCESS_BUFFER_PARAMETERS* outParams,
+                                 WINBOOL enabled) override {
     const uint32_t ch = std::max<uint32_t>(1u, lockedChannels_.load(std::memory_order_acquire));
-    if (kind_ == Kind::VolumeMeter && inParams && inParams->pBuffer && inParams->ValidFrameCount > 0u && enabled) {
+    if (kind_ == Kind::VolumeMeter && inParams && inParams->pBuffer &&
+        inParams->ValidFrameCount > 0u && enabled) {
       const float* f = static_cast<const float*>(inParams->pBuffer);
       float peak = 0.0f;
       double sumSq = 0.0;
@@ -509,8 +517,8 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
       if (paramsLen >= sizeof(VolumeMeterLevelsWin32)) {
         VolumeMeterLevelsWin32 lv{};
         std::memcpy(&lv, params, sizeof(lv));
-        const uint32_t chCount = dxca::generated::xa2_guards::clampXa2VolumeMeterChannels(
-            lv.ChannelCount, 64u);
+        const uint32_t chCount =
+            dxca::generated::xa2_guards::clampXa2VolumeMeterChannels(lv.ChannelCount, 64u);
         if (lv.pPeakLevels) {
           for (uint32_t c = 0u; c < chCount; ++c) {
             lv.pPeakLevels[c] = lastPeak_;
@@ -525,7 +533,7 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
     }
   }
 
- private:
+private:
   ~DxcaXapoObject() = default;
 
   Kind kind_;
@@ -547,8 +555,8 @@ class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
   uint32_t ownerBusId_ = 0u;
 };
 
-inline HRESULT createDxcaFxObject(
-    REFCLSID clsid, IUnknown** pEffect, const void* initDat, UINT32 initDataByteSize) {
+inline HRESULT createDxcaFxObject(REFCLSID clsid, IUnknown** pEffect, const void* initDat,
+                                  UINT32 initDataByteSize) {
   if (!pEffect) {
     return E_INVALIDARG;
   }

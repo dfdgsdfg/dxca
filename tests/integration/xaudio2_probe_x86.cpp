@@ -25,7 +25,8 @@ bool check(bool cond, const char* msg) {
   return true;
 }
 
-void fillSineStereo16(std::vector<int16_t>& dst, uint32_t frames, double freqHz, uint32_t sampleRate, double amp) {
+void fillSineStereo16(std::vector<int16_t>& dst, uint32_t frames, double freqHz,
+                      uint32_t sampleRate, double amp) {
   dst.resize(frames * 2u);
   constexpr double kTwoPi = 6.28318530717958647692;
   for (uint32_t i = 0u; i < frames; ++i) {
@@ -37,7 +38,7 @@ void fillSineStereo16(std::vector<int16_t>& dst, uint32_t frames, double freqHz,
 }
 
 class ProbeVoiceCallback final : public IXAudio2VoiceCallback {
- public:
+public:
   void STDMETHODCALLTYPE OnVoiceProcessingPassStart(UINT32) override {}
   void STDMETHODCALLTYPE OnVoiceProcessingPassEnd() override {}
   void STDMETHODCALLTYPE OnStreamEnd() override {
@@ -99,7 +100,8 @@ struct IXA27Voice {
   virtual void STDMETHODCALLTYPE GetVolume(float*) = 0;
   virtual HRESULT STDMETHODCALLTYPE SetChannelVolumes(UINT32, const float*, UINT32) = 0;
   virtual void STDMETHODCALLTYPE GetChannelVolumes(UINT32, float*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE SetOutputMatrix(IXA27Voice*, UINT32, UINT32, const float*, UINT32) = 0;
+  virtual HRESULT STDMETHODCALLTYPE SetOutputMatrix(IXA27Voice*, UINT32, UINT32, const float*,
+                                                    UINT32) = 0;
   virtual void STDMETHODCALLTYPE GetOutputMatrix(IXA27Voice*, UINT32, UINT32, float*) = 0;
   virtual void STDMETHODCALLTYPE DestroyVoice() = 0;
 };
@@ -122,12 +124,13 @@ struct IXA27 : public IUnknown {
   virtual HRESULT STDMETHODCALLTYPE Initialize(UINT32, UINT32) = 0;
   virtual HRESULT STDMETHODCALLTYPE RegisterForCallbacks(void*) = 0;
   virtual void STDMETHODCALLTYPE UnregisterForCallbacks(void*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateSourceVoice(
-      IXA27SourceVoice**, const WAVEFORMATEX*, UINT32, float, void*, const void*, const void*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateSubmixVoice(
-      IXA27Voice**, UINT32, UINT32, UINT32, UINT32, const void*, const void*) = 0;
-  virtual HRESULT STDMETHODCALLTYPE CreateMasteringVoice(
-      IXA27MasteringVoice**, UINT32, UINT32, UINT32, UINT32, const void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSourceVoice(IXA27SourceVoice**, const WAVEFORMATEX*,
+                                                      UINT32, float, void*, const void*,
+                                                      const void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateSubmixVoice(IXA27Voice**, UINT32, UINT32, UINT32, UINT32,
+                                                      const void*, const void*) = 0;
+  virtual HRESULT STDMETHODCALLTYPE CreateMasteringVoice(IXA27MasteringVoice**, UINT32, UINT32,
+                                                         UINT32, UINT32, const void*) = 0;
   virtual HRESULT STDMETHODCALLTYPE StartEngine() = 0;
   virtual void STDMETHODCALLTYPE StopEngine() = 0;
   virtual HRESULT STDMETHODCALLTYPE CommitChanges(UINT32) = 0;
@@ -139,12 +142,8 @@ struct IXA27 : public IUnknown {
 using FnXAudio2Create = HRESULT(WINAPI*)(IXAudio2**, UINT32, XAUDIO2_PROCESSOR);
 using FnCreateReverb = HRESULT(__stdcall*)(IUnknown**);
 using FnX3dInit = HRESULT(CDECL*)(UINT32, float, X3DAUDIO_HANDLE);
-using FnX3dCalc = void(CDECL*)(
-    const X3DAUDIO_HANDLE,
-    const X3DAUDIO_LISTENER*,
-    const X3DAUDIO_EMITTER*,
-    UINT32,
-    X3DAUDIO_DSP_SETTINGS*);
+using FnX3dCalc = void(CDECL*)(const X3DAUDIO_HANDLE, const X3DAUDIO_LISTENER*,
+                               const X3DAUDIO_EMITTER*, UINT32, X3DAUDIO_DSP_SETTINGS*);
 using FnDllRegisterServer = HRESULT(WINAPI*)(void);
 using FnGetPeCalls = uint64_t(__cdecl*)(void);
 
@@ -167,15 +166,16 @@ int main() {
   }
 
   IXAudio2MasteringVoice* master9 = nullptr;
-  if (!check(SUCCEEDED(xa9->CreateMasteringVoice(
-                 &master9, 2u, 48000u, 0u, nullptr, nullptr, AudioCategory_GameEffects)) &&
+  if (!check(SUCCEEDED(xa9->CreateMasteringVoice(&master9, 2u, 48000u, 0u, nullptr, nullptr,
+                                                 AudioCategory_GameEffects)) &&
                  master9 != nullptr,
              "CreateMasteringVoice(2.9) failed")) {
     return 1;
   }
 
   IUnknown* reverbUnk = nullptr;
-  if (!check(SUCCEEDED(fnReverb9(&reverbUnk)) && reverbUnk != nullptr, "CreateAudioReverb failed")) {
+  if (!check(SUCCEEDED(fnReverb9(&reverbUnk)) && reverbUnk != nullptr,
+             "CreateAudioReverb failed")) {
     return 1;
   }
   XAUDIO2_EFFECT_DESCRIPTOR effDesc{};
@@ -234,9 +234,9 @@ int main() {
 
   // Zero-syscall check for GetState when winedxca.dll is active.
   HMODULE modWinedxca = GetModuleHandleA("winedxca.dll");
-  auto fnUnixCount =
-      modWinedxca ? reinterpret_cast<FnGetPeCalls>(GetProcAddress(modWinedxca, "winedxca_get_pe_unix_call_count"))
-                  : nullptr;
+  auto fnUnixCount = modWinedxca ? reinterpret_cast<FnGetPeCalls>(GetProcAddress(
+                                       modWinedxca, "winedxca_get_pe_unix_call_count"))
+                                 : nullptr;
   if (fnUnixCount) {
     XAUDIO2_VOICE_STATE stCheck{};
     const uint64_t callsBefore = fnUnixCount();
@@ -269,8 +269,9 @@ int main() {
   }
 
   if (!check(maxSamplesPlayed9 > 0u, "xaudio2_9 SamplesPlayed did not advance")) return 1;
-  if (!check(cb.startCount.load() >= 1u && cb.endCount.load() >= 2u && cb.streamEndCount.load() >= 1u,
-             "xaudio2_9 FIFO callbacks did not complete")) {
+  if (!check(
+          cb.startCount.load() >= 1u && cb.endCount.load() >= 2u && cb.streamEndCount.load() >= 1u,
+          "xaudio2_9 FIFO callbacks did not complete")) {
     return 1;
   }
   if (!check(cb.endedContexts[0].load() == 0x101u && cb.endedContexts[1].load() == 0x202u,
@@ -314,12 +315,8 @@ int main() {
   dsp.pDelayTimes = delays;
   dsp.SrcChannelCount = 1u;
   dsp.DstChannelCount = 2u;
-  fn3dCalc(
-      x3dHandle,
-      &listener,
-      &emitter,
-      X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_DELAY | X3DAUDIO_CALCULATE_DOPPLER,
-      &dsp);
+  fn3dCalc(x3dHandle, &listener, &emitter,
+           X3DAUDIO_CALCULATE_MATRIX | X3DAUDIO_CALCULATE_DELAY | X3DAUDIO_CALCULATE_DOPPLER, &dsp);
   if (!check(mat[1] > mat[0], "X3DAudioCalculate +X emitter failed right pan")) return 1;
   emitter.Position = {0.0f, 0.0f, 10.0f};
   emitter.Velocity = {0.0f, 0.0f, -60.0f};
@@ -344,14 +341,16 @@ int main() {
   static constexpr IID kIidXa27 = {
       0x8bcf1f58, 0x9fe7, 0x4583, {0x8a, 0xc6, 0xe2, 0xad, 0xc4, 0x65, 0xc8, 0xbb}};
   IXA27* xa7 = nullptr;
-  HRESULT hr7 = CoCreateInstance(kClsidXa27, nullptr, CLSCTX_INPROC_SERVER, kIidXa27, reinterpret_cast<void**>(&xa7));
+  HRESULT hr7 = CoCreateInstance(kClsidXa27, nullptr, CLSCTX_INPROC_SERVER, kIidXa27,
+                                 reinterpret_cast<void**>(&xa7));
   if (!check(SUCCEEDED(hr7) && xa7 != nullptr, "CoCreateInstance(CLSID_XAudio2_27) failed")) {
     return 1;
   }
   UINT32 devCount = 0u;
   XA27DeviceDetails det{};
   if (!check(SUCCEEDED(xa7->Initialize(0u, 1u)), "IXAudio2_27::Initialize failed") ||
-      !check(SUCCEEDED(xa7->GetDeviceCount(&devCount)) && devCount >= 1u, "GetDeviceCount failed") ||
+      !check(SUCCEEDED(xa7->GetDeviceCount(&devCount)) && devCount >= 1u,
+             "GetDeviceCount failed") ||
       !check(SUCCEEDED(xa7->GetDeviceDetails(0u, &det)) && det.DisplayName[0] != L'\0',
              "GetDeviceDetails failed")) {
     return 1;
@@ -360,13 +359,15 @@ int main() {
   IXA27SourceVoice* src7 = nullptr;
   if (!check(SUCCEEDED(xa7->CreateMasteringVoice(&master7, 2u, 48000u, 0u, 0u, nullptr)) && master7,
              "IXAudio2_27::CreateMasteringVoice failed") ||
-      !check(SUCCEEDED(xa7->CreateSourceVoice(&src7, &wfx, 0u, 2.0f, nullptr, nullptr, nullptr)) && src7,
+      !check(SUCCEEDED(xa7->CreateSourceVoice(&src7, &wfx, 0u, 2.0f, nullptr, nullptr, nullptr)) &&
+                 src7,
              "IXAudio2_27::CreateSourceVoice failed")) {
     return 1;
   }
   XA27VoiceDetails vd7{};
   src7->GetVoiceDetails(&vd7);
-  if (!check(vd7.InputChannels == 2u && vd7.InputSampleRate == 48000u, "2.7 GetVoiceDetails mismatch")) {
+  if (!check(vd7.InputChannels == 2u && vd7.InputSampleRate == 48000u,
+             "2.7 GetVoiceDetails mismatch")) {
     return 1;
   }
   XAUDIO2_BUFFER buf7{};
@@ -394,13 +395,10 @@ int main() {
 
   CoUninitialize();
   std::printf(
-      "[xaudio2-probe] PASS (2.9 samples=%llu callbacks=%u, x3d R=%.3f>L=%.3f dop=%.3f, 2.7 devs=%u samples=%llu)\n",
-      static_cast<unsigned long long>(maxSamplesPlayed9),
-      static_cast<unsigned>(cb.endCount.load()),
-      mat[1],
-      mat[0],
-      dopplerApproach,
-      static_cast<unsigned>(devCount),
+      "[xaudio2-probe] PASS (2.9 samples=%llu callbacks=%u, x3d R=%.3f>L=%.3f dop=%.3f, 2.7 "
+      "devs=%u samples=%llu)\n",
+      static_cast<unsigned long long>(maxSamplesPlayed9), static_cast<unsigned>(cb.endCount.load()),
+      mat[1], mat[0], dopplerApproach, static_cast<unsigned>(devCount),
       static_cast<unsigned long long>(samples7));
   return 0;
 }

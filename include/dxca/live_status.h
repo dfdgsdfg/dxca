@@ -26,7 +26,7 @@ enum DxcaLiveStatusFlags {
 typedef struct DxcaLiveStatusSnapshot {
   uint32_t magic;
   uint32_t version;
-  uint32_t seq;  /* Even when consistent; odd while writer updates fields. */
+  uint32_t seq; /* Even when consistent; odd while writer updates fields. */
   uint32_t pid;
   uint32_t sampleRate;
   uint32_t periodFrames;

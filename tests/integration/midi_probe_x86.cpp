@@ -66,12 +66,8 @@ int main() {
   }
 
   static char sysExBytes[] = {
-      static_cast<char>(0xF0u),
-      static_cast<char>(0x7Eu),
-      static_cast<char>(0x7Fu),
-      static_cast<char>(0x09u),
-      static_cast<char>(0x01u),
-      static_cast<char>(0xF7u),
+      static_cast<char>(0xF0u), static_cast<char>(0x7Eu), static_cast<char>(0x7Fu),
+      static_cast<char>(0x09u), static_cast<char>(0x01u), static_cast<char>(0xF7u),
   };
   MIDIHDR hdr{};
   hdr.lpData = sysExBytes;
@@ -92,15 +88,14 @@ int main() {
     return 1;
   }
 
-  if (!check(midiOutReset(hMidi) == MMSYSERR_NOERROR &&
-                 midiOutClose(hMidi) == MMSYSERR_NOERROR,
+  if (!check(midiOutReset(hMidi) == MMSYSERR_NOERROR && midiOutClose(hMidi) == MMSYSERR_NOERROR,
              "midiOutReset/Close failed")) {
     CloseHandle(hEv);
     return 1;
   }
 
   CloseHandle(hEv);
-  std::printf("[midi-probe] PASS (devs=%u, name=%ls, vol=0x%08lx)\n",
-              numDevs, caps.szPname, static_cast<unsigned long>(vol));
+  std::printf("[midi-probe] PASS (devs=%u, name=%ls, vol=0x%08lx)\n", numDevs, caps.szPname,
+              static_cast<unsigned long>(vol));
   return 0;
 }

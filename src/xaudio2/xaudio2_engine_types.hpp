@@ -35,7 +35,8 @@ inline constexpr uint32_t kXaVoiceIdBase = DXCA_XAUDIO2_VOICE_BASE;
 inline constexpr uint32_t kXaVoiceIdCount = DXCA_XAUDIO2_VOICE_COUNT;
 inline constexpr uint32_t kXaBufferIdBase = DXCA_XAUDIO2_BUFFER_BASE;
 inline constexpr uint32_t kXaBufferIdCount = DXCA_XAUDIO2_BUFFER_COUNT;
-inline constexpr size_t kMaxQueuedBuffers = 64u;  // XAUDIO2_MAX_QUEUED_BUFFERS (< MixerRt::kMaxVoiceQueue)
+inline constexpr size_t kMaxQueuedBuffers =
+    64u;  // XAUDIO2_MAX_QUEUED_BUFFERS (< MixerRt::kMaxVoiceQueue)
 inline constexpr uint32_t kXaFilterIdBase = DXCA_XAUDIO2_FILTER_BASE;
 inline constexpr uint32_t kXaFilterIdCount = DXCA_XAUDIO2_FILTER_COUNT;
 inline constexpr uint32_t kXaReverbEffectId = DXCA_XAUDIO2_REVERB_EFFECT_ID;
@@ -85,7 +86,7 @@ struct Xa2BatchGuard {
 // Process-global XAudio2 voice/filter/buffer ID allocator so multiple IXAudio2 instances
 // in the same Wine process never collide inside winedxca.so's shared MixerRt tables.
 class Xa2GlobalIdPool {
- public:
+public:
   static Xa2GlobalIdPool& instance();
 
   uint32_t allocVoiceId(uint32_t& outFilterId) {
@@ -97,13 +98,12 @@ class Xa2GlobalIdPool {
         for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
           if (!usedFilters_[f]) {
             usedFilters_[f] = true;
-            outFilterId = dxca::generated::id_space::slotLeaseId(
-                true, f, kXaFilterIdBase, kXaFilterIdCount);
+            outFilterId =
+                dxca::generated::id_space::slotLeaseId(true, f, kXaFilterIdBase, kXaFilterIdCount);
             break;
           }
         }
-        return dxca::generated::id_space::slotLeaseId(
-            true, i, kXaVoiceIdBase, kXaVoiceIdCount);
+        return dxca::generated::id_space::slotLeaseId(true, i, kXaVoiceIdBase, kXaVoiceIdCount);
       }
     }
     return 0u;
@@ -126,8 +126,7 @@ class Xa2GlobalIdPool {
       if (!usedBuffers_[idx]) {
         usedBuffers_[idx] = true;
         nextBufSearch_ = (idx + 1u) % kXaBufferIdCount;
-        return dxca::generated::id_space::slotLeaseId(
-            true, idx, kXaBufferIdBase, kXaBufferIdCount);
+        return dxca::generated::id_space::slotLeaseId(true, idx, kXaBufferIdBase, kXaBufferIdCount);
       }
     }
     return 0u;
@@ -140,7 +139,7 @@ class Xa2GlobalIdPool {
     }
   }
 
- private:
+private:
   std::mutex mu_;
   std::array<bool, kXaVoiceIdCount> usedVoices_{};
   std::array<bool, kXaFilterIdCount> usedFilters_{};
@@ -216,19 +215,15 @@ struct Xa2DeferredOp {
 };
 
 class VoiceCore {
- public:
+public:
   enum class Kind {
     Source,
     Submix,
     Mastering,
   };
 
-  VoiceCore(EngineCore& engine,
-            Kind kind,
-            uint32_t inputChannels,
-            uint32_t inputSampleRate,
-            uint32_t flags,
-            uint32_t processingStage = 0u)
+  VoiceCore(EngineCore& engine, Kind kind, uint32_t inputChannels, uint32_t inputSampleRate,
+            uint32_t flags, uint32_t processingStage = 0u)
       : engine_(engine),
         kind_(kind),
         inputChannels_(std::max(1u, inputChannels)),
@@ -265,16 +260,16 @@ class VoiceCore {
   bool hasReverb() const { return hasReverb_.load(std::memory_order_acquire); }
   bool hasFx() const { return hasFx_.load(std::memory_order_acquire); }
   float selfBusGain() const noexcept { return selfBusGain_.load(std::memory_order_acquire); }
-  float effectiveBusGain() const noexcept { return effectiveBusGain_.load(std::memory_order_acquire); }
+  float effectiveBusGain() const noexcept {
+    return effectiveBusGain_.load(std::memory_order_acquire);
+  }
 
   bool routesToReverbLocked(uint32_t depth = 0u) const;
   bool routesToFxLocked(uint32_t depth = 0u) const;
-  void collectCustomXapos(std::vector<IXAPO*>& out,
-                          std::vector<const VoiceCore*>& visited,
+  void collectCustomXapos(std::vector<IXAPO*>& out, std::vector<const VoiceCore*>& visited,
                           uint32_t depth = 0u) const;
   void collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
-                           std::vector<const VoiceCore*>& visited,
-                           uint32_t depth = 0u) const;
+                           std::vector<const VoiceCore*>& visited, uint32_t depth = 0u) const;
   void pushReverbToUnixLocked();
 
   void setVolume(float vol, uint32_t opSet = kXaCommitNow);
@@ -292,10 +287,7 @@ class VoiceCore {
       vols[i] = i < channelVolumes_.size() ? channelVolumes_[i] : 1.0f;
     }
   }
-  void setOutputMatrix(const VoiceCore* dst,
-                       uint32_t srcCh,
-                       uint32_t dstCh,
-                       const float* mat,
+  void setOutputMatrix(const VoiceCore* dst, uint32_t srcCh, uint32_t dstCh, const float* mat,
                        uint32_t opSet = kXaCommitNow);
   void setOutputMatrix(uint32_t srcCh, uint32_t dstCh, const float* mat) {
     setOutputMatrix(nullptr, srcCh, dstCh, mat, kXaCommitNow);
@@ -326,10 +318,7 @@ class VoiceCore {
     std::lock_guard<std::mutex> lock(mu_);
     return filter_;
   }
-  void setOutputFilter(const VoiceCore* dst,
-                       uint32_t type,
-                       float freq,
-                       float oneOverQ,
+  void setOutputFilter(const VoiceCore* dst, uint32_t type, float freq, float oneOverQ,
                        uint32_t opSet = kXaCommitNow);
   XaFilterState getOutputFilter(const VoiceCore* dst) const {
     std::lock_guard<std::mutex> lock(mu_);
@@ -341,15 +330,14 @@ class VoiceCore {
     return filter_;
   }
 
-  void setEffectChain(uint32_t count, IUnknown* const* effects, const BOOL* initialStates, const uint32_t* outChs);
+  void setEffectChain(uint32_t count, IUnknown* const* effects, const BOOL* initialStates,
+                      const uint32_t* outChs);
   HRESULT enableEffect(uint32_t idx, bool enable, uint32_t opSet = kXaCommitNow);
   bool getEffectState(uint32_t idx) const {
     std::lock_guard<std::mutex> lock(mu_);
     return idx < effects_.size() ? effects_[idx].enabled : false;
   }
-  HRESULT setEffectParameters(uint32_t idx,
-                              const void* params,
-                              uint32_t bytes,
+  HRESULT setEffectParameters(uint32_t idx, const void* params, uint32_t bytes,
                               uint32_t opSet = kXaCommitNow);
 
   HRESULT getEffectParameters(uint32_t idx, void* params, uint32_t bytes) const {
@@ -412,7 +400,7 @@ class VoiceCore {
 
   void notifyMasterChanged();
 
- protected:
+protected:
   struct OutputRouteEntry {
     const VoiceCore* dst = nullptr;
     uint32_t srcCh = 0u;
@@ -500,7 +488,7 @@ class VoiceCore {
 };
 
 class SourceVoiceCore : public VoiceCore {
- public:
+public:
   struct CallbackSink {
     virtual ~CallbackSink() = default;
     virtual void onVoiceProcessingPassStart(uint32_t bytesRequired) = 0;
@@ -512,12 +500,8 @@ class SourceVoiceCore : public VoiceCore {
     virtual void onVoiceError(void* context, HRESULT error) = 0;
   };
 
-  SourceVoiceCore(
-      EngineCore& engine,
-      const WAVEFORMATEX& wfx,
-      uint32_t flags,
-      float maxFreqRatio,
-      CallbackSink* callback);
+  SourceVoiceCore(EngineCore& engine, const WAVEFORMATEX& wfx, uint32_t flags, float maxFreqRatio,
+                  CallbackSink* callback);
 
   ~SourceVoiceCore() override;
 
@@ -525,28 +509,20 @@ class SourceVoiceCore : public VoiceCore {
 
   HRESULT start(uint32_t opSet = kXaCommitNow);
   HRESULT stop(uint32_t flags, uint32_t opSet = kXaCommitNow);
-  HRESULT submitBuffer(
-      uint32_t xaFlags,
-      uint32_t audioBytes,
-      const uint8_t* audioData,
-      uint32_t playBegin,
-      uint32_t playLength,
-      uint32_t loopBegin,
-      uint32_t loopLength,
-      uint32_t loopCount,
-      void* context,
-      const XwmaBufferMeta* wmaMeta = nullptr);
+  HRESULT submitBuffer(uint32_t xaFlags, uint32_t audioBytes, const uint8_t* audioData,
+                       uint32_t playBegin, uint32_t playLength, uint32_t loopBegin,
+                       uint32_t loopLength, uint32_t loopCount, void* context,
+                       const XwmaBufferMeta* wmaMeta = nullptr);
   HRESULT flushBuffers();
   HRESULT discontinuity();
   HRESULT exitLoop(uint32_t opSet = kXaCommitNow);
-  void getStateZeroSyscall(uint32_t flags, void** outContext, uint32_t* outQueued, uint64_t* outSamples);
+  void getStateZeroSyscall(uint32_t flags, void** outContext, uint32_t* outQueued,
+                           uint64_t* outSamples);
   HRESULT setFrequencyRatio(float ratio, uint32_t opSet = kXaCommitNow);
   float getFrequencyRatio() const;
   HRESULT setSourceSampleRate(uint32_t newRate);
-  void pollCallbacks(std::vector<XaCallbackEvent>& eventsOut,
-                     CallbackSink*& sinkOut,
-                     uint32_t& bytesRequiredOut,
-                     std::shared_ptr<std::atomic<bool>>& aliveOut);
+  void pollCallbacks(std::vector<XaCallbackEvent>& eventsOut, CallbackSink*& sinkOut,
+                     uint32_t& bytesRequiredOut, std::shared_ptr<std::atomic<bool>>& aliveOut);
   void markDead() noexcept {
     if (aliveFlag_) {
       aliveFlag_->store(false, std::memory_order_release);
@@ -559,13 +535,12 @@ class SourceVoiceCore : public VoiceCore {
     return playing_;
   }
 
- protected:
+protected:
   void pushParamsLocked() override;
   void pushFilterLocked() override;
 
- private:
-  bool readCursorSnapshotLocked(uint32_t& outProc,
-                                uint64_t& outPlayBytes,
+private:
+  bool readCursorSnapshotLocked(uint32_t& outProc, uint64_t& outPlayBytes,
                                 uint32_t& outState) const noexcept;
   void advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents);
   uint64_t readCursorSamplesLocked() const;
@@ -597,10 +572,8 @@ class SourceVoiceCore : public VoiceCore {
 };
 
 class EngineCore final : public DxcaXapoHost {
- public:
-  EngineCore() : hostSlot_(std::make_shared<DxcaXapoHostSlot>()) {
-    hostSlot_->host = this;
-  }
+public:
+  EngineCore() : hostSlot_(std::make_shared<DxcaXapoHostSlot>()) { hostSlot_->host = this; }
   ~EngineCore() override {
     shutdown();
     if (hostSlot_) {
@@ -633,7 +606,9 @@ class EngineCore final : public DxcaXapoHost {
   void unregisterMasteringVoice(VoiceCore* v);
 
   bool anyReverbActive() const { return masterReverbActive_.load(std::memory_order_acquire); }
-  void setMasterReverbActive(bool active) { masterReverbActive_.store(active, std::memory_order_release); }
+  void setMasterReverbActive(bool active) {
+    masterReverbActive_.store(active, std::memory_order_release);
+  }
   bool anyFxActive() const { return masterFxActive_.load(std::memory_order_acquire); }
   void setMasterFxActive(bool active) { masterFxActive_.store(active, std::memory_order_release); }
   void onXapoParametersChanged() override { refreshAllVoiceRouting(); }
@@ -643,9 +618,7 @@ class EngineCore final : public DxcaXapoHost {
   uint32_t masterSampleRate() const { return masterSampleRate_.load(std::memory_order_relaxed); }
   float masterBusGain() const noexcept { return masterBusGain_.load(std::memory_order_acquire); }
   void setMasterBusGain(float g) noexcept { masterBusGain_.store(g, std::memory_order_release); }
-  void getPerformanceCounts(uint32_t& activeSrc,
-                            uint32_t& totalSrc,
-                            uint32_t& activeSubmix,
+  void getPerformanceCounts(uint32_t& activeSrc, uint32_t& totalSrc, uint32_t& activeSubmix,
                             uint32_t& latencySamples) const;
   VoiceCore* masteringVoice() const {
     std::lock_guard<std::mutex> lock(mu_);
@@ -660,7 +633,8 @@ class EngineCore final : public DxcaXapoHost {
   void unregisterEngineCallback(EngineCallbackSink* cb) {
     std::lock_guard<std::recursive_mutex> cbLock(callbackDispatchMu_);
     std::lock_guard<std::mutex> lock(mu_);
-    engineCallbacks_.erase(std::remove(engineCallbacks_.begin(), engineCallbacks_.end(), cb), engineCallbacks_.end());
+    engineCallbacks_.erase(std::remove(engineCallbacks_.begin(), engineCallbacks_.end(), cb),
+                           engineCallbacks_.end());
   }
 
   void startEngine();
@@ -671,7 +645,7 @@ class EngineCore final : public DxcaXapoHost {
   bool isRunning() const { return running_.load(std::memory_order_relaxed); }
   std::recursive_mutex& lifecycleMutex() const noexcept { return lifecycleMu_; }
 
- private:
+private:
   static DWORD WINAPI watcherThreadProc(LPVOID param);
   void runWatcherTick();
 

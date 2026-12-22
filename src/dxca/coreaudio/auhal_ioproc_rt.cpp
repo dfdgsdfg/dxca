@@ -7,13 +7,9 @@
 
 namespace dxca::coreaudio {
 
-void rtRenderSessionStep(dsp::MixerRt* mixer,
-                         float* outStereo,
-                         uint32_t frameCount,
-                         uint32_t sampleRate,
-                         DxcaSharedCursorSlot* cursorTable,
-                         uint32_t cursorSlotCount,
-                         std::atomic<uint64_t>* renderBlockNsMax,
+void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCount,
+                         uint32_t sampleRate, DxcaSharedCursorSlot* cursorTable,
+                         uint32_t cursorSlotCount, std::atomic<uint64_t>* renderBlockNsMax,
                          std::atomic<bool>* traceEnabled,
                          tracing::RtTraceRing* rtTraceRing) noexcept {
   if (!mixer || !outStereo || frameCount == 0u) {
@@ -58,8 +54,7 @@ void rtRenderSessionStep(dsp::MixerRt* mixer,
 extern "C" OSStatus dxcaAudioHalRenderCallback(void* inRefCon,
                                                AudioUnitRenderActionFlags* ioActionFlags,
                                                const AudioTimeStamp* inTimeStamp,
-                                               UInt32 inBusNumber,
-                                               UInt32 inNumberFrames,
+                                               UInt32 inBusNumber, UInt32 inNumberFrames,
                                                AudioBufferList* ioData) noexcept {
   (void)ioActionFlags;
   (void)inTimeStamp;

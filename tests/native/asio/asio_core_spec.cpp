@@ -77,7 +77,8 @@ void testPanelSettingsHelpers() {
   DXCA_REQUIRE(std::fabs(hi.sampleRate - 96000.0) < 0.5);
 
   DXCA_REQUIRE(kPanelBufferOptions[nearestBufferOptionIndex(500)] == 512);
-  DXCA_REQUIRE(std::fabs(kPanelSampleRateOptions[nearestSampleRateOptionIndex(44100.0)] - 44100.0) < 0.5);
+  DXCA_REQUIRE(std::fabs(kPanelSampleRateOptions[nearestSampleRateOptionIndex(44100.0)] - 44100.0) <
+               0.5);
 }
 
 }  // namespace

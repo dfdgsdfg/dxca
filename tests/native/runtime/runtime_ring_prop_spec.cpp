@@ -39,12 +39,8 @@ struct RingProducerState {
   uint64_t wrapPadNop = 0u;
 };
 
-bool trySubmitRealPacket(RingProducerState& p,
-                         uint16_t opcode,
-                         uint32_t voiceId,
-                         const void* payload,
-                         uint32_t payloadBytes,
-                         int32_t structural,
+bool trySubmitRealPacket(RingProducerState& p, uint16_t opcode, uint32_t voiceId,
+                         const void* payload, uint32_t payloadBytes, int32_t structural,
                          bool allowBackpressure) {
   const uint32_t mask = p.cap - 1u;
   const uint32_t totalBytes = static_cast<uint32_t>(sizeof(DxcaControlPacketHeader)) + payloadBytes;
@@ -280,8 +276,8 @@ int main() {
         }
         case 6u: {
           const uint32_t vid = rng.range(1u, 9u);
-          const uint16_t ops[] = {DXCA_CMD_VOICE_PLAY, DXCA_CMD_VOICE_PAUSE,
-                                  DXCA_CMD_VOICE_STOP, DXCA_CMD_VOICE_REWIND};
+          const uint16_t ops[] = {DXCA_CMD_VOICE_PLAY, DXCA_CMD_VOICE_PAUSE, DXCA_CMD_VOICE_STOP,
+                                  DXCA_CMD_VOICE_REWIND};
           const uint16_t chosen = ops[rng.range(0u, 4u)];
           if (trySubmitRealPacket(prod, chosen, vid, nullptr, 0u, 0, true)) {
             trace.record(step, "voice_state_op", vid, chosen);
@@ -511,7 +507,8 @@ int main() {
 
   if (!hits.requireAll({"wrap_pad_8b", "wrap_pad_nop", "ring_full_backpressure",
                         "sleep_recheck_abort", "sleep_entered_woken", "epoch_reclaimed",
-                        "flush_sync_completed", "efx_routed_render", "malformed_packet_recovered"})) {
+                        "flush_sync_completed", "efx_routed_render",
+                        "malformed_packet_recovered"})) {
     return 1;
   }
 

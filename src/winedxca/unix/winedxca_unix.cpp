@@ -73,8 +73,8 @@ NTSTATUS unixHandshake(void* rawArgs) {
   args->serverInfo.reserved = 0u;
 
   if (!dxca::generated::system_guards::validateBridgeHandshake(
-          args->clientInfo.abiHash, DXCA_WINEDXCA_CALL_ABI_HASH,
-          args->clientInfo.abiVersion, DXCA_ABI_VERSION)) {
+          args->clientInfo.abiHash, DXCA_WINEDXCA_CALL_ABI_HASH, args->clientInfo.abiVersion,
+          DXCA_ABI_VERSION)) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
@@ -88,8 +88,8 @@ NTSTATUS unixSessionCreate(void* rawArgs) {
   }
   auto* args = static_cast<DxcaArgsSessionCreate*>(rawArgs);
   if (!dxca::generated::system_guards::validateBridgeSessionCreate(
-          args->desc.config.abiVersion, DXCA_ABI_VERSION,
-          args->desc.controlRingAddr, args->desc.cursorTableAddr)) {
+          args->desc.config.abiVersion, DXCA_ABI_VERSION, args->desc.controlRingAddr,
+          args->desc.cursorTableAddr)) {
     args->outSession = 0u;
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
@@ -202,8 +202,7 @@ NTSTATUS unixBufferUploadSync(void* rawArgs) {
     args->result = -1;
     return DXCA_STATUS_SUCCESS;
   }
-  const void* srcPtr =
-      reinterpret_cast<const void*>(static_cast<uintptr_t>(args->desc.peDataAddr));
+  const void* srcPtr = reinterpret_cast<const void*>(static_cast<uintptr_t>(args->desc.peDataAddr));
   const bool ok = session->uploadBufferSync(args->desc.bufferId, args->desc.format,
                                             args->desc.sampleRate, srcPtr, args->desc.byteSize);
   args->result = ok ? 0 : -1;
@@ -267,7 +266,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
       if (dxca::generated::system_guards::validateBridgeMidiPayload(
               args->cmd.peDataAddr != 0u, args->cmd.dataBytes, 1u,
               static_cast<uint32_t>(sizeof(sfBuf) - 1u))) {
-        const auto* src = reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+        const auto* src =
+            reinterpret_cast<const char*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
         std::memcpy(sfBuf, src, args->cmd.dataBytes);
         sfBuf[args->cmd.dataBytes] = '\0';
         sfPtr = sfBuf;
@@ -277,8 +277,7 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
         return DXCA_STATUS_SUCCESS;
       }
       const float gainDb = static_cast<float>(args->cmd.gainCentiDb) * 0.01f;
-      const bool autoDiscover =
-          (args->cmd.shortMsg == 0u) ? true : ((args->cmd.flags & 1u) != 0u);
+      const bool autoDiscover = (args->cmd.shortMsg == 0u) ? true : ((args->cmd.flags & 1u) != 0u);
       {
         std::lock_guard<std::mutex> lk(gMidiOpenMu);
         if (midi.isOpen()) {
@@ -314,7 +313,8 @@ NTSTATUS unixMidiCommand(void* rawArgs) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
-      const auto* ptr = reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
+      const auto* ptr =
+          reinterpret_cast<const uint8_t*>(static_cast<uintptr_t>(args->cmd.peDataAddr));
       ok = midi.sendSysEx(ptr, args->cmd.dataBytes);
       break;
     }
@@ -508,8 +508,8 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
     case DXCA_TTS_ACT_SYNTHESIZE: {
       constexpr uint32_t kMaxTextBytes = 256u * 1024u;
       if (!dxca::generated::system_guards::validateBridgeTtsSynthIn(
-              args->cmd.textBytes, kMaxTextBytes, args->cmd.peTextAddr != 0u,
-              args->cmd.voiceBytes, 256u, args->cmd.peVoiceAddr != 0u)) {
+              args->cmd.textBytes, kMaxTextBytes, args->cmd.peTextAddr != 0u, args->cmd.voiceBytes,
+              256u, args->cmd.peVoiceAddr != 0u)) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
@@ -535,11 +535,10 @@ NTSTATUS unixTtsCommand(void* rawArgs) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;
       }
-      const uint64_t needBytes64 =
-          static_cast<uint64_t>(res.pcmMono.size()) * sizeof(int16_t);
+      const uint64_t needBytes64 = static_cast<uint64_t>(res.pcmMono.size()) * sizeof(int16_t);
       const uint32_t outClass = dxca::generated::system_guards::classifyBridgeTtsSynthOut(
-          needBytes64, 64ull * 1024ull * 1024ull,
-          args->cmd.peOutAddr != 0u, args->cmd.outCapacityBytes);
+          needBytes64, 64ull * 1024ull * 1024ull, args->cmd.peOutAddr != 0u,
+          args->cmd.outCapacityBytes);
       if (outClass == 1u) {
         args->result = -1;
         return DXCA_STATUS_SUCCESS;

@@ -255,9 +255,8 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       utt.voice = picked;
     }
     utt.rate = mapSapiRateToAvSpeech(req.rate);
-    const float clampedPitch = static_cast<float>(
-        std::clamp(std::pow(2.0, static_cast<double>(std::clamp(req.pitch, -10, 10)) / 20.0),
-                   0.5, 2.0));
+    const float clampedPitch = static_cast<float>(std::clamp(
+        std::pow(2.0, static_cast<double>(std::clamp(req.pitch, -10, 10)) / 20.0), 0.5, 2.0));
     utt.pitchMultiplier = clampedPitch;
     utt.volume = 1.0f;
 
@@ -271,31 +270,32 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
           return;
         }
       }
-      [synth writeUtterance:utt toBufferCallback:^(AVAudioBuffer* buffer) {
-        {
-          std::lock_guard<std::mutex> lk(st->mu);
-          if (st->cancelled) {
-            return;
-          }
-          if (!st->started) {
-            st->started = true;
-            st->cv.notify_all();
-          }
-        }
-        if (![buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
-          return;
-        }
-        AVAudioPCMBuffer* pcm = static_cast<AVAudioPCMBuffer*>(buffer);
-        if (pcm.frameLength == 0u) {
-          {
-            std::lock_guard<std::mutex> lk(st->mu);
-            st->done = true;
-          }
-          st->cv.notify_all();
-          return;
-        }
-        appendPcmBuffer(pcm, *st);
-      }];
+      [synth writeUtterance:utt
+           toBufferCallback:^(AVAudioBuffer* buffer) {
+             {
+               std::lock_guard<std::mutex> lk(st->mu);
+               if (st->cancelled) {
+                 return;
+               }
+               if (!st->started) {
+                 st->started = true;
+                 st->cv.notify_all();
+               }
+             }
+             if (![buffer isKindOfClass:[AVAudioPCMBuffer class]]) {
+               return;
+             }
+             AVAudioPCMBuffer* pcm = static_cast<AVAudioPCMBuffer*>(buffer);
+             if (pcm.frameLength == 0u) {
+               {
+                 std::lock_guard<std::mutex> lk(st->mu);
+                 st->done = true;
+               }
+               st->cv.notify_all();
+               return;
+             }
+             appendPcmBuffer(pcm, *st);
+           }];
     };
 
     bool finished = false;
@@ -325,9 +325,8 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
       // and bails cleanly within 450ms in headless console Wine so fallback can run.
       dispatch_async(dispatch_get_main_queue(), startSynthesis);
       std::unique_lock<std::mutex> lk(st->mu);
-      const bool startedOk = st->cv.wait_for(lk, std::chrono::milliseconds(450), [&]() {
-        return st->started || st->done;
-      });
+      const bool startedOk = st->cv.wait_for(lk, std::chrono::milliseconds(450),
+                                             [&]() { return st->started || st->done; });
       if (!startedOk && !st->started && !st->done) {
         st->cancelled = true;
         lk.unlock();
@@ -336,9 +335,7 @@ TtsSynthResult MacosTtsEngine::synthesizeAvSpeech(const TtsSynthRequest& req) {
         });
         return res;
       }
-      st->cv.wait_for(lk, std::chrono::milliseconds(8000), [&]() {
-        return st->done;
-      });
+      st->cv.wait_for(lk, std::chrono::milliseconds(8000), [&]() { return st->done; });
       finished = st->done;
       if (!finished) {
         st->cancelled = true;

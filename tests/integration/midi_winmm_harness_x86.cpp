@@ -34,12 +34,8 @@ double percentileSorted(const std::vector<double>& v, double q) {
   return v[idx];
 }
 
-void fillChordStereo16(int16_t* dst,
-                       uint32_t frames,
-                       uint32_t startPhaseFrame,
-                       uint32_t sampleRate,
-                       double rootHz,
-                       double amp) {
+void fillChordStereo16(int16_t* dst, uint32_t frames, uint32_t startPhaseFrame, uint32_t sampleRate,
+                       double rootHz, double amp) {
   constexpr double kTwoPi = 6.28318530717958647692;
   const double freqs[3] = {rootHz, rootHz * 1.25, rootHz * 1.5};
   for (uint32_t i = 0u; i < frames; ++i) {
@@ -67,8 +63,8 @@ int main() {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 
   char envBuf[16] = {};
-  const bool expectDxca = (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 &&
-                           envBuf[0] == '1');
+  const bool expectDxca =
+      (GetEnvironmentVariableA("DXCA_METRICS", envBuf, sizeof(envBuf)) > 0 && envBuf[0] == '1');
 
   LARGE_INTEGER freqLi{};
   QueryPerformanceFrequency(&freqLi);
@@ -109,12 +105,8 @@ int main() {
 
   // GM System On SysEx.
   static char gmResetSysEx[] = {
-      static_cast<char>(0xF0u),
-      static_cast<char>(0x7Eu),
-      static_cast<char>(0x7Fu),
-      static_cast<char>(0x09u),
-      static_cast<char>(0x01u),
-      static_cast<char>(0xF7u),
+      static_cast<char>(0xF0u), static_cast<char>(0x7Eu), static_cast<char>(0x7Fu),
+      static_cast<char>(0x09u), static_cast<char>(0x01u), static_cast<char>(0xF7u),
   };
   MIDIHDR sysExHdr{};
   sysExHdr.lpData = gmResetSysEx;
@@ -214,10 +206,12 @@ int main() {
       const uint32_t prevB = (bIdx + 3u) % 4u;
       if (step > 0u) {
         (void)midiOutShortMsg(hMidi, packShortMsg(0x81u, kBass[prevB], 0u));
-        (void)midiOutShortMsg(hMidi, packShortMsg(0x82u, static_cast<uint8_t>(kBass[prevB] + 12u), 0u));
+        (void)midiOutShortMsg(hMidi,
+                              packShortMsg(0x82u, static_cast<uint8_t>(kBass[prevB] + 12u), 0u));
       }
       (void)midiOutShortMsg(hMidi, packShortMsg(0x91u, kBass[bIdx], 88u));
-      (void)midiOutShortMsg(hMidi, packShortMsg(0x92u, static_cast<uint8_t>(kBass[bIdx] + 12u), 64u));
+      (void)midiOutShortMsg(hMidi,
+                            packShortMsg(0x92u, static_cast<uint8_t>(kBass[bIdx] + 12u), 64u));
     }
 
     // Ch10 percussion pattern.
@@ -230,9 +224,8 @@ int main() {
 
     // Gentle pitch-bend modulation on Ch0.
     const int bend = 8192 + static_cast<int>(512.0 * std::sin(static_cast<double>(step) * 0.25));
-    (void)midiOutShortMsg(
-        hMidi, packShortMsg(0xE0u, static_cast<uint8_t>(bend & 0x7Fu),
-                            static_cast<uint8_t>((bend >> 7u) & 0x7Fu)));
+    (void)midiOutShortMsg(hMidi, packShortMsg(0xE0u, static_cast<uint8_t>(bend & 0x7Fu),
+                                              static_cast<uint8_t>((bend >> 7u) & 0x7Fu)));
 
     LARGE_INTEGER t1{};
     QueryPerformanceCounter(&t1);
@@ -299,10 +292,26 @@ int main() {
         return 1;
       }
       static char mt32SysEx[] = {
-          static_cast<char>(0xF0u), static_cast<char>(0x41u), static_cast<char>(0x10u),
-          static_cast<char>(0x16u), static_cast<char>(0x12u), static_cast<char>(0x20u),
-          static_cast<char>(0x00u), static_cast<char>(0x00u), 'H', 'e', 'l', 'l', 'o',
-          ' ', 'M', 'T', '3', '2', '9', static_cast<char>(0xF7u),
+          static_cast<char>(0xF0u),
+          static_cast<char>(0x41u),
+          static_cast<char>(0x10u),
+          static_cast<char>(0x16u),
+          static_cast<char>(0x12u),
+          static_cast<char>(0x20u),
+          static_cast<char>(0x00u),
+          static_cast<char>(0x00u),
+          'H',
+          'e',
+          'l',
+          'l',
+          'o',
+          ' ',
+          'M',
+          'T',
+          '3',
+          '2',
+          '9',
+          static_cast<char>(0xF7u),
       };
       MIDIHDR extHdr{};
       extHdr.lpData = mt32SysEx;
@@ -339,12 +348,12 @@ int main() {
   {
     HMIDISTRM hStrm = nullptr;
     UINT strmDev = 0u;
-    const MMRESULT strmOpen =
-        midiStreamOpen(&hStrm, &strmDev, 1u, 0u, 0u, CALLBACK_NULL);
+    const MMRESULT strmOpen = midiStreamOpen(&hStrm, &strmDev, 1u, 0u, 0u, CALLBACK_NULL);
     if (strmOpen == MMSYSERR_NOERROR && hStrm != nullptr) {
       MIDIPROPTIMEDIV td{sizeof(MIDIPROPTIMEDIV), 24u};
       MIDIPROPTEMPO tp{sizeof(MIDIPROPTEMPO), 500000u};
-      (void)midiStreamProperty(hStrm, reinterpret_cast<LPBYTE>(&td), MIDIPROP_SET | MIDIPROP_TIMEDIV);
+      (void)midiStreamProperty(hStrm, reinterpret_cast<LPBYTE>(&td),
+                               MIDIPROP_SET | MIDIPROP_TIMEDIV);
       (void)midiStreamProperty(hStrm, reinterpret_cast<LPBYTE>(&tp), MIDIPROP_SET | MIDIPROP_TEMPO);
 
       struct SimpleMidiEvent {
@@ -380,7 +389,7 @@ int main() {
   constexpr uint32_t kRate = 48000u;
   constexpr uint32_t kChunkFrames = 960u;  // 20 ms
   constexpr uint32_t kRingBufs = 4u;
-  constexpr uint32_t kTotalBuffers = 120u; // 2.4 s
+  constexpr uint32_t kTotalBuffers = 120u;  // 2.4 s
 
   WAVEFORMATEX wfx{};
   wfx.wFormatTag = WAVE_FORMAT_PCM;
@@ -511,13 +520,9 @@ int main() {
   std::printf(
       "[midi-winmm-harness] PASS dxca=%d midi_p50=%.1fus midi_p99=%.1fus "
       "wave_bufs=%u wave_pos=%lu wave_p50=%.1fus wave_p99=%.1fus wave_max=%.1fus\n",
-      isDxca ? 1 : 0,
-      percentileSorted(midiTickUs, 0.50),
-      percentileSorted(midiTickUs, 0.99),
-      static_cast<unsigned>(completed),
-      static_cast<unsigned long>(lastSamples),
-      percentileSorted(waveTickUs, 0.50),
-      percentileSorted(waveTickUs, 0.99),
+      isDxca ? 1 : 0, percentileSorted(midiTickUs, 0.50), percentileSorted(midiTickUs, 0.99),
+      static_cast<unsigned>(completed), static_cast<unsigned long>(lastSamples),
+      percentileSorted(waveTickUs, 0.50), percentileSorted(waveTickUs, 0.99),
       waveTickUs.empty() ? 0.0 : waveTickUs.back());
   return 0;
 }

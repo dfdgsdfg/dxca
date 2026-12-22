@@ -8,7 +8,7 @@ namespace dxca::dsound::detail {
 class DxcaDirectSoundBuffer;
 
 class DxcaFxNode {
- public:
+public:
   virtual ~DxcaFxNode() = default;
   virtual HRESULT QueryFxInterface(REFIID riid, void** ppv) = 0;
   virtual ULONG AddRefFx() = 0;
@@ -22,9 +22,9 @@ class DxcaFxNode {
 };
 
 class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
- public:
+public:
   class ListenerTearoff final : public IDirectSound3DListener {
-   public:
+  public:
     explicit ListenerTearoff(DxcaDirectSoundBuffer* owner) : owner_(owner) {}
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
     ULONG WINAPI AddRef() override;
@@ -39,24 +39,19 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
     HRESULT WINAPI SetAllParameters(LPCDS3DLISTENER lpcListener, DWORD dwApply) override;
     HRESULT WINAPI SetDistanceFactor(D3DVALUE flDistanceFactor, DWORD dwApply) override;
     HRESULT WINAPI SetDopplerFactor(D3DVALUE flDopplerFactor, DWORD dwApply) override;
-    HRESULT WINAPI SetOrientation(D3DVALUE xFront,
-                                  D3DVALUE yFront,
-                                  D3DVALUE zFront,
-                                  D3DVALUE xTop,
-                                  D3DVALUE yTop,
-                                  D3DVALUE zTop,
-                                  DWORD dwApply) override;
+    HRESULT WINAPI SetOrientation(D3DVALUE xFront, D3DVALUE yFront, D3DVALUE zFront, D3DVALUE xTop,
+                                  D3DVALUE yTop, D3DVALUE zTop, DWORD dwApply) override;
     HRESULT WINAPI SetPosition(D3DVALUE x, D3DVALUE y, D3DVALUE z, DWORD dwApply) override;
     HRESULT WINAPI SetRolloffFactor(D3DVALUE flRolloffFactor, DWORD dwApply) override;
     HRESULT WINAPI SetVelocity(D3DVALUE x, D3DVALUE y, D3DVALUE z, DWORD dwApply) override;
     HRESULT WINAPI CommitDeferredSettings() override;
 
-   private:
+  private:
     DxcaDirectSoundBuffer* owner_;
   };
 
   class Buffer3DTearoff final : public IDirectSound3DBuffer {
-   public:
+  public:
     explicit Buffer3DTearoff(DxcaDirectSoundBuffer* owner) : owner_(owner) {}
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
     ULONG WINAPI AddRef() override;
@@ -72,13 +67,9 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
     HRESULT WINAPI GetPosition(LPD3DVECTOR lpvPosition) override;
     HRESULT WINAPI GetVelocity(LPD3DVECTOR lpvVelocity) override;
     HRESULT WINAPI SetAllParameters(LPCDS3DBUFFER lpcDs3dBuffer, DWORD dwApply) override;
-    HRESULT WINAPI SetConeAngles(DWORD dwInsideConeAngle,
-                                 DWORD dwOutsideConeAngle,
+    HRESULT WINAPI SetConeAngles(DWORD dwInsideConeAngle, DWORD dwOutsideConeAngle,
                                  DWORD dwApply) override;
-    HRESULT WINAPI SetConeOrientation(D3DVALUE x,
-                                      D3DVALUE y,
-                                      D3DVALUE z,
-                                      DWORD dwApply) override;
+    HRESULT WINAPI SetConeOrientation(D3DVALUE x, D3DVALUE y, D3DVALUE z, DWORD dwApply) override;
     HRESULT WINAPI SetConeOutsideVolume(LONG lConeOutsideVolume, DWORD dwApply) override;
     HRESULT WINAPI SetMaxDistance(D3DVALUE flMaxDistance, DWORD dwApply) override;
     HRESULT WINAPI SetMinDistance(D3DVALUE flMinDistance, DWORD dwApply) override;
@@ -86,12 +77,12 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
     HRESULT WINAPI SetPosition(D3DVALUE x, D3DVALUE y, D3DVALUE z, DWORD dwApply) override;
     HRESULT WINAPI SetVelocity(D3DVALUE x, D3DVALUE y, D3DVALUE z, DWORD dwApply) override;
 
-   private:
+  private:
     DxcaDirectSoundBuffer* owner_;
   };
 
   class NotifyTearoff final : public IDirectSoundNotify {
-   public:
+  public:
     explicit NotifyTearoff(DxcaDirectSoundBuffer* owner) : owner_(owner) {}
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
     ULONG WINAPI AddRef() override;
@@ -99,39 +90,28 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
     HRESULT WINAPI SetNotificationPositions(DWORD cPositionNotifies,
                                             LPCDSBPOSITIONNOTIFY lpcPositionNotifies) override;
 
-   private:
+  private:
     DxcaDirectSoundBuffer* owner_;
   };
 
   class KsPropertyTearoff final : public IKsPropertySet {
-   public:
+  public:
     explicit KsPropertyTearoff(DxcaDirectSoundBuffer* owner) : owner_(owner) {}
     HRESULT WINAPI QueryInterface(REFIID riid, void** ppv) override;
     ULONG WINAPI AddRef() override;
     ULONG WINAPI Release() override;
-    HRESULT WINAPI Get(REFGUID guidPropSet,
-                       ULONG dwPropID,
-                       LPVOID pInstanceData,
-                       ULONG cbInstanceData,
-                       LPVOID pPropData,
-                       ULONG cbPropData,
+    HRESULT WINAPI Get(REFGUID guidPropSet, ULONG dwPropID, LPVOID pInstanceData,
+                       ULONG cbInstanceData, LPVOID pPropData, ULONG cbPropData,
                        ULONG* pcbReturned) override;
-    HRESULT WINAPI Set(REFGUID guidPropSet,
-                       ULONG dwPropID,
-                       LPVOID pInstanceData,
-                       ULONG cbInstanceData,
-                       LPVOID pPropData,
-                       ULONG cbPropData) override;
+    HRESULT WINAPI Set(REFGUID guidPropSet, ULONG dwPropID, LPVOID pInstanceData,
+                       ULONG cbInstanceData, LPVOID pPropData, ULONG cbPropData) override;
     HRESULT WINAPI QuerySupport(REFGUID guidPropSet, ULONG dwPropID, ULONG* pTypeSupport) override;
 
-   private:
+  private:
     DxcaDirectSoundBuffer* owner_;
   };
 
-  DxcaDirectSoundBuffer(DxcaDirectSound* device,
-                        bool isPrimary,
-                        DWORD flags,
-                        DsBufferSlab* slab,
+  DxcaDirectSoundBuffer(DxcaDirectSound* device, bool isPrimary, DWORD flags, DsBufferSlab* slab,
                         uint32_t voiceId);
   ~DxcaDirectSoundBuffer();
 
@@ -148,21 +128,15 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   HRESULT WINAPI GetCaps(LPDSBCAPS lpDSBufferCaps) override;
   HRESULT WINAPI GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
                                     LPDWORD lpdwCurrentWriteCursor) override;
-  HRESULT WINAPI GetFormat(LPWAVEFORMATEX lpwfxFormat,
-                           DWORD dwSizeAllocated,
+  HRESULT WINAPI GetFormat(LPWAVEFORMATEX lpwfxFormat, DWORD dwSizeAllocated,
                            LPDWORD lpdwSizeWritten) override;
   HRESULT WINAPI GetVolume(LPLONG lplVolume) override;
   HRESULT WINAPI GetPan(LPLONG lplpan) override;
   HRESULT WINAPI GetFrequency(LPDWORD lpdwFrequency) override;
   HRESULT WINAPI GetStatus(LPDWORD lpdwStatus) override;
   HRESULT WINAPI Initialize(LPDIRECTSOUND lpDirectSound, LPCDSBUFFERDESC lpcDSBufferDesc) override;
-  HRESULT WINAPI Lock(DWORD dwOffset,
-                      DWORD dwBytes,
-                      LPVOID* ppvAudioPtr1,
-                      LPDWORD pdwAudioBytes1,
-                      LPVOID* ppvAudioPtr2,
-                      LPDWORD pdwAudioBytes2,
-                      DWORD dwFlags) override;
+  HRESULT WINAPI Lock(DWORD dwOffset, DWORD dwBytes, LPVOID* ppvAudioPtr1, LPDWORD pdwAudioBytes1,
+                      LPVOID* ppvAudioPtr2, LPDWORD pdwAudioBytes2, DWORD dwFlags) override;
   HRESULT WINAPI Play(DWORD dwReserved1, DWORD dwReserved2, DWORD dwFlags) override;
   HRESULT WINAPI SetCurrentPosition(DWORD dwNewPosition) override;
   HRESULT WINAPI SetFormat(LPCWAVEFORMATEX lpcfxFormat) override;
@@ -170,20 +144,14 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
   HRESULT WINAPI SetPan(LONG lPan) override;
   HRESULT WINAPI SetFrequency(DWORD dwFrequency) override;
   HRESULT WINAPI Stop() override;
-  HRESULT WINAPI Unlock(LPVOID pvAudioPtr1,
-                        DWORD dwAudioBytes1,
-                        LPVOID pvAudioPtr2,
+  HRESULT WINAPI Unlock(LPVOID pvAudioPtr1, DWORD dwAudioBytes1, LPVOID pvAudioPtr2,
                         DWORD dwAudioBytes2) override;
   HRESULT WINAPI Restore() override;
-  HRESULT WINAPI SetFX(DWORD dwEffectsCount,
-                       LPDSEFFECTDESC pDSFXDesc,
+  HRESULT WINAPI SetFX(DWORD dwEffectsCount, LPDSEFFECTDESC pDSFXDesc,
                        LPDWORD pdwResultCodes) override;
-  HRESULT WINAPI AcquireResources(DWORD dwFlags,
-                                  DWORD dwEffectsCount,
+  HRESULT WINAPI AcquireResources(DWORD dwFlags, DWORD dwEffectsCount,
                                   LPDWORD pdwResultCodes) override;
-  HRESULT WINAPI GetObjectInPath(REFGUID rguidObject,
-                                 DWORD dwIndex,
-                                 REFGUID rguidInterface,
+  HRESULT WINAPI GetObjectInPath(REFGUID rguidObject, DWORD dwIndex, REFGUID rguidInterface,
                                  LPVOID* ppObject) override;
 
   void pollNotifyTick();
@@ -251,7 +219,7 @@ class DxcaDirectSoundBuffer final : public IDirectSoundBuffer8 {
 };
 
 class DxcaDirectSound final : public IDirectSound8 {
- public:
+public:
   explicit DxcaDirectSound(bool isDs8 = true);
   ~DxcaDirectSound();
 

@@ -14,21 +14,16 @@ namespace dxca::coreaudio {
 using DeviceChangeFn = void (*)(void* userData) noexcept;
 
 class AuhalOutput {
- public:
+public:
   AuhalOutput() = default;
   ~AuhalOutput();
 
   AuhalOutput(const AuhalOutput&) = delete;
   AuhalOutput& operator=(const AuhalOutput&) = delete;
 
-  bool start(uint32_t requestedSampleRate,
-             uint32_t requestedPeriodFrames,
-             bool forceFallbackClock,
-             RenderCallbackFn callback,
-             void* userData,
-             DeviceChangeFn onDeviceChange = nullptr,
-             void* deviceChangeUserData = nullptr,
-             bool btPopGuardEnabled = true) noexcept;
+  bool start(uint32_t requestedSampleRate, uint32_t requestedPeriodFrames, bool forceFallbackClock,
+             RenderCallbackFn callback, void* userData, DeviceChangeFn onDeviceChange = nullptr,
+             void* deviceChangeUserData = nullptr, bool btPopGuardEnabled = true) noexcept;
   void stop() noexcept;
 
   bool pollReconfigure() noexcept;
@@ -45,15 +40,15 @@ class AuhalOutput {
   bool isBluetoothOutput() const noexcept {
     return isBluetoothOutput_.load(std::memory_order_acquire);
   }
-  bool usingFallbackClock() const noexcept { return fallbackActive_.load(std::memory_order_acquire); }
+  bool usingFallbackClock() const noexcept {
+    return fallbackActive_.load(std::memory_order_acquire);
+  }
   uint64_t reconfigureCount() const noexcept {
     return reconfigureCount_.load(std::memory_order_acquire);
   }
 
-  static void classifyOutputDevice(uint32_t transportType,
-                                   uint32_t dataSource,
-                                   const char* deviceNameUtf8,
-                                   bool* outIsHeadphone,
+  static void classifyOutputDevice(uint32_t transportType, uint32_t dataSource,
+                                   const char* deviceNameUtf8, bool* outIsHeadphone,
                                    bool* outIsBluetooth) noexcept;
   static bool enumerateOutputDevice(uint32_t index, DxcaDeviceInfo* outInfo) noexcept;
 
@@ -61,7 +56,7 @@ class AuhalOutput {
 
   void notifyPropertyChanged() noexcept;
 
- private:
+private:
   bool openHardwareUnit(uint32_t targetRate) noexcept;
   void closeHardwareUnit() noexcept;
   void registerSystemListeners() noexcept;

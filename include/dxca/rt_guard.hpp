@@ -12,7 +12,7 @@ void setViolationHandler(ViolationHandler handler) noexcept;
 uint64_t violationCount() noexcept;
 
 class ScopedRtScope {
- public:
+public:
   ScopedRtScope() noexcept;
   ~ScopedRtScope() noexcept;
 

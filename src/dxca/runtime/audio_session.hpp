@@ -24,16 +24,13 @@
 namespace dxca::runtime {
 
 class AudioSession {
- public:
+public:
   static std::unique_ptr<AudioSession> create(const DxcaSessionCreateDesc& desc,
-                                              void* controlRingPtr,
-                                              void* pcmPoolPtr,
-                                              void* cursorTablePtr,
-                                              bool forceFallbackClock = false,
+                                              void* controlRingPtr, void* pcmPoolPtr,
+                                              void* cursorTablePtr, bool forceFallbackClock = false,
                                               void* captureRingPtr = nullptr);
   static std::unique_ptr<AudioSession> createSteppable(const DxcaSessionCreateDesc& desc,
-                                                       void* controlRingPtr,
-                                                       void* pcmPoolPtr,
+                                                       void* controlRingPtr, void* pcmPoolPtr,
                                                        void* cursorTablePtr,
                                                        void* captureRingPtr = nullptr);
   ~AudioSession();
@@ -42,10 +39,7 @@ class AudioSession {
   AudioSession& operator=(const AudioSession&) = delete;
 
   void ringDoorbell(uint32_t wakeReason) noexcept;
-  bool uploadBufferSync(uint32_t bufferId,
-                        uint32_t format,
-                        uint32_t sampleRate,
-                        const void* data,
+  bool uploadBufferSync(uint32_t bufferId, uint32_t format, uint32_t sampleRate, const void* data,
                         uint32_t byteSize);
   void getMetrics(DxcaMetricsCounters* outCounters) const noexcept;
 
@@ -60,7 +54,8 @@ class AudioSession {
   bool openTraceFile(const char* path);
   uint64_t traceDroppedCount() const noexcept { return rtTraceRing_.droppedCount(); }
   void stepControlOnce();
-  bool tryEnterControlSleep(void (*beforeRecheck)(void*) = nullptr, void* hookCtx = nullptr) noexcept;
+  bool tryEnterControlSleep(void (*beforeRecheck)(void*) = nullptr,
+                            void* hookCtx = nullptr) noexcept;
   void wakeControlFromSleep() noexcept;
   void stepRenderBlock(float* outStereo, uint32_t frameCount, uint32_t sampleRate) noexcept;
   size_t pendingRetiredSlabCount() const noexcept { return retiredSlabs_.size(); }
@@ -82,7 +77,7 @@ class AudioSession {
   bool voiceProcessingConfigured() const noexcept { return capture_.voiceProcessingEnabled(); }
   const dsp::MixerRt* mixerForTest() const noexcept { return mixer_.get(); }
 
- private:
+private:
   struct BufferSlab {
     std::vector<float> samples;
     uint32_t format = 0u;
@@ -102,18 +97,11 @@ class AudioSession {
   };
 
   AudioSession() = default;
-  bool init(const DxcaSessionCreateDesc& desc,
-            void* controlRingPtr,
-            void* pcmPoolPtr,
-            void* cursorTablePtr,
-            bool forceFallbackClock,
-            void* captureRingPtr,
-            bool steppable);
+  bool init(const DxcaSessionCreateDesc& desc, void* controlRingPtr, void* pcmPoolPtr,
+            void* cursorTablePtr, bool forceFallbackClock, void* captureRingPtr, bool steppable);
   void shutdown() noexcept;
 
-  static void rtRenderTrampoline(void* userData,
-                                 float* outStereo,
-                                 uint32_t frameCount,
+  static void rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
                                  uint32_t sampleRate) noexcept;
   static void onOutputDeviceChanged(void* userData) noexcept;
 
@@ -130,22 +118,15 @@ class AudioSession {
   void openWavTap(const char* path);
   void closeWavTap() noexcept;
   void drainTraceRing() noexcept;
-  void writeTraceEventJson(uint32_t eventId,
-                           uint16_t category,
-                           uint8_t phase,
-                           uint64_t tsNs,
-                           uint32_t tid,
-                           uint64_t arg0,
-                           uint32_t arg1) noexcept;
+  void writeTraceEventJson(uint32_t eventId, uint16_t category, uint8_t phase, uint64_t tsNs,
+                           uint32_t tid, uint64_t arg0, uint32_t arg1) noexcept;
   void closeTraceFile() noexcept;
   void openLiveStatusFile() noexcept;
   void publishLiveStatus(bool force) noexcept;
   void closeLiveStatusFile() noexcept;
 
-  static std::unique_ptr<BufferSlab> decodePcmToFloat(const void* srcBytes,
-                                                      uint32_t byteLength,
-                                                      uint32_t format,
-                                                      uint32_t sampleRate);
+  static std::unique_ptr<BufferSlab> decodePcmToFloat(const void* srcBytes, uint32_t byteLength,
+                                                      uint32_t format, uint32_t sampleRate);
 
   DxcaSessionCreateDesc desc_{};
   DxcaSharedControlRingHeader* ringHdr_ = nullptr;

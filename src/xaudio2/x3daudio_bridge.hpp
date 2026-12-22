@@ -13,7 +13,8 @@ extern "C" {
 
 namespace dxca::xaudio2 {
 
-static_assert(sizeof(X3dHandleState) <= X3DAUDIO_HANDLE_BYTESIZE, "X3dHandleState fits in X3DAUDIO_HANDLE");
+static_assert(sizeof(X3dHandleState) <= X3DAUDIO_HANDLE_BYTESIZE,
+              "X3dHandleState fits in X3DAUDIO_HANDLE");
 static_assert(sizeof(X3DAUDIO_DISTANCE_CURVE_POINT) == sizeof(X3dDistancePoint),
               "X3DAUDIO_DISTANCE_CURVE_POINT layout must match X3dDistancePoint");
 
@@ -45,12 +46,14 @@ struct X3dAudioEmitterLegacy12 {
 #pragma pack(pop)
 static_assert(sizeof(X3dAudioListenerLegacy12) == 48u);
 
-inline HRESULT x3dAudioInitializeImpl(UINT32 speakerChannelMask, float speedOfSound, X3DAUDIO_HANDLE instance) {
-  const int64_t speedMmPerSec = (std::isfinite(speedOfSound) && speedOfSound > 0.0f)
-      ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(speedOfSound, 1000.0, 1))
-      : 0;
-  if (dxca::generated::spatial_ca::x3dValidateInitArgs(
-          instance != nullptr, speakerChannelMask, speedMmPerSec) == 0u) {
+inline HRESULT x3dAudioInitializeImpl(UINT32 speakerChannelMask, float speedOfSound,
+                                      X3DAUDIO_HANDLE instance) {
+  const int64_t speedMmPerSec =
+      (std::isfinite(speedOfSound) && speedOfSound > 0.0f)
+          ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(speedOfSound, 1000.0, 1))
+          : 0;
+  if (dxca::generated::spatial_ca::x3dValidateInitArgs(instance != nullptr, speakerChannelMask,
+                                                       speedMmPerSec) == 0u) {
     return E_INVALIDARG;
   }
   X3dHandleState state{};
@@ -62,17 +65,15 @@ inline HRESULT x3dAudioInitializeImpl(UINT32 speakerChannelMask, float speedOfSo
   return S_OK;
 }
 
-inline void x3dAudioDispatchCalc(
-    const X3DAUDIO_HANDLE instance,
-    const X3dListenerDesc& lDesc,
-    const X3dEmitterDesc& eDesc,
-    UINT32 flags,
-    X3DAUDIO_DSP_SETTINGS* pDspSettings) {
+inline void x3dAudioDispatchCalc(const X3DAUDIO_HANDLE instance, const X3dListenerDesc& lDesc,
+                                 const X3dEmitterDesc& eDesc, UINT32 flags,
+                                 X3DAUDIO_DSP_SETTINGS* pDspSettings) {
   X3dHandleState state{};
   std::memcpy(&state, instance, sizeof(state));
-  const int64_t rawSpeedMm = (std::isfinite(state.speedOfSound) && state.speedOfSound > 0.0f)
-      ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(state.speedOfSound, 1000.0, 1))
-      : 0;
+  const int64_t rawSpeedMm =
+      (std::isfinite(state.speedOfSound) && state.speedOfSound > 0.0f)
+          ? std::max<int64_t>(1, dxca::efx_ir::quantizeFiniteI64(state.speedOfSound, 1000.0, 1))
+          : 0;
   const int64_t sanitizedSpeedMm =
       dxca::generated::spatial_ca::x3dSanitizeSpeedOfSoundMm(rawSpeedMm);
   if (sanitizedSpeedMm != rawSpeedMm) {
@@ -104,8 +105,7 @@ inline void x3dAudioDispatchCalc(
   pDspSettings->ListenerVelocityComponent = out.listenerVelocityComponent;
 }
 
-inline void bindCurveView(const X3DAUDIO_DISTANCE_CURVE* c,
-                          const X3dDistancePoint*& outPtr,
+inline void bindCurveView(const X3DAUDIO_DISTANCE_CURVE* c, const X3dDistancePoint*& outPtr,
                           uint32_t& outCount) noexcept {
   if (c && c->pPoints && c->PointCount > 0u) {
     outPtr = reinterpret_cast<const X3dDistancePoint*>(c->pPoints);
@@ -116,20 +116,20 @@ inline void bindCurveView(const X3DAUDIO_DISTANCE_CURVE* c,
   }
 }
 
-inline void x3dAudioCalculateImpl(
-    const X3DAUDIO_HANDLE instance,
-    const X3DAUDIO_LISTENER* pListener,
-    const X3DAUDIO_EMITTER* pEmitter,
-    UINT32 flags,
-    X3DAUDIO_DSP_SETTINGS* pDspSettings) {
-  if (!dxca::generated::spatial_ca::x3dValidateCalcArgs(
-          instance != nullptr, pListener != nullptr, pEmitter != nullptr, pDspSettings != nullptr)) {
+inline void x3dAudioCalculateImpl(const X3DAUDIO_HANDLE instance,
+                                  const X3DAUDIO_LISTENER* pListener,
+                                  const X3DAUDIO_EMITTER* pEmitter, UINT32 flags,
+                                  X3DAUDIO_DSP_SETTINGS* pDspSettings) {
+  if (!dxca::generated::spatial_ca::x3dValidateCalcArgs(instance != nullptr, pListener != nullptr,
+                                                        pEmitter != nullptr,
+                                                        pDspSettings != nullptr)) {
     return;
   }
 
   X3dCone listenerCone{};
   X3dListenerDesc lDesc{};
-  lDesc.orientFront = {pListener->OrientFront.x, pListener->OrientFront.y, pListener->OrientFront.z};
+  lDesc.orientFront = {pListener->OrientFront.x, pListener->OrientFront.y,
+                       pListener->OrientFront.z};
   lDesc.orientTop = {pListener->OrientTop.x, pListener->OrientTop.y, pListener->OrientTop.z};
   lDesc.position = {pListener->Position.x, pListener->Position.y, pListener->Position.z};
   lDesc.velocity = {pListener->Velocity.x, pListener->Velocity.y, pListener->Velocity.z};
@@ -179,18 +179,18 @@ inline void x3dAudioCalculateImpl(
   x3dAudioDispatchCalc(instance, lDesc, eDesc, flags, pDspSettings);
 }
 
-inline void x3dAudioCalculateLegacy12Impl(
-    const X3DAUDIO_HANDLE instance,
-    const X3dAudioListenerLegacy12* pListener,
-    const X3dAudioEmitterLegacy12* pEmitter,
-    UINT32 flags,
-    X3DAUDIO_DSP_SETTINGS* pDspSettings) {
-  if (!dxca::generated::spatial_ca::x3dValidateCalcArgs(
-          instance != nullptr, pListener != nullptr, pEmitter != nullptr, pDspSettings != nullptr)) {
+inline void x3dAudioCalculateLegacy12Impl(const X3DAUDIO_HANDLE instance,
+                                          const X3dAudioListenerLegacy12* pListener,
+                                          const X3dAudioEmitterLegacy12* pEmitter, UINT32 flags,
+                                          X3DAUDIO_DSP_SETTINGS* pDspSettings) {
+  if (!dxca::generated::spatial_ca::x3dValidateCalcArgs(instance != nullptr, pListener != nullptr,
+                                                        pEmitter != nullptr,
+                                                        pDspSettings != nullptr)) {
     return;
   }
   X3dListenerDesc lDesc{};
-  lDesc.orientFront = {pListener->OrientFront.x, pListener->OrientFront.y, pListener->OrientFront.z};
+  lDesc.orientFront = {pListener->OrientFront.x, pListener->OrientFront.y,
+                       pListener->OrientFront.z};
   lDesc.orientTop = {pListener->OrientTop.x, pListener->OrientTop.y, pListener->OrientTop.z};
   lDesc.position = {pListener->Position.x, pListener->Position.y, pListener->Position.z};
   lDesc.velocity = {pListener->Velocity.x, pListener->Velocity.y, pListener->Velocity.z};

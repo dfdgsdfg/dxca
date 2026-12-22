@@ -91,10 +91,10 @@ bool testMbMonotonicityAndBounds() {
 
 bool testEax20ParityAndRmsMonotonicity() {
   // Identical EAX 2.0 listener properties lowered by DSound and OpenAL must match bit-for-bit.
-  const auto irDs = dxca::efx_ir::lowerEaxReverbIr(
-      -1000, -400, 0, -1200, -200, -5, 5000, 850, 2500, 800, 7000, 11000, 0, 0x20u, true, 1000);
-  const auto irOal = dxca::efx_ir::lowerEaxReverbIr(
-      -1000, -400, 0, -1200, -200, -5, 5000, 850, 2500, 800, 7000, 11000, 0, 0x20u, true, 1000);
+  const auto irDs = dxca::efx_ir::lowerEaxReverbIr(-1000, -400, 0, -1200, -200, -5, 5000, 850, 2500,
+                                                   800, 7000, 11000, 0, 0x20u, true, 1000);
+  const auto irOal = dxca::efx_ir::lowerEaxReverbIr(-1000, -400, 0, -1200, -200, -5, 5000, 850,
+                                                    2500, 800, 7000, 11000, 0, 0x20u, true, 1000);
   const auto pDs = dxca::efx_ir::packReverbPayload(1u, DXCA_EFX_EFFECT_EAXREVERB, irDs);
   const auto pOal = dxca::efx_ir::packReverbPayload(1u, DXCA_EFX_EFFECT_EAXREVERB, irOal);
   if (!require(std::memcmp(&pDs, &pOal, sizeof(pDs)) == 0,
@@ -115,13 +115,14 @@ bool testEax20ParityAndRmsMonotonicity() {
                "DSound and OpenAL EAX 2.0 rendered FDN PCM must be bit-identical")) {
     return false;
   }
-  if (!require(allFiniteAndBounded(outA, 10.0f), "EAX 2.0 reverb output must be finite & bounded")) {
+  if (!require(allFiniteAndBounded(outA, 10.0f),
+               "EAX 2.0 reverb output must be finite & bounded")) {
     return false;
   }
 
   // Zero-gain & lRoom <= -10000 silence oracle.
-  const auto irMuted = dxca::efx_ir::lowerEaxReverbIr(
-      -10000, 0, 0, 0, 0, -5, 7500, 1000, 2000, 1000, 7000, 11000, 0, 0x20u, true, 1000);
+  const auto irMuted = dxca::efx_ir::lowerEaxReverbIr(-10000, 0, 0, 0, 0, -5, 7500, 1000, 2000,
+                                                      1000, 7000, 11000, 0, 0x20u, true, 1000);
   const auto pMuted = dxca::efx_ir::packReverbPayload(2u, DXCA_EFX_EFFECT_EAXREVERB, irMuted);
   dxca::dsp::FdnReverbState revMuted{};
   std::vector<float> outMuted(kFrames * 2u, 0.0f);
@@ -139,8 +140,8 @@ bool testEax20ParityAndRmsMonotonicity() {
 
   // RMS monotonicity across lRoom = -2000 < -1000 < 0 mB.
   auto renderRoomRms = [&](int32_t lRoom) -> float {
-    const auto ir = dxca::efx_ir::lowerEaxReverbIr(
-        lRoom, 0, 0, -600, 0, -5, 7500, 1000, 2000, 1000, 7000, 11000, 0, 0x20u, true, 1000);
+    const auto ir = dxca::efx_ir::lowerEaxReverbIr(lRoom, 0, 0, -600, 0, -5, 7500, 1000, 2000, 1000,
+                                                   7000, 11000, 0, 0x20u, true, 1000);
     const auto p = dxca::efx_ir::packReverbPayload(3u, DXCA_EFX_EFFECT_EAXREVERB, ir);
     dxca::dsp::FdnReverbState st{};
     std::vector<float> out(kFrames * 2u, 0.0f);
@@ -238,12 +239,18 @@ bool testAllAuxEffectsStabilityAndSilence() {
   constexpr size_t kFrames = 2048u;
   const auto in = makeImpulseBurst(kFrames, 1024u);
   const uint32_t types[] = {
-      DXCA_EFX_EFFECT_ECHO,          DXCA_EFX_EFFECT_CHORUS,
-      DXCA_EFX_EFFECT_FLANGER,       DXCA_EFX_EFFECT_DISTORTION,
-      DXCA_EFX_EFFECT_EQUALIZER,     DXCA_EFX_EFFECT_COMPRESSOR,
-      DXCA_EFX_EFFECT_AUTOWAH,       DXCA_EFX_EFFECT_RING_MODULATOR,
-      DXCA_EFX_EFFECT_FREQUENCY_SHIFTER, DXCA_EFX_EFFECT_VOCAL_MORPHER,
-      DXCA_EFX_EFFECT_PITCH_SHIFTER, DXCA_EFX_EFFECT_DEDICATED_LFE,
+      DXCA_EFX_EFFECT_ECHO,
+      DXCA_EFX_EFFECT_CHORUS,
+      DXCA_EFX_EFFECT_FLANGER,
+      DXCA_EFX_EFFECT_DISTORTION,
+      DXCA_EFX_EFFECT_EQUALIZER,
+      DXCA_EFX_EFFECT_COMPRESSOR,
+      DXCA_EFX_EFFECT_AUTOWAH,
+      DXCA_EFX_EFFECT_RING_MODULATOR,
+      DXCA_EFX_EFFECT_FREQUENCY_SHIFTER,
+      DXCA_EFX_EFFECT_VOCAL_MORPHER,
+      DXCA_EFX_EFFECT_PITCH_SHIFTER,
+      DXCA_EFX_EFFECT_DEDICATED_LFE,
       DXCA_EFX_EFFECT_DEDICATED_DIALOGUE,
   };
 
@@ -294,10 +301,14 @@ bool testAllAuxEffectsStabilityAndSilence() {
       }
     }
   }
-  const auto s0 = dxca::efx_ir::selectActiveEaxSourceMb(0u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
-  const auto s2 = dxca::efx_ir::selectActiveEaxSourceMb(2u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
-  const auto s3 = dxca::efx_ir::selectActiveEaxSourceMb(3u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
-  const auto s4 = dxca::efx_ir::selectActiveEaxSourceMb(4u, -100, -200, -300, -400, -500, -600, -700, -800, -900);
+  const auto s0 = dxca::efx_ir::selectActiveEaxSourceMb(0u, -100, -200, -300, -400, -500, -600,
+                                                        -700, -800, -900);
+  const auto s2 = dxca::efx_ir::selectActiveEaxSourceMb(2u, -100, -200, -300, -400, -500, -600,
+                                                        -700, -800, -900);
+  const auto s3 = dxca::efx_ir::selectActiveEaxSourceMb(3u, -100, -200, -300, -400, -500, -600,
+                                                        -700, -800, -900);
+  const auto s4 = dxca::efx_ir::selectActiveEaxSourceMb(4u, -100, -200, -300, -400, -500, -600,
+                                                        -700, -800, -900);
   return require(s0.directMb == 0 && s0.occlusionMb == 0 && s0.obstructionMb == 0 &&
                      s2.directMb == -100 && s3.directMb == -400 && s4.directMb == -700,
                  "selectActiveEaxSourceMb exclusivity mismatch");
@@ -322,19 +333,22 @@ bool testSpatialDistanceDopplerAndAuhal() {
       return false;
     }
   }
-  if (!require(sp::computeDistanceGainMicro(DXCA_DIST_NONE, 99999u, 1000u, 10000u, 2000u) == 1000000u &&
-                   sp::computeDistanceGainMicro(DXCA_DIST_INVERSE_CLAMPED,
-                                                std::numeric_limits<uint64_t>::max(), 1000u,
-                                                std::numeric_limits<uint64_t>::max(),
-                                                std::numeric_limits<uint64_t>::max()) <= 1000000u,
-               "DXCA_DIST_NONE unity & overflow-safe extreme distance bounds")) {
+  if (!require(
+          sp::computeDistanceGainMicro(DXCA_DIST_NONE, 99999u, 1000u, 10000u, 2000u) == 1000000u &&
+              sp::computeDistanceGainMicro(DXCA_DIST_INVERSE_CLAMPED,
+                                           std::numeric_limits<uint64_t>::max(), 1000u,
+                                           std::numeric_limits<uint64_t>::max(),
+                                           std::numeric_limits<uint64_t>::max()) <= 1000000u,
+          "DXCA_DIST_NONE unity & overflow-safe extreme distance bounds")) {
     return false;
   }
   uint32_t prevInv = 1000000u;
   uint32_t prevLin = 1000000u;
   for (uint64_t d = 500u; d <= 12000u; d += 500u) {
-    const uint32_t gInv = sp::computeDistanceGainMicro(DXCA_DIST_INVERSE_CLAMPED, d, 1000u, 10000u, 1000000u);
-    const uint32_t gLin = sp::computeDistanceGainMicro(DXCA_DIST_LINEAR_CLAMPED, d, 1000u, 10000u, 1000000u);
+    const uint32_t gInv =
+        sp::computeDistanceGainMicro(DXCA_DIST_INVERSE_CLAMPED, d, 1000u, 10000u, 1000000u);
+    const uint32_t gLin =
+        sp::computeDistanceGainMicro(DXCA_DIST_LINEAR_CLAMPED, d, 1000u, 10000u, 1000000u);
     if (!require(gInv <= prevInv && gLin <= prevLin,
                  "clamped distance models must be monotonically non-increasing")) {
       return false;
@@ -373,10 +387,8 @@ bool testSpatialDistanceDopplerAndAuhal() {
                "AUHAL period negotiation & BT pop-guard bounds")) {
     return false;
   }
-  if (!require(sp::computeFocusGainMilli(0u) == 1000u &&
-                   sp::computeFocusGainMilli(500u) == 500u &&
-                   sp::computeFocusGainMilli(1000u) == 0u &&
-                   sp::computeFocusGainMilli(5000u) == 0u,
+  if (!require(sp::computeFocusGainMilli(0u) == 1000u && sp::computeFocusGainMilli(500u) == 500u &&
+                   sp::computeFocusGainMilli(1000u) == 0u && sp::computeFocusGainMilli(5000u) == 0u,
                "focus gain attenuation invariants")) {
     return false;
   }
@@ -395,7 +407,8 @@ bool testSpatialDistanceDopplerAndAuhal() {
                "WASAPI unmuted stereo gain/pan mismatch")) {
     return false;
   }
-  if (!require(dxca::wasapi::computeSampleRatePitchRatio(std::numeric_limits<float>::quiet_NaN(), 48000u) == 0.0f,
+  if (!require(dxca::wasapi::computeSampleRatePitchRatio(std::numeric_limits<float>::quiet_NaN(),
+                                                         48000u) == 0.0f,
                "WASAPI NaN sample rate must return 0.0f")) {
     return false;
   }
@@ -428,7 +441,8 @@ bool testSpatialDistanceDopplerAndAuhal() {
     constexpr size_t kF = 512u;
     const auto burst = makeImpulseBurst(kF, 128u);
     const auto echoZero = dxca::dsound::lowerDsfxEcho(1u, 0.0f, 50.0f, 20.0f, 20.0f, 0);
-    const auto chorusZero = dxca::dsound::lowerDsfxChorus(2u, 0.0f, 50.0f, 25.0f, 1.0f, 1, 10.0f, 2);
+    const auto chorusZero =
+        dxca::dsound::lowerDsfxChorus(2u, 0.0f, 50.0f, 25.0f, 1.0f, 1, 10.0f, 2);
     dxca::dsp::AuxEffectState stE{}, stC{};
     std::vector<float> outE(kF * 2u, 0.0f), outC(kF * 2u, 0.0f);
     stE.processBlock(burst.data(), outE.data(), kF, 48000u, echoZero, 1.0f);
@@ -463,7 +477,8 @@ bool testSpatialDistanceDopplerAndAuhal() {
     e.position = {0.0f, 0.0f, 2.0f};  // Emitter faces +Z away from listener at origin -> outer cone
     dxca::xaudio2::X3dSettingsOut out{};
     dxca::xaudio2::x3dAudioCalculate(
-        hs, l, e, dxca::xaudio2::kX3dCalculateLpfDirect | dxca::xaudio2::kX3dCalculateLpfReverb, out);
+        hs, l, e, dxca::xaudio2::kX3dCalculateLpfDirect | dxca::xaudio2::kX3dCalculateLpfReverb,
+        out);
     if (!require(out.lpfReverbCoefficient < 0.9f,
                  "X3DAudioCalculate must apply cone LPF attenuation to lpfReverbCoefficient")) {
       return false;
@@ -472,8 +487,7 @@ bool testSpatialDistanceDopplerAndAuhal() {
     dxca::config::parseIniString(
         "[default]\nperiod_frames = 512 # inline comment\nlog_path = \"/tmp/a#b.log\" # tail\n",
         "game.exe", cfg);
-    if (!require(cfg.pod.periodFrames == 512u &&
-                     std::string_view(cfg.logPath) == "/tmp/a#b.log",
+    if (!require(cfg.pod.periodFrames == 512u && std::string_view(cfg.logPath) == "/tmp/a#b.log",
                  "config_parser must strip inline comments only outside quotes")) {
       return false;
     }
@@ -503,8 +517,8 @@ bool testMultichannelDownmixPcmOracle() {
     uint32_t outCh = 0u;
     uint32_t outFrames = 0u;
     uint32_t inBpf = 0u;
-    if (!dxca::dsp::computeDecodedLayout(fmt, byteLen, &outCh, &outFrames, &inBpf) ||
-        outCh != 2u || outFrames != kBufFrames) {
+    if (!dxca::dsp::computeDecodedLayout(fmt, byteLen, &outCh, &outFrames, &inBpf) || outCh != 2u ||
+        outFrames != kBufFrames) {
       return std::vector<float>{};
     }
     std::vector<float> decoded(kBufFrames * 2u, 0.0f);
@@ -583,8 +597,7 @@ bool testPeripheralSemanticsMidiDmusSapiAsio() {
   namespace ps = dxca::generated::peripheral_sem;
 
   // 1. WinMM / DLSSynth volume word & dB bounds.
-  if (!require(ps::winmmVolWordToMilli(0u) == 0u &&
-                   ps::winmmVolWordToMilli(0xFFFFFFFFu) == 1000u &&
+  if (!require(ps::winmmVolWordToMilli(0u) == 0u && ps::winmmVolWordToMilli(0xFFFFFFFFu) == 1000u &&
                    ps::winmmVolWordToMilli(0x80008000u) <= 1000u &&
                    ps::clampDlsSynthGainCenti(-99999) == -4800 &&
                    ps::clampDlsSynthGainCenti(99999) == 1200 &&
@@ -595,8 +608,7 @@ bool testPeripheralSemanticsMidiDmusSapiAsio() {
   }
 
   // 2. DirectMusic tempo, attenuation -> WinMM volume word, and MUSIC_TIME -> microseconds.
-  if (!require(ps::clampDmusTempoMilli(10) == 250u &&
-                   ps::clampDmusTempoMilli(99999) == 4000u &&
+  if (!require(ps::clampDmusTempoMilli(10) == 250u && ps::clampDmusTempoMilli(99999) == 4000u &&
                    dxca::dmusic::dmusAttenuationMbToWinmmVol(-10000) == 0u &&
                    dxca::dmusic::dmusAttenuationMbToWinmmVol(0) == 0xFFFFFFFFu &&
                    dxca::dmusic::musicTimeToMicros(768, 120.0) == 500000ull &&
@@ -617,8 +629,7 @@ bool testPeripheralSemanticsMidiDmusSapiAsio() {
   }
   const auto sp = ps::sanitizeSapiVoiceParams(-50, 50, 250u);
   if (!require(sp.rate == -10 && sp.pitch == 10 && sp.volume == 100u &&
-                   ps::sapiVolumeToGainMilli(0u) == 0u &&
-                   ps::sapiVolumeToGainMilli(100u) == 1000u,
+                   ps::sapiVolumeToGainMilli(0u) == 0u && ps::sapiVolumeToGainMilli(100u) == 1000u,
                "SAPI voice parameter sanitization bounds mismatch")) {
     return false;
   }
@@ -630,12 +641,12 @@ bool testPeripheralSemanticsMidiDmusSapiAsio() {
                "ASIO latencies must be 64-aligned with output == 2 * input")) {
     return false;
   }
-  const float testFloats[6] = {-2.0f, -1.0f, 0.0f, 1.0f, 2.0f, std::numeric_limits<float>::quiet_NaN()};
+  const float testFloats[6] = {-2.0f, -1.0f, 0.0f,
+                               1.0f,  2.0f,  std::numeric_limits<float>::quiet_NaN()};
   int32_t ch0[3]{}, ch1[3]{};
   dxca::asio::deinterleaveFloat32ToPlanarInt32(testFloats, ch0, ch1, 3u);
-  return require(ch0[0] == -2147483647 && ch1[0] == -2147483647 &&
-                     ch0[1] == 0 && ch1[1] == 2147483647 &&
-                     ch0[2] == 2147483647 && ch1[2] == 0,
+  return require(ch0[0] == -2147483647 && ch1[0] == -2147483647 && ch0[1] == 0 &&
+                     ch1[1] == 2147483647 && ch0[2] == 2147483647 && ch1[2] == 0,
                  "ASIO planar float32 -> Int32LSB clamping/NaN bounds mismatch");
 }
 
@@ -654,7 +665,8 @@ bool testCompleteEax10To50AndI3dl2Suite() {
         static_cast<int32_t>(p.airAbsMb), static_cast<int64_t>(p.envSizeMilli),
         static_cast<int64_t>(p.diffusionMilli), static_cast<int64_t>(p.decayTimeMs),
         static_cast<int64_t>(p.decayHfRatioMilli), static_cast<int64_t>(p.reflDelayUs),
-        static_cast<int64_t>(p.reverbDelayUs), 0, 0x20u, true, static_cast<int64_t>(p.densityMilli));
+        static_cast<int64_t>(p.reverbDelayUs), 0, 0x20u, true,
+        static_cast<int64_t>(p.densityMilli));
     const auto payload = efx::packReverbPayload(1u, DXCA_EFX_EFFECT_EAXREVERB, ir);
     dxca::dsp::FdnReverbState fdn{};
     std::vector<float> out(kFrames * 2u, 0.0f);
@@ -671,7 +683,8 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   };
   for (uint32_t env = 0u; env < 30u; ++env) {
     const float tail = tailRmsForPreset(env);
-    if (!require(tail >= 0.0f && std::isfinite(tail), "EAX/I3DL2 preset must render finite bounded reverb")) {
+    if (!require(tail >= 0.0f && std::isfinite(tail),
+                 "EAX/I3DL2 preset must render finite bounded reverb")) {
       return false;
     }
   }
@@ -693,16 +706,16 @@ bool testCompleteEax10To50AndI3dl2Suite() {
 
   // 3. Unified EAX 2.0/3.0/4.0/5.0 source lowering (occlusion direct/room ratio, exclusion, outsideVolHF).
   const auto unitySrc = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, 0, 0, 1000, 1500, 0, 1000, 0);
-  const auto exclSrc = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, 0, -10000, 1000, 1500, -1200, 2500, 3000);
+  const auto exclSrc =
+      efx::lowerEaxSourceParams(0, 0, 0, 0, 0, 0, -10000, 1000, 1500, -1200, 2500, 3000);
   const auto occDirZero = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, -4000, 0, 0, 1500, 0, 1000, 0);
-  const auto occDirFull = efx::lowerEaxSourceParams(0, 0, 0, 0, 0, -4000, 0, 1000, 1500, 0, 1000, 0);
+  const auto occDirFull =
+      efx::lowerEaxSourceParams(0, 0, 0, 0, 0, -4000, 0, 1000, 1500, 0, 1000, 0);
   if (!require(unitySrc.directGainMicro == 1000000u && unitySrc.roomSendGainMilli == 1000u &&
-                   unitySrc.coneOuterGainHfMilli == 1000u &&
-                   exclSrc.directGainMicro == 1000000u && exclSrc.roomSendGainMilli == 0u &&
-                   exclSrc.coneOuterGainHfMilli < 300u && exclSrc.airAbsMilli == 2500u &&
-                   exclSrc.roomRolloffMilli == 3000u &&
-                   occDirZero.directGainMicro == 1000000u &&
-                   occDirFull.directGainMicro < 20000u,
+                   unitySrc.coneOuterGainHfMilli == 1000u && exclSrc.directGainMicro == 1000000u &&
+                   exclSrc.roomSendGainMilli == 0u && exclSrc.coneOuterGainHfMilli < 300u &&
+                   exclSrc.airAbsMilli == 2500u && exclSrc.roomRolloffMilli == 3000u &&
+                   occDirZero.directGainMicro == 1000000u && occDirFull.directGainMicro < 20000u,
                "EAX 2-5 source occlusion/exclusion/coneHF/airAbs lowering mismatch")) {
     return false;
   }
@@ -711,9 +724,9 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   const auto s4 = efx::sanitizeEax45Session(4, 4, 1500);
   const auto s5 = efx::sanitizeEax45Session(5, 4, 750);
   const auto sBad = efx::sanitizeEax45Session(3, 2, 0);
-  if (!require(s4.valid && s4.version == 4u && s4.maxActiveSends == 2u && s4.macroFxMilli == 1000u &&
-                   s5.valid && s5.version == 5u && s5.maxActiveSends == 4u && s5.macroFxMilli == 750u &&
-                   !sBad.valid &&
+  if (!require(s4.valid && s4.version == 4u && s4.maxActiveSends == 2u &&
+                   s4.macroFxMilli == 1000u && s5.valid && s5.version == 5u &&
+                   s5.maxActiveSends == 4u && s5.macroFxMilli == 750u && !sBad.valid &&
                    efx::computeEax45SlotGainMilli(0, 0) == 1000u &&
                    efx::computeEax45SlotGainMilli(-10000, 0) == 0u &&
                    efx::computeEax45SlotGainMilli(0, -10000) == 0u &&
@@ -729,14 +742,17 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   uint64_t prevRes = 0u;
   for (int32_t resMb = 200; resMb <= 6000; resMb += 400) {
     const auto w = efx::lowerEaxAutoWahIr(60000, 60000, resMb, 2000);
-    if (!require(w.resonanceCenti >= prevRes && w.resonanceCenti >= 200u && w.resonanceCenti <= 100000u,
-                 "EAX AutoWah resonance must be monotonic and bounded in [200, 100000] centi-Q")) {
+    if (!require(
+            w.resonanceCenti >= prevRes && w.resonanceCenti >= 200u && w.resonanceCenti <= 100000u,
+            "EAX AutoWah resonance must be monotonic and bounded in [200, 100000] centi-Q")) {
       return false;
     }
     prevRes = w.resonanceCenti;
   }
-  const auto eqFlat = efx::packEqualizerPayload(1u, efx::lowerEaxEqualizerIr(0, 200, 0, 500, 1000, 0, 3000, 1000, 0, 6000));
-  const auto eqBoost = efx::packEqualizerPayload(2u, efx::lowerEaxEqualizerIr(1200, 400, 1200, 1000, 1000, 1200, 3000, 1000, 1200, 4000));
+  const auto eqFlat = efx::packEqualizerPayload(
+      1u, efx::lowerEaxEqualizerIr(0, 200, 0, 500, 1000, 0, 3000, 1000, 0, 6000));
+  const auto eqBoost = efx::packEqualizerPayload(
+      2u, efx::lowerEaxEqualizerIr(1200, 400, 1200, 1000, 1000, 1200, 3000, 1000, 1200, 4000));
   const auto wahEff = efx::packAutoWahPayload(3u, efx::lowerEaxAutoWahIr(20000, 50000, 4000, 1200));
   const auto rmEff = efx::packRingModPayload(4u, efx::lowerEaxRingModIr(220000, 100, 0u));
   const auto fsEff = efx::packFreqShifterPayload(5u, efx::lowerEaxFreqShifterIr(150000, 1u, 0u));
@@ -758,8 +774,8 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   const float rmsWah = runEff(wahEff);
   const float rmsRm = runEff(rmEff);
   const float rmsFs = runEff(fsEff);
-  if (!require(rmsFlat > 0.05f && rmsBoost > rmsFlat * 1.5f &&
-                   rmsWah > 0.001f && rmsRm > 0.05f && rmsFs > 0.05f,
+  if (!require(rmsFlat > 0.05f && rmsBoost > rmsFlat * 1.5f && rmsWah > 0.001f && rmsRm > 0.05f &&
+                   rmsFs > 0.05f,
                "EAX 4/5 Equalizer/AutoWah/RingMod/FreqShifter PCM oracle failed")) {
     return false;
   }
@@ -771,11 +787,10 @@ bool testCompleteEax10To50AndI3dl2Suite() {
     const auto tCom = efx::stepEaxDeferred(true, "Commit");
     const auto tComClean = efx::stepEaxDeferred(false, "Commit");
     const auto tImm = efx::stepEaxDeferred(true, "SetImmediate");
-    if (!require(tDef.nextDirty && !tDef.publishesLive && tDef.updatesStaged &&
-                     tDef2.nextDirty && !tDef2.publishesLive &&
-                     !tCom.nextDirty && tCom.publishesLive &&
-                     !tComClean.nextDirty && !tComClean.publishesLive &&
-                     !tImm.nextDirty && tImm.publishesLive,
+    if (!require(tDef.nextDirty && !tDef.publishesLive && tDef.updatesStaged && tDef2.nextDirty &&
+                     !tDef2.publishesLive && !tCom.nextDirty && tCom.publishesLive &&
+                     !tComClean.nextDirty && !tComClean.publishesLive && !tImm.nextDirty &&
+                     tImm.publishesLive,
                  "EAX deferred commit transition table violated NoUncommittedLiveLeak")) {
       return false;
     }
@@ -783,26 +798,29 @@ bool testCompleteEax10To50AndI3dl2Suite() {
 
   // 7. EAX Environment-Size Scaling (ulFlags bits 0..4) & EAX 3.0 Extended Reverb (LF decay + echo/mod).
   {
-    const auto same = efx::scaleEaxReverbByEnvSize(7500, 7500, 1490, 7000, 11000, -2602, 200, 0x3Fu);
-    const auto doubled = efx::scaleEaxReverbByEnvSize(7500, 15000, 1490, 7000, 11000, -2602, 200, 0x1Fu);
-    const auto noFlags = efx::scaleEaxReverbByEnvSize(7500, 15000, 1490, 7000, 11000, -2602, 200, 0u);
-    if (!require(same.decayTimeMs == 1490u && same.reflDelayUs == 7000u && same.reverbDelayUs == 11000u &&
-                     doubled.decayTimeMs > same.decayTimeMs && doubled.reflDelayUs > same.reflDelayUs &&
-                     doubled.reverbDelayUs > same.reverbDelayUs &&
-                     doubled.reflMb < same.reflMb && doubled.reverbMb < same.reverbMb &&
-                     noFlags.decayTimeMs == 1490u && noFlags.reflMb == -2602,
+    const auto same =
+        efx::scaleEaxReverbByEnvSize(7500, 7500, 1490, 7000, 11000, -2602, 200, 0x3Fu);
+    const auto doubled =
+        efx::scaleEaxReverbByEnvSize(7500, 15000, 1490, 7000, 11000, -2602, 200, 0x1Fu);
+    const auto noFlags =
+        efx::scaleEaxReverbByEnvSize(7500, 15000, 1490, 7000, 11000, -2602, 200, 0u);
+    if (!require(same.decayTimeMs == 1490u && same.reflDelayUs == 7000u &&
+                     same.reverbDelayUs == 11000u && doubled.decayTimeMs > same.decayTimeMs &&
+                     doubled.reflDelayUs > same.reflDelayUs &&
+                     doubled.reverbDelayUs > same.reverbDelayUs && doubled.reflMb < same.reflMb &&
+                     doubled.reverbMb < same.reverbMb && noFlags.decayTimeMs == 1490u &&
+                     noFlags.reflMb == -2602,
                  "EAX environment size scaling flag semantics mismatch")) {
       return false;
     }
-    const auto r30Base = efx::lowerEax30ReverbIr(-1000, -100, 0, -2602, 200, -5, 7500, 500,
-                                                 1490, 830, 200, 7000, 11000, 0, 0, 0, 0x3Fu);
-    const auto r30Ext = efx::lowerEax30ReverbIr(-1000, -100, 0, -2602, 200, -5, 7500, 500,
-                                                1490, 830, 1800, 7000, 11000, 1000, 1000, 0, 0x3Fu);
-    const auto r30Muted = efx::lowerEax30ReverbIr(-10000, 0, 0, 0, 0, -5, 7500, 1000,
-                                                  1490, 830, 1000, 7000, 11000, 500, 500, 0, 0x3Fu);
+    const auto r30Base = efx::lowerEax30ReverbIr(-1000, -100, 0, -2602, 200, -5, 7500, 500, 1490,
+                                                 830, 200, 7000, 11000, 0, 0, 0, 0x3Fu);
+    const auto r30Ext = efx::lowerEax30ReverbIr(-1000, -100, 0, -2602, 200, -5, 7500, 500, 1490,
+                                                830, 1800, 7000, 11000, 1000, 1000, 0, 0x3Fu);
+    const auto r30Muted = efx::lowerEax30ReverbIr(-10000, 0, 0, 0, 0, -5, 7500, 1000, 1490, 830,
+                                                  1000, 7000, 11000, 500, 500, 0, 0x3Fu);
     if (!require(r30Ext.gainLfMilli > r30Base.gainLfMilli &&
-                     r30Ext.diffusionMilli > r30Base.diffusionMilli &&
-                     r30Muted.gainMilli == 0u,
+                     r30Ext.diffusionMilli > r30Base.diffusionMilli && r30Muted.gainMilli == 0u,
                  "EAX 3.0 extended reverb LF decay / echo+mod diffusion lowering mismatch")) {
       return false;
     }
@@ -811,11 +829,14 @@ bool testCompleteEax10To50AndI3dl2Suite() {
   // 8. EAX Source HF LPF Filters (Obstruction/Occlusion/Exclusion LF Ratio) + Real MixerRt PCM Oracle.
   {
     const auto fUnity = efx::computeEaxSourceFilterParams(0, 0, 0, 0, 0, 250, 0, 1000);
-    const auto fMuffled = efx::computeEaxSourceFilterParams(-1000, -500, -2000, 0, -2000, 0, -2000, 0);
-    const auto fFlatAtten = efx::computeEaxSourceFilterParams(0, 0, -2000, 1000, -2000, 1000, -2000, 1000);
+    const auto fMuffled =
+        efx::computeEaxSourceFilterParams(-1000, -500, -2000, 0, -2000, 0, -2000, 0);
+    const auto fFlatAtten =
+        efx::computeEaxSourceFilterParams(0, 0, -2000, 1000, -2000, 1000, -2000, 1000);
     if (!require(fUnity.directLpGainHfMilli == 1000u && fUnity.roomLpGainHfMilli == 1000u &&
-                     fFlatAtten.directLpGainHfMilli == 1000u && fFlatAtten.roomLpGainHfMilli == 1000u &&
-                     fMuffled.directLpGainHfMilli < 100u && fMuffled.roomLpGainHfMilli < 100u,
+                     fFlatAtten.directLpGainHfMilli == 1000u &&
+                     fFlatAtten.roomLpGainHfMilli == 1000u && fMuffled.directLpGainHfMilli < 100u &&
+                     fMuffled.roomLpGainHfMilli < 100u,
                  "EAX source HF LPF filter parameter calculation mismatch")) {
       return false;
     }
@@ -888,7 +909,8 @@ bool testCompleteEax10To50AndI3dl2Suite() {
       return allFiniteAndBounded(out, 2.0f) ? computeRms(out) : -1.0f;
     };
     const float rmsBright = renderHfTone(1.0f);
-    const float rmsMuffled = renderHfTone(static_cast<float>(fMuffled.directLpGainHfMilli) * 0.001f);
+    const float rmsMuffled =
+        renderHfTone(static_cast<float>(fMuffled.directLpGainHfMilli) * 0.001f);
     if (!require(rmsBright > 0.1f && rmsMuffled > 0.0f && rmsMuffled < rmsBright * 0.2f,
                  "EAX Direct LPF filter must strongly attenuate 10 kHz tone in MixerRt")) {
       return false;
@@ -900,18 +922,20 @@ bool testCompleteEax10To50AndI3dl2Suite() {
     const auto f2 = efx::computeEaxSource3dFactors(2000, 3000, 1500, 2000, 2u);
     const auto f3 = efx::computeEaxSource3dFactors(2000, 3000, 1500, 2000, 3u);
     const auto f3Zero = efx::computeEaxSource3dFactors(2000, 0, 1500, 0, 3u);
-    const auto spLeft = efx::computeEax50SpeakerGainPanMilli(0, -10000, -10000, -10000, -10000, -10000, -10000, -10000);
-    const auto spRight = efx::computeEax50SpeakerGainPanMilli(-10000, 0, -10000, -10000, -10000, -10000, -10000, -10000);
-    const auto spMute = efx::computeEax50SpeakerGainPanMilli(-10000, -10000, -10000, -10000, -10000, -10000, -10000, -10000);
+    const auto spLeft = efx::computeEax50SpeakerGainPanMilli(0, -10000, -10000, -10000, -10000,
+                                                             -10000, -10000, -10000);
+    const auto spRight = efx::computeEax50SpeakerGainPanMilli(-10000, 0, -10000, -10000, -10000,
+                                                              -10000, -10000, -10000);
+    const auto spMute = efx::computeEax50SpeakerGainPanMilli(-10000, -10000, -10000, -10000, -10000,
+                                                             -10000, -10000, -10000);
     if (!require(efx::eax45SlotWriteAllowed(false, false) &&
                      !efx::eax45SlotWriteAllowed(true, false) &&
-                     efx::eax45SlotWriteAllowed(true, true) &&
-                     f2.effectiveRolloffMilli == 2000u && f2.effectiveDopplerMilli == 1500u &&
-                     f3.effectiveRolloffMilli == 6000u && f3.effectiveDopplerMilli == 3000u &&
-                     f3Zero.effectiveRolloffMilli == 2000u && f3Zero.effectiveDopplerMilli == 1500u &&
-                     spLeft.gainMilli == 1000u && spLeft.panMilli == -1000 &&
-                     spRight.gainMilli == 1000u && spRight.panMilli == 1000 &&
-                     spMute.gainMilli == 0u && spMute.panMilli == 0,
+                     efx::eax45SlotWriteAllowed(true, true) && f2.effectiveRolloffMilli == 2000u &&
+                     f2.effectiveDopplerMilli == 1500u && f3.effectiveRolloffMilli == 6000u &&
+                     f3.effectiveDopplerMilli == 3000u && f3Zero.effectiveRolloffMilli == 2000u &&
+                     f3Zero.effectiveDopplerMilli == 1500u && spLeft.gainMilli == 1000u &&
+                     spLeft.panMilli == -1000 && spRight.gainMilli == 1000u &&
+                     spRight.panMilli == 1000 && spMute.gainMilli == 0u && spMute.panMilli == 0,
                  "EAX 4/5 slot lock, 3D rolloff/doppler, or 5.0 8-speaker mix invariant failed")) {
       return false;
     }
@@ -1030,7 +1054,8 @@ bool testXAudio2PhaseX1QueueInfiniteLoopAndExitLoop() {
   dxca::dsp::RtCommand cmd{};
   cmd.op = dxca::dsp::RtOp::BindBuffer;
   cmd.argU32 = 1u;
-  cmd.bufferView = {pcm.data(), kBufFrames, 1u, 48000u, kBufFrames * sizeof(float), sizeof(float), 1u};
+  cmd.bufferView = {pcm.data(),    kBufFrames, 1u, 48000u, kBufFrames * sizeof(float),
+                    sizeof(float), 1u};
   mixer->tryPushCommand(cmd);
 
   cmd = {};
@@ -1086,8 +1111,9 @@ bool testXAudio2PhaseX1QueueInfiniteLoopAndExitLoop() {
     mixer->renderBlock(out.data(), kBufFrames, 48000u, cursors.data(),
                        static_cast<uint32_t>(cursors.size()));
   }
-  return require(cursors[1].voiceState == DXCA_VOICE_STOPPED && cursors[1].buffersProcessed == 1u,
-                 "XAudio2 ExitLoop must terminate queued infinite loop and increment buffersProcessed");
+  return require(
+      cursors[1].voiceState == DXCA_VOICE_STOPPED && cursors[1].buffersProcessed == 1u,
+      "XAudio2 ExitLoop must terminate queued infinite loop and increment buffersProcessed");
 }
 
 bool testXAudio2PhaseX3FiltersPcmOracle() {
@@ -1158,9 +1184,9 @@ bool testXAudio2PhaseX3FiltersPcmOracle() {
   const float lp1Lo = renderFiltered(DXCA_EFX_FILTER_LOWPASS_1P, 0.1f, 1.0f, 200.0f);
   const float hp1Lo = renderFiltered(DXCA_EFX_FILTER_HIGHPASS_1P, 1.0f, 0.2f, 150.0f);
   const float hp1Hi = renderFiltered(DXCA_EFX_FILTER_HIGHPASS_1P, 1.0f, 0.2f, 10000.0f);
-  return require(notchOffCenter > 0.2f && notchAtCenter >= 0.0f && notchAtCenter < notchOffCenter * 0.25f &&
-                     lp1Lo > 0.2f && lp1Hi < lp1Lo * 0.25f &&
-                     hp1Hi > 0.2f && hp1Lo < hp1Hi * 0.25f,
+  return require(notchOffCenter > 0.2f && notchAtCenter >= 0.0f &&
+                     notchAtCenter < notchOffCenter * 0.25f && lp1Lo > 0.2f &&
+                     lp1Hi < lp1Lo * 0.25f && hp1Hi > 0.2f && hp1Lo < hp1Hi * 0.25f,
                  "MixerRt Notch / LowPassOnePole / HighPassOnePole PCM oracle failed");
 }
 
@@ -1197,6 +1223,8 @@ int main() {
   if (!testXAudio2PhaseX3FiltersPcmOracle()) {
     return 1;
   }
-  std::printf("dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2 + XA2 X1-X3)\n");
+  std::printf(
+      "dxca-semantic-lowering-spec: PASS (Phases S1+S2+S3 + Complete EAX 1.0-5.0 & I3DL2 + XA2 "
+      "X1-X3)\n");
   return 0;
 }
