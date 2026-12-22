@@ -1,0 +1,6 @@
+# Revisions excluded from `git blame` (pure mechanical formatting sweeps).
+# Enable locally with:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# style: apply clang-format across C, C++, and ObjC++ sources
+41134e25690ecba879ee5270dc733bb2fcdc20e0

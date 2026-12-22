@@ -16,6 +16,15 @@ test(
   suite: ['style', 'audits'],
 )
 test(
+  'dxca-clang-format-audit',
+  python3,
+  args: [
+    join_paths(meson.project_source_root(), 'scripts', 'check', 'audit_clang_format.py'),
+    '--all',
+  ],
+  suite: ['style', 'audits'],
+)
+test(
   'dxca-test-audit-code-style',
   python3,
   args: [

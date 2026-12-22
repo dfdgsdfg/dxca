@@ -33,8 +33,11 @@ conventions, not feature requirements; durable behavior belongs in `specs/`.
   - Release/cross builds default to `none` unless `fast` or `debug` is
     explicitly requested.
 - Configured hygiene and static-audit tools:
-  - `.editorconfig`, `.clang-format` (diff-only via `git clang-format --diff`,
-    `mise run lint:format-diff`, or `scripts/check/audit_clang_format.py --diff`).
+  - `.editorconfig`, `.clang-format` (diff-only via `git clang-format --diff`
+    or `mise run lint:format-diff`; repo-wide via
+    `scripts/check/audit_clang_format.py --all`, `dxca-clang-format-audit`, or
+    `mise run lint:format`), and `.git-blame-ignore-revs` (excludes the pure
+    formatting sweep from `git blame`).
   - `.clang-tidy` (`mise run lint:tidy`).
   - `scripts/check/audit_code_style.py` (`dxca-code-style-audit` /
     `mise run lint:style`) — formatting basics, clean-room checks, centralized

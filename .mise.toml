@@ -39,8 +39,8 @@ description = "Check formatting of modified C/C++/ObjC++ lines against .clang-fo
 run = "git clang-format --diff -- include src tests"
 
 [tasks."lint:format"]
-description = "Audit changed/untracked C/C++/ObjC++ files against .clang-format"
-run = "scripts/run_python.sh scripts/check/audit_clang_format.py --diff"
+description = "Audit all non-generated C/C++/ObjC++ files against .clang-format"
+run = "scripts/run_python.sh scripts/check/audit_clang_format.py --all"
 
 [tasks."verify:tla"]
 description = "Check TLA+ model inventory and run TLC safety, progress, and counterexample checks"
