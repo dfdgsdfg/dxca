@@ -18,7 +18,8 @@ FormatSpec inspectFormat(uint32_t format) noexcept {
 }  // namespace
 
 bool computeDecodedLayout(uint32_t format, uint32_t byteLength, uint32_t* outChannels,
-                          uint32_t* outFrames, uint32_t* outBytesPerFrame) noexcept {
+                          uint32_t* outFrames,
+                          uint32_t* outBytesPerFrame) noexcept DXCA_RT_NONBLOCKING {
   const FormatSpec spec = inspectFormat(format);
   const auto layout = dxca::generated::wire::computeDecodedLayout(
       spec.valid, spec.inChannels, spec.outChannels, spec.sampleBits, byteLength);
@@ -38,7 +39,7 @@ bool computeDecodedLayout(uint32_t format, uint32_t byteLength, uint32_t* outCha
 }
 
 bool decodePcmToFloat(const void* srcBytes, uint32_t byteLength, uint32_t format, float* outFloat,
-                      uint32_t outFloatCap) noexcept {
+                      uint32_t outFloatCap) noexcept DXCA_RT_NONBLOCKING {
   if (!srcBytes || !outFloat || byteLength == 0u) {
     return false;
   }

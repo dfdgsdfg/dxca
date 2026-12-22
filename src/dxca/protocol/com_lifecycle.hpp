@@ -2,6 +2,8 @@
 // @formal-binding: F-BRG-1.1, F-DS-1.1, F-WASAPI-1.1, F-XA2-1.1 | tla: ComLifecycleAndCallback.tla, LockHierarchy.tla
 #pragma once
 
+#include "dxca/rt_annotations.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <cstdlib>
@@ -181,18 +183,88 @@ private:
   bool released_ = true;
 };
 
+// Clang Thread-Safety-Analysis (-Wthread-safety) capability wrappers for C++ and Win32 mutexes.
+// Zero runtime overhead; pairs compile-time GUARDED_BY / REQUIRES / EXCLUDES / ACQUIRED_BEFORE
+// checking with LockHierarchy.tla runtime rank verification via ScopedHierarchicalLock.
+class DXCA_CAPABILITY("mutex") Mutex {
+public:
+  Mutex() = default;
+  Mutex(const Mutex&) = delete;
+  Mutex& operator=(const Mutex&) = delete;
+
+  void lock() DXCA_ACQUIRE() { mu_.lock(); }
+  void unlock() DXCA_RELEASE() { mu_.unlock(); }
+  bool try_lock() DXCA_TRY_ACQUIRE(true) { return mu_.try_lock(); }
+
+  std::mutex& native() noexcept { return mu_; }
+
+private:
+  std::mutex mu_;
+};
+
+class DXCA_CAPABILITY("mutex") RecursiveMutex {
+public:
+  RecursiveMutex() = default;
+  RecursiveMutex(const RecursiveMutex&) = delete;
+  RecursiveMutex& operator=(const RecursiveMutex&) = delete;
+
+  void lock() DXCA_ACQUIRE() { mu_.lock(); }
+  void unlock() DXCA_RELEASE() { mu_.unlock(); }
+  bool try_lock() DXCA_TRY_ACQUIRE(true) { return mu_.try_lock(); }
+
+  std::recursive_mutex& native() noexcept { return mu_; }
+
+private:
+  std::recursive_mutex mu_;
+};
+
+class DXCA_CAPABILITY("mutex") SharedMutex {
+public:
+  SharedMutex() = default;
+  SharedMutex(const SharedMutex&) = delete;
+  SharedMutex& operator=(const SharedMutex&) = delete;
+
+  void lock() DXCA_ACQUIRE() { mu_.lock(); }
+  void unlock() DXCA_RELEASE() { mu_.unlock(); }
+  void lock_shared() DXCA_ACQUIRE_SHARED() { mu_.lock_shared(); }
+  void unlock_shared() DXCA_RELEASE_SHARED() { mu_.unlock_shared(); }
+
+  std::shared_mutex& native() noexcept { return mu_; }
+
+private:
+  std::shared_mutex mu_;
+};
+
+#if defined(_WIN32)
+class DXCA_CAPABILITY("mutex") CriticalSection {
+public:
+  CriticalSection() noexcept { InitializeCriticalSection(&cs_); }
+  ~CriticalSection() noexcept { DeleteCriticalSection(&cs_); }
+
+  CriticalSection(const CriticalSection&) = delete;
+  CriticalSection& operator=(const CriticalSection&) = delete;
+
+  void enter() noexcept DXCA_ACQUIRE() { EnterCriticalSection(&cs_); }
+  void leave() noexcept DXCA_RELEASE() { LeaveCriticalSection(&cs_); }
+  CRITICAL_SECTION* raw() noexcept { return &cs_; }
+
+private:
+  CRITICAL_SECTION cs_{};
+};
+#endif
+
 // Formally modeled by LockHierarchy.tla (`LockAcquireOrdered`):
 // RAII template guard for std::mutex / std::recursive_mutex / std::shared_mutex (exclusive)
 // unified under the same LockLevel hierarchy as ScopedHierarchicalCs.
-template <typename Mutex>
+template <typename MutexT>
 class ScopedHierarchicalLock {
 public:
-  static constexpr bool kAllowSameRank = std::is_same_v<Mutex, std::recursive_mutex>;
+  static constexpr bool kAllowSameRank = std::is_same_v<MutexT, std::recursive_mutex>;
 
-  ScopedHierarchicalLock(Mutex& mu, LockLevel level)
+  ScopedHierarchicalLock(MutexT& mu, LockLevel level)
       : level_(level), tracker_(level, true, kAllowSameRank), lock_(mu) {}
 
-  ScopedHierarchicalLock(Mutex& mu, LockLevel level, std::defer_lock_t) noexcept
+  ScopedHierarchicalLock(MutexT& mu, LockLevel level, std::defer_lock_t) noexcept
       : level_(level), tracker_(), lock_(mu, std::defer_lock) {}
 
   ~ScopedHierarchicalLock() { unlock(); }
@@ -214,7 +286,7 @@ public:
   bool owns_lock() const noexcept { return lock_.owns_lock(); }
 
   // Expose underlying std::unique_lock for std::condition_variable::wait / wait_for.
-  std::unique_lock<Mutex>& underlying() noexcept { return lock_; }
+  std::unique_lock<MutexT>& underlying() noexcept { return lock_; }
 
   ScopedHierarchicalLock(const ScopedHierarchicalLock&) = delete;
   ScopedHierarchicalLock& operator=(const ScopedHierarchicalLock&) = delete;
@@ -222,21 +294,150 @@ public:
 private:
   LockLevel level_ = LockLevel::None;
   ScopedLockRankTracker tracker_;
-  std::unique_lock<Mutex> lock_;
+  std::unique_lock<MutexT> lock_;
 };
 
-template <typename Mutex>
-ScopedHierarchicalLock(Mutex&, LockLevel) -> ScopedHierarchicalLock<Mutex>;
+// Clang TSA-checked specializations for dxca::protocol::{Mutex, RecursiveMutex, SharedMutex,
+// CriticalSection}.
+template <>
+class DXCA_SCOPED_CAPABILITY ScopedHierarchicalLock<Mutex> {
+public:
+  ScopedHierarchicalLock(Mutex& mu, LockLevel level) DXCA_ACQUIRE(mu)
+      : tracker_(level, true, false), lock_(mu.native()) {}
 
-template <typename Mutex>
-ScopedHierarchicalLock(Mutex&, LockLevel, std::defer_lock_t) -> ScopedHierarchicalLock<Mutex>;
+  ~ScopedHierarchicalLock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  void unlock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  bool owns_lock() const noexcept { return lock_.owns_lock(); }
+
+  std::unique_lock<std::mutex>& underlying() noexcept { return lock_; }
+
+  ScopedHierarchicalLock(const ScopedHierarchicalLock&) = delete;
+  ScopedHierarchicalLock& operator=(const ScopedHierarchicalLock&) = delete;
+
+private:
+  ScopedLockRankTracker tracker_;
+  std::unique_lock<std::mutex> lock_;
+};
+
+template <>
+class DXCA_SCOPED_CAPABILITY ScopedHierarchicalLock<RecursiveMutex> {
+public:
+  ScopedHierarchicalLock(RecursiveMutex& mu, LockLevel level) DXCA_ACQUIRE(mu)
+      : tracker_(level, true, true), lock_(mu.native()) {}
+
+  ~ScopedHierarchicalLock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  void unlock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  bool owns_lock() const noexcept { return lock_.owns_lock(); }
+
+  ScopedHierarchicalLock(const ScopedHierarchicalLock&) = delete;
+  ScopedHierarchicalLock& operator=(const ScopedHierarchicalLock&) = delete;
+
+private:
+  ScopedLockRankTracker tracker_;
+  std::unique_lock<std::recursive_mutex> lock_;
+};
+
+template <>
+class DXCA_SCOPED_CAPABILITY ScopedHierarchicalLock<SharedMutex> {
+public:
+  ScopedHierarchicalLock(SharedMutex& mu, LockLevel level) DXCA_ACQUIRE(mu)
+      : tracker_(level, true, false), lock_(mu.native()) {}
+
+  ~ScopedHierarchicalLock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  void unlock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  bool owns_lock() const noexcept { return lock_.owns_lock(); }
+
+  ScopedHierarchicalLock(const ScopedHierarchicalLock&) = delete;
+  ScopedHierarchicalLock& operator=(const ScopedHierarchicalLock&) = delete;
+
+private:
+  ScopedLockRankTracker tracker_;
+  std::unique_lock<std::shared_mutex> lock_;
+};
+
+#if defined(_WIN32)
+template <>
+class DXCA_SCOPED_CAPABILITY ScopedHierarchicalLock<CriticalSection> {
+public:
+  ScopedHierarchicalLock(CriticalSection& cs, LockLevel level) noexcept DXCA_ACQUIRE(cs)
+      : cs_(&cs), tracker_(level, true, true) {
+    EnterCriticalSection(cs_->raw());
+  }
+
+  ~ScopedHierarchicalLock() noexcept DXCA_RELEASE() {
+    if (cs_) {
+      LeaveCriticalSection(cs_->raw());
+      cs_ = nullptr;
+    }
+    tracker_.release();
+  }
+
+  void unlock() noexcept DXCA_RELEASE() {
+    if (cs_) {
+      LeaveCriticalSection(cs_->raw());
+      cs_ = nullptr;
+    }
+    tracker_.release();
+  }
+
+  ScopedHierarchicalLock(const ScopedHierarchicalLock&) = delete;
+  ScopedHierarchicalLock& operator=(const ScopedHierarchicalLock&) = delete;
+
+private:
+  CriticalSection* cs_ = nullptr;
+  ScopedLockRankTracker tracker_;
+};
+#endif
+
+template <typename MutexT>
+ScopedHierarchicalLock(MutexT&, LockLevel) -> ScopedHierarchicalLock<MutexT>;
+
+template <typename MutexT>
+ScopedHierarchicalLock(MutexT&, LockLevel, std::defer_lock_t) -> ScopedHierarchicalLock<MutexT>;
 
 // Formally modeled by LockHierarchy.tla (`LockAcquireOrdered`):
-// RAII shared-reader guard for std::shared_mutex under the unified LockLevel hierarchy.
-template <typename SharedMutex>
+// RAII shared-reader guard for std::shared_mutex / SharedMutex under the unified LockLevel
+// hierarchy.
+template <typename SharedMutexT>
 class ScopedHierarchicalSharedLock {
 public:
-  ScopedHierarchicalSharedLock(SharedMutex& mu, LockLevel level)
+  ScopedHierarchicalSharedLock(SharedMutexT& mu, LockLevel level)
       : level_(level), tracker_(level, true, false), lock_(mu) {}
 
   ~ScopedHierarchicalSharedLock() { unlock(); }
@@ -256,11 +457,42 @@ public:
 private:
   LockLevel level_ = LockLevel::None;
   ScopedLockRankTracker tracker_;
-  std::shared_lock<SharedMutex> lock_;
+  std::shared_lock<SharedMutexT> lock_;
 };
 
-template <typename SharedMutex>
-ScopedHierarchicalSharedLock(SharedMutex&, LockLevel) -> ScopedHierarchicalSharedLock<SharedMutex>;
+template <>
+class DXCA_SCOPED_CAPABILITY ScopedHierarchicalSharedLock<SharedMutex> {
+public:
+  ScopedHierarchicalSharedLock(SharedMutex& mu, LockLevel level) DXCA_ACQUIRE_SHARED(mu)
+      : tracker_(level, true, false), lock_(mu.native()) {}
+
+  ~ScopedHierarchicalSharedLock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  void unlock() DXCA_RELEASE() {
+    if (lock_.owns_lock()) {
+      lock_.unlock();
+      tracker_.release();
+    }
+  }
+
+  bool owns_lock() const noexcept { return lock_.owns_lock(); }
+
+  ScopedHierarchicalSharedLock(const ScopedHierarchicalSharedLock&) = delete;
+  ScopedHierarchicalSharedLock& operator=(const ScopedHierarchicalSharedLock&) = delete;
+
+private:
+  ScopedLockRankTracker tracker_;
+  std::shared_lock<std::shared_mutex> lock_;
+};
+
+template <typename SharedMutexT>
+ScopedHierarchicalSharedLock(SharedMutexT&, LockLevel)
+    -> ScopedHierarchicalSharedLock<SharedMutexT>;
 
 // Formally modeled by ComLifecycleAndCallback.tla (NoResurrection invariant):
 // CAS-based COM reference counter where tryAddRef() fails whenever count == 0,

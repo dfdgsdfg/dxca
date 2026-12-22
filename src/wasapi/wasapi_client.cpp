@@ -6,7 +6,6 @@ namespace dxca::wasapi::detail {
 class DxcaAudioClient final : public IAudioClient3 {
 public:
   explicit DxcaAudioClient(EDataFlow flow) : flow_(flow) {
-    InitializeCriticalSection(&cs_);
     channelVolumes_.fill(1.0f);
     sessionOpen_ = gState.acquireSession();
     gState.registerClient(this);
@@ -25,7 +24,6 @@ public:
       gState.releaseSession();
       sessionOpen_ = false;
     }
-    DeleteCriticalSection(&cs_);
     gState.activeComObjects.fetch_sub(1, std::memory_order_relaxed);
   }
 
@@ -74,13 +72,13 @@ public:
         (pFormat != nullptr) && parseClientWaveFormat(pFormat, &parsedFmt, &dxcaFmt);
     const bool reqLoopback = (StreamFlags & AUDCLNT_STREAMFLAGS_LOOPBACK) != 0u;
 
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t iv = dxca::generated::wasapi_guards::validateWasapiInitArgs(
         pFormat != nullptr, static_cast<uint32_t>(ShareMode), formatOk, reqLoopback,
         flow_ == eRender, initialized_, sessionOpen_, hnsPeriodicity, kDefaultPeriodHns,
         checkSharedPeriod);
     if (iv != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       switch (iv) {
         case 1u:
           return E_POINTER;
@@ -134,7 +132,7 @@ public:
         gState.freeBuffer(bufferId_);
         voiceId_ = 0u;
         bufferId_ = 0u;
-        LeaveCriticalSection(&cs_);
+        cs_.leave();
         return E_OUTOFMEMORY;
       }
 
@@ -148,7 +146,7 @@ public:
         gState.freeBuffer(bufferId_);
         voiceId_ = 0u;
         bufferId_ = 0u;
-        LeaveCriticalSection(&cs_);
+        cs_.leave();
         return E_FAIL;
       }
 
@@ -185,7 +183,7 @@ public:
       sessionControl_ = new (std::nothrow) DxcaAudioSessionControl(sessionGuid_);
     }
     initialized_ = true;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -193,13 +191,13 @@ public:
     if (!pNumBufferFrames) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     *pNumBufferFrames = bufferFrames_;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -207,13 +205,13 @@ public:
     if (!phnsLatency) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     *phnsLatency = kDefaultPeriodHns;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -221,9 +219,9 @@ public:
     if (!pNumPaddingFrames) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     if (!isCapturePathLocked()) {
@@ -232,7 +230,7 @@ public:
     } else {
       *pNumPaddingFrames = availableCaptureFramesLocked();
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -285,11 +283,11 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE Start() override {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t sv = dxca::generated::wasapi_guards::validateWasapiStart(
         initialized_, started_, eventCallback_, eventHandle_ != nullptr);
     if (sv != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return (sv == 1u) ? AUDCLNT_E_NOT_INITIALIZED
                         : ((sv == 2u) ? AUDCLNT_E_NOT_STOPPED : AUDCLNT_E_EVENTHANDLE_NOT_SET);
     }
@@ -314,7 +312,7 @@ public:
     bool shouldWakeNow = (eventCallback_ && evToWake && !isCapturePathLocked() &&
                           tracker_.availableWriteFrames() > 0u);
     startEventPumpLocked();
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
 
     if (shouldWakeNow) {
       SetEvent(evToWake);
@@ -325,10 +323,10 @@ public:
   HRESULT STDMETHODCALLTYPE Stop() override {
     stopEventPump();
 
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t stv = dxca::generated::wasapi_guards::validateWasapiStop(initialized_, started_);
     if (stv != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return (stv == 1u) ? AUDCLNT_E_NOT_INITIALIZED : S_FALSE;
     }
 
@@ -344,16 +342,16 @@ public:
     if (sessionControl_) {
       sessionControl_->setState(AudioSessionStateInactive);
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
   HRESULT STDMETHODCALLTYPE Reset() override {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t rv = dxca::generated::wasapi_guards::validateWasapiReset(
         initialized_, started_, renderLocked_, captureLockedFrames_);
     if (rv != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return (rv == 1u) ? AUDCLNT_E_NOT_INITIALIZED
                         : ((rv == 2u) ? AUDCLNT_E_NOT_STOPPED : AUDCLNT_E_BUFFER_OPERATION_PENDING);
     }
@@ -372,16 +370,16 @@ public:
       }
       captureDeviceFrames_ = 0u;
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
   HRESULT STDMETHODCALLTYPE SetEventHandle(HANDLE eventHandle) override {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t ev = dxca::generated::wasapi_guards::validateWasapiSetEventHandle(
         eventHandle != nullptr, initialized_, eventCallback_);
     if (ev != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return (ev == 1u)
                  ? E_INVALIDARG
                  : ((ev == 2u) ? AUDCLNT_E_NOT_INITIALIZED : AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED);
@@ -400,7 +398,7 @@ public:
       eventHandle_ = eventHandle;
       eventHandleOwned_ = false;
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -417,11 +415,11 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE SetClientProperties(const AudioClientProperties* pProperties) override {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t pv = dxca::generated::wasapi_guards::validateWasapiClientProps(
         pProperties != nullptr, pProperties ? pProperties->cbSize : 0u,
         static_cast<uint32_t>(sizeof(AudioClientProperties)), initialized_);
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return (pv == 0u) ? S_OK
                       : ((pv == 1u) ? E_POINTER
                                     : ((pv == 2u) ? E_INVALIDARG : AUDCLNT_E_ALREADY_INITIALIZED));
@@ -472,20 +470,20 @@ public:
     if (!ppFormat || !pCurrentPeriodInFrames) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     auto* wfx = static_cast<WAVEFORMATEXTENSIBLE*>(CoTaskMemAlloc(sizeof(WAVEFORMATEXTENSIBLE)));
     if (!wfx) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return E_OUTOFMEMORY;
     }
     *wfx = fmt_;
     *ppFormat = &wfx->Format;
     *pCurrentPeriodInFrames = periodFrames_;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -507,7 +505,7 @@ public:
       return E_POINTER;
     }
     *ppData = nullptr;
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (initialized_ && !isCapturePathLocked() && !renderLocked_) {
       refreshCursorLocked();
     }
@@ -517,7 +515,7 @@ public:
         initialized_, isCapturePathLocked(), renderLocked_, numFramesRequested, avail, startFrame,
         bufferFrames_);
     if (plan.code != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       switch (plan.code) {
         case 1u:
           return AUDCLNT_E_NOT_INITIALIZED;
@@ -537,18 +535,18 @@ public:
     renderLocked_ = true;
     renderLockStartFrame_ = startFrame;
     renderLockFrames_ = static_cast<uint32_t>(plan.lockFrames);
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
   HRESULT renderReleaseBuffer(UINT32 numFramesWritten, DWORD dwFlags) {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const auto plan = dxca::generated::wasapi_guards::planWasapiRenderRelease(
         initialized_, renderLocked_, numFramesWritten, renderLockFrames_, renderLockStartFrame_,
         tracker_.lastPlayFrame, bufferFrames_, tracker_.playedFramesTotal,
         tracker_.writtenFramesTotal);
     if (plan.code != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return (plan.code == 1u)
                  ? AUDCLNT_E_NOT_INITIALIZED
                  : ((plan.code == 2u) ? AUDCLNT_E_OUT_OF_ORDER : AUDCLNT_E_INVALID_SIZE);
@@ -625,7 +623,7 @@ public:
     renderLocked_ = false;
     renderDirectRing_ = false;
     renderLockFrames_ = 0u;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -633,17 +631,17 @@ public:
     if (!pNumFramesInNextPacket) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     if (!isCapturePathLocked()) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_WRONG_ENDPOINT_TYPE;
     }
     *pNumFramesInNextPacket = availableCaptureFramesLocked();
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -656,7 +654,7 @@ public:
     *pNumFramesToRead = 0u;
     *pdwFlags = 0u;
 
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr();
     const uint8_t* ringData = winedxca_get_capture_ring_data();
     const uint32_t blockAlign = fmt_.Format.nBlockAlign;
@@ -672,7 +670,7 @@ public:
       if (plan.code == 4u && plan.discontinuity && hdr) {
         __atomic_store_n(&hdr->readByteOffset, plan.alignedReadOff, __ATOMIC_RELEASE);
       }
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       switch (plan.code) {
         case 1u:
           return AUDCLNT_E_NOT_INITIALIZED;
@@ -749,16 +747,16 @@ public:
     if (pu64QPCPosition) {
       *pu64QPCPosition = queryQpcInHns();
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
   HRESULT captureReleaseBuffer(UINT32 numFramesRead) {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const uint32_t cv = dxca::generated::wasapi_guards::validateWasapiCaptureRelease(
         initialized_, captureLockedFrames_, numFramesRead);
     if (cv != 0u) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       if (cv == 4u) return S_OK;
       return (cv == 1u) ? AUDCLNT_E_NOT_INITIALIZED
                         : ((cv == 2u) ? AUDCLNT_E_OUT_OF_ORDER : AUDCLNT_E_INVALID_SIZE);
@@ -773,7 +771,7 @@ public:
     }
     captureLockedFrames_ = 0u;
     capturePendingReadBytes_ = 0u;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -781,16 +779,16 @@ public:
     if (!pu64Frequency) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     *pu64Frequency =
         (!isCapturePathLocked())
             ? tracker_.clockFrequencyBytesPerSec()
             : (static_cast<UINT64>(fmt_.Format.nSamplesPerSec) * fmt_.Format.nBlockAlign);
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -798,9 +796,9 @@ public:
     if (!pu64Position) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     if (!isCapturePathLocked()) {
@@ -809,7 +807,7 @@ public:
     } else {
       *pu64Position = captureDeviceFrames_ * fmt_.Format.nBlockAlign;
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     if (pu64QPCPosition) {
       *pu64QPCPosition = queryQpcInHns();
     }
@@ -820,9 +818,9 @@ public:
     if (!pu64DevicePosition) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     if (!isCapturePathLocked()) {
@@ -831,7 +829,7 @@ public:
     } else {
       *pu64DevicePosition = captureDeviceFrames_;
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     if (pu64QPCPosition) {
       *pu64QPCPosition = queryQpcInHns();
     }
@@ -885,9 +883,9 @@ public:
     if (!outCount) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     *outCount = fmt_.Format.nChannels;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -895,14 +893,14 @@ public:
     if (!std::isfinite(level) || level < 0.0f || level > 1.0f) {
       return E_INVALIDARG;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (index >= fmt_.Format.nChannels || index >= channelVolumes_.size()) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return E_INVALIDARG;
     }
     channelVolumes_[index] = level;
     pushGainPanLocked();
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -910,13 +908,13 @@ public:
     if (!outLevel) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (index >= fmt_.Format.nChannels || index >= channelVolumes_.size()) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return E_INVALIDARG;
     }
     *outLevel = channelVolumes_[index];
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -924,14 +922,14 @@ public:
     if (!vols) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (count != fmt_.Format.nChannels || count > channelVolumes_.size()) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return E_INVALIDARG;
     }
     for (UINT32 i = 0u; i < count; ++i) {
       if (!std::isfinite(vols[i]) || vols[i] < 0.0f || vols[i] > 1.0f) {
-        LeaveCriticalSection(&cs_);
+        cs_.leave();
         return E_INVALIDARG;
       }
     }
@@ -939,7 +937,7 @@ public:
       channelVolumes_[i] = vols[i];
     }
     pushGainPanLocked();
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -947,15 +945,15 @@ public:
     if (!vols) {
       return E_POINTER;
     }
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (count != fmt_.Format.nChannels || count > channelVolumes_.size()) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return E_INVALIDARG;
     }
     for (UINT32 i = 0u; i < count; ++i) {
       vols[i] = channelVolumes_[i];
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -969,15 +967,18 @@ private:
     uint64_t lastSignaledWriteMarker = UINT64_MAX;
     uint64_t lastSignaledCapWritePos = UINT64_MAX;
     while (!pumpStop_.load(std::memory_order_acquire)) {
-      if (stopPumpEvent_) {
-        if (WaitForSingleObject(stopPumpEvent_, 4u) == WAIT_OBJECT_0) {
+      cs_.enter();
+      HANDLE stopEv = stopPumpEvent_;
+      cs_.leave();
+      if (stopEv) {
+        if (WaitForSingleObject(stopEv, 4u) == WAIT_OBJECT_0) {
           break;
         }
       } else {
         Sleep(4u);
       }
 
-      EnterCriticalSection(&cs_);
+      cs_.enter();
       if (started_ && eventCallback_ && eventHandle_) {
         bool shouldSignal = false;
         if (!isCapturePathLocked()) {
@@ -1004,12 +1005,12 @@ private:
           SetEvent(eventHandle_);
         }
       }
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
     }
     return 0u;
   }
 
-  void startEventPumpLocked() {
+  void startEventPumpLocked() DXCA_REQUIRES(cs_) {
     if (pumpThread_) {
       return;
     }
@@ -1033,14 +1034,14 @@ private:
 
   void stopEventPump() {
     HANDLE t = nullptr;
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     pumpStop_.store(true, std::memory_order_release);
     if (stopPumpEvent_) {
       SetEvent(stopPumpEvent_);
     }
     t = pumpThread_;
     pumpThread_ = nullptr;
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     if (t) {
       WaitForSingleObject(t, INFINITE);
       CloseHandle(t);
@@ -1071,7 +1072,7 @@ private:
                                        renderRing_.data(), bufferBytes_) != 0;
   }
 
-  void patchBufferRangeLocked(uint32_t dstByteOffset, uint32_t byteLength) {
+  void patchBufferRangeLocked(uint32_t dstByteOffset, uint32_t byteLength) DXCA_REQUIRES(cs_) {
     uint32_t remaining = byteLength;
     uint32_t curOff = dstByteOffset;
     while (remaining > 0u) {
@@ -1096,7 +1097,7 @@ private:
     }
   }
 
-  void refreshCursorLocked() noexcept {
+  void refreshCursorLocked() noexcept DXCA_REQUIRES(cs_) {
     if (isCapturePathLocked() || voiceId_ == 0u) {
       return;
     }
@@ -1117,7 +1118,7 @@ private:
     }
   }
 
-  uint32_t availableCaptureFramesLocked() const noexcept {
+  uint32_t availableCaptureFramesLocked() const noexcept DXCA_REQUIRES(cs_) {
     const DxcaSharedCaptureRingHeader* hdr = winedxca_get_capture_ring_hdr();
     const uint32_t blockAlign = fmt_.Format.nBlockAlign;
     if (!hdr || hdr->capacityBytes == 0u || blockAlign == 0u) {
@@ -1133,7 +1134,7 @@ private:
     return std::min<uint32_t>(frames, bufferFrames_);
   }
 
-  void pushGainPanLocked() {
+  void pushGainPanLocked() DXCA_REQUIRES(cs_) {
     if (!initialized_ || isCapturePathLocked() || voiceId_ == 0u) {
       return;
     }
@@ -1168,12 +1169,12 @@ private:
   }
 
   void refreshExternalGain() {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     pushGainPanLocked();
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
   }
 
-  void cleanupResources() {
+  void cleanupResources() DXCA_NO_THREAD_SAFETY_ANALYSIS {
     stopEventPump();
     if (stopPumpEvent_) {
       CloseHandle(stopPumpEvent_);
@@ -1208,26 +1209,28 @@ private:
     started_ = false;
   }
 
-  bool isCapturePathLocked() const noexcept { return flow_ == eCapture || loopback_; }
+  bool isCapturePathLocked() const noexcept DXCA_REQUIRES(cs_) {
+    return flow_ == eCapture || loopback_;
+  }
 
 public:
   bool isCapturePath() {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     const bool r = isCapturePathLocked();
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return r;
   }
 
   HRESULT setClockAdjustedSampleRate(float newRate) {
-    EnterCriticalSection(&cs_);
+    cs_.enter();
     if (!initialized_) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return AUDCLNT_E_NOT_INITIALIZED;
     }
     const float ratio =
         dxca::wasapi::computeSampleRatePitchRatio(newRate, fmt_.Format.nSamplesPerSec);
     if (ratio <= 0.0f) {
-      LeaveCriticalSection(&cs_);
+      cs_.leave();
       return E_INVALIDARG;
     }
     if (!isCapturePathLocked() && voiceId_ != 0u) {
@@ -1236,7 +1239,7 @@ public:
       vp.paramMask = DXCA_VPARAM_PITCH;
       winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
     }
-    LeaveCriticalSection(&cs_);
+    cs_.leave();
     return S_OK;
   }
 
@@ -1246,12 +1249,12 @@ private:
   friend struct WasapiGlobalState;
 
   dxca::protocol::TryAddRefCounter refCount_{1};
-  CRITICAL_SECTION cs_{};
+  dxca::protocol::CriticalSection cs_{};
   EDataFlow flow_ = eRender;
   bool loopback_ = false;
   bool sessionOpen_ = false;
-  bool initialized_ = false;
-  bool started_ = false;
+  bool initialized_ DXCA_GUARDED_BY(cs_) = false;
+  bool started_ DXCA_GUARDED_BY(cs_) = false;
   bool eventCallback_ = false;
   DWORD streamFlags_ = 0u;
   WAVEFORMATEXTENSIBLE fmt_{};
@@ -1266,25 +1269,25 @@ private:
   std::vector<uint8_t> renderRing_{};
   std::vector<uint8_t> renderStaging_{};
   std::vector<uint8_t> captureStaging_{};
-  dxca::wasapi::WasapiRingTracker tracker_{};
+  dxca::wasapi::WasapiRingTracker tracker_ DXCA_GUARDED_BY(cs_){};
 
-  bool renderLocked_ = false;
+  bool renderLocked_ DXCA_GUARDED_BY(cs_) = false;
   bool isExclusive_ = false;
   bool renderDirectRing_ = false;
   uint32_t renderLockStartFrame_ = 0u;
   uint32_t renderLockFrames_ = 0u;
 
-  uint32_t captureLockedFrames_ = 0u;
+  uint32_t captureLockedFrames_ DXCA_GUARDED_BY(cs_) = 0u;
   uint64_t capturePendingReadCursor_ = 0u;
   uint32_t capturePendingReadBytes_ = 0u;
   uint64_t captureDeviceFrames_ = 0u;
 
   std::array<float, 8u> channelVolumes_{};
 
-  HANDLE eventHandle_ = nullptr;
-  bool eventHandleOwned_ = false;
-  HANDLE stopPumpEvent_ = nullptr;
-  HANDLE pumpThread_ = nullptr;
+  HANDLE eventHandle_ DXCA_GUARDED_BY(cs_) = nullptr;
+  bool eventHandleOwned_ DXCA_GUARDED_BY(cs_) = false;
+  HANDLE stopPumpEvent_ DXCA_GUARDED_BY(cs_) = nullptr;
+  HANDLE pumpThread_ DXCA_GUARDED_BY(cs_) = nullptr;
   std::atomic<bool> pumpStop_{false};
 
   DxcaAudioSessionControl* sessionControl_ = nullptr;
@@ -1507,11 +1510,11 @@ HRESULT STDMETHODCALLTYPE DxcaGetServiceImpl(DxcaAudioClient* client, REFIID rii
     return E_POINTER;
   }
   *ppv = nullptr;
-  EnterCriticalSection(&client->cs_);
+  client->cs_.enter();
   const bool ready = client->initialized_;
   const bool isCap = client->isCapturePathLocked();
   DxcaAudioSessionControl* sc = client->sessionControl_;
-  LeaveCriticalSection(&client->cs_);
+  client->cs_.leave();
   const uint32_t svcKind =
       IsEqualGUID(riid, IID_IAudioRenderClient)
           ? 1u

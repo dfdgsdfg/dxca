@@ -1,5 +1,7 @@
 #pragma once
 
+#include "dxca/rt_annotations.hpp"
+
 #include <AudioToolbox/AudioToolbox.h>
 
 #include <atomic>
@@ -18,7 +20,7 @@ class RtTraceRing;
 namespace dxca::coreaudio {
 
 using RenderCallbackFn = void (*)(void* userData, float* outStereo, uint32_t frameCount,
-                                  uint32_t sampleRate) noexcept;
+                                  uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING;
 
 struct AuhalCallbackBridge {
   RenderCallbackFn fn = nullptr;
@@ -35,12 +37,11 @@ void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCo
                          uint32_t sampleRate, DxcaSharedCursorSlot* cursorTable,
                          uint32_t cursorSlotCount, std::atomic<uint64_t>* renderBlockNsMax,
                          std::atomic<bool>* traceEnabled,
-                         tracing::RtTraceRing* rtTraceRing) noexcept;
+                         tracing::RtTraceRing* rtTraceRing) noexcept DXCA_RT_NONBLOCKING;
 
 }  // namespace dxca::coreaudio
 
-extern "C" OSStatus dxcaAudioHalRenderCallback(void* inRefCon,
-                                               AudioUnitRenderActionFlags* ioActionFlags,
-                                               const AudioTimeStamp* inTimeStamp,
-                                               UInt32 inBusNumber, UInt32 inNumberFrames,
-                                               AudioBufferList* ioData) noexcept;
+extern "C" OSStatus dxcaAudioHalRenderCallback(
+    void* inRefCon, AudioUnitRenderActionFlags* ioActionFlags, const AudioTimeStamp* inTimeStamp,
+    UInt32 inBusNumber, UInt32 inNumberFrames,
+    AudioBufferList* ioData) noexcept DXCA_RT_NONBLOCKING;

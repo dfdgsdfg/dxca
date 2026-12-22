@@ -82,8 +82,9 @@ public:
 };
 
 struct DxcaXapoHostSlot {
-  std::shared_mutex mu;
-  DxcaXapoHost* host = nullptr;
+  explicit DxcaXapoHostSlot(DxcaXapoHost* initialHost = nullptr) noexcept : host(initialHost) {}
+  dxca::protocol::SharedMutex mu;
+  DxcaXapoHost* host DXCA_GUARDED_BY(mu) = nullptr;
 };
 
 class DxcaXapoObject final : public IXAPO, public IXAPOParameters {
@@ -546,19 +547,19 @@ private:
   GUID clsid_;
   std::atomic<LONG> refCount_{1};
   std::atomic<uint32_t> lockedChannels_{1u};
-  mutable std::recursive_mutex mu_;
-  DxcaXAudio2FxReverbParams reverbParams_{};
-  uint8_t reverbSideDelay_ = 5u;
-  int32_t reverbDisableLateField_ = 0;
-  DxcaFxReverbSimpleParams fxReverbParams_{};
-  DxcaFxEqParams fxEqParams_{};
-  DxcaFxEchoParams fxEchoParams_{};
-  float fxEchoMaxDelayMs_ = 2000.0f;
-  DxcaFxLimiterParams fxLimiterParams_{};
-  float lastPeak_ = 0.0f;
-  float lastRms_ = 0.0f;
-  std::shared_ptr<DxcaXapoHostSlot> ownerSlot_{};
-  uint32_t ownerBusId_ = 0u;
+  mutable dxca::protocol::RecursiveMutex mu_;
+  DxcaXAudio2FxReverbParams reverbParams_ DXCA_GUARDED_BY(mu_){};
+  uint8_t reverbSideDelay_ DXCA_GUARDED_BY(mu_) = 5u;
+  int32_t reverbDisableLateField_ DXCA_GUARDED_BY(mu_) = 0;
+  DxcaFxReverbSimpleParams fxReverbParams_ DXCA_GUARDED_BY(mu_){};
+  DxcaFxEqParams fxEqParams_ DXCA_GUARDED_BY(mu_){};
+  DxcaFxEchoParams fxEchoParams_ DXCA_GUARDED_BY(mu_){};
+  float fxEchoMaxDelayMs_ DXCA_GUARDED_BY(mu_) = 2000.0f;
+  DxcaFxLimiterParams fxLimiterParams_ DXCA_GUARDED_BY(mu_){};
+  float lastPeak_ DXCA_GUARDED_BY(mu_) = 0.0f;
+  float lastRms_ DXCA_GUARDED_BY(mu_) = 0.0f;
+  std::shared_ptr<DxcaXapoHostSlot> ownerSlot_ DXCA_GUARDED_BY(mu_){};
+  uint32_t ownerBusId_ DXCA_GUARDED_BY(mu_) = 0u;
 };
 
 inline HRESULT createDxcaFxObject(REFCLSID clsid, IUnknown** pEffect, const void* initDat,

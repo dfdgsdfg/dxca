@@ -3,6 +3,10 @@ if host_machine.system() != 'darwin'
 endif
 
 add_languages('objcpp', native: false, required: true)
+add_project_arguments(
+  meson.get_compiler('objcpp').get_supported_arguments(['-Wthread-safety']),
+  language: 'objcpp',
+)
 if dxca_libcpp_hardening_args.length() > 0
   add_project_arguments(dxca_libcpp_hardening_args, language: 'objcpp')
 endif
@@ -26,7 +30,7 @@ dxca_dsp_rt_lib = static_library(
     'dsp/hrtf_hrir.cpp',
   ),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
-  cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  cpp_args: ['-fno-exceptions', '-fno-rtti'] + dxca_rt_effect_args,
 )
 
 dxca_protocol_rt_lib = static_library(
@@ -36,14 +40,14 @@ dxca_protocol_rt_lib = static_library(
     'protocol/frontend_protocol_state.cpp',
   ),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
-  cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  cpp_args: ['-fno-exceptions', '-fno-rtti'] + dxca_rt_effect_args,
 )
 
 dxca_trace_rt_lib = static_library(
   'dxca_trace_rt',
   files('tracing/rt_trace_ring.cpp'),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
-  cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  cpp_args: ['-fno-exceptions', '-fno-rtti'] + dxca_rt_effect_args,
 )
 
 dxca_auhal_ioproc_rt_lib = static_library(
@@ -61,7 +65,7 @@ dxca_auhal_capture_ioproc_rt_lib = static_library(
   'dxca_auhal_capture_ioproc_rt',
   files('coreaudio/auhal_capture_ioproc_rt.cpp'),
   include_directories: [dxca_inc, dxca_runtime_root_inc],
-  cpp_args: ['-fno-exceptions', '-fno-rtti'],
+  cpp_args: ['-fno-exceptions', '-fno-rtti'] + dxca_rt_effect_args,
   dependencies: [dxca_apple_audio_dep],
 )
 

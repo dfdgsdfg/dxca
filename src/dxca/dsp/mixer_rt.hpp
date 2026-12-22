@@ -39,10 +39,11 @@ struct RtBufferView {
 
 // Pure RT-safe PCM layout query and decode-to-float conversion with ITU-R downmix.
 bool computeDecodedLayout(uint32_t format, uint32_t byteLength, uint32_t* outChannels,
-                          uint32_t* outFrames, uint32_t* outBytesPerFrame) noexcept;
+                          uint32_t* outFrames,
+                          uint32_t* outBytesPerFrame) noexcept DXCA_RT_NONBLOCKING;
 
 bool decodePcmToFloat(const void* srcBytes, uint32_t byteLength, uint32_t format, float* outFloat,
-                      uint32_t outFloatCap) noexcept;
+                      uint32_t outFloatCap) noexcept DXCA_RT_NONBLOCKING;
 
 enum class RtOp : uint16_t {
   SetListener = 1u,
@@ -98,9 +99,9 @@ struct BiquadFilter {
   float z1R = 0.0f;
   float z2R = 0.0f;
 
-  void resetState() noexcept;
+  void resetState() noexcept DXCA_RT_NONBLOCKING;
   void configure(uint32_t filterType, float gain, float gainHf, float gainLf,
-                 float sampleRate) noexcept;
+                 float sampleRate) noexcept DXCA_RT_NONBLOCKING;
 };
 
 struct FdnReverbState {
@@ -132,10 +133,10 @@ struct FdnReverbState {
   uint32_t ap4Idx = 0u;
   std::array<uint32_t, 4u> lineIdx{};
 
-  void reset() noexcept;
+  void reset() noexcept DXCA_RT_NONBLOCKING;
   void processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
                     uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
-                    float slotGain) noexcept;
+                    float slotGain) noexcept DXCA_RT_NONBLOCKING;
 };
 
 struct AuxEffectState {
@@ -160,55 +161,65 @@ struct AuxEffectState {
   BiquadFilter eqMid2{};
   BiquadFilter eqHigh{};
 
-  void reset() noexcept;
+  void reset() noexcept DXCA_RT_NONBLOCKING;
   void processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
                     uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
-                    float slotGain) noexcept;
+                    float slotGain) noexcept DXCA_RT_NONBLOCKING;
 };
 
 class MixerRt {
 public:
-  void reset() noexcept;
+  void reset() noexcept DXCA_RT_NONBLOCKING;
 
-  bool tryPushCommand(const RtCommand& cmd, uint64_t* outCmdSeq = nullptr) noexcept;
+  bool tryPushCommand(const RtCommand& cmd,
+                      uint64_t* outCmdSeq = nullptr) noexcept DXCA_RT_NONBLOCKING;
 
   void renderBlock(float* outStereo, uint32_t frameCount, uint32_t outputSampleRate,
-                   DxcaSharedCursorSlot* cursorTable, uint32_t cursorSlotCount) noexcept;
+                   DxcaSharedCursorSlot* cursorTable,
+                   uint32_t cursorSlotCount) noexcept DXCA_RT_NONBLOCKING;
 
-  uint64_t completedRenderEpoch() const noexcept;
-  uint64_t completedCmdSeq() const noexcept;
-  uint64_t underrunCount() const noexcept;
-  uint32_t activeVoiceCount() const noexcept {
+  uint64_t completedRenderEpoch() const noexcept DXCA_RT_NONBLOCKING;
+  uint64_t completedCmdSeq() const noexcept DXCA_RT_NONBLOCKING;
+  uint64_t underrunCount() const noexcept DXCA_RT_NONBLOCKING;
+  uint32_t activeVoiceCount() const noexcept DXCA_RT_NONBLOCKING {
     return activeVoiceCount_.load(std::memory_order_relaxed);
   }
-  void recordUnderrun() noexcept;
+  void recordUnderrun() noexcept DXCA_RT_NONBLOCKING;
 
-  void setTapEnabled(bool enabled) noexcept;
-  bool tapEnabled() const noexcept;
-  uint32_t drainTapStereo(float* outStereo, uint32_t maxFrames) noexcept;
+  void setTapEnabled(bool enabled) noexcept DXCA_RT_NONBLOCKING;
+  bool tapEnabled() const noexcept DXCA_RT_NONBLOCKING;
+  uint32_t drainTapStereo(float* outStereo, uint32_t maxFrames) noexcept DXCA_RT_NONBLOCKING;
 
-  void setHrtfMode(uint32_t mode) noexcept { hrtfMode_.store(mode, std::memory_order_release); }
-  uint32_t hrtfMode() const noexcept { return hrtfMode_.load(std::memory_order_acquire); }
+  void setHrtfMode(uint32_t mode) noexcept DXCA_RT_NONBLOCKING {
+    hrtfMode_.store(mode, std::memory_order_release);
+  }
+  uint32_t hrtfMode() const noexcept DXCA_RT_NONBLOCKING {
+    return hrtfMode_.load(std::memory_order_acquire);
+  }
 
-  void setHrtfProfile(uint32_t profile) noexcept {
+  void setHrtfProfile(uint32_t profile) noexcept DXCA_RT_NONBLOCKING {
     hrtfProfile_.store(profile, std::memory_order_release);
   }
-  uint32_t hrtfProfile() const noexcept { return hrtfProfile_.load(std::memory_order_acquire); }
+  uint32_t hrtfProfile() const noexcept DXCA_RT_NONBLOCKING {
+    return hrtfProfile_.load(std::memory_order_acquire);
+  }
 
-  void setCustomHrirTable(const HrirTable* table) noexcept {
+  void setCustomHrirTable(const HrirTable* table) noexcept DXCA_RT_NONBLOCKING {
     customHrirTable_.store(table, std::memory_order_release);
   }
 
-  void setDefaultKemarTable(const HrirTable* table) noexcept {
+  void setDefaultKemarTable(const HrirTable* table) noexcept DXCA_RT_NONBLOCKING {
     defaultKemarOverride_.store(table, std::memory_order_release);
   }
 
-  void setHeadTrackQuaternion(float w, float x, float y, float z) noexcept;
+  void setHeadTrackQuaternion(float w, float x, float y, float z) noexcept DXCA_RT_NONBLOCKING;
 
-  void setFocusGain(float gain) noexcept;
-  float focusGain() const noexcept { return focusTargetGain_.load(std::memory_order_acquire); }
+  void setFocusGain(float gain) noexcept DXCA_RT_NONBLOCKING;
+  float focusGain() const noexcept DXCA_RT_NONBLOCKING {
+    return focusTargetGain_.load(std::memory_order_acquire);
+  }
 
-  void triggerDeclickFadeIn(uint32_t frames) noexcept {
+  void triggerDeclickFadeIn(uint32_t frames) noexcept DXCA_RT_NONBLOCKING {
     if (frames > 0u) {
       declickPendingFrames_.store(frames, std::memory_order_release);
     }
@@ -294,20 +305,20 @@ private:
     uint32_t auxSendAuto = 1u;
   };
 
-  void buildSincLut() noexcept;
-  void updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) noexcept;
-  void refreshAllVoiceFilterConfigs(uint32_t sampleRate) noexcept;
-  void applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept;
-  float computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept;
-  float computeDopplerPitch(const VoiceSlot& voice) const noexcept;
+  void buildSincLut() noexcept DXCA_RT_NONBLOCKING;
+  void updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING;
+  void refreshAllVoiceFilterConfigs(uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING;
+  void applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING;
+  float computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept DXCA_RT_NONBLOCKING;
+  float computeDopplerPitch(const VoiceSlot& voice) const noexcept DXCA_RT_NONBLOCKING;
   void sampleVoice(const RtBufferView* buf, double cursor, bool wrapLoop, float* outL,
-                   float* outR) const noexcept;
+                   float* outR) const noexcept DXCA_RT_NONBLOCKING;
   void mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t outputSampleRate,
                      const float* listenerForward, const float* listenerUp,
                      const float* listenerRight, float* dryStereo,
                      std::array<float*, kMaxAuxSlots>& auxPtrs,
-                     const std::array<bool, kMaxAuxSlots>& auxActive) noexcept;
-  void writeTapStereo(const float* stereo, uint32_t frameCount) noexcept;
+                     const std::array<bool, kMaxAuxSlots>& auxActive) noexcept DXCA_RT_NONBLOCKING;
+  void writeTapStereo(const float* stereo, uint32_t frameCount) noexcept DXCA_RT_NONBLOCKING;
 
   ListenerState listener_{};
   uint32_t distanceModel_ = DXCA_DIST_INVERSE_CLAMPED;

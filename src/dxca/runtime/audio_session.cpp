@@ -156,14 +156,20 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc, void* controlRingPtr,
 
   forceFallbackClock_ = forceFallbackClock;
   steppable_ = steppable;
-  initDone_ = false;
-  initOk_ = false;
+  {
+    protocol::ScopedHierarchicalLock lock(initMu_, protocol::LockLevel::Voice);
+    initDone_ = false;
+    initOk_ = false;
+  }
 
   __atomic_store_n(&ringHdr_->doorbellState, DXCA_DOORBELL_AWAKE, __ATOMIC_RELEASE);
   stopRequested_.store(false, std::memory_order_release);
   if (steppable_) {
-    initOk_ = true;
-    initDone_ = true;
+    {
+      protocol::ScopedHierarchicalLock lock(initMu_, protocol::LockLevel::Voice);
+      initOk_ = true;
+      initDone_ = true;
+    }
     publishLiveStatus(true);
     return true;
   }
@@ -171,7 +177,9 @@ bool AudioSession::init(const DxcaSessionCreateDesc& desc, void* controlRingPtr,
 
   {
     protocol::ScopedHierarchicalLock lock(initMu_, protocol::LockLevel::Voice);
-    initCv_.wait(lock.underlying(), [this]() { return initDone_; });
+    while (!initDone_) {
+      initCv_.wait(lock.underlying());
+    }
     if (!initOk_) {
       lock.unlock();
       stopRequested_.store(true, std::memory_order_release);

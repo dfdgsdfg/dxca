@@ -15,6 +15,15 @@ using namespace detail;
 
 namespace {
 
+constexpr std::array<float, 30> kVocalFormantF1 = {
+    730.0f, 530.0f, 390.0f, 570.0f, 300.0f, 640.0f, 660.0f, 400.0f, 440.0f, 490.0f,
+    300.0f, 370.0f, 500.0f, 450.0f, 520.0f, 350.0f, 270.0f, 320.0f, 360.0f, 410.0f,
+    480.0f, 550.0f, 620.0f, 430.0f, 340.0f, 680.0f, 510.0f, 390.0f, 290.0f, 460.0f};
+constexpr std::array<float, 30> kVocalFormantF2 = {
+    1090.0f, 1840.0f, 1990.0f, 840.0f,  870.0f,  1190.0f, 1720.0f, 1600.0f, 1020.0f, 1350.0f,
+    2250.0f, 1950.0f, 1500.0f, 1200.0f, 1300.0f, 1400.0f, 2290.0f, 1700.0f, 1100.0f, 1800.0f,
+    1650.0f, 1550.0f, 1250.0f, 1450.0f, 2100.0f, 1150.0f, 1900.0f, 1400.0f, 900.0f,  1750.0f};
+
 float processAllPass(float* buf, uint32_t len, uint32_t& idx, float g, float input) noexcept {
   const float delayed = buf[idx];
   const float v = flushDenormal(input + g * delayed);
@@ -133,7 +142,7 @@ float readDelayLinear(const float* buf, uint32_t mask, uint32_t writeIdx,
 
 }  // namespace
 
-void BiquadFilter::resetState() noexcept {
+void BiquadFilter::resetState() noexcept DXCA_RT_NONBLOCKING {
   z1L = 0.0f;
   z2L = 0.0f;
   z1R = 0.0f;
@@ -141,7 +150,7 @@ void BiquadFilter::resetState() noexcept {
 }
 
 void BiquadFilter::configure(uint32_t filterType, float gain, float gainHf, float gainLf,
-                             float sampleRate) noexcept {
+                             float sampleRate) noexcept DXCA_RT_NONBLOCKING {
   const float g = clampFloat(gain, 0.0f, 1.0f);
   const float ghf = clampFloat(gainHf, 0.001f, 1.0f);
   const float glf = clampFloat(gainLf, 0.001f, 1.0f);
@@ -255,7 +264,7 @@ void BiquadFilter::configure(uint32_t filterType, float gain, float gainHf, floa
   enforceBiquadJuryStability(*this);
 }
 
-void FdnReverbState::reset() noexcept {
+void FdnReverbState::reset() noexcept DXCA_RT_NONBLOCKING {
   preDelayL.fill(0.0f);
   preDelayR.fill(0.0f);
   ap1L.fill(0.0f);
@@ -279,7 +288,7 @@ void FdnReverbState::reset() noexcept {
 
 void FdnReverbState::processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
                                   uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
-                                  float slotGain) noexcept {
+                                  float slotGain) noexcept DXCA_RT_NONBLOCKING {
   const auto ir = dxca::efx_ir::unpackReverbPayload(effect);
   const uint32_t slotMilli = static_cast<uint32_t>(
       std::max<int64_t>(0, dxca::efx_ir::quantizeFiniteI64(slotGain, 1000.0, 0)));
@@ -388,7 +397,7 @@ void FdnReverbState::processBlock(const float* inStereo, float* outStereo, uint3
   }
 }
 
-void AuxEffectState::reset() noexcept {
+void AuxEffectState::reset() noexcept DXCA_RT_NONBLOCKING {
   delayL.fill(0.0f);
   delayR.fill(0.0f);
   writeIdx = 0u;
@@ -411,7 +420,7 @@ void AuxEffectState::reset() noexcept {
 
 void AuxEffectState::processBlock(const float* inStereo, float* outStereo, uint32_t frameCount,
                                   uint32_t sampleRate, const DxcaCmdEfxEffectPayload& effect,
-                                  float slotGain) noexcept {
+                                  float slotGain) noexcept DXCA_RT_NONBLOCKING {
   const float sr = (sampleRate >= 8000u) ? static_cast<float>(sampleRate) : 48000.0f;
   const float sGain = clampFloat(slotGain, 0.0f, 1.0f);
   if (sGain <= 1.0e-5f || frameCount == 0u) {
@@ -699,24 +708,16 @@ void AuxEffectState::processBlock(const float* inStereo, float* outStereo, uint3
     }
 
     case DXCA_EFX_EFFECT_VOCAL_MORPHER: {
-      static constexpr std::array<float, 30> kFormantF1 = {
-          730.0f, 530.0f, 390.0f, 570.0f, 300.0f, 640.0f, 660.0f, 400.0f, 440.0f, 490.0f,
-          300.0f, 370.0f, 500.0f, 450.0f, 520.0f, 350.0f, 270.0f, 320.0f, 360.0f, 410.0f,
-          480.0f, 550.0f, 620.0f, 430.0f, 340.0f, 680.0f, 510.0f, 390.0f, 290.0f, 460.0f};
-      static constexpr std::array<float, 30> kFormantF2 = {
-          1090.0f, 1840.0f, 1990.0f, 840.0f,  870.0f,  1190.0f, 1720.0f, 1600.0f, 1020.0f, 1350.0f,
-          2250.0f, 1950.0f, 1500.0f, 1200.0f, 1300.0f, 1400.0f, 2290.0f, 1700.0f, 1100.0f, 1800.0f,
-          1650.0f, 1550.0f, 1250.0f, 1450.0f, 2100.0f, 1150.0f, 1900.0f, 1400.0f, 900.0f,  1750.0f};
       const auto ir = dxca::efx_ir::unpackVocalMorphPayload(effect);
       const uint32_t phA = static_cast<uint32_t>(ir.phonemeA);
       const uint32_t phB = static_cast<uint32_t>(ir.phonemeB);
       const float rateHz = static_cast<float>(ir.rateMilliHz) * 0.001f;
       const uint32_t wave = static_cast<uint32_t>(ir.waveform);
       const float phaseInc = rateHz / sr;
-      const float f1A = kFormantF1[phA];
-      const float f2A = kFormantF2[phA];
-      const float f1B = kFormantF1[phB];
-      const float f2B = kFormantF2[phB];
+      const float f1A = kVocalFormantF1[phA];
+      const float f2A = kVocalFormantF2[phA];
+      const float f1B = kVocalFormantF1[phB];
+      const float f2B = kVocalFormantF2[phB];
 
       for (uint32_t i = 0u; i < frameCount; ++i) {
         if ((i & 31u) == 0u) {

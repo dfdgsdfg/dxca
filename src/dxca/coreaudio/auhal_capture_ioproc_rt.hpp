@@ -2,6 +2,7 @@
 #pragma once
 
 #include "dxca/audio_c.h"
+#include "dxca/rt_annotations.hpp"
 
 #include <AudioToolbox/AudioToolbox.h>
 
@@ -29,13 +30,13 @@ struct AuhalCaptureRtBridge {
  * Hard real-time capture ring writer (lock-free, allocation-free, Lean-verified split copy).
  */
 void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint32_t capBytes,
-                       const uint8_t* bytes, uint32_t byteSize) noexcept;
+                       const uint8_t* bytes, uint32_t byteSize) noexcept DXCA_RT_NONBLOCKING;
 
 /**
  * Hard real-time float-to-PCM encoder and capture ring publisher.
  */
 void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge, const float* inFloat, uint32_t frames,
-                          uint32_t srcCh) noexcept;
+                          uint32_t srcCh) noexcept DXCA_RT_NONBLOCKING;
 
 }  // namespace dxca::coreaudio
 

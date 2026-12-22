@@ -16,6 +16,10 @@ add_project_arguments(
   meson.get_compiler('c').get_supported_arguments(['-Wstrict-prototypes']),
   language: 'c',
 )
+add_project_arguments(
+  meson.get_compiler('cpp').get_supported_arguments(['-Wthread-safety']),
+  language: 'cpp',
+)
 if get_option('dxca_werror')
   add_project_arguments(['-Werror'], language: ['c', 'cpp'])
 endif

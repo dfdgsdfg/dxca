@@ -42,7 +42,7 @@ void atomicPublishCursor(DxcaSharedCursorSlot* slot, uint64_t epoch, uint64_t pl
 
 }  // namespace
 
-void MixerRt::buildSincLut() noexcept {
+void MixerRt::buildSincLut() noexcept DXCA_RT_NONBLOCKING {
   for (uint32_t p = 0u; p < kSincPhases; ++p) {
     const double frac = static_cast<double>(p) / static_cast<double>(kSincPhases);
     double sum = 0.0;
@@ -68,7 +68,7 @@ void MixerRt::buildSincLut() noexcept {
   sincLutReady_ = true;
 }
 
-void MixerRt::reset() noexcept {
+void MixerRt::reset() noexcept DXCA_RT_NONBLOCKING {
   listener_ = ListenerState{};
   distanceModel_ = DXCA_DIST_INVERSE_CLAMPED;
   dopplerFactor_ = 1.0f;
@@ -133,7 +133,8 @@ void MixerRt::reset() noexcept {
   tapReadFrame_.store(0u, std::memory_order_relaxed);
 }
 
-bool MixerRt::tryPushCommand(const RtCommand& cmd, uint64_t* outCmdSeq) noexcept {
+bool MixerRt::tryPushCommand(const RtCommand& cmd,
+                             uint64_t* outCmdSeq) noexcept DXCA_RT_NONBLOCKING {
   const uint32_t w = cmdWriteIdx_.load(std::memory_order_relaxed);
   const uint32_t r = cmdReadIdx_.load(std::memory_order_acquire);
   const auto step = dxca::generated::wire::cmdRingPush(kRtCmdCapacity, w, r);
@@ -150,31 +151,32 @@ bool MixerRt::tryPushCommand(const RtCommand& cmd, uint64_t* outCmdSeq) noexcept
   return true;
 }
 
-uint64_t MixerRt::completedRenderEpoch() const noexcept {
+uint64_t MixerRt::completedRenderEpoch() const noexcept DXCA_RT_NONBLOCKING {
   return completedRenderEpoch_.load(std::memory_order_acquire);
 }
 
-uint64_t MixerRt::completedCmdSeq() const noexcept {
+uint64_t MixerRt::completedCmdSeq() const noexcept DXCA_RT_NONBLOCKING {
   return completedCmdSeq_.load(std::memory_order_acquire);
 }
 
-uint64_t MixerRt::underrunCount() const noexcept {
+uint64_t MixerRt::underrunCount() const noexcept DXCA_RT_NONBLOCKING {
   return underrunCount_.load(std::memory_order_relaxed);
 }
 
-void MixerRt::recordUnderrun() noexcept {
+void MixerRt::recordUnderrun() noexcept DXCA_RT_NONBLOCKING {
   underrunCount_.fetch_add(1u, std::memory_order_relaxed);
 }
 
-void MixerRt::setTapEnabled(bool enabled) noexcept {
+void MixerRt::setTapEnabled(bool enabled) noexcept DXCA_RT_NONBLOCKING {
   tapEnabled_.store(enabled, std::memory_order_release);
 }
 
-bool MixerRt::tapEnabled() const noexcept {
+bool MixerRt::tapEnabled() const noexcept DXCA_RT_NONBLOCKING {
   return tapEnabled_.load(std::memory_order_acquire);
 }
 
-uint32_t MixerRt::drainTapStereo(float* outStereo, uint32_t maxFrames) noexcept {
+uint32_t MixerRt::drainTapStereo(float* outStereo,
+                                 uint32_t maxFrames) noexcept DXCA_RT_NONBLOCKING {
   if (!outStereo || maxFrames == 0u) {
     return 0u;
   }
@@ -192,7 +194,8 @@ uint32_t MixerRt::drainTapStereo(float* outStereo, uint32_t maxFrames) noexcept 
   return toCopy;
 }
 
-void MixerRt::writeTapStereo(const float* stereo, uint32_t frameCount) noexcept {
+void MixerRt::writeTapStereo(const float* stereo,
+                             uint32_t frameCount) noexcept DXCA_RT_NONBLOCKING {
   if (!tapEnabled_.load(std::memory_order_relaxed) || !stereo || frameCount == 0u) {
     return;
   }
@@ -210,7 +213,8 @@ void MixerRt::writeTapStereo(const float* stereo, uint32_t frameCount) noexcept 
   tapWriteFrame_.store(w + toWrite, std::memory_order_release);
 }
 
-void MixerRt::updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) noexcept {
+void MixerRt::updateVoiceFilterConfigs(VoiceSlot& voice,
+                                       uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING {
   const float sr = static_cast<float>(sampleRate > 0u ? sampleRate : 48000u);
   if (voice.directFilterId > 0u && voice.directFilterId < kMaxEfxFilters) {
     const FilterParams& fp = filters_[voice.directFilterId];
@@ -235,7 +239,7 @@ void MixerRt::updateVoiceFilterConfigs(VoiceSlot& voice, uint32_t sampleRate) no
   }
 }
 
-void MixerRt::refreshAllVoiceFilterConfigs(uint32_t sampleRate) noexcept {
+void MixerRt::refreshAllVoiceFilterConfigs(uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING {
   for (uint32_t v = 1u; v < kMaxVoices; ++v) {
     if (voices_[v].allocated) {
       updateVoiceFilterConfigs(voices_[v], sampleRate);
@@ -243,7 +247,7 @@ void MixerRt::refreshAllVoiceFilterConfigs(uint32_t sampleRate) noexcept {
   }
 }
 
-void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
+void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING {
   if (cmd.op == RtOp::SetListener) {
     for (uint32_t i = 0u; i < 3u; ++i) {
       if (std::isfinite(cmd.listener.pos[i])) {
@@ -665,7 +669,8 @@ void MixerRt::applyCommand(const RtCommand& cmd, uint32_t sampleRate) noexcept {
   }
 }
 
-float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noexcept {
+float MixerRt::computeDistanceGain(const VoiceSlot& voice,
+                                   float dist) const noexcept DXCA_RT_NONBLOCKING {
   if (distanceModel_ == DXCA_DIST_NONE || voice.rolloff <= 0.0f) {
     return static_cast<float>(dxca::generated::spatial_ca::computeDistanceGainMicro(
                distanceModel_, 0u, 1000u, 1000u, 0u)) *
@@ -722,7 +727,7 @@ float MixerRt::computeDistanceGain(const VoiceSlot& voice, float dist) const noe
   }
 }
 
-float MixerRt::computeDopplerPitch(const VoiceSlot& voice) const noexcept {
+float MixerRt::computeDopplerPitch(const VoiceSlot& voice) const noexcept DXCA_RT_NONBLOCKING {
   const float effSpeed = speedOfSound_ * (dopplerVelocity_ > 1.0e-4f ? dopplerVelocity_ : 1.0f);
   if (dopplerFactor_ <= 0.0f || effSpeed <= 1.0f) {
     return 1.0f;
@@ -757,7 +762,7 @@ float MixerRt::computeDopplerPitch(const VoiceSlot& voice) const noexcept {
 }
 
 void MixerRt::sampleVoice(const RtBufferView* buf, double cursor, bool wrapLoop, float* outL,
-                          float* outR) const noexcept {
+                          float* outR) const noexcept DXCA_RT_NONBLOCKING {
   const uint32_t fc = buf->frameCount;
   if (fc == 0u || buf->interleavedSamples == nullptr) {
     *outL = 0.0f;
@@ -855,11 +860,11 @@ void MixerRt::sampleVoice(const RtBufferView* buf, double cursor, bool wrapLoop,
   }
 }
 
-void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t outputSampleRate,
-                            const float* listenerForward, const float* listenerUp,
-                            const float* listenerRight, float* dryStereo,
-                            std::array<float*, kMaxAuxSlots>& auxPtrs,
-                            const std::array<bool, kMaxAuxSlots>& auxActive) noexcept {
+void MixerRt::mixVoiceChunk(
+    VoiceSlot& voice, uint32_t chunkFrames, uint32_t outputSampleRate, const float* listenerForward,
+    const float* listenerUp, const float* listenerRight, float* dryStereo,
+    std::array<float*, kMaxAuxSlots>& auxPtrs,
+    const std::array<bool, kMaxAuxSlots>& auxActive) noexcept DXCA_RT_NONBLOCKING {
   if (!voice.allocated || outputSampleRate == 0u) {
     return;
   }
@@ -1357,7 +1362,8 @@ void MixerRt::mixVoiceChunk(VoiceSlot& voice, uint32_t chunkFrames, uint32_t out
 }
 
 void MixerRt::renderBlock(float* outStereo, uint32_t frameCount, uint32_t outputSampleRate,
-                          DxcaSharedCursorSlot* cursorTable, uint32_t cursorSlotCount) noexcept {
+                          DxcaSharedCursorSlot* cursorTable,
+                          uint32_t cursorSlotCount) noexcept DXCA_RT_NONBLOCKING {
   if (!outStereo || frameCount == 0u) {
     return;
   }
@@ -1675,7 +1681,8 @@ void MixerRt::renderBlock(float* outStereo, uint32_t frameCount, uint32_t output
   }
 }
 
-void MixerRt::setHeadTrackQuaternion(float w, float x, float y, float z) noexcept {
+void MixerRt::setHeadTrackQuaternion(float w, float x, float y,
+                                     float z) noexcept DXCA_RT_NONBLOCKING {
   if (!std::isfinite(w) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
     return;
   }
@@ -1689,7 +1696,7 @@ void MixerRt::setHeadTrackQuaternion(float w, float x, float y, float z) noexcep
   headQuatSeq_.store(s + 2u, std::memory_order_release);
 }
 
-void MixerRt::setFocusGain(float gain) noexcept {
+void MixerRt::setFocusGain(float gain) noexcept DXCA_RT_NONBLOCKING {
   const float clamped = std::isfinite(gain) ? std::clamp(gain, 0.0f, 1.0f) : 1.0f;
   focusTargetGain_.store(clamped, std::memory_order_release);
 }

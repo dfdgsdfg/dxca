@@ -1,6 +1,8 @@
 // @formal-binding: F-TRACE-1.1 | lean: DxcaCore.RtRings
 #pragma once
 
+#include "dxca/rt_annotations.hpp"
+
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -40,10 +42,10 @@ class RtTraceRing {
 public:
   static constexpr uint32_t kCapacity = 256u;
 
-  bool tryPush(const DxcaTraceEvent& ev) noexcept;
-  bool tryPop(DxcaTraceEvent& outEv) noexcept;
-  uint64_t droppedCount() const noexcept;
-  uint32_t approxSize() const noexcept;
+  bool tryPush(const DxcaTraceEvent& ev) noexcept DXCA_RT_NONBLOCKING;
+  bool tryPop(DxcaTraceEvent& outEv) noexcept DXCA_RT_NONBLOCKING;
+  uint64_t droppedCount() const noexcept DXCA_RT_NONBLOCKING;
+  uint32_t approxSize() const noexcept DXCA_RT_NONBLOCKING;
 
 private:
   DxcaTraceEvent slots_[kCapacity]{};

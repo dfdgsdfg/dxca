@@ -289,7 +289,7 @@ public:
   uint32_t processingStage() const { return processingStage_; }
   uint32_t voiceId() const { return voiceId_; }
 
-  bool reverbEnabledLocked() const {
+  bool reverbEnabledLocked() const DXCA_REQUIRES(mu_) {
     for (const auto& ef : effects_) {
       if (ef.enabled && ef.xapo && ef.xapo->isReverbKind()) {
         return true;
@@ -297,7 +297,7 @@ public:
     }
     return false;
   }
-  bool fxEnabledLocked() const {
+  bool fxEnabledLocked() const DXCA_REQUIRES(mu_) {
     for (const auto& ef : effects_) {
       if (ef.enabled && ef.xapo && ef.xapo->isUnixFxKind()) {
         return true;
@@ -312,13 +312,13 @@ public:
     return effectiveBusGain_.load(std::memory_order_acquire);
   }
 
-  bool routesToReverbLocked(uint32_t depth = 0u) const;
-  bool routesToFxLocked(uint32_t depth = 0u) const;
+  bool routesToReverbLocked(uint32_t depth = 0u) const DXCA_REQUIRES(mu_);
+  bool routesToFxLocked(uint32_t depth = 0u) const DXCA_REQUIRES(mu_);
   void collectCustomXapos(std::vector<IXAPO*>& out, std::vector<const VoiceCore*>& visited,
                           uint32_t depth = 0u) const;
   void collectVolumeMeters(std::vector<DxcaXapoObject*>& out,
                            std::vector<const VoiceCore*>& visited, uint32_t depth = 0u) const;
-  void pushReverbToUnixLocked();
+  void pushReverbToUnixLocked() DXCA_REQUIRES(mu_);
 
   void setVolume(float vol, uint32_t opSet = kXaCommitNow);
   float getVolume() const {
@@ -463,7 +463,7 @@ public:
     }
   }
 
-  void notifyMasterChanged();
+  void notifyMasterChanged() DXCA_EXCLUDES(mu_);
 
 protected:
   struct OutputRouteEntry {
@@ -475,7 +475,7 @@ protected:
     XaFilterState filter{0u, 1.0f, 1.0f};
   };
 
-  OutputRouteEntry& findOrCreateOutputRouteLocked(const VoiceCore* dst) {
+  OutputRouteEntry& findOrCreateOutputRouteLocked(const VoiceCore* dst) DXCA_REQUIRES(mu_) {
     for (auto& r : outputRoutes_) {
       if (r.dst == dst) {
         return r;
@@ -485,7 +485,7 @@ protected:
     return outputRoutes_.back();
   }
 
-  void updateSelfBusGainLocked() noexcept {
+  void updateSelfBusGainLocked() noexcept DXCA_REQUIRES(mu_) {
     float matGain = volume_;
     float unusedPan = 0.0f;
     if (!matrix_.empty()) {
@@ -506,9 +506,9 @@ protected:
     }
   }
 
-  virtual void pushParamsLocked() {}
-  virtual void pushFilterLocked() {}
-  void pushEffectsChangedLocked();
+  virtual void pushParamsLocked() DXCA_REQUIRES(mu_) {}
+  virtual void pushFilterLocked() DXCA_REQUIRES(mu_) {}
+  void pushEffectsChangedLocked() DXCA_REQUIRES(mu_);
   static void releaseEffectSlots(std::vector<XaEffectSlot>& oldEffects) {
     for (auto& ef : oldEffects) {
       if (ef.xapo) {
@@ -533,19 +533,19 @@ protected:
   uint32_t processingStage_ = 0u;
   uint32_t voiceId_ = 0u;
   uint32_t filterId_ = 0u;
-  mutable std::mutex mu_;
-  float volume_ = 1.0f;
+  mutable dxca::protocol::Mutex mu_;
+  float volume_ DXCA_GUARDED_BY(mu_) = 1.0f;
   std::atomic<float> selfBusGain_{1.0f};
   std::atomic<float> effectiveBusGain_{1.0f};
-  std::vector<float> channelVolumes_;
-  std::vector<float> matrix_;
-  uint32_t matrixSrcCh_ = 0u;
-  uint32_t matrixDstCh_ = 0u;
-  std::vector<OutputRouteEntry> outputRoutes_;
-  XaFilterState filter_{0u, 1.0f, 1.0f};
-  std::vector<XaEffectSlot> effects_;
-  std::vector<XaVoiceSendTarget> sends_;
-  bool hasExplicitSends_ = false;
+  std::vector<float> channelVolumes_ DXCA_GUARDED_BY(mu_);
+  std::vector<float> matrix_ DXCA_GUARDED_BY(mu_);
+  uint32_t matrixSrcCh_ DXCA_GUARDED_BY(mu_) = 0u;
+  uint32_t matrixDstCh_ DXCA_GUARDED_BY(mu_) = 0u;
+  std::vector<OutputRouteEntry> outputRoutes_ DXCA_GUARDED_BY(mu_);
+  XaFilterState filter_ DXCA_GUARDED_BY(mu_){0u, 1.0f, 1.0f};
+  std::vector<XaEffectSlot> effects_ DXCA_GUARDED_BY(mu_);
+  std::vector<XaVoiceSendTarget> sends_ DXCA_GUARDED_BY(mu_);
+  bool hasExplicitSends_ DXCA_GUARDED_BY(mu_) = false;
   std::atomic<bool> hasReverb_{false};
   std::atomic<bool> hasFx_{false};
   std::atomic<bool> cachedRoutesToReverb_{false};
@@ -601,16 +601,16 @@ public:
   }
 
 protected:
-  void pushParamsLocked() override;
-  void pushFilterLocked() override;
+  void pushParamsLocked() DXCA_REQUIRES(mu_) override;
+  void pushFilterLocked() DXCA_REQUIRES(mu_) override;
 
 private:
   bool readCursorSnapshotLocked(uint32_t& outProc, uint64_t& outPlayBytes,
-                                uint32_t& outState) const noexcept;
-  void advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents);
-  uint64_t readCursorSamplesLocked() const;
-  void releaseBufferLocked(uint32_t bufferId);
-  void drainPendingDeletesLocked();
+                                uint32_t& outState) const noexcept DXCA_REQUIRES(mu_);
+  void advanceQueueLocked(std::vector<XaCallbackEvent>& outEvents) DXCA_REQUIRES(mu_);
+  uint64_t readCursorSamplesLocked() const DXCA_REQUIRES(mu_);
+  void releaseBufferLocked(uint32_t bufferId) DXCA_REQUIRES(mu_);
+  void drainPendingDeletesLocked() DXCA_REQUIRES(mu_);
 
   WAVEFORMATEX fmt_{};
   MsAdpcmConfig msAdpcmCfg_{};
@@ -626,20 +626,20 @@ private:
   float freqRatio_ = 1.0f;
   CallbackSink* callback_ = nullptr;
   const DxcaSharedCursorSlot* cursorSlot_ = nullptr;
-  bool playing_ = false;
-  bool tailMuteAux_ = false;
-  bool discontinuity_ = false;
-  uint32_t nextQueueSeq_ = 0u;
-  mutable uint64_t highWaterSamplesPlayed_ = 0u;
-  XAudio2QueueShadow queueShadow_{};
-  std::vector<XaCallbackEvent> pendingCallbackEvents_;
-  std::vector<uint32_t> pendingDeletes_;
+  bool playing_ DXCA_GUARDED_BY(mu_) = false;
+  bool tailMuteAux_ DXCA_GUARDED_BY(mu_) = false;
+  bool discontinuity_ DXCA_GUARDED_BY(mu_) = false;
+  uint32_t nextQueueSeq_ DXCA_GUARDED_BY(mu_) = 0u;
+  mutable uint64_t highWaterSamplesPlayed_ DXCA_GUARDED_BY(mu_) = 0u;
+  XAudio2QueueShadow queueShadow_ DXCA_GUARDED_BY(mu_){};
+  std::vector<XaCallbackEvent> pendingCallbackEvents_ DXCA_GUARDED_BY(mu_);
+  std::vector<uint32_t> pendingDeletes_ DXCA_GUARDED_BY(mu_);
   std::shared_ptr<std::atomic<bool>> aliveFlag_ = std::make_shared<std::atomic<bool>>(true);
 };
 
 class EngineCore final : public DxcaXapoHost {
 public:
-  EngineCore() : hostSlot_(std::make_shared<DxcaXapoHostSlot>()) { hostSlot_->host = this; }
+  EngineCore() : hostSlot_(std::make_shared<DxcaXapoHostSlot>(this)) {}
   ~EngineCore() override {
     shutdown();
     if (hostSlot_) {
@@ -711,28 +711,29 @@ public:
   void pruneDeferredOpsForVoice(const VoiceCore* v);
   HRESULT commitChanges(uint32_t opSet);
   bool isRunning() const { return running_.load(std::memory_order_relaxed); }
-  std::recursive_mutex& lifecycleMutex() const noexcept { return lifecycleMu_; }
+  dxca::protocol::RecursiveMutex& lifecycleMutex() const noexcept { return lifecycleMu_; }
 
 private:
   static DWORD WINAPI watcherThreadProc(LPVOID param);
   void runWatcherTick();
 
   std::shared_ptr<DxcaXapoHostSlot> hostSlot_;
-  mutable std::recursive_mutex callbackDispatchMu_;
-  mutable std::recursive_mutex lifecycleMu_;
-  mutable std::mutex mu_;
+  mutable dxca::protocol::RecursiveMutex callbackDispatchMu_ DXCA_ACQUIRED_BEFORE(lifecycleMu_,
+                                                                                  mu_);
+  mutable dxca::protocol::RecursiveMutex lifecycleMu_ DXCA_ACQUIRED_BEFORE(mu_);
+  mutable dxca::protocol::Mutex mu_;
   bool initialized_ = false;
   std::atomic<bool> running_{true};
-  std::vector<Xa2DeferredOp> deferredOps_;
-  std::vector<SourceVoiceCore*> sourceVoices_;
-  std::vector<VoiceCore*> allVoices_;
-  VoiceCore* masteringVoice_ = nullptr;
+  std::vector<Xa2DeferredOp> deferredOps_ DXCA_GUARDED_BY(mu_);
+  std::vector<SourceVoiceCore*> sourceVoices_ DXCA_GUARDED_BY(mu_);
+  std::vector<VoiceCore*> allVoices_ DXCA_GUARDED_BY(mu_);
+  VoiceCore* masteringVoice_ DXCA_GUARDED_BY(mu_) = nullptr;
   std::atomic<bool> masterReverbActive_{false};
   std::atomic<bool> masterFxActive_{false};
   std::atomic<float> masterBusGain_{1.0f};
   std::atomic<uint32_t> masterChannels_{2u};
   std::atomic<uint32_t> masterSampleRate_{48000u};
-  std::vector<EngineCallbackSink*> engineCallbacks_;
+  std::vector<EngineCallbackSink*> engineCallbacks_ DXCA_GUARDED_BY(mu_);
   std::atomic<HANDLE> stopEvent_{nullptr};
   HANDLE watcherThread_ = nullptr;
 };

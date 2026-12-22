@@ -94,7 +94,7 @@ void buildEarImpulse(float earSign, float azRad, float elRad, uint32_t sampleRat
 
 }  // namespace
 
-void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept {
+void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept DXCA_RT_NONBLOCKING {
   outTable.sampleRate = dxca::generated::system_guards::sanitizeHrirSampleRate(sampleRate, 48000u);
   outTable.azBins = kHrirAzBins;
   outTable.elBins = kHrirElBins;
@@ -114,7 +114,7 @@ void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept {
 }
 
 void sampleHrirPair(const HrirTable& table, float azDeg, float elDeg,
-                    HrirEntry& outInterp) noexcept {
+                    HrirEntry& outInterp) noexcept DXCA_RT_NONBLOCKING {
   const uint32_t azBins = std::clamp<uint32_t>(table.azBins, 1u, kHrirAzBins);
   const uint32_t elBins = std::clamp<uint32_t>(table.elBins, 1u, kHrirElBins);
   const uint32_t taps = std::min<uint32_t>(kHrirTaps, table.taps);

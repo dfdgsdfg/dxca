@@ -6,7 +6,7 @@
 
 namespace dxca::tracing {
 
-bool RtTraceRing::tryPush(const DxcaTraceEvent& ev) noexcept {
+bool RtTraceRing::tryPush(const DxcaTraceEvent& ev) noexcept DXCA_RT_NONBLOCKING {
   const uint64_t w = writeIdx_.load(std::memory_order_relaxed);
   const uint64_t r = readIdx_.load(std::memory_order_acquire);
   const auto step = dxca::generated::wire::spscTryPush(kCapacity, w, r);
@@ -19,7 +19,7 @@ bool RtTraceRing::tryPush(const DxcaTraceEvent& ev) noexcept {
   return true;
 }
 
-bool RtTraceRing::tryPop(DxcaTraceEvent& outEv) noexcept {
+bool RtTraceRing::tryPop(DxcaTraceEvent& outEv) noexcept DXCA_RT_NONBLOCKING {
   const uint64_t r = readIdx_.load(std::memory_order_relaxed);
   const uint64_t w = writeIdx_.load(std::memory_order_acquire);
   const auto step = dxca::generated::wire::spscTryPop(kCapacity, w, r);
@@ -31,11 +31,11 @@ bool RtTraceRing::tryPop(DxcaTraceEvent& outEv) noexcept {
   return true;
 }
 
-uint64_t RtTraceRing::droppedCount() const noexcept {
+uint64_t RtTraceRing::droppedCount() const noexcept DXCA_RT_NONBLOCKING {
   return dropped_.load(std::memory_order_relaxed);
 }
 
-uint32_t RtTraceRing::approxSize() const noexcept {
+uint32_t RtTraceRing::approxSize() const noexcept DXCA_RT_NONBLOCKING {
   const uint64_t w = writeIdx_.load(std::memory_order_acquire);
   const uint64_t r = readIdx_.load(std::memory_order_acquire);
   return (w >= r) ? static_cast<uint32_t>(w - r) : 0u;

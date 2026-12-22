@@ -203,6 +203,7 @@ def cmd_all(
                         "dxca-pe-boundary-audit",
                         "dxca-pe-exports-audit",
                         "dxca-rt-symbols-audit",
+                        "dxca-static-safety-gates-spec",
                         "dxca-core-lean-differential-spec",
                         "dxca-dsp-differential-spec",
                         "dxca-semantic-lowering-spec",

@@ -293,3 +293,11 @@ test(
   ],
   suite: ['dsound', 'scripts', 'audits'],
 )
+test(
+  'dxca-static-safety-gates-spec',
+  python3,
+  args: [
+    join_paths(meson.project_source_root(), 'tests', 'native', 'scripts', 'test_static_safety_gates.py'),
+  ],
+  suite: ['rt', 'scripts', 'audits'],
+)

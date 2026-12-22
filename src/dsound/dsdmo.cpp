@@ -94,14 +94,13 @@ bool parseWaveMediaType(const DMO_MEDIA_TYPE* pmt, WAVEFORMATEX* outWfx, bool* o
 
 class DxcaDmoBase : public IMediaObject, public IMediaObjectInPlace {
 public:
-  DxcaDmoBase() {
-    InitializeCriticalSection(&lockCs_);
-    gActiveObjects.fetch_add(1, std::memory_order_relaxed);
-  }
+  DxcaDmoBase() { gActiveObjects.fetch_add(1, std::memory_order_relaxed); }
   virtual ~DxcaDmoBase() {
-    freeMediaType(inputType_);
-    freeMediaType(outputType_);
-    DeleteCriticalSection(&lockCs_);
+    {
+      dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
+      freeMediaType(inputType_);
+      freeMediaType(outputType_);
+    }
     gActiveObjects.fetch_sub(1, std::memory_order_relaxed);
   }
 
@@ -169,7 +168,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetInputType(DWORD idx, const DMO_MEDIA_TYPE* pmt,
                                          DWORD flags) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     WAVEFORMATEX wfx{};
     bool isF32 = false;
     const bool clearReq = (flags & DMO_SET_TYPEF_CLEAR) != 0u;
@@ -196,7 +195,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE SetOutputType(DWORD idx, const DMO_MEDIA_TYPE* pmt,
                                           DWORD flags) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     WAVEFORMATEX wfx{};
     bool isF32 = false;
     const bool clearReq = (flags & DMO_SET_TYPEF_CLEAR) != 0u;
@@ -222,7 +221,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     const uint32_t st = dxca::dsound::validateDmoCurrentTypeQuery(idx, pmt != nullptr, inputSet_);
     if (st == 1u) return kDmoErrInvalidStreamIndex;
     if (st == 2u) return E_POINTER;
@@ -231,7 +230,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputCurrentType(DWORD idx, DMO_MEDIA_TYPE* pmt) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     const uint32_t st = dxca::dsound::validateDmoCurrentTypeQuery(idx, pmt != nullptr, outputSet_);
     if (st == 1u) return kDmoErrInvalidStreamIndex;
     if (st == 2u) return E_POINTER;
@@ -241,7 +240,7 @@ public:
   }
   HRESULT STDMETHODCALLTYPE GetInputSizeInfo(DWORD idx, DWORD* size, DWORD* maxLookahead,
                                              DWORD* align) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     const auto info = dxca::dsound::computeDmoSizeInfo(
         idx, (size != nullptr && maxLookahead != nullptr && align != nullptr), inputSet_,
         outputSet_, wfx_.nBlockAlign);
@@ -254,7 +253,7 @@ public:
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetOutputSizeInfo(DWORD idx, DWORD* size, DWORD* align) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     const auto info = dxca::dsound::computeDmoSizeInfo(idx, (size != nullptr && align != nullptr),
                                                        inputSet_, outputSet_, wfx_.nBlockAlign);
     if (info.code == 1u) return kDmoErrInvalidStreamIndex;
@@ -274,7 +273,7 @@ public:
     return dxca::dsound::validateDmoStreamIndex(idx) ? S_OK : kDmoErrInvalidStreamIndex;
   }
   HRESULT STDMETHODCALLTYPE Flush() override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     stagedBytes_.clear();
     resetEffectState();
     return S_OK;
@@ -284,12 +283,12 @@ public:
   }
   HRESULT STDMETHODCALLTYPE AllocateStreamingResources() override { return S_OK; }
   HRESULT STDMETHODCALLTYPE FreeStreamingResources() override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     stagedBytes_.clear();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetInputStatus(DWORD idx, DWORD* flags) override {
-    dxca::protocol::ScopedHierarchicalCs dmoLock(&lockCs_, dxca::protocol::LockLevel::Xapo);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     const auto st =
         dxca::dsound::computeDmoInputStatus(idx, flags != nullptr, !stagedBytes_.empty());
     if (st.code == 1u) return kDmoErrInvalidStreamIndex;
@@ -299,51 +298,34 @@ public:
   }
   HRESULT STDMETHODCALLTYPE ProcessInput(DWORD idx, IMediaBuffer* buf, DWORD, REFERENCE_TIME ts,
                                          REFERENCE_TIME) override {
-    EnterCriticalSection(&lockCs_);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     const uint32_t code = dxca::dsound::stepDmoProcessInput(idx, buf != nullptr, inputSet_,
                                                             outputSet_, !stagedBytes_.empty());
-    if (code == 1u) {
-      LeaveCriticalSection(&lockCs_);
-      return kDmoErrInvalidStreamIndex;
-    }
-    if (code == 2u) {
-      LeaveCriticalSection(&lockCs_);
-      return E_POINTER;
-    }
-    if (code == 3u) {
-      LeaveCriticalSection(&lockCs_);
-      return kDmoErrTypeNotSet;
-    }
-    if (code == 4u) {
-      LeaveCriticalSection(&lockCs_);
-      return kDmoErrNotAccepting;
-    }
+    if (code == 1u) return kDmoErrInvalidStreamIndex;
+    if (code == 2u) return E_POINTER;
+    if (code == 3u) return kDmoErrTypeNotSet;
+    if (code == 4u) return kDmoErrNotAccepting;
     BYTE* ptr = nullptr;
     DWORD len = 0u;
     const HRESULT hr = buf->GetBufferAndLength(&ptr, &len);
-    if (FAILED(hr)) {
-      LeaveCriticalSection(&lockCs_);
-      return hr;
-    }
+    if (FAILED(hr)) return hr;
     if (ptr && len > 0u) {
       stagedBytes_.assign(ptr, ptr + len);
       lastTs_ = ts;
     }
-    LeaveCriticalSection(&lockCs_);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE ProcessOutput(DWORD dwFlags, DWORD count,
                                           DMO_OUTPUT_DATA_BUFFER* outBufs, DWORD* status) override {
     if (status) *status = 0u;
     if (count == 0u || !outBufs) return E_INVALIDARG;
-    EnterCriticalSection(&lockCs_);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
     BYTE* dst = nullptr;
     DWORD maxLen = 0u;
     const bool hasOutBuf = (outBufs[0].pBuffer != nullptr);
     if (hasOutBuf) {
       if (FAILED(outBufs[0].pBuffer->GetMaxLength(&maxLen)) ||
           FAILED(outBufs[0].pBuffer->GetBufferAndLength(&dst, nullptr)) || !dst) {
-        LeaveCriticalSection(&lockCs_);
         return E_POINTER;
       }
     }
@@ -353,36 +335,28 @@ public:
     const auto plan = dxca::dsound::stepDmoStreamOutput(inputSet_, outputSet_,
                                                         static_cast<uint32_t>(stagedBytes_.size()),
                                                         maxLen, bpf, hasOutBuf, dwFlags);
-    if (plan.code == 2u) {
-      LeaveCriticalSection(&lockCs_);
-      return kDmoErrTypeNotSet;
-    }
-    if (plan.code == 1u) {
-      LeaveCriticalSection(&lockCs_);
-      return S_FALSE;
-    }
+    if (plan.code == 2u) return kDmoErrTypeNotSet;
+    if (plan.code == 1u) return S_FALSE;
     if (plan.discardInPlace) {
-      Process(static_cast<ULONG>(stagedBytes_.size()), stagedBytes_.data(), lastTs_,
-              DMO_INPLACE_NORMAL);
+      processLocked(static_cast<ULONG>(stagedBytes_.size()), stagedBytes_.data(), lastTs_,
+                    DMO_INPLACE_NORMAL);
       stagedBytes_.clear();
       outBufs[0].dwStatus = 0u;
-      LeaveCriticalSection(&lockCs_);
       return S_OK;
     }
     const DWORD copyBytes = static_cast<DWORD>(plan.copyBytes);
     std::memcpy(dst, stagedBytes_.data(), copyBytes);
-    Process(copyBytes, dst, lastTs_, DMO_INPLACE_NORMAL);
+    processLocked(copyBytes, dst, lastTs_, DMO_INPLACE_NORMAL);
     outBufs[0].pBuffer->SetLength(copyBytes);
     outBufs[0].dwStatus = static_cast<DWORD>(plan.outStatus);
     outBufs[0].rtTimestamp = lastTs_;
     stagedBytes_.erase(stagedBytes_.begin(), stagedBytes_.begin() + copyBytes);
-    LeaveCriticalSection(&lockCs_);
     return S_OK;
   }
-  HRESULT STDMETHODCALLTYPE Lock(LONG bLock) override {
+  HRESULT STDMETHODCALLTYPE Lock(LONG bLock) override DXCA_NO_THREAD_SAFETY_ANALYSIS {
     const DWORD tid = GetCurrentThreadId();
     if (bLock != 0) {
-      EnterCriticalSection(&lockCs_);
+      lockCs_.enter();
       lockOwnerTid_ = tid;
       const auto st = dxca::dsound::stepDmoLock(true, lockDepth_);
       lockDepth_ = static_cast<uint32_t>(st.nextDepth);
@@ -393,20 +367,20 @@ public:
         if (lockDepth_ == 0u) {
           lockOwnerTid_ = 0u;
         }
-        LeaveCriticalSection(&lockCs_);
+        lockCs_.leave();
       }
     }
     return S_OK;
   }
 
   // IMediaObjectInPlace methods.
-  HRESULT STDMETHODCALLTYPE Process(ULONG ulSize, BYTE* pData, REFERENCE_TIME,
+  HRESULT STDMETHODCALLTYPE Process(ULONG ulSize, BYTE* pData, REFERENCE_TIME ts,
                                     DWORD dwFlags) override {
-    struct CsGuard {
-      CRITICAL_SECTION* cs;
-      explicit CsGuard(CRITICAL_SECTION* c) : cs(c) { EnterCriticalSection(cs); }
-      ~CsGuard() { LeaveCriticalSection(cs); }
-    } lockGuard(&lockCs_);
+    dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
+    return processLocked(ulSize, pData, ts, dwFlags);
+  }
+  HRESULT processLocked(ULONG ulSize, BYTE* pData, REFERENCE_TIME, DWORD dwFlags)
+      DXCA_REQUIRES(lockCs_) {
     const uint32_t ch = std::clamp<uint32_t>(wfx_.nChannels, 1u, 2u);
     const uint32_t sr = std::max<uint32_t>(wfx_.nSamplesPerSec, 8000u);
     const bool is8Bit = !isFloat_ && (wfx_.wBitsPerSample == 8u);
@@ -457,8 +431,11 @@ public:
     if (!ppObj) return E_POINTER;
     DxcaDmoBase* copy = cloneSelf();
     if (!copy) return E_OUTOFMEMORY;
-    if (inputSet_) copy->SetInputType(0u, &inputType_, 0u);
-    if (outputSet_) copy->SetOutputType(0u, &outputType_, 0u);
+    {
+      dxca::protocol::ScopedHierarchicalLock dmoLock(lockCs_, dxca::protocol::LockLevel::Xapo);
+      if (inputSet_) copy->SetInputType(0u, &inputType_, 0u);
+      if (outputSet_) copy->SetOutputType(0u, &outputType_, 0u);
+    }
     *ppObj = static_cast<IMediaObjectInPlace*>(copy);
     return S_OK;
   }
@@ -502,17 +479,17 @@ private:
   }
 
   dxca::protocol::TryAddRefCounter refCount_{1};
-  CRITICAL_SECTION lockCs_{};
+  dxca::protocol::CriticalSection lockCs_{};
   DWORD lockOwnerTid_ = 0u;
   uint32_t lockDepth_ = 0u;
-  bool inputSet_ = false;
-  bool outputSet_ = false;
-  bool isFloat_ = false;
-  WAVEFORMATEX wfx_{WAVE_FORMAT_PCM, 2, 44100, 176400, 4, 16, 0};
-  DMO_MEDIA_TYPE inputType_{};
-  DMO_MEDIA_TYPE outputType_{};
-  std::vector<uint8_t> stagedBytes_{};
-  REFERENCE_TIME lastTs_ = 0;
+  bool inputSet_ DXCA_GUARDED_BY(lockCs_) = false;
+  bool outputSet_ DXCA_GUARDED_BY(lockCs_) = false;
+  bool isFloat_ DXCA_GUARDED_BY(lockCs_) = false;
+  WAVEFORMATEX wfx_ DXCA_GUARDED_BY(lockCs_){WAVE_FORMAT_PCM, 2, 44100, 176400, 4, 16, 0};
+  DMO_MEDIA_TYPE inputType_ DXCA_GUARDED_BY(lockCs_){};
+  DMO_MEDIA_TYPE outputType_ DXCA_GUARDED_BY(lockCs_){};
+  std::vector<uint8_t> stagedBytes_ DXCA_GUARDED_BY(lockCs_){};
+  REFERENCE_TIME lastTs_ DXCA_GUARDED_BY(lockCs_) = 0;
 };
 
 class DmoGargle final : public DxcaDmoBase, public IDirectSoundFXGargle {

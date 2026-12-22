@@ -1,20 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/rt_annotations.hpp"
+
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
-
-#if defined(__clang__) && defined(__has_cpp_attribute)
-#if __has_cpp_attribute(clang::nonblocking)
-#define DXCA_RT_NONBLOCKING [[clang::nonblocking]]
-#else
-#define DXCA_RT_NONBLOCKING
-#endif
-#else
-#define DXCA_RT_NONBLOCKING
-#endif
 
 namespace dxca::coreaudio {
 

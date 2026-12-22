@@ -80,7 +80,7 @@ public:
   const dsp::MixerRt* mixerForTest() const noexcept { return mixer_.get(); }
   void shutdown() noexcept;
   static void rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
-                                 uint32_t sampleRate) noexcept;
+                                 uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING;
 
 private:
   struct BufferSlab {
@@ -150,11 +150,11 @@ private:
   coreaudio::AuhalCapture capture_{};
   coreaudio::HeadTracker headTracker_{};
 
-  mutable std::mutex hrirMu_{};
-  std::unique_ptr<dsp::HrirTable> activeHrirTable_{};
-  std::unique_ptr<dsp::HrirTable> activeDefaultKemar_{};
-  uint32_t activeDefaultKemarSr_ = 0u;
-  std::vector<RetiredHrirTable> retiredHrirTables_{};
+  mutable dxca::protocol::Mutex hrirMu_{};
+  std::unique_ptr<dsp::HrirTable> activeHrirTable_ DXCA_GUARDED_BY(hrirMu_){};
+  std::unique_ptr<dsp::HrirTable> activeDefaultKemar_ DXCA_GUARDED_BY(hrirMu_){};
+  uint32_t activeDefaultKemarSr_ DXCA_GUARDED_BY(hrirMu_) = 0u;
+  std::vector<RetiredHrirTable> retiredHrirTables_ DXCA_GUARDED_BY(hrirMu_){};
   std::atomic<uint64_t> reclaimedHrirCount_{0u};
 
   std::array<std::unique_ptr<BufferSlab>, dsp::kMaxBuffers> activeSlabs_{};
@@ -162,23 +162,23 @@ private:
   std::atomic<uint64_t> reclaimedSlabs_{0u};
   std::atomic<uint64_t> renderBlockNsMax_{0u};
 
-  std::mutex wakeMu_{};
+  dxca::protocol::Mutex wakeMu_{};
   std::condition_variable wakeCv_{};
-  std::mutex syncUploadMu_{};
+  dxca::protocol::Mutex syncUploadMu_{};
   std::condition_variable syncUploadCv_{};
-  std::queue<std::shared_ptr<PendingSyncUpload>> syncUploads_{};
+  std::queue<std::shared_ptr<PendingSyncUpload>> syncUploads_ DXCA_GUARDED_BY(syncUploadMu_){};
   std::atomic<bool> syncUploadsPending_{false};
 
-  std::mutex shutdownMu_{};
-  bool shutdownDone_ = false;
+  dxca::protocol::Mutex shutdownMu_{};
+  bool shutdownDone_ DXCA_GUARDED_BY(shutdownMu_) = false;
   bool reconfigFollowupPending_ = false;
   std::atomic<bool> stopRequested_{false};
   bool forceFallbackClock_ = false;
   bool steppable_ = false;
-  std::mutex initMu_{};
+  dxca::protocol::Mutex initMu_{};
   std::condition_variable initCv_{};
-  bool initDone_ = false;
-  bool initOk_ = false;
+  bool initDone_ DXCA_GUARDED_BY(initMu_) = false;
+  bool initOk_ DXCA_GUARDED_BY(initMu_) = false;
   std::thread controlThread_{};
 
   std::FILE* wavTapFile_ = nullptr;

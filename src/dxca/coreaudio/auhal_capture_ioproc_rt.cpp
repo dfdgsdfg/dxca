@@ -50,7 +50,7 @@ static_assert(!kCaptureOverrunPolicy.advancesWrite && !kCaptureOverrunPolicy.adv
 }  // namespace
 
 void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint32_t capBytes,
-                       const uint8_t* bytes, uint32_t byteSize) noexcept {
+                       const uint8_t* bytes, uint32_t byteSize) noexcept DXCA_RT_NONBLOCKING {
   if (!hdr || !ringData || capBytes == 0u || !bytes || byteSize == 0u) {
     return;
   }
@@ -77,7 +77,7 @@ void rtPushCapturedPcm(DxcaSharedCaptureRingHeader* hdr, uint8_t* ringData, uint
 }
 
 void rtEncodeAndPushFloat(const AuhalCaptureRtBridge* bridge, const float* inFloat, uint32_t frames,
-                          uint32_t srcCh) noexcept {
+                          uint32_t srcCh) noexcept DXCA_RT_NONBLOCKING {
   if (!bridge || !inFloat || frames == 0u || srcCh == 0u || !bridge->ioEncodedScratch ||
       bridge->ioEncodedScratchBytes == 0u) {
     return;

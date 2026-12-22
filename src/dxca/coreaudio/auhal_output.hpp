@@ -2,6 +2,7 @@
 
 #include "dxca/audio_c.h"
 #include "coreaudio/auhal_ioproc_rt.hpp"
+#include "protocol/com_lifecycle.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -72,9 +73,9 @@ private:
 
   RenderCallbackFn callback_ = nullptr;
   void* userData_ = nullptr;
-  std::mutex deviceChangeMu_{};
-  DeviceChangeFn deviceChangeFn_ = nullptr;
-  void* deviceChangeUserData_ = nullptr;
+  protocol::Mutex deviceChangeMu_{};
+  DeviceChangeFn deviceChangeFn_ DXCA_GUARDED_BY(deviceChangeMu_) = nullptr;
+  void* deviceChangeUserData_ DXCA_GUARDED_BY(deviceChangeMu_) = nullptr;
 
   uint32_t requestedSampleRate_ = 0u;
   std::atomic<uint32_t> sampleRate_{48000u};

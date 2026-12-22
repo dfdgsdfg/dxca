@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "dxca/rt_annotations.hpp"
+
 #include <array>
 #include <cstdint>
 
@@ -27,11 +29,11 @@ struct HrirTable {
 };
 
 // Pure RT-safe closed-form minimum-phase KEMAR-calibrated HRIR builder (zero allocs).
-void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept;
+void buildDefaultKemarTable(uint32_t sampleRate, HrirTable& outTable) noexcept DXCA_RT_NONBLOCKING;
 
 // Bilinearly interpolates an HRIR pair for azimuth [-180..180] deg (0 = front, +90 = right)
 // and elevation [-40..+40] deg.
 void sampleHrirPair(const HrirTable& table, float azDeg, float elDeg,
-                    HrirEntry& outInterp) noexcept;
+                    HrirEntry& outInterp) noexcept DXCA_RT_NONBLOCKING;
 
 }  // namespace dxca::dsp

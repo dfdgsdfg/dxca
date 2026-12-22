@@ -145,86 +145,86 @@ public:
   HRESULT STDMETHODCALLTYPE SetData(const wchar_t* pszValueName, ULONG cbData,
                                     const BYTE* pData) override {
     if (cbData > 0u && !pData) return E_INVALIDARG;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     dataKey_->blobs[key] =
         (cbData > 0u) ? std::vector<BYTE>(pData, pData + cbData) : std::vector<BYTE>{};
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetData(const wchar_t* pszValueName, ULONG* pcbData,
                                     BYTE* pData) override {
     if (!pcbData) return E_POINTER;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     auto it = dataKey_->blobs.find(key);
     if (it == dataKey_->blobs.end()) {
-      LeaveCriticalSection(&dataKey_->cs);
+      dataKey_->cs.leave();
       return kNotFoundHr;
     }
     const ULONG need = static_cast<ULONG>(it->second.size());
     if (!pData) {
       *pcbData = need;
-      LeaveCriticalSection(&dataKey_->cs);
+      dataKey_->cs.leave();
       return S_OK;
     }
     const ULONG n = std::min(*pcbData, need);
     if (n > 0u) std::memcpy(pData, it->second.data(), n);
     *pcbData = need;
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return (n < need) ? HRESULT_FROM_WIN32(ERROR_MORE_DATA) : S_OK;
   }
   HRESULT STDMETHODCALLTYPE SetStringValue(const wchar_t* pszValueName,
                                            const wchar_t* pszValue) override {
     if (!pszValue) return E_INVALIDARG;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     dataKey_->strings[pszValueName ? toLowerW(pszValueName) : std::wstring{}] = pszValue;
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetStringValue(const wchar_t* pszValueName,
                                            wchar_t** ppszValue) override {
     if (!ppszValue) return E_POINTER;
     *ppszValue = nullptr;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     auto it = dataKey_->strings.find(pszValueName ? toLowerW(pszValueName) : std::wstring{});
     if (it == dataKey_->strings.end()) {
-      LeaveCriticalSection(&dataKey_->cs);
+      dataKey_->cs.leave();
       return kNotFoundHr;
     }
     *ppszValue = dupCoTaskW(it->second);
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return (*ppszValue) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE SetDWORD(const wchar_t* pszValueName, DWORD dwValue) override {
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     dataKey_->dwords[pszValueName ? toLowerW(pszValueName) : std::wstring{}] = dwValue;
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE GetDWORD(const wchar_t* pszValueName, DWORD* pdwValue) override {
     if (!pdwValue) return E_POINTER;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     auto it = dataKey_->dwords.find(pszValueName ? toLowerW(pszValueName) : std::wstring{});
     if (it == dataKey_->dwords.end()) {
-      LeaveCriticalSection(&dataKey_->cs);
+      dataKey_->cs.leave();
       return kNotFoundHr;
     }
     *pdwValue = it->second;
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE OpenKey(const wchar_t* pszSubKeyName, void** ppSubKey) override {
     if (!pszSubKeyName || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     auto sub = (pszSubKeyName[0] == L'\0') ? dataKey_ : dataKey_->findSubkey(pszSubKeyName, false);
     if (!sub) {
-      LeaveCriticalSection(&dataKey_->cs);
+      dataKey_->cs.leave();
       return kNotFoundHr;
     }
     auto* child = new (std::nothrow) SpDataKey(std::move(sub));
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
@@ -232,17 +232,17 @@ public:
   HRESULT STDMETHODCALLTYPE CreateKey(const wchar_t* pszSubKey, void** ppSubKey) override {
     if (!pszSubKey || !ppSubKey) return E_POINTER;
     *ppSubKey = nullptr;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     auto sub = (pszSubKey[0] == L'\0') ? dataKey_ : dataKey_->findSubkey(pszSubKey, true);
     auto* child = sub ? new (std::nothrow) SpDataKey(std::move(sub)) : nullptr;
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     if (!child) return E_OUTOFMEMORY;
     *ppSubKey = static_cast<ISpDataKeyCom*>(child);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE DeleteKey(const wchar_t* pszSubKey) override {
     if (!pszSubKey) return E_INVALIDARG;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     const std::wstring norm = toLowerW(pszSubKey);
     bool erased = false;
     for (auto it = dataKey_->subkeys.begin(); it != dataKey_->subkeys.end(); ++it) {
@@ -252,58 +252,58 @@ public:
         break;
       }
     }
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return erased ? S_OK : kNotFoundHr;
   }
   HRESULT STDMETHODCALLTYPE DeleteValue(const wchar_t* pszValueName) override {
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     const std::wstring key = pszValueName ? toLowerW(pszValueName) : std::wstring{};
     const size_t n =
         dataKey_->strings.erase(key) + dataKey_->dwords.erase(key) + dataKey_->blobs.erase(key);
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return (n > 0u) ? S_OK : kNotFoundHr;
   }
   HRESULT STDMETHODCALLTYPE EnumKeys(ULONG Index, wchar_t** p) override {
     if (!p) return E_POINTER;
     *p = nullptr;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     if (Index >= dataKey_->subkeys.size()) {
-      LeaveCriticalSection(&dataKey_->cs);
+      dataKey_->cs.leave();
       return kNoMoreItemsHr;
     }
     auto it = dataKey_->subkeys.begin();
     std::advance(it, Index);
     *p = dupCoTaskW(it->first);
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return (*p) ? S_OK : E_OUTOFMEMORY;
   }
   HRESULT STDMETHODCALLTYPE EnumValues(ULONG Index, wchar_t** p) override {
     if (!p) return E_POINTER;
     *p = nullptr;
-    EnterCriticalSection(&dataKey_->cs);
+    dataKey_->cs.enter();
     ULONG cur = 0u;
     for (const auto& kv : dataKey_->strings) {
       if (cur++ == Index) {
         *p = dupCoTaskW(kv.first);
-        LeaveCriticalSection(&dataKey_->cs);
+        dataKey_->cs.leave();
         return (*p) ? S_OK : E_OUTOFMEMORY;
       }
     }
     for (const auto& kv : dataKey_->dwords) {
       if (cur++ == Index) {
         *p = dupCoTaskW(kv.first);
-        LeaveCriticalSection(&dataKey_->cs);
+        dataKey_->cs.leave();
         return (*p) ? S_OK : E_OUTOFMEMORY;
       }
     }
     for (const auto& kv : dataKey_->blobs) {
       if (cur++ == Index) {
         *p = dupCoTaskW(kv.first);
-        LeaveCriticalSection(&dataKey_->cs);
+        dataKey_->cs.leave();
         return (*p) ? S_OK : E_OUTOFMEMORY;
       }
     }
-    LeaveCriticalSection(&dataKey_->cs);
+    dataKey_->cs.leave();
     return kNoMoreItemsHr;
   }
 
@@ -464,9 +464,11 @@ HRESULT STDMETHODCALLTYPE SpObjectToken::GetCategory(void** ppTokenCategory) {
   *ppTokenCategory = nullptr;
   auto* cat = new (std::nothrow) SpObjectTokenCategory();
   if (!cat) return E_OUTOFMEMORY;
-  EnterCriticalSection(&cs_);
-  const std::wstring cid = categoryId_;
-  LeaveCriticalSection(&cs_);
+  std::wstring cid;
+  {
+    dxca::protocol::ScopedHierarchicalLock lock(cs_, dxca::protocol::LockLevel::Voice);
+    cid = categoryId_;
+  }
   if (!cid.empty()) {
     (void)cat->SetId(cid.c_str(), FALSE);
   }

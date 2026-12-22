@@ -51,7 +51,7 @@ void HeadTracker::getQuaternion(float& outW, float& outX, float& outY,
 namespace dxca::runtime {
 
 void AudioSession::rtRenderTrampoline(void* userData, float* outStereo, uint32_t frameCount,
-                                      uint32_t sampleRate) noexcept {
+                                      uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING {
   auto* self = static_cast<AudioSession*>(userData);
   if (!self) {
     return;
@@ -77,8 +77,8 @@ void AudioSession::rtRenderTrampoline(void* userData, float* outStereo, uint32_t
 
 }  // namespace dxca::runtime
 
-extern "C" void dxcaAudioSessionRtRenderTrampoline(void* userData, float* outStereo,
-                                                   uint32_t frameCount,
-                                                   uint32_t sampleRate) noexcept {
+extern "C" void dxcaAudioSessionRtRenderTrampoline(
+    void* userData, float* outStereo, uint32_t frameCount,
+    uint32_t sampleRate) noexcept DXCA_RT_NONBLOCKING {
   dxca::runtime::AudioSession::rtRenderTrampoline(userData, outStereo, frameCount, sampleRate);
 }

@@ -9,18 +9,33 @@
 
 namespace dxca::coreaudio {
 
+namespace {
+// macOS CLOCK_UPTIME_RAW reads the userspace commpage timebase register without syscalls or locks,
+// but the macOS SDK <_time.h> header does not carry [[clang::nonblocking]].
+inline uint64_t rtNowUptimeNs() noexcept DXCA_RT_NONBLOCKING {
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wfunction-effects"
+#endif
+  return clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
+}
+}  // namespace
+
 void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCount,
                          uint32_t sampleRate, DxcaSharedCursorSlot* cursorTable,
                          uint32_t cursorSlotCount, std::atomic<uint64_t>* renderBlockNsMax,
                          std::atomic<bool>* traceEnabled,
-                         tracing::RtTraceRing* rtTraceRing) noexcept {
+                         tracing::RtTraceRing* rtTraceRing) noexcept DXCA_RT_NONBLOCKING {
   if (!mixer || !outStereo || frameCount == 0u) {
     return;
   }
 
-  const uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  const uint64_t t0 = rtNowUptimeNs();
   mixer->renderBlock(outStereo, frameCount, sampleRate, cursorTable, cursorSlotCount);
-  const uint64_t elapsed = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0;
+  const uint64_t elapsed = rtNowUptimeNs() - t0;
 
   if (sampleRate > 0u) {
     const uint64_t periodBudgetNs =
@@ -61,11 +76,10 @@ void rtRenderSessionStep(dsp::MixerRt* mixer, float* outStereo, uint32_t frameCo
 
 }  // namespace dxca::coreaudio
 
-extern "C" OSStatus dxcaAudioHalRenderCallback(void* inRefCon,
-                                               AudioUnitRenderActionFlags* ioActionFlags,
-                                               const AudioTimeStamp* inTimeStamp,
-                                               UInt32 inBusNumber, UInt32 inNumberFrames,
-                                               AudioBufferList* ioData) noexcept {
+extern "C" OSStatus dxcaAudioHalRenderCallback(
+    void* inRefCon, AudioUnitRenderActionFlags* ioActionFlags, const AudioTimeStamp* inTimeStamp,
+    UInt32 inBusNumber, UInt32 inNumberFrames,
+    AudioBufferList* ioData) noexcept DXCA_RT_NONBLOCKING {
   (void)ioActionFlags;
   (void)inTimeStamp;
   (void)inBusNumber;
