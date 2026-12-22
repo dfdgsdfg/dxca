@@ -1164,12 +1164,15 @@ void refDecodeMsAdpcm(std::span<const uint8_t> src,
       ++emitted;
     }
     auto step = [&](uint16_t ch, uint8_t nib) -> int16_t {
-      const int32_t sn = (nib & 8u) ? (static_cast<int32_t>(nib) - 16) : static_cast<int32_t>(nib);
-      const int32_t pred = (s1[ch] * c1[ch] + s2[ch] * c2[ch]) / 256;
-      const int32_t samp = std::clamp(pred + sn * d[ch], -32768, 32767);
+      const int64_t sn = (nib & 8u) ? (static_cast<int64_t>(nib) - 16) : static_cast<int64_t>(nib);
+      const int64_t pred =
+          (static_cast<int64_t>(s1[ch]) * c1[ch] + static_cast<int64_t>(s2[ch]) * c2[ch]) / 256;
+      const int32_t samp = static_cast<int32_t>(
+          std::clamp<int64_t>(pred + sn * d[ch], -32768, 32767));
       s2[ch] = s1[ch];
       s1[ch] = samp;
-      d[ch] = std::max(16, (d[ch] * kAdapt[nib & 0xFu]) >> 8);
+      const int64_t nextD = (static_cast<int64_t>(d[ch]) * kAdapt[nib & 0xFu]) >> 8;
+      d[ch] = static_cast<int32_t>(std::clamp<int64_t>(nextD, 16, 0x7FFFFF));
       return static_cast<int16_t>(samp);
     };
     while (pos < blkBytes && emitted < maxSpb) {

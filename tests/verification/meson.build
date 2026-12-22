@@ -95,3 +95,22 @@ dxca_runtime_hunt_exe = executable(
   ],
   link_with: [dxca_runtime_lib, dxca_dsp_rt_lib, dxca_rt_guard_lib],
 )
+
+domain_stateful_pbt_exe = executable(
+  'dxca-domain-stateful-pbt-spec',
+  files('property/domain_stateful_pbt_spec.cpp'),
+  include_directories: [
+    dxca_inc,
+    include_directories('../native/support'),
+    include_directories('../../src'),
+    include_directories('fuzz'),
+  ],
+  link_with: [dxca_runtime_lib, dxca_tts_lib, dxca_dsp_rt_lib, dxca_protocol_rt_lib, dxca_rt_guard_lib],
+  dependencies: [dxca_apple_audio_dep],
+)
+
+test(
+  'dxca-domain-stateful-pbt-spec',
+  domain_stateful_pbt_exe,
+  suite: ['verification', 'property', 'cpu'],
+)

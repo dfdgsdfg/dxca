@@ -1,8 +1,12 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <initializer_list>
+#include <limits>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -31,9 +35,188 @@ class SplitMix64 {
     return (den > 0u) && ((nextU64() % den) < num);
   }
 
+  float genAdversarialFloat(float lo, float hi) noexcept {
+    switch (range(0u, 12u)) {
+      case 0u:
+        return std::numeric_limits<float>::quiet_NaN();
+      case 1u:
+        return std::numeric_limits<float>::infinity();
+      case 2u:
+        return -std::numeric_limits<float>::infinity();
+      case 3u:
+        return -0.0f;
+      case 4u:
+        return 1.0e-40f;  // subnormal
+      case 5u:
+        return -1.0e20f;
+      case 6u:
+        return 1.0e20f;
+      case 7u:
+        return lo;
+      case 8u:
+        return hi;
+      default: {
+        const float t = static_cast<float>(nextU64() & 0xFFFFu) / 65535.0f;
+        return lo + t * (hi - lo);
+      }
+    }
+  }
+
+  uint32_t genAdversarialU32(uint32_t hintMax = 65536u) noexcept {
+    static constexpr std::array<uint32_t, 12u> kEdges = {
+        0u, 1u, 2u, 7u, 8u, 15u, 16u, 64u, 255u, 256u, 0x7FFFFFFFu, 0xFFFFFFFFu};
+    const uint32_t mode = range(0u, 20u);
+    if (mode < kEdges.size()) {
+      return kEdges[mode];
+    }
+    if (mode == 12u) {
+      return hintMax;
+    }
+    if (mode == 13u && hintMax > 0u) {
+      return hintMax - 1u;
+    }
+    if (mode == 14u && hintMax < 0xFFFFFFFFu) {
+      return hintMax + 1u;
+    }
+    return (hintMax > 0u) ? range(0u, hintMax) : static_cast<uint32_t>(nextU64());
+  }
+
+  uint64_t genAdversarialU64(uint64_t hintMax = 1000000ull) noexcept {
+    static constexpr std::array<uint64_t, 9u> kEdges = {
+        0ull,
+        1ull,
+        7ull,
+        8ull,
+        0xFFFFFFFFull,
+        0x100000000ull,
+        0x7FFFFFFFFFFFFFFFull,
+        0xFFFFFFFFFFFFFFFEull,
+        0xFFFFFFFFFFFFFFFFull};
+    const uint32_t mode = range(0u, 16u);
+    if (mode < kEdges.size()) {
+      return kEdges[mode];
+    }
+    if (mode == 9u) {
+      return hintMax;
+    }
+    if (mode == 10u && hintMax > 0ull) {
+      return hintMax - 1ull;
+    }
+    return (hintMax > 0ull) ? (nextU64() % hintMax) : nextU64();
+  }
+
+  int32_t genAdversarialI32(int32_t lo, int32_t hi) noexcept {
+    switch (range(0u, 10u)) {
+      case 0u:
+        return std::numeric_limits<int32_t>::min();
+      case 1u:
+        return std::numeric_limits<int32_t>::max();
+      case 2u:
+        return -1;
+      case 3u:
+        return 0;
+      case 4u:
+        return 1;
+      case 5u:
+        return lo;
+      case 6u:
+        return hi;
+      default: {
+        if (hi <= lo) return lo;
+        const uint64_t span =
+            static_cast<uint64_t>(static_cast<int64_t>(hi) - static_cast<int64_t>(lo)) + 1ull;
+        return static_cast<int32_t>(static_cast<int64_t>(lo) +
+                                    static_cast<int64_t>(nextU64() % span));
+      }
+    }
+  }
+
+  int64_t genAdversarialI64(int64_t lo, int64_t hi) noexcept {
+    switch (range(0u, 10u)) {
+      case 0u:
+        return std::numeric_limits<int64_t>::min();
+      case 1u:
+        return std::numeric_limits<int64_t>::max();
+      case 2u:
+        return -1;
+      case 3u:
+        return 0;
+      case 4u:
+        return 1;
+      case 5u:
+        return lo;
+      case 6u:
+        return hi;
+      default: {
+        if (hi <= lo) return lo;
+        const uint64_t span = static_cast<uint64_t>(hi - lo);
+        return lo + static_cast<int64_t>(span > 0ull ? (nextU64() % span) : 0ull);
+      }
+    }
+  }
+
+  std::vector<uint8_t> genBytes(size_t minLen, size_t maxLen) {
+    const size_t len = (maxLen > minLen)
+                           ? (minLen + range(0u, static_cast<uint32_t>(maxLen - minLen + 1u)))
+                           : minLen;
+    std::vector<uint8_t> out(len);
+    for (uint8_t& b : out) {
+      b = static_cast<uint8_t>(nextU64() & 0xFFu);
+    }
+    return out;
+  }
+
  private:
   uint64_t state_;
 };
+
+// Deterministic 2-phase counterexample trace minimizer (prefix bisect + 1-minimal ddmin).
+template <typename ActionT, typename PredFn>
+inline std::vector<ActionT> shrinkTrace(const std::vector<ActionT>& failingTrace,
+                                        PredFn&& reproducesFailure,
+                                        size_t maxAttempts = 512u) {
+  std::vector<ActionT> best = failingTrace;
+  if (best.size() <= 1u || !reproducesFailure(best)) {
+    return best;
+  }
+  size_t attempts = 0u;
+  // Phase 1: binary search shortest failing prefix.
+  size_t lo = 1u;
+  size_t hi = best.size();
+  while (lo < hi && attempts < maxAttempts) {
+    const size_t mid = lo + (hi - lo) / 2u;
+    std::vector<ActionT> cand(best.begin(), best.begin() + static_cast<std::ptrdiff_t>(mid));
+    ++attempts;
+    if (reproducesFailure(cand)) {
+      best = std::move(cand);
+      hi = mid;
+    } else {
+      lo = mid + 1u;
+    }
+  }
+  // Phase 2: greedy chunk & single-element deletion down to 1-minimal trace.
+  for (size_t chunk = std::max<size_t>(1u, best.size() / 2u); chunk >= 1u && attempts < maxAttempts;
+       chunk /= 2u) {
+    size_t i = 0u;
+    while (i < best.size() && best.size() > 1u && attempts < maxAttempts) {
+      const size_t end = std::min(best.size(), i + chunk);
+      std::vector<ActionT> cand;
+      cand.reserve(best.size() - (end - i));
+      cand.insert(cand.end(), best.begin(), best.begin() + static_cast<std::ptrdiff_t>(i));
+      cand.insert(cand.end(), best.begin() + static_cast<std::ptrdiff_t>(end), best.end());
+      ++attempts;
+      if (!cand.empty() && reproducesFailure(cand)) {
+        best = std::move(cand);
+      } else {
+        i += chunk;
+      }
+    }
+    if (chunk == 1u) {
+      break;
+    }
+  }
+  return best;
+}
 
 class ScenarioHits {
  public:

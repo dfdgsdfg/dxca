@@ -161,12 +161,19 @@ inline bool decodeMsAdpcmToS16(
     }
 
     auto stepChannel = [&](uint16_t ch, uint8_t nibble) -> int16_t {
-      const int32_t signedNibble = (nibble & 0x08u) ? (static_cast<int32_t>(nibble) - 16) : static_cast<int32_t>(nibble);
-      const int32_t pred = ((samp1[ch] * coef1[ch]) + (samp2[ch] * coef2[ch])) / 256;
-      const int32_t sample = std::clamp(pred + signedNibble * delta[ch], -32768, 32767);
+      const int64_t signedNibble =
+          (nibble & 0x08u) ? (static_cast<int64_t>(nibble) - 16) : static_cast<int64_t>(nibble);
+      const int64_t pred =
+          ((static_cast<int64_t>(samp1[ch]) * coef1[ch]) +
+           (static_cast<int64_t>(samp2[ch]) * coef2[ch])) /
+          256;
+      const int32_t sample = static_cast<int32_t>(
+          std::clamp<int64_t>(pred + signedNibble * delta[ch], -32768, 32767));
       samp2[ch] = samp1[ch];
       samp1[ch] = sample;
-      delta[ch] = std::max(16, (delta[ch] * kMsAdpcmAdaptationTable[nibble & 0x0Fu]) >> 8);
+      const int64_t nextDelta =
+          (static_cast<int64_t>(delta[ch]) * kMsAdpcmAdaptationTable[nibble & 0x0Fu]) >> 8;
+      delta[ch] = static_cast<int32_t>(std::clamp<int64_t>(nextDelta, 16, 0x7FFFFF));
       return static_cast<int16_t>(sample);
     };
 

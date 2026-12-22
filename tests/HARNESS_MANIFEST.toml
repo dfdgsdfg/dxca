@@ -539,11 +539,12 @@ status = "implemented"
 cost_class = "compile-time-test-only"
 release_default = "not-linked"
 requirements = ["R-VERIF-3.3", "R-VERIF-5.4"]
-meson_targets = ["dxca-core-lean-differential-spec", "dxca-dsp-differential-spec", "dxca-semantic-lowering-spec"]
+meson_targets = ["dxca-core-lean-differential-spec", "dxca-dsp-differential-spec", "dxca-semantic-lowering-spec", "dxca-domain-stateful-pbt-spec"]
 evidence = [
   "tests/verification/property/core_lean_differential_spec.cpp",
   "tests/verification/property/dsp_differential_spec.cpp",
   "tests/verification/property/semantic_lowering_spec.cpp",
+  "tests/verification/property/domain_stateful_pbt_spec.cpp",
 ]
 next = ["Expand differential coverage as new binary parsers or ring policies are added."]
 

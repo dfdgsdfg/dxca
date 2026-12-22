@@ -11,32 +11,16 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace dxca::runtime {
 
 // Cold non-RT HRIR dataset loader supporting prebaked DXHR v1 ("DXHR") and v2 ("DXH2") tables.
-inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
+inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromSpan(std::span<const uint8_t> raw,
                                                              uint32_t targetSampleRate) {
-  if (!path || path[0] == '\0') {
-    return nullptr;
-  }
-  std::FILE* fp = std::fopen(path, "rb");
-  if (!fp) {
-    return nullptr;
-  }
-  std::fseek(fp, 0, SEEK_END);
-  const long sz = std::ftell(fp);
-  std::fseek(fp, 0, SEEK_SET);
-  if (sz < static_cast<long>(protocol::kDxhrV1HeaderBytes) ||
-      sz > static_cast<long>(protocol::kDxhrV1MaxFileBytes)) {
-    std::fclose(fp);
-    return nullptr;
-  }
-  std::vector<uint8_t> raw(static_cast<size_t>(sz));
-  const size_t got = std::fread(raw.data(), 1u, raw.size(), fp);
-  std::fclose(fp);
-  if (got < protocol::kDxhrV1HeaderBytes) {
+  const size_t got = raw.size();
+  if (got < protocol::kDxhrV1HeaderBytes || got > protocol::kDxhrV1MaxFileBytes) {
     return nullptr;
   }
 
@@ -154,6 +138,29 @@ inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
     }
   }
   return table;
+}
+
+inline std::unique_ptr<dsp::HrirTable> loadHrirTableFromFile(const char* path,
+                                                             uint32_t targetSampleRate) {
+  if (!path || path[0] == '\0') {
+    return nullptr;
+  }
+  std::FILE* fp = std::fopen(path, "rb");
+  if (!fp) {
+    return nullptr;
+  }
+  std::fseek(fp, 0, SEEK_END);
+  const long sz = std::ftell(fp);
+  std::fseek(fp, 0, SEEK_SET);
+  if (sz < static_cast<long>(protocol::kDxhrV1HeaderBytes) ||
+      sz > static_cast<long>(protocol::kDxhrV1MaxFileBytes)) {
+    std::fclose(fp);
+    return nullptr;
+  }
+  std::vector<uint8_t> raw(static_cast<size_t>(sz));
+  const size_t got = std::fread(raw.data(), 1u, raw.size(), fp);
+  std::fclose(fp);
+  return loadHrirTableFromSpan(std::span<const uint8_t>(raw.data(), got), targetSampleRate);
 }
 
 }  // namespace dxca::runtime
