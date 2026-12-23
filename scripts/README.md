@@ -22,3 +22,15 @@ Repository automation scripts executed via `scripts/run_python.sh` (uv-owned Pyt
 | `scripts/wine/stage_dxca.py` | Stages or restores dxca in a Wine root and optional prefix. `--include-xaudio2` includes X3DAudio and XAPOFX. `--include-xact` selects all available engines, while `--include-xact xactengine2_9.dll` selects just that version. |
 | `scripts/perf/summarize_cop_audio_baseline.py` | Summarizes Call of Pripyat `.result` FPS, `1%`/`0.1%` lows, percentiles, hitch counts, and 10 s windows. |
 | `agents/skills/audioprobe/scripts/probe_pe_audio.py` | Tier-1 PE32/PE32+ audio import, string, GUID, and COM vtable probe (`dxca-audioprobe-pe-spec`). |
+
+### Recovering legacy Wine backups
+
+If `stage_dxca.py --unstage` reports a missing original for `dsound.dll`,
+`dsdmo.dll`, `avrt.dll` or `mmdevapi.dll`, it stops before changing any files.
+Retry with a clean copy of the same Wine build. The script reads the matching
+architecture from that copy and preserves rejected backups as `.dxca_orig.N`.
+
+```sh
+scripts/run_python.sh scripts/wine/stage_dxca.py --wine-root /path/to/wine/dist \
+  --prefix /path/to/pfx --unstage --original-wine-root /path/to/clean/dist
+```

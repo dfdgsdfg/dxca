@@ -177,6 +177,101 @@ class RunExperimentTest(unittest.TestCase):
         self.assertIn("xactengine3_7", env_xact["WINEDLLOVERRIDES"])
         self.assertIn("xactengine2_0", env_xact["WINEDLLOVERRIDES"])
 
+    def test_stage_dxca_prefix_backups_and_legacy_recovery(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            wine = root / "wine"
+            pe = wine / "lib/wine/i386-windows"
+            prefix = root / "prefix"
+            wow = prefix / "drive_c/windows/syswow64"
+            build = root / "build"
+            for directory in (pe, wine / "lib/wine/aarch64-unix", wow):
+                directory.mkdir(parents=True)
+            for rel in ("winedxca/unix/winedxca.so", "winedxca/pe/winedxca.dll",
+                        "openal/openal32.dll", "dsound/dsound.dll", "avrt/avrt.dll"):
+                src = build / "src" / rel
+                src.parent.mkdir(parents=True)
+                src.write_bytes(b"DXCA_BINARY_V1-new")
+            cmd = [sys.executable, str(mod.STAGE_SCRIPT), "--wine-root", str(wine),
+                   "--prefix", str(prefix)]
+            stage = [*cmd, "--unix-build-dir", str(build), "--wow64-pe-build-dir", str(build)]
+            unstage = [*cmd, "--unstage"]
+            ds = pe / "dsound.dll"
+            link = wow / ds.name
+            ds.write_bytes(b"wine-dsound")
+            link.symlink_to(ds)
+            (pe / "avrt.dll").write_bytes(b"wine-avrt")
+            # A prefix created from a staged Wine root can inherit a previous build.
+            (wow / "avrt.dll").write_bytes(b"old-winedxca.dll")
+            (wow / "openal32.dll").write_bytes(b"DXCA_BINARY_V1-new")
+            for _ in range(2):
+                subprocess.run(stage, check=True, capture_output=True)
+                self.assertFalse(link.is_symlink())
+                self.assertEqual((wow / "dsound.dll.dxca_orig").readlink(), ds)
+                self.assertEqual((wow / "avrt.dll.dxca_orig").read_bytes(), b"wine-avrt")
+                self.assertFalse((wow / "openal32.dll.dxca_orig").exists())
+            # An in-place Wine update supersedes the previous install.
+            (pe / "avrt.dll").write_bytes(b"wine-upgrade")
+            subprocess.run(stage, check=True, capture_output=True)
+            self.assertEqual((pe / "avrt.dll.dxca_orig.1").read_bytes(), b"wine-avrt")
+            subprocess.run(unstage, check=True, capture_output=True)
+            self.assertEqual(link.readlink(), ds)
+            self.assertEqual(link.read_bytes(), b"wine-dsound")
+            self.assertEqual((pe / "avrt.dll").read_bytes(), b"wine-upgrade")
+            self.assertFalse((wow / "openal32.dll").exists())
+
+            # Legacy markers and poisoned backups must fail before any unstage writes.
+            link.unlink()
+            for directory in (pe, wow):
+                (directory / "dsound.dll").write_bytes(b"old-winedxca.dll")
+                (directory / "dsound.dll.dxca_staged").write_text("staged\n")
+            (wow / "dsound.dll.dxca_orig").write_bytes(b"old-winedxca.dll")
+            subprocess.run(stage, check=True, capture_output=True)
+            failed = subprocess.run(unstage, capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn("dsound.dll", failed.stderr)
+            self.assertTrue((pe / "winedxca.dll").exists())
+            self.assertEqual(ds.read_bytes(), b"DXCA_BINARY_V1-new")
+            self.assertEqual(link.read_bytes(), ds.read_bytes())
+            # Seed the missing Wine original and recover both locations.
+            (pe / "dsound.dll.dxca_orig").write_bytes(b"recovered-wine")
+            (pe / "avrt.dll").write_bytes(b"another-wine-upgrade")
+            subprocess.run(unstage, check=True, capture_output=True)
+            self.assertEqual(ds.read_bytes(), b"recovered-wine")
+            self.assertEqual(link.read_bytes(), b"recovered-wine")
+            self.assertEqual((pe / "avrt.dll").read_bytes(), b"another-wine-upgrade")
+            self.assertFalse((wow / "dsound.dll.dxca_orig").exists())
+
+            # Older dsdmo has no bridge import and a stale backup in both places.
+            clean = root / "clean"
+            stock = clean / "lib/wine/i386-windows"
+            stock.mkdir(parents=True)
+            for directory in (pe, wow):
+                (directory / "dsdmo.dll").write_bytes(b"DXCA_BINARY_V1-new")
+                (directory / "dsdmo.dll.dxca_orig").write_bytes(b"old-DxcaDmoBase")
+                (directory / "dsdmo.dll.dxca_staged").write_text("staged\n")
+            recover = [*unstage, "--original-wine-root", str(clean)]
+            (stock / "dsdmo.dll").write_bytes(b"DXCA_BINARY_V1-bad")
+            self.assertEqual(subprocess.run(recover, capture_output=True).returncode, 2)
+            (stock / "dsdmo.dll").write_bytes(b"wine-dsdmo")
+            subprocess.run(recover, check=True, capture_output=True)
+            for directory in (pe, wow):
+                self.assertEqual((directory / "dsdmo.dll").read_bytes(), b"wine-dsdmo")
+                self.assertEqual((directory / "dsdmo.dll.dxca_orig.1").read_bytes(), b"old-DxcaDmoBase")
+            self.assertEqual((stock / "dsdmo.dll").read_bytes(), b"wine-dsdmo")
+
+            # Distinguish an explicitly empty slot from a lost backup even
+            # after successive installs have written checksum markers.
+            link.unlink()
+            for _ in range(2):
+                subprocess.run(stage, check=True, capture_output=True)
+            (pe / "dsound.dll.dxca_orig").unlink()
+            self.assertEqual(subprocess.run(unstage, capture_output=True).returncode, 2)
+            (stock / "dsound.dll").write_bytes(b"wine-dsound")
+            subprocess.run(recover, check=True, capture_output=True)
+            self.assertEqual(ds.read_bytes(), b"wine-dsound")
+            self.assertFalse(link.exists())
+
     def test_stage_dxca_preserves_and_restores_wine_xaudio2(self) -> None:
         stage_script = REPO_ROOT / "scripts" / "wine" / "stage_dxca.py"
         xaudio2_dlls = ("xaudio2_7.dll", "xaudio2_9.dll", "xaudio2_9redist.dll", "x3daudio1_0.dll", "x3daudio1_7.dll", "xapofx1_0.dll", "xapofx1_5.dll")

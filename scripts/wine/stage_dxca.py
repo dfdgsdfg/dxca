@@ -7,15 +7,152 @@ import argparse
 import hashlib
 import shutil
 import sys
+import tempfile
 from pathlib import Path
+
+# Wine normally ships these DLLs. Only an explicitly empty slot is safe to
+# remove without a backup, even when the marker has a valid staged hash.
+WINE_BUILTINS = {"dsound.dll", "dsdmo.dll", "avrt.dll", "mmdevapi.dll"}
+DXCA_TAGS = (
+    b"DXCA_BINARY_V1", b"winedxca.dll", b"DXCA_WINEDXCA", b"dxcac_session_create",
+    b"DxcaDmoBase",  # Older standalone dsdmo builds have no bridge import.
+    b"dxca CoreAudio",  # Signing the Unix provider changes its staged checksum.
+)
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
     with path.open("rb") as f:
-        while chunk := f.read(65536):
-            h.update(chunk)
-    return h.hexdigest()[:16]
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def is_dxca(path: Path, *digests: str) -> bool:
+    # Match packaging/install.sh, including frontends built before DXCA_BINARY_V1.
+    # A prefix symlink is itself the original, even when its target is staged.
+    if path.is_symlink() or not path.is_file():
+        return False
+    data = path.read_bytes()
+    return any(tag in data for tag in DXCA_TAGS) or hashlib.sha256(data).hexdigest() in digests
+
+
+def read_marker(marker: Path) -> tuple[str, bool]:
+    value = marker.read_text().strip() if marker.is_file() else ""
+    return value.removeprefix("absent:"), value.startswith("absent:")
+
+
+def rotate(backup: Path) -> None:
+    index = 1
+    while True:
+        saved = backup.with_name(f"{backup.name}.{index}")
+        if not saved.exists() and not saved.is_symlink():
+            backup.rename(saved)
+            print(f"[stage-dxca] preserved {backup} at {saved}")
+            return
+        index += 1
+
+
+def install_copy(src: Path, dst: Path) -> None:
+    # Never truncate a Wine root file through a prefix symlink or hard link.
+    with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:
+        copy = Path(tmp) / dst.name
+        shutil.copy2(src, copy)
+        copy.replace(dst)
+
+
+def stage_file(src: Path, dst: Path, wine_dir: Path | None) -> None:
+    backup = dst.with_name(dst.name + ".dxca_orig")
+    marker = dst.with_name(dst.name + ".dxca_staged")
+    digest = sha256_file(src)
+    recorded, absent = read_marker(marker)
+    if not marker.exists() and not dst.exists() and not dst.is_symlink():
+        absent = True
+    inherited = is_dxca(dst, digest, recorded)
+    poisoned = is_dxca(backup, digest, recorded)
+    if poisoned:
+        rotate(backup)
+    if (dst.exists() or dst.is_symlink()) and not inherited:
+        if backup.exists() or backup.is_symlink():
+            rotate(backup)
+        dst.rename(backup)
+        print(f"[stage-dxca] backed up {dst} -> {backup.name}")
+
+    marker_value = digest
+    if not (backup.exists() or backup.is_symlink()):
+        if absent and not poisoned:
+            if dst.name in WINE_BUILTINS:
+                marker_value = "absent:" + digest
+        elif poisoned or recorded in ("", "staged") or dst.name in WINE_BUILTINS:
+            original = wine_original(wine_dir, dst.name, digest, recorded)
+            if original:
+                install_copy(original, backup)
+            elif dst.name in WINE_BUILTINS:
+                print(f"[stage-dxca] missing Wine original for {dst}", file=sys.stderr)
+
+    install_copy(src, dst)
+    with tempfile.TemporaryDirectory(dir=dst.parent) as tmp:
+        new_marker = Path(tmp) / marker.name
+        new_marker.write_text(marker_value + "\n", encoding="utf-8")
+        new_marker.replace(marker)
+    print(f"[stage-dxca] {src} -> {dst} (sha256={digest[:16]}, bytes={dst.stat().st_size})")
+
+
+def wine_original(wine_dir: Path | None, name: str, *digests: str) -> Path | None:
+    if wine_dir:
+        for candidate in (wine_dir / name, wine_dir / (name + ".dxca_orig")):
+            if candidate.is_file() and not candidate.is_symlink() and not is_dxca(candidate, *digests):
+                return candidate
+    return None
+
+
+def unstage_files(targets: list[Path], prefix_dirs: dict[Path, Path], original_root: Path | None) -> int:
+    # Plan the entire rollback first. Missing stock DLLs must leave the bridge,
+    # Wine root and prefix intact so the user can repair and retry.
+    actions = []
+    missing = []
+    for dst in targets:
+        backup = dst.with_name(dst.name + ".dxca_orig")
+        marker = dst.with_name(dst.name + ".dxca_staged")
+        has_backup = backup.exists() or backup.is_symlink()
+        bridge = dst.name in ("winedxca.so", "winedxca.dll")
+        if not has_backup and not marker.is_file() and not bridge:
+            continue
+        recorded, absent = read_marker(marker)
+        original = backup if has_backup and not is_dxca(backup, recorded) else None
+        keep = (dst.exists() or dst.is_symlink()) and not bridge and not is_dxca(dst, recorded)
+        if not keep and not original and (has_backup or (not absent and dst.name in WINE_BUILTINS)):
+            original = wine_original(prefix_dirs.get(dst.parent), dst.name, recorded)
+            if not original and dst.name in WINE_BUILTINS:
+                if original_root:
+                    arch = prefix_dirs.get(dst.parent, dst.parent).name
+                    original = wine_original(original_root / "lib/wine" / arch, dst.name, recorded)
+                if not original:
+                    missing.append(backup)
+        actions.append((dst, backup, marker, has_backup, keep, original))
+    if missing:
+        for backup in missing:
+            print(f"stage_dxca.py: missing clean Wine original for {backup}. "
+                  "Supply --original-wine-root with a clean copy of the same Wine build.", file=sys.stderr)
+        return 2
+
+    removed = restored = 0
+    for dst, backup, marker, has_backup, keep, original in actions:
+        if has_backup and (keep or original != backup):
+            rotate(backup)
+        if keep:
+            print(f"[stage-dxca] kept newer {dst}")
+        elif original:
+            if original == backup:
+                backup.replace(dst)
+            else:
+                install_copy(original, dst)
+            print(f"[stage-dxca] restored {dst} from {original}")
+            restored += 1
+        elif dst.exists() or dst.is_symlink():
+            dst.unlink()
+            print(f"[stage-dxca] removed {dst}")
+            removed += 1
+        marker.unlink(missing_ok=True)
+    print(f"[stage-dxca] unstage complete ({removed} file(s) removed, {restored} restored)")
+    return 0
 
 
 def main() -> int:
@@ -58,7 +195,11 @@ def main() -> int:
         help="Also stage opt-in SAPI 5 TTS DLL override (sapi.dll)",
     )
     parser.add_argument("--unstage", action="store_true")
+    parser.add_argument("--original-wine-root", type=Path,
+                        help="Recover missing builtin backups during --unstage from a matching clean Wine root")
     args = parser.parse_args()
+    if args.original_wine_root and not args.unstage:
+        parser.error("--original-wine-root requires --unstage")
 
     wine_lib = args.wine_root / "lib" / "wine"
     unix_dir = wine_lib / f"{args.unix_arch}-unix"
@@ -113,27 +254,15 @@ def main() -> int:
         if sp_dir is not None and sp_dir.is_dir():
             targets.append(sp_dir / "sapi.dll")
 
+    prefix_dirs = {}
+    if syswow64_dir and system32_dir:
+        prefix_dirs[syswow64_dir] = pe_dir
+        arch = "x86_64" if args.pe_x64_build_dir else args.unix_arch
+        prefix_dirs[system32_dir] = wine_lib / f"{arch}-windows"
     if args.unstage:
-        removed = 0
-        restored = 0
-        for dst in targets:
-            backup = dst.with_name(dst.name + ".dxca_orig")
-            marker = dst.with_name(dst.name + ".dxca_staged")
-            if backup.exists() or backup.is_symlink():
-                if dst.exists() or dst.is_symlink():
-                    dst.unlink()
-                shutil.move(str(backup), str(dst))
-                print(f"[stage-dxca] restored {dst} from {backup.name}")
-                restored += 1
-            elif marker.exists() or dst.name in ("winedxca.so", "winedxca.dll"):
-                if dst.exists() or dst.is_symlink():
-                    dst.unlink()
-                    print(f"[stage-dxca] removed {dst}")
-                    removed += 1
-            if marker.exists() or marker.is_symlink():
-                marker.unlink()
-        print(f"[stage-dxca] unstage complete ({removed} file(s) removed, {restored} restored)")
-        return 0
+        # Prefix recovery can consume a copy of the Wine backup before it moves.
+        targets.sort(key=lambda dst: dst.parent not in prefix_dirs)
+        return unstage_files(targets, prefix_dirs, args.original_wine_root)
 
     if not args.unix_build_dir or not args.wow64_pe_build_dir:
         print("stage_dxca.py: --unix-build-dir and --wow64-pe-build-dir required", file=sys.stderr)
@@ -273,18 +402,13 @@ def main() -> int:
     if args.unix_arch == "aarch64" and args.pe_x64_build_dir is None:
         append_pe_set(arm64_pe_dir, system32_dir)
 
-    for src, dst in pairs:
+    for src, _ in pairs:
         if not src.is_file():
             print(f"stage_dxca.py: missing build artifact {src}", file=sys.stderr)
             return 2
-        backup = dst.with_name(dst.name + ".dxca_orig")
-        marker = dst.with_name(dst.name + ".dxca_staged")
-        if (dst.exists() or dst.is_symlink()) and not (backup.exists() or backup.is_symlink()) and not marker.exists():
-            shutil.copy2(dst, backup)
-            print(f"[stage-dxca] backed up {dst} -> {backup.name}")
-        shutil.copy2(src, dst)
-        marker.write_text("staged\n", encoding="utf-8")
-        print(f"[stage-dxca] {src} -> {dst} (sha256={sha256_file(dst)}, bytes={dst.stat().st_size})")
+    pairs.sort(key=lambda pair: pair[1].parent not in prefix_dirs)
+    for src, dst in pairs:
+        stage_file(src, dst, prefix_dirs.get(dst.parent))
 
     return 0
 
