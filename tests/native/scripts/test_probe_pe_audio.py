@@ -58,6 +58,18 @@ def build_synthetic_pe32(path: pathlib.Path, extra_oal_symbol: str | None = None
     )
     put_bytes(0x380, iid_iks)
 
+    # Three functions, two names. Keep the WORD version fields and ordinal
+    # table distinct from the DWORD name count and name pointer table.
+    put_bytes(0x440, struct.pack("<III", 0x1000, 0x1010, 0x1020))
+    first_name = put_bytes(0x470, b"AudioInit\x00")
+    last_name = put_bytes(0x480, b"AudioStop\x00")
+    put_bytes(0x450, struct.pack("<II", first_name, last_name))
+    put_bytes(0x460, struct.pack("<HH", 0, 2))
+    put_bytes(0x490, b"synthetic.dll\x00")
+    struct.pack_into("<IIHH", rdata, 0x400, 0, 0, 2, 7)
+    struct.pack_into("<IIII", rdata, 0x40C, 0x1490, 1, 3, 2)
+    struct.pack_into("<III", rdata, 0x41C, 0x1440, 0x1450, 0x1460)
+
     # PE signature + COFF header (20 bytes) + PE32 optional header (224 bytes) + 1 section (40 bytes).
     pe_hdr = bytearray(4 + 20 + 224 + 40)
     pe_hdr[0:4] = b"PE\x00\x00"
@@ -66,6 +78,7 @@ def build_synthetic_pe32(path: pathlib.Path, extra_oal_symbol: str | None = None
     struct.pack_into("<H", pe_hdr, opt_off, 0x10B)
     struct.pack_into("<I", pe_hdr, opt_off + 28, 0x00400000)
     struct.pack_into("<I", pe_hdr, opt_off + 92, 16)
+    struct.pack_into("<II", pe_hdr, opt_off + 96, 0x1400, 0xA0)
     # DataDirectory[1] = Import Table at RVA 0x1000, size 60.
     struct.pack_into("<II", pe_hdr, opt_off + 96 + 8, 0x1000, 60)
 
@@ -99,6 +112,7 @@ def main() -> int:
         pre = run_probe("preflight", str(pe_path), "--json")
         assert pre["format"] == "PE32"
         assert pre["arch"] == "i386"
+        assert pre["exportCount"] == 2
         assert pre["audioDlls"] == ["OpenAL32.dll", "dsound.dll"]
 
         scan = run_probe("scan-audio", str(pe_path), "--json")
@@ -112,10 +126,19 @@ def main() -> int:
         assert "snd_efx" in scan["strings"]["snd_cvars"]
         assert any(g["guid"] == "IID_IKsPropertySet" for g in scan["guids"])
 
-        # Verify PeImage.parse_iat_slots() exact VAs.
         sys.path.insert(0, str(PROBE_SCRIPT.parent))
         import probe_pe_audio  # noqa: E402
 
+        pe = probe_pe_audio.PeImage(pe_path)
+        assert pe.parse_exports() == ["AudioInit", "AudioStop"]
+        # Place the export directory exactly at EOF, then truncate one byte.
+        pe.data_dirs[0] = (0x1500, 40)
+        pe.data = pe.data[:0x700] + pe.data[0x600:0x628]
+        assert pe.parse_exports() == ["AudioInit", "AudioStop"]
+        pe.data = pe.data[:-1]
+        assert pe.parse_exports() == []
+
+        # Verify PeImage.parse_iat_slots() exact VAs.
         iat_slots = probe_pe_audio.PeImage(pe_path).parse_iat_slots()
         assert iat_slots[0x00401200] == ("OpenAL32.dll", "alcOpenDevice")
         assert iat_slots[0x00401204] == ("OpenAL32.dll", "alSourceQueueBuffers")

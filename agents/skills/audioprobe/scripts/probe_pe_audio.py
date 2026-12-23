@@ -634,19 +634,18 @@ class PeImage:
     def parse_exports(self) -> list[str]:
         if not self.data_dirs or self.data_dirs[0][0] == 0:
             return []
-        exp_off = self.rva_to_offset(self.data_dirs[0][0])
-        if exp_off is None or exp_off + 40 > len(self.data):
+        # IMAGE_EXPORT_DIRECTORY has two WORD version fields in both PE32 and PE32+.
+        directory = struct.Struct("<IIHHIIIIIII")
+        exp_rva, exp_size = self.data_dirs[0]
+        exp_off = self.rva_to_offset(exp_rva)
+        if exp_size < directory.size or exp_off is None or exp_off + directory.size > len(self.data):
             return []
-        _, _, _, _, _, _, _, num_names, _, names_rva, _ = struct.unpack_from(
-            "<IIIIIIIII II".replace(" ", ""), self.data, exp_off
-        )
+        _, _, _, _, _, _, _, num_names, _, names_rva, _ = directory.unpack_from(self.data, exp_off)
         names_off = self.rva_to_offset(names_rva)
         if names_off is None:
             return []
         out: list[str] = []
-        for idx in range(min(num_names, 4096)):
-            if names_off + idx * 4 + 4 > len(self.data):
-                break
+        for idx in range(min(num_names, 4096, (len(self.data) - names_off) // 4)):
             sym_rva = struct.unpack_from("<I", self.data, names_off + idx * 4)[0]
             sym = self.read_cstr(sym_rva)
             if sym:
