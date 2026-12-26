@@ -65,9 +65,9 @@ DxcaDirectSoundBuffer::~DxcaDirectSoundBuffer() {
   if (device_) {
     device_->unregisterBuffer(this);
   }
-  if (voiceId_ != 0u) {
-    winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, voiceId_, nullptr, 0u, 1, nullptr);
-    gState.freeVoice(voiceId_);
+  {
+    dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
+    releaseVoiceLeaseLocked();
   }
   if (slab_) {
     slab_->release();
@@ -279,7 +279,7 @@ void DxcaDirectSoundBuffer::copyPlayStateFrom(const DxcaDirectSoundBuffer& src) 
 }
 
 bool DxcaDirectSoundBuffer::pushVoiceParams() {
-  if (isPrimary_ || voiceId_ == 0u || !slab_) {
+  if (isPrimary_ || !slab_) {
     return false;
   }
   // Lock hierarchy (LockHierarchy.tla): acquire device_->cs_ (Lifecycle) before buf->cs_ (Voice).
@@ -304,6 +304,9 @@ bool DxcaDirectSoundBuffer::pushVoiceParams() {
     primaryFxSlotIdx = resolvePrimaryFxSlotIdx(device_->eax45Context_.guidPrimaryFXSlotID);
   }
   dxca::protocol::ScopedHierarchicalCs voiceLock(&cs_, dxca::protocol::LockLevel::Voice);
+  if (voiceId_ == 0u) {
+    return false;
+  }
   DxcaCmdVoiceParamsPayload vp{};
   const auto eaxSrcMb = dxca::efx_ir::selectActiveEaxSourceMb(
       activeEaxVersion_, eaxBufCommitted_.lDirect, eaxBufCommitted_.lOcclusion,
@@ -605,6 +608,19 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetCaps(LPDSBCAPS lpDSBufferCaps) {
   return DS_OK;
 }
 
+void DxcaDirectSoundBuffer::releaseVoiceLeaseLocked() {
+  if (voiceId_ == 0u) {
+    return;
+  }
+  const uint32_t vid = voiceId_;
+  voiceId_ = 0u;
+  playPending_ = false;
+  // Submit VOICE_DELETE before returning the slot ID to gState so FIFO ordering in
+  // SharedControlRing guarantees deletion precedes any subsequent VOICE_CREATE reuse.
+  winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, vid, nullptr, 0u, 1, &lastLifecycleSeq_);
+  gState.freeVoice(vid);
+}
+
 void DxcaDirectSoundBuffer::readCursorAndStateLocked(DWORD& outPlay, DWORD& outWrite,
                                                      bool& outPlaying) noexcept {
   outPlay = trackedPlayByte_;
@@ -618,6 +634,13 @@ void DxcaDirectSoundBuffer::readCursorAndStateLocked(DWORD& outPlay, DWORD& outW
                                                       slab_->bytesPerFrame, outPlaying);
     return;
   }
+  if (voiceId_ == 0u) {
+    outPlaying = false;
+    playing_ = false;
+    outWrite = dxca::dsound::computeFallbackWriteLead(outPlay, slab_->byteSize,
+                                                      slab_->bytesPerFrame, false);
+    return;
+  }
   const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
   if (slot != nullptr) {
     DxcaSharedCursorSlot snap{};
@@ -628,6 +651,9 @@ void DxcaDirectSoundBuffer::readCursorAndStateLocked(DWORD& outPlay, DWORD& outW
       outPlaying = (snap.voiceState == DXCA_VOICE_PLAYING);
       trackedPlayByte_ = outPlay;
       playing_ = outPlaying;
+      if (!outPlaying) {
+        releaseVoiceLeaseLocked();
+      }
     } else {
       outWrite = dxca::dsound::computeFallbackWriteLead(outPlay, slab_->byteSize,
                                                         slab_->bytesPerFrame, outPlaying);
@@ -857,16 +883,10 @@ HRESULT WINAPI DxcaDirectSoundBuffer::GetStatus(LPDWORD lpdwStatus) {
     *lpdwStatus = dxca::dsound::composeDsStatusFlags(true, playing_, looping_);
     return DS_OK;
   }
-  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(voiceId_);
-  bool curPlaying = playing_;
-  if (slot != nullptr && !playPending_) {
-    DxcaSharedCursorSlot snap{};
-    (void)dxcaReadCursorSlotConsistent(slot, &snap);
-    if (dxca::dsound::shouldAcceptCursorSlotState(snap.notifyEpoch, lastLifecycleSeq_)) {
-      curPlaying = (snap.voiceState == DXCA_VOICE_PLAYING);
-      playing_ = curPlaying;
-    }
-  }
+  DWORD tmpPlay = 0u;
+  DWORD tmpWrite = 0u;
+  bool curPlaying = false;
+  readCursorAndStateLocked(tmpPlay, tmpWrite, curPlaying);
   *lpdwStatus = dxca::dsound::composeDsStatusFlags(false, curPlaying, looping_);
   return DS_OK;
 }
@@ -1030,6 +1050,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
   if (!dxca::dsound::validateDsPlayFlags(isPrimary_, flags_, dwReserved1, dwReserved2, dwFlags)) {
     return DSERR_INVALIDPARAM;
   }
+  bool needVoice = false;
   bool alreadyPlaying = false;
   {
     dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
@@ -1058,17 +1079,73 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Play(DWORD dwReserved1, DWORD dwReserved2,
     looping_ = (tr.nextState == "PlayingLoop");
     playing_ = (tr.nextState != "Stopped");
     notifyWasPlaying_ = playing_;
-    if (!alreadyPlaying && playing_) {
-      playPending_ = true;
+    if (alreadyPlaying && voiceId_ != 0u) {
+      bufLock.unlock();
+      pushVoiceParams();
+      return DS_OK;
     }
+    needVoice = (voiceId_ == 0u && playing_);
+    if (!needVoice && playing_) {
+      playPending_ = true;
+      playSerial_ = gState.nextPlaySerial();
+    }
+  }
+
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    uint32_t leasedVid = 0u;
+    if (needVoice) {
+      leasedVid = device_ ? device_->acquireVoiceForPlay(this) : gState.allocVoice();
+      if (leasedVid == 0u) {
+        dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
+        playing_ = false;
+        notifyWasPlaying_ = false;
+        playPending_ = false;
+        return DSERR_OUTOFMEMORY;
+      }
+    }
+
+    bool retryLease = false;
+    {
+      dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
+      bool freshlyLeased = false;
+      if (leasedVid != 0u) {
+        if (voiceId_ == 0u && playing_) {
+          voiceId_ = leasedVid;
+          freshlyLeased = true;
+        } else {
+          gState.freeVoice(leasedVid);
+        }
+      }
+      if (playing_ && voiceId_ == 0u) {
+        retryLease = true;
+      } else if (playing_) {
+        playPending_ = true;
+        playSerial_ = gState.nextPlaySerial();
+        if (freshlyLeased) {
+          winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId_, nullptr, 0u, 1,
+                                 &lastLifecycleSeq_);
+          bindSlabToVoice();
+          if (trackedPlayByte_ != 0u && slab_ && slab_->bytesPerFrame > 0u) {
+            DxcaCmdVoiceSeekPayload seek{};
+            seek.frameOffset = trackedPlayByte_ / slab_->bytesPerFrame;
+            winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, voiceId_, &seek, sizeof(seek), 1,
+                                   &lastLifecycleSeq_);
+          }
+        }
+      }
+    }
+    if (!retryLease) {
+      break;
+    }
+    needVoice = true;
   }
 
   // Strict lock hierarchy: call pushVoiceParams() without holding cs_.
   pushVoiceParams();
 
-  if (!alreadyPlaying) {
+  {
     dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
-    if (playing_) {
+    if (playing_ && voiceId_ != 0u) {
       winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, voiceId_, nullptr, 0u, 1, &lastLifecycleSeq_);
     }
     playPending_ = false;
@@ -1099,7 +1176,7 @@ HRESULT WINAPI DxcaDirectSoundBuffer::Stop() {
     lastNotifyPos_ = static_cast<uint32_t>(tmpPlay);
     playing_ = false;
     notifyWasPlaying_ = false;
-    winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, voiceId_, nullptr, 0u, 1, &lastLifecycleSeq_);
+    releaseVoiceLeaseLocked();
 
     if (hadPlaying && slab_) {
       for (const auto& n : notifies_) {
@@ -1132,9 +1209,12 @@ HRESULT WINAPI DxcaDirectSoundBuffer::SetCurrentPosition(DWORD dwNewPosition) {
   dxca::protocol::ScopedHierarchicalCs bufLock(&cs_, dxca::protocol::LockLevel::Voice);
   trackedPlayByte_ = dwNewPosition;
   lastNotifyPos_ = dwNewPosition;
-  DxcaCmdVoiceSeekPayload seek{};
-  seek.frameOffset = static_cast<uint32_t>(sp.frameOffset);
-  winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, voiceId_, &seek, sizeof(seek), 1, &lastLifecycleSeq_);
+  if (voiceId_ != 0u) {
+    DxcaCmdVoiceSeekPayload seek{};
+    seek.frameOffset = static_cast<uint32_t>(sp.frameOffset);
+    winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, voiceId_, &seek, sizeof(seek), 1,
+                           &lastLifecycleSeq_);
+  }
   return DS_OK;
 }
 
@@ -1277,6 +1357,88 @@ void DxcaDirectSound::unregisterBuffer(DxcaDirectSoundBuffer* buf) {
   if (primaryBuffer_ == buf) {
     primaryBuffer_ = nullptr;
   }
+}
+
+uint32_t DxcaDirectSound::acquireVoiceForPlay(DxcaDirectSoundBuffer* requester) {
+  if (uint32_t vid = gState.allocVoice(); vid != 0u) {
+    return vid;
+  }
+  std::vector<DxcaDirectSoundBuffer*> snapshot;
+  {
+    dxca::protocol::ScopedHierarchicalCs devLock(&cs_, dxca::protocol::LockLevel::Lifecycle);
+    snapshot.reserve(buffers_.size());
+    for (DxcaDirectSoundBuffer* b : buffers_) {
+      if (b && !b->isPrimary_ && b != requester && b->tryAddRefInternal()) {
+        snapshot.push_back(b);
+      }
+    }
+  }
+
+  uint32_t vid = 0u;
+  // Pass 1: reclaim voices whose one-shot playback has already stopped naturally.
+  for (DxcaDirectSoundBuffer* b : snapshot) {
+    bool released = false;
+    {
+      dxca::protocol::ScopedHierarchicalCs bufLock(&b->cs_, dxca::protocol::LockLevel::Voice);
+      if (b->voiceId_ != 0u && !b->playPending_) {
+        DWORD tmpPlay = 0u;
+        DWORD tmpWrite = 0u;
+        bool curPlaying = false;
+        b->readCursorAndStateLocked(tmpPlay, tmpWrite, curPlaying);
+        released = (b->voiceId_ == 0u);
+      }
+    }
+    if (released) {
+      vid = gState.allocVoice();
+      if (vid != 0u) {
+        break;
+      }
+    }
+  }
+
+  // Pass 2: evict the lowest-priority, non-looping, oldest leased voice.
+  if (vid == 0u) {
+    bool hasBest = false;
+    size_t bestIdx = 0u;
+    uint32_t bestPrio = 0u;
+    bool bestLoop = false;
+    uint64_t bestSerial = 0u;
+    for (size_t i = 0u; i < snapshot.size(); ++i) {
+      DxcaDirectSoundBuffer* b = snapshot[i];
+      dxca::protocol::ScopedHierarchicalCs bufLock(&b->cs_, dxca::protocol::LockLevel::Voice);
+      if (dxca::dsound::dsShouldPreferVoiceVictim(
+              b->voiceId_ != 0u, b->playPending_, b->voiceManagerPriority_, b->looping_,
+              b->playSerial_, hasBest, bestPrio, bestLoop, bestSerial)) {
+        hasBest = true;
+        bestIdx = i;
+        bestPrio = b->voiceManagerPriority_;
+        bestLoop = b->looping_;
+        bestSerial = b->playSerial_;
+      }
+    }
+    if (hasBest) {
+      DxcaDirectSoundBuffer* victim = snapshot[bestIdx];
+      {
+        dxca::protocol::ScopedHierarchicalCs bufLock(&victim->cs_,
+                                                     dxca::protocol::LockLevel::Voice);
+        if (victim->voiceId_ != 0u && !victim->playPending_) {
+          DWORD tmpPlay = 0u;
+          DWORD tmpWrite = 0u;
+          bool curPlaying = false;
+          victim->readCursorAndStateLocked(tmpPlay, tmpWrite, curPlaying);
+          victim->playing_ = false;
+          victim->notifyWasPlaying_ = false;
+          victim->releaseVoiceLeaseLocked();
+        }
+      }
+      vid = gState.allocVoice();
+    }
+  }
+
+  for (DxcaDirectSoundBuffer* b : snapshot) {
+    b->releaseInternal();
+  }
+  return vid;
 }
 
 void DxcaDirectSound::ensureNotifyThread() {

@@ -126,6 +126,7 @@ public:
   bool tryAddRefPrimaryExternal() noexcept;
   void releaseInternal();
   void readCursorAndStateLocked(DWORD& outPlay, DWORD& outWrite, bool& outPlaying) noexcept;
+  void releaseVoiceLeaseLocked();
   HRESULT WINAPI GetCaps(LPDSBCAPS lpDSBufferCaps) override;
   HRESULT WINAPI GetCurrentPosition(LPDWORD lpdwCurrentPlayCursor,
                                     LPDWORD lpdwCurrentWriteCursor) override;
@@ -213,6 +214,7 @@ public:
   float eax10ReverbMix_ = -1.0f;
   uint32_t voiceManagerMode_ = 0u;
   uint32_t voiceManagerPriority_ = 0u;
+  uint64_t playSerial_ = 0u;
   bool playPending_ = false;
 
   ListenerTearoff listenerTearoff_{this};
@@ -244,6 +246,7 @@ public:
 
   void registerBuffer(DxcaDirectSoundBuffer* buf);
   void unregisterBuffer(DxcaDirectSoundBuffer* buf);
+  uint32_t acquireVoiceForPlay(DxcaDirectSoundBuffer* requester);
   void ensureNotifyThread();
   void commitAllDeferred3D();
   void refresh3DBuffers();

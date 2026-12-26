@@ -818,6 +818,13 @@ def renderFrontendMathHeader : String :=
       structs (DxcaCore.FrontendGuards.AvrtPacingFlat.mk => "AvrtPacingFlat")
       wide64,
     "",
+    dxca_cpp_fn% DxcaCore.FrontendGuards.dsShouldPreferVoiceVictim
+      as "dsShouldPreferVoiceVictim"
+      (candHasVoice : "bool", candPending : "bool",
+       candPriority : "std::uint32_t", candLooping : "bool", candSerial : "std::uint64_t",
+       hasBest : "bool", bestPriority : "std::uint32_t", bestLooping : "bool",
+       bestSerial : "std::uint64_t") -> "bool",
+    "",
     dxca_cpp_fn% DxcaCore.OpenAlGuards.oalLoopbackStep
       as "oalLoopbackStep"
       (fifoCount : "std::uint32_t", queueIdx : "std::uint32_t", framePos : "std::uint64_t",

@@ -92,6 +92,7 @@ public:
       fxSlotsUsed_.fill(false);
       voicesUsed_[0] = true;
       buffersUsed_[0] = true;
+      __atomic_store_n(&playSerial_, 0ull, __ATOMIC_RELAXED);
     }
     sessionRefs_ = static_cast<uint32_t>(st.nextRefs);
     return true;
@@ -184,6 +185,10 @@ public:
     }
   }
 
+  uint64_t nextPlaySerial() noexcept {
+    return __atomic_fetch_add(&playSerial_, 1ull, __ATOMIC_RELAXED) + 1ull;
+  }
+
   LONG addObjCount() noexcept { return InterlockedIncrement(&activeObjects_); }
   LONG decObjCount() noexcept { return InterlockedDecrement(&activeObjects_); }
   LONG objCount() const noexcept { return activeObjects_; }
@@ -192,6 +197,7 @@ public:
   LONG csInitState_ = 0;
   uint32_t sessionRefs_ = 0u;
   LONG activeObjects_ = 0;
+  uint64_t playSerial_ = 0u;
   std::array<bool, kMaxVoices> voicesUsed_{};
   std::array<bool, kMaxBuffers> buffersUsed_{};
   std::array<bool, 4> fxSlotsUsed_{};

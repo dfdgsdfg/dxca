@@ -601,6 +601,15 @@ inline uint32_t validateDsCoopLevel(bool hasHwnd, uint32_t dwLevel) noexcept {
   return dxca::generated::frontend_math::validateDsCoopLevel(hasHwnd, dwLevel);
 }
 
+inline bool dsShouldPreferVoiceVictim(bool candHasVoice, bool candPending, uint32_t candPriority,
+                                      bool candLooping, uint64_t candSerial, bool hasBest,
+                                      uint32_t bestPriority, bool bestLooping,
+                                      uint64_t bestSerial) noexcept {
+  return dxca::generated::frontend_math::dsShouldPreferVoiceVictim(
+      candHasVoice, candPending, candPriority, candLooping, candSerial, hasBest, bestPriority,
+      bestLooping, bestSerial);
+}
+
 inline uint32_t eax4SendArrayCount(uint32_t cbPropData, uint32_t elemBytes,
                                    uint32_t maxElems) noexcept {
   return dxca::generated::frontend_math::eax4SendArrayCount(cbPropData, elemBytes, maxElems);

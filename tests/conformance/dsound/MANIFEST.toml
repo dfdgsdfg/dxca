@@ -57,3 +57,10 @@ oracle_file = "propset.c"
 requirements = ["R-DS-3.2", "R-DS-3.3", "R-TEST-2.2"]
 status = "active"
 summary = "IKsPropertySet EAX 2.0 listener/buffer QuerySupport/Set/Get, deferred EAX commit, unsupported GUID guard, and IDirectSoundNotify."
+
+[[suite]]
+id = "lazy_voice_leasing"
+oracle_file = "dsound8.c"
+requirements = ["R-DS-1.2", "R-DS-2.1", "R-DS-2.3", "R-TEST-2.2"]
+status = "active"
+summary = "Play-time lazy voice leasing: 128 DSBCAPS_STATIC (0xA2) buffers + 16 DuplicateSoundBuffer clones (>64 voice pool), 70 concurrent Play() with victim eviction, Stop lease release and cursor resume."

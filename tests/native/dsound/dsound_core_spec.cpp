@@ -387,6 +387,27 @@ int main() {
                "eax4SendArrayCount bounds mismatch")) {
       return 1;
     }
+    if (!check(!dxca::dsound::dsShouldPreferVoiceVictim(false, false, 0u, false, 1ull, false, 10u,
+                                                        true, 99ull) &&
+                   !dxca::dsound::dsShouldPreferVoiceVictim(true, true, 0u, false, 1ull, false, 10u,
+                                                            true, 99ull) &&
+                   dxca::dsound::dsShouldPreferVoiceVictim(true, false, 5u, true, 50ull, false, 0u,
+                                                           false, 0ull) &&
+                   dxca::dsound::dsShouldPreferVoiceVictim(true, false, 1u, true, 50ull, true, 2u,
+                                                           false, 10ull) &&
+                   !dxca::dsound::dsShouldPreferVoiceVictim(true, false, 3u, false, 1ull, true, 2u,
+                                                            true, 99ull) &&
+                   dxca::dsound::dsShouldPreferVoiceVictim(true, false, 2u, false, 50ull, true, 2u,
+                                                           true, 10ull) &&
+                   !dxca::dsound::dsShouldPreferVoiceVictim(true, false, 2u, true, 1ull, true, 2u,
+                                                            false, 99ull) &&
+                   dxca::dsound::dsShouldPreferVoiceVictim(true, false, 2u, false, 10ull, true, 2u,
+                                                           false, 20ull) &&
+                   !dxca::dsound::dsShouldPreferVoiceVictim(true, false, 2u, false, 20ull, true, 2u,
+                                                            false, 10ull),
+               "dsShouldPreferVoiceVictim policy mismatch")) {
+      return 1;
+    }
   }
 
   // 5. Phase D3: All 9 DMO parameter validators, I3DL2 preset table, and EFX lowering fixes.

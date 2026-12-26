@@ -786,3 +786,9 @@ import DxcaCore
 #print axioms DxcaCore.SystemGuards.validateHrirTableDims_bounds
 #print axioms DxcaCore.SystemGuards.sanitizeHrirSampleRate_in_range
 #print axioms DxcaCore.SystemGuards.clampHrirDelayTap_lt_taps
+#print axioms DxcaCore.FrontendGuards.dsVictim_rejects_unleased
+#print axioms DxcaCore.FrontendGuards.dsVictim_rejects_pending
+#print axioms DxcaCore.FrontendGuards.dsVictim_accepts_first_eligible
+#print axioms DxcaCore.FrontendGuards.dsVictim_prefers_lower_priority
+#print axioms DxcaCore.FrontendGuards.dsVictim_prefers_nonlooping_on_tie
+#print axioms DxcaCore.FrontendGuards.dsVictim_prefers_older_serial_on_tie

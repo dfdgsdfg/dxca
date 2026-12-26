@@ -296,21 +296,13 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
   }
 
   const uint32_t bufId = gState.allocBuffer();
-  const uint32_t voiceId = gState.allocVoice();
-  if (bufId == 0u || voiceId == 0u) {
-    if (bufId != 0u) {
-      gState.freeBuffer(bufId);
-    }
-    if (voiceId != 0u) {
-      gState.freeVoice(voiceId);
-    }
+  if (bufId == 0u) {
     return DSERR_OUTOFMEMORY;
   }
 
   auto* slab = new (std::nothrow) DsBufferSlab();
   if (!slab) {
     gState.freeBuffer(bufId);
-    gState.freeVoice(voiceId);
     return DSERR_OUTOFMEMORY;
   }
   slab->bufferId = bufId;
@@ -320,11 +312,12 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
   slab->bytesPerFrame = ext.Format.nBlockAlign;
   slab->pcmBytes.assign(slab->byteSize, ext.Format.wBitsPerSample == 8u ? 128u : 0u);
 
-  auto* buf = new (std::nothrow)
-      DxcaDirectSoundBuffer(this, false, lpcDSBufferDesc->dwFlags, slab, voiceId);
+  // Lazy voice leasing: defer Unix MixerRt voice allocation until Play() so idle
+  // DSBCAPS_STATIC sound banks do not exhaust the 64-slot kDsoundVoiceCount pool.
+  auto* buf =
+      new (std::nothrow) DxcaDirectSoundBuffer(this, false, lpcDSBufferDesc->dwFlags, slab, 0u);
   if (!buf) {
     slab->release();
-    gState.freeVoice(voiceId);
     return DSERR_OUTOFMEMORY;
   }
 
@@ -333,9 +326,6 @@ HRESULT WINAPI DxcaDirectSound::CreateSoundBuffer(LPCDSBUFFERDESC lpcDSBufferDes
     buf->uploadFullSlabLocked();
   }
 
-  winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, voiceId, nullptr, 0u, 1, &buf->lastLifecycleSeq_);
-  buf->bindSlabToVoice();
-  buf->pushVoiceParams();
   registerBuffer(buf);
 
   *lplpDirectSoundBuffer =
@@ -375,18 +365,10 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
     if (dupV == 3u) return DSERR_INVALIDCALL;
     return DSERR_INVALIDPARAM;
   }
-  const uint32_t newVoiceId = gState.allocVoice();
-  if (newVoiceId == 0u) {
-    orig->releaseInternal();
-    return DSERR_OUTOFMEMORY;
-  }
-
   orig->slab_->addRef();
-  auto* dup =
-      new (std::nothrow) DxcaDirectSoundBuffer(this, false, orig->flags_, orig->slab_, newVoiceId);
+  auto* dup = new (std::nothrow) DxcaDirectSoundBuffer(this, false, orig->flags_, orig->slab_, 0u);
   if (!dup) {
     orig->slab_->release();
-    gState.freeVoice(newVoiceId);
     orig->releaseInternal();
     return DSERR_OUTOFMEMORY;
   }
@@ -395,10 +377,6 @@ HRESULT WINAPI DxcaDirectSound::DuplicateSoundBuffer(LPDIRECTSOUNDBUFFER lpDsbOr
     dup->copyPlayStateFrom(*orig);
   }
   orig->releaseInternal();
-  winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, newVoiceId, nullptr, 0u, 1,
-                         &dup->lastLifecycleSeq_);
-  dup->bindSlabToVoice();
-  dup->pushVoiceParams();
   registerBuffer(dup);
 
   *lplpDsbDuplicate = static_cast<IDirectSoundBuffer*>(reinterpret_cast<IDirectSoundBuffer*>(dup));

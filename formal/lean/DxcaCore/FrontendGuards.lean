@@ -461,4 +461,72 @@ theorem avrtPacing_no_premature_advance_on_chunk (now target per freq maxW : Nat
       exact absurd hchunk (by decide)
     · simp only [h2, ↓reduceIte]
 
+/-! ## DirectSound Lazy Voice Leasing Victim Selection -/
+
+/-- DirectSound lazy voice-stealing comparator:
+    prefers eligible (leased, non-pending) candidates with lowest priority,
+    tie-breaking non-looping before looping, then oldest monotonic play serial. -/
+def dsShouldPreferVoiceVictim
+    (candHasVoice candPending : Bool)
+    (candPriority : Nat) (candLooping : Bool) (candSerial : Nat)
+    (hasBest : Bool) (bestPriority : Nat) (bestLooping : Bool) (bestSerial : Nat) : Bool :=
+  if !candHasVoice || candPending then
+    false
+  else if !hasBest then
+    true
+  else if candPriority < bestPriority then
+    true
+  else if candPriority > bestPriority then
+    false
+  else if !candLooping && bestLooping then
+    true
+  else if candLooping && !bestLooping then
+    false
+  else
+    decide (candSerial < bestSerial)
+
+theorem dsVictim_rejects_unleased
+    (candPending : Bool) (candPriority : Nat) (candLooping : Bool) (candSerial : Nat)
+    (hasBest : Bool) (bestPriority : Nat) (bestLooping : Bool) (bestSerial : Nat) :
+    dsShouldPreferVoiceVictim false candPending candPriority candLooping candSerial
+      hasBest bestPriority bestLooping bestSerial = false := by
+  rfl
+
+theorem dsVictim_rejects_pending
+    (candHasVoice : Bool) (candPriority : Nat) (candLooping : Bool) (candSerial : Nat)
+    (hasBest : Bool) (bestPriority : Nat) (bestLooping : Bool) (bestSerial : Nat) :
+    dsShouldPreferVoiceVictim candHasVoice true candPriority candLooping candSerial
+      hasBest bestPriority bestLooping bestSerial = false := by
+  cases candHasVoice <;> rfl
+
+theorem dsVictim_accepts_first_eligible
+    (candPriority : Nat) (candLooping : Bool) (candSerial : Nat)
+    (bestPriority : Nat) (bestLooping : Bool) (bestSerial : Nat) :
+    dsShouldPreferVoiceVictim true false candPriority candLooping candSerial
+      false bestPriority bestLooping bestSerial = true := by
+  rfl
+
+theorem dsVictim_prefers_lower_priority
+    (candPriority : Nat) (candLooping : Bool) (candSerial : Nat)
+    (bestPriority : Nat) (bestLooping : Bool) (bestSerial : Nat)
+    (hlt : candPriority < bestPriority) :
+    dsShouldPreferVoiceVictim true false candPriority candLooping candSerial
+      true bestPriority bestLooping bestSerial = true := by
+  unfold dsShouldPreferVoiceVictim
+  simp [hlt]
+
+theorem dsVictim_prefers_nonlooping_on_tie
+    (prio candSerial bestSerial : Nat) :
+    dsShouldPreferVoiceVictim true false prio false candSerial
+      true prio true bestSerial = true := by
+  unfold dsShouldPreferVoiceVictim
+  simp
+
+theorem dsVictim_prefers_older_serial_on_tie
+    (prio candSerial bestSerial : Nat) (loop : Bool) (hlt : candSerial < bestSerial) :
+    dsShouldPreferVoiceVictim true false prio loop candSerial
+      true prio loop bestSerial = true := by
+  unfold dsShouldPreferVoiceVictim
+  cases loop <;> simp [hlt]
+
 end DxcaCore.FrontendGuards

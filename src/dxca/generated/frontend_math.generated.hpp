@@ -1611,6 +1611,35 @@ inline constexpr std::uint32_t kX3dCalcRedirectToLfe = 131072u;
   }
 }
 
+// @lean-extracted: DxcaCore.FrontendGuards.dsShouldPreferVoiceVictim
+[[nodiscard]] inline constexpr bool dsShouldPreferVoiceVictim(bool candHasVoice, bool candPending, std::uint32_t candPriority, bool candLooping, std::uint64_t candSerial, bool hasBest, std::uint32_t bestPriority, bool bestLooping, std::uint64_t bestSerial) noexcept {
+  if (((!(candHasVoice))) || (candPending)) {
+    return false;
+  } else {
+    if (!(hasBest)) {
+      return true;
+    } else {
+      if ((static_cast<std::uint64_t>(candPriority)) < (static_cast<std::uint64_t>(bestPriority))) {
+        return true;
+      } else {
+        if ((static_cast<std::uint64_t>(candPriority)) > (static_cast<std::uint64_t>(bestPriority))) {
+          return false;
+        } else {
+          if (((!(candLooping))) && (bestLooping)) {
+            return true;
+          } else {
+            if ((candLooping) && ((!(bestLooping)))) {
+              return false;
+            } else {
+              return ((candSerial) < (bestSerial));
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 // @lean-extracted: DxcaCore.OpenAlGuards.oalLoopbackStep
 [[nodiscard]] inline constexpr OalLoopbackStepFlat oalLoopbackStep(std::uint32_t fifoCount, std::uint32_t queueIdx, std::uint64_t framePos, bool seekPending, std::uint32_t op, std::uint64_t arg) noexcept {
   const auto safeIdx_0 = ((((static_cast<std::uint64_t>(queueIdx)) <= (static_cast<std::uint64_t>(fifoCount)))) ? (static_cast<std::uint64_t>(queueIdx)) : (static_cast<std::uint64_t>(fifoCount)));

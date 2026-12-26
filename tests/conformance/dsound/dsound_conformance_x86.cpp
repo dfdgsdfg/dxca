@@ -813,6 +813,110 @@ bool suitePropsetNotify() {
   return ctx.failures == 0;
 }
 
+bool suiteLazyVoiceLeasing() {
+  SuiteCtx ctx{"lazy_voice_leasing"};
+
+  IDirectSound* ds = nullptr;
+  ctx.expect(SUCCEEDED(DirectSoundCreate(nullptr, &ds, nullptr)) && ds != nullptr,
+             "DirectSoundCreate");
+  if (ds) {
+    ctx.expect(SUCCEEDED(ds->SetCooperativeLevel(GetDesktopWindow(), DSSCL_PRIORITY)),
+               "SetCooperativeLevel(PRIORITY)");
+
+    WAVEFORMATEX wfx{};
+    wfx.wFormatTag = WAVE_FORMAT_PCM;
+    wfx.nChannels = 1u;
+    wfx.nSamplesPerSec = 22050u;
+    wfx.wBitsPerSample = 16u;
+    wfx.nBlockAlign = 2u;
+    wfx.nAvgBytesPerSec = 22050u * 2u;
+
+    DSBUFFERDESC desc{};
+    desc.dwSize = sizeof(DSBUFFERDESC);
+    // Exact THPS2 Demo static SFX bank flags: STATIC | CTRLFREQUENCY | CTRLVOLUME (0xA2).
+    desc.dwFlags = DSBCAPS_STATIC | DSBCAPS_CTRLFREQUENCY | DSBCAPS_CTRLVOLUME;
+    desc.dwBufferBytes = wfx.nAvgBytesPerSec;  // 1 second
+    desc.lpwfxFormat = &wfx;
+
+    constexpr size_t kCreateCount = 128u;
+    constexpr size_t kDupCount = 16u;
+    constexpr size_t kTotalCount = kCreateCount + kDupCount;
+    constexpr size_t kConcurrentPlay = 70u;
+
+    std::vector<LPDIRECTSOUNDBUFFER> bufs;
+    bufs.reserve(kTotalCount);
+
+    bool allCreated = true;
+    for (size_t i = 0u; i < kCreateCount; ++i) {
+      LPDIRECTSOUNDBUFFER b = nullptr;
+      if (FAILED(ds->CreateSoundBuffer(&desc, &b, nullptr)) || !b) {
+        allCreated = false;
+        break;
+      }
+      void* p1 = nullptr;
+      DWORD len1 = 0u;
+      if (SUCCEEDED(b->Lock(0u, desc.dwBufferBytes, &p1, &len1, nullptr, nullptr, 0u)) && p1) {
+        int16_t* pcm = reinterpret_cast<int16_t*>(p1);
+        const DWORD samples = len1 / 2u;
+        for (DWORD s = 0u; s < samples; ++s) {
+          pcm[s] = static_cast<int16_t>(std::sin(6.283185307 * 440.0 * s / 22050.0) * 12000.0);
+        }
+        b->Unlock(p1, len1, nullptr, 0u);
+      }
+      bufs.push_back(b);
+    }
+    ctx.expect(allCreated && bufs.size() == kCreateCount,
+               "Create 128 DSBCAPS_STATIC (0xA2) buffers > 64 voice cap");
+
+    bool allDuped = true;
+    for (size_t i = 0u; i < kDupCount && i < bufs.size(); ++i) {
+      LPDIRECTSOUNDBUFFER dup = nullptr;
+      if (FAILED(ds->DuplicateSoundBuffer(bufs[i], &dup)) || !dup) {
+        allDuped = false;
+        break;
+      }
+      bufs.push_back(dup);
+    }
+    ctx.expect(allDuped && bufs.size() == kTotalCount,
+               "DuplicateSoundBuffer brings live count to 144 > 64 voice cap");
+
+    // Start 70 looping buffers concurrently (> 64-slot kDsoundVoiceCount) to exercise eviction.
+    bool allPlayed = true;
+    for (size_t i = 0u; i < kConcurrentPlay && i < bufs.size(); ++i) {
+      if (FAILED(bufs[i]->Play(0u, 0u, DSBPLAY_LOOPING))) {
+        allPlayed = false;
+        break;
+      }
+    }
+    ctx.expect(allPlayed, "Play 70 concurrent buffers via lazy leasing + eviction");
+
+    // Verify Stop releases voice lease and preserves/allows cursor resume on Play.
+    if (!bufs.empty()) {
+      LPDIRECTSOUNDBUFFER b = bufs[kConcurrentPlay - 1u];
+      DWORD status = 0u;
+      ctx.expect(SUCCEEDED(b->Stop()), "Stop leased buffer");
+      ctx.expect(SUCCEEDED(b->GetStatus(&status)) && (status & DSBSTATUS_PLAYING) == 0u,
+                 "GetStatus cleared after Stop");
+      const DWORD resumeOff = (desc.dwBufferBytes / 4u) & ~1u;
+      ctx.expect(SUCCEEDED(b->SetCurrentPosition(resumeOff)), "SetCurrentPosition while unleased");
+      ctx.expect(SUCCEEDED(b->Play(0u, 0u, DSBPLAY_LOOPING)), "Re-Play re-acquires voice lease");
+      DWORD playPos = 0u;
+      ctx.expect(SUCCEEDED(b->GetCurrentPosition(&playPos, nullptr)) && playPos >= resumeOff,
+                 "Resume cursor honored after re-lease");
+      ctx.expect(SUCCEEDED(b->Stop()), "Stop after re-lease");
+    }
+
+    for (LPDIRECTSOUNDBUFFER b : bufs) {
+      b->Release();
+    }
+    ds->Release();
+  }
+
+  std::printf("[dsound-conf] %s: %s (%d checks)\n", ctx.name, ctx.failures == 0 ? "PASS" : "FAIL",
+              ctx.checks);
+  return ctx.failures == 0;
+}
+
 struct SuiteEntry {
   const char* id;
   bool (*fn)();
@@ -822,7 +926,7 @@ constexpr SuiteEntry kSuites[] = {
     {"dsound_core", suiteDsoundCore},         {"dsound8_surface", suiteDsound8Surface},
     {"ds3d_legacy", suiteDs3dLegacy},         {"ds3d8_deferred", suiteDs3d8Deferred},
     {"capture_surface", suiteCaptureSurface}, {"duplex_surface", suiteDuplexSurface},
-    {"propset_notify", suitePropsetNotify},
+    {"propset_notify", suitePropsetNotify},   {"lazy_voice_leasing", suiteLazyVoiceLeasing},
 };
 
 }  // namespace
