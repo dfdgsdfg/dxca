@@ -4,6 +4,17 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-26
+
+### Added
+- **DirectSound Lazy Voice Leasing & Formal Victim-Selection Proof:** Added `dsShouldPreferVoiceVictim` with 6 core-axiom theorems in `DxcaCore.FrontendGuards` (raising `DxcaCore` to **744** audited theorems, 100% public coverage, zero `sorryAx`, and **436** `@lean-extracted` helpers), regenerated `frontend_math.generated.hpp`, and added unit tests (`dsound_core_spec.cpp`) plus the `lazy_voice_leasing` Wine conformance suite (144 buffers, 70 concurrent `Play()` calls with eviction, and `Stop`/`SetCurrentPosition`/re-`Play` cursor resume).
+- **Single-DLL XACT Staging:** Added support for staging an individual XACT engine DLL instead of the full family (`a9dcba4`).
+
+### Fixed
+- **DirectSound `DSERR_OUTOFMEMORY` Beyond 64 Buffers:** Deferred unix voice allocation out of `CreateSoundBuffer`/`DuplicateSoundBuffer` (`voiceId_ = 0`) until `Play()`, reclaiming naturally stopped one-shots or evicting the lowest-priority / non-looping / oldest-serial victim via `dsShouldPreferVoiceVictim` under `LockHierarchy.tla` while preserving `trackedPlayByte_` on release (fixes *Tony Hawk's Pro Skater 2* demo `soundlib.cpp:1611` when loading `skate2.vab` + `mar.vab`). Also guarded `VOICE_SEEK` with `voiceId_ != 0`, re-checked `voiceId_` under `cs_` in `pushVoiceParams()`, and routed `GetStatus()` through `readCursorAndStateLocked()`.
+- **Prefix Staging Rollback & Backup Preservation:** Preserved original Wine DLLs across repeated prefix staging and rollback (`b068d5c`).
+- **`audioprobe` PE Export Directory Parsing:** Read named exports from the 40-byte PE export directory accurately (`c01e20d`).
+
 ## [0.2.1] - 2026-12-22
 
 ### Added
@@ -79,7 +90,8 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/dfdgsdfg/dxca/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/dfdgsdfg/dxca/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dfdgsdfg/dxca/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/dfdgsdfg/dxca/compare/v0.1.1...v0.1.2
