@@ -4,6 +4,18 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-27
+
+### Added
+- **CrossOver Non-Destructive `CX_ROOT` Bottle Overlay:** Added `--crossover <bottle>`, `--crossover-app <path>`, and `--overlay-root <dir>` to `packaging/install.sh` (mutually exclusive with `--wine-root`), creating a managed overlay under `~/Library/Application Support/dxca/CrossOverBottles/<bottle>-<hash>/` with dual-host `WineArch` detection, `bin -> CrossOver-Hosted Application` symlink handling, real copies of `wineloader`/`ntdll.so`/`wine`/`wine.app`, symlink write-through protection, `cxbottle.conf` backup/restore, unmarked-directory refusal, and automatic chaining onto existing `CX_ROOT` overlays (preserving `base_cx_root` across re-installs to avoid self-chaining).
+- **Automatic Ad-Hoc Mach-O Codesigning:** Added `codesign_if_macho()` to `packaging/install.sh` and invoked it during `stage_file()` and CrossOver overlay `winedxca.so` staging on ARM64 macOS.
+- **Standalone Wine Builtin DLL Stamping & Release Audit:** Added `scripts/tools/stamp_wine_builtin.py` (exact 32-byte `Wine builtin DLL` DOS header signature at `0x40..0x60` with strict `MZ`/`e_lfanew`/`PE\0\0` checks), enabled standalone Wine-tree-free `-Dwine_builtin_dll=true` builds across all 10 PE `meson.build` files while preserving the existing Wine-tree lane, and enabled fail-closed builtin signature auditing in `scripts/tools/package_release.py` by default (`--skip-builtin-audit` opt-out).
+- **Documentation & Tests:** Added a Wine runtime compatibility table, 3-archive download guide, CrossOver bottle overlay instructions, and standalone `-Dwine_builtin_dll=true` build note to `README.md` and `packaging/README.txt`, plus 3 new test cases in `tests/native/scripts/test_packaging.py` (`test_stamp_wine_builtin_roundtrip_and_errors`, `test_crossover_overlay_install_dual_host_and_uninstall`, `test_crossover_overlay_chains_onto_existing_cx_root`).
+
+### Fixed
+- **ARM64EC / ARM64X Builtin Signature Parity:** `arm64ec-windows` (and standalone `aarch64-windows`) PE DLLs now carry the exact 32-byte `Wine builtin DLL` signature at DOS offset `0x40..0x60`, and `scripts/build/link_arm64x.py` enforces exact 32-byte signature verification.
+- **Installer Ordering:** Moved `stage_file()` above the CrossOver overlay branch in `packaging/install.sh`.
+
 ## [0.2.3] - 2026-12-27
 
 ### Added
@@ -104,7 +116,8 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/dfdgsdfg/dxca/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/dfdgsdfg/dxca/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/dfdgsdfg/dxca/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/dfdgsdfg/dxca/compare/v0.2.0...v0.2.1
