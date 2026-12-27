@@ -22,41 +22,43 @@ game.exe / daw.exe
 Design points, stated plainly:
 
 - **Hard-RT CoreAudio `AUHAL` offload.** Moves mixing, cubic/sinc resampling,
-  distance attenuation, headphone HRTF / KEMAR HRIR, and 13 EFX/EAX effects
-  into `winedxca.so`. The `AUHAL` IOProc performs zero heap allocations, locks,
-  Objective-C calls, or syscalls.
+distance attenuation, headphone HRTF / KEMAR HRIR, and 13 EFX/EAX effects
+into `winedxca.so`. The `AUHAL` IOProc performs zero heap allocations, locks,
+Objective-C calls, or syscalls.
 - **Lock-free shared-memory planes.** `SharedControlRing` streams POD audio
-  commands, `SharedPcmPool` backs WoW64-safe sample buffers, and
-  `SharedCursorTable` serves hot cursor/state reads (`GetCurrentPosition`,
-  `alGetSourcei`) without `wine_unix_call` round-trips. Resource reclamation is
-  epoch-waterline gated and verified in TLA+.
+commands, `SharedPcmPool` backs WoW64-safe sample buffers, and
+`SharedCursorTable` serves hot cursor/state reads (`GetCurrentPosition`,
+`alGetSourcei`) without `wine_unix_call` round-trips. Resource reclamation is
+epoch-waterline gated and verified in TLA+.
 - **Focus & Bluetooth QoL.** Automatically enables headphone HRTF
-  (`DXCA_HRTF=auto`), enforces a `>=512`-frame floor and 10 ms de-click
-  fade-in on Bluetooth output (`DXCA_BT_POP_GUARD=1`), and smoothly ramps down
-  audio when unfocused (`mute_on_focus_lost=1`).
+(`DXCA_HRTF=auto`), enforces a `>=512`-frame floor and 10 ms de-click
+fade-in on Bluetooth output (`DXCA_BT_POP_GUARD=1`), and smoothly ramps down
+audio when unfocused (`mute_on_focus_lost=1`).
 - **Out-of-process monitoring.** Non-RT control loops publish a 256-byte seqlock
-  status snapshot read by `dxca-mon`, keeping audio telemetry completely
-  decoupled from graphics swapchains.
+status snapshot read by `dxca-mon`, keeping audio telemetry completely
+decoupled from graphics swapchains.
 
 ## Supported DLLs
 
 Built for PE targets `i386`, `x86_64`, `arm64ec`, and `aarch64`, paired with
 native macOS `winedxca.so` (`arm64` and `x86_64`):
 
-| Binary | Staging | Implemented surface |
-| --- | --- | --- |
-| `winedxca.dll`, `winedxca.so` | Default | `wine_unix_call` bridge, shared-memory transport, DSP engine, `AUHAL` I/O |
-| `avrt.dll` | Default | MMCSS thread priority tasks mapped to macOS thread QoS / RT policy |
-| `openal32.dll` | Default | OpenAL 1.1, `ALC_EXT_EFX` (13 effects), EAX 2.0, `AL_SOFT_*`, capture, loopback |
-| `dsound.dll`, `dsdmo.dll` | Default | DirectSound 8 COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, `SetFX`, EAX 1.0–5.0, capture |
-| `dxcaasio.dll` | Default | Clean-room COM ASIO driver (`Int32LSB`, Win32 `controlPanel()` dialog, QPC pump) |
-| `mmdevapi.dll` | `--include-mmdevapi` | WASAPI shared/exclusive/loopback, `IAudioClock`, `winmm waveOut` delegation, `DLSSynth` MIDI Out, `CoreMIDI` Out/In |
-| `xaudio2_0..9.dll`, `xaudio2_9redist.dll` | `--include-xaudio2` | XAudio2 2.0–2.9 voice graphs, submix/mastering voices, `xWMA`, ADPCM, custom `IXAPO` |
-| `x3daudio1_0..7.dll`, `xapofx1_0..5.dll` | `--include-xaudio2` | X3DAudio spatial math and XAPOFX built-in effects |
-| `dmusic.dll`, `dmime.dll`, `dmloader.dll`, `dmsynth.dll`, `dmband/dmstyle/dmcompos/dmscript.dll` | `--include-dmusic` | Clean-room DirectMusic 8 COM, SMF/DMSG/WAVE/DLS parsing, QPC sequencer -> `DLSSynth` / `MixerRt` |
-| `xactengine2_0..2_10.dll`, `xactengine3_0..3_7.dll` | `--include-xact` | Clean-room XACT2/XACT3 COM, XWB/XSB/XGS parsers, ADPCM, RPC/category stealing -> `MixerRt` |
-| `sapi.dll` | `--include-sapi` | Clean-room SAPI 5.4 TTS COM (`ISpVoice`, tokens, XML) -> macOS `AVSpeechSynthesizer` / `/usr/bin/say` |
-| `dxca-mon` | Host macOS CLI | Live status monitor (`--once`, `--json`, `--dir`, `--interval-ms`) |
+
+| Binary                                                                                           | Staging              | Implemented surface                                                                                                 |
+| ------------------------------------------------------------------------------------------------ | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `winedxca.dll`, `winedxca.so`                                                                    | Default              | `wine_unix_call` bridge, shared-memory transport, DSP engine, `AUHAL` I/O                                           |
+| `avrt.dll`                                                                                       | Default              | MMCSS thread priority tasks mapped to macOS thread QoS / RT policy                                                  |
+| `openal32.dll`                                                                                   | Default              | OpenAL 1.1, `ALC_EXT_EFX` (13 effects), EAX 2.0, `AL_SOFT_*`, capture, loopback                                     |
+| `dsound.dll`, `dsdmo.dll`                                                                        | Default              | DirectSound 8 COM, circular `Lock`/`Unlock`, DS3D, `IDirectSoundNotify`, `SetFX`, EAX 1.0–5.0, capture              |
+| `dxcaasio.dll`                                                                                   | Default              | Clean-room COM ASIO driver (`Int32LSB`, Win32 `controlPanel()` dialog, QPC pump)                                    |
+| `mmdevapi.dll`                                                                                   | `--include-mmdevapi` | WASAPI shared/exclusive/loopback, `IAudioClock`, `winmm waveOut` delegation, `DLSSynth` MIDI Out, `CoreMIDI` Out/In |
+| `xaudio2_0..9.dll`, `xaudio2_9redist.dll`                                                        | `--include-xaudio2`  | XAudio2 2.0–2.9 voice graphs, submix/mastering voices, `xWMA`, ADPCM, custom `IXAPO`                                |
+| `x3daudio1_0..7.dll`, `xapofx1_0..5.dll`                                                         | `--include-xaudio2`  | X3DAudio spatial math and XAPOFX built-in effects                                                                   |
+| `dmusic.dll`, `dmime.dll`, `dmloader.dll`, `dmsynth.dll`, `dmband/dmstyle/dmcompos/dmscript.dll` | `--include-dmusic`   | Clean-room DirectMusic 8 COM, SMF/DMSG/WAVE/DLS parsing, QPC sequencer -&gt; `DLSSynth` / `MixerRt`                 |
+| `xactengine2_0..2_10.dll`, `xactengine3_0..3_7.dll`                                              | `--include-xact`     | Clean-room XACT2/XACT3 COM, XWB/XSB/XGS parsers, ADPCM, RPC/category stealing -&gt; `MixerRt`                       |
+| `sapi.dll`                                                                                       | `--include-sapi`     | Clean-room SAPI 5.4 TTS COM (`ISpVoice`, tokens, XML) -&gt; macOS `AVSpeechSynthesizer` / `/usr/bin/say`            |
+| `dxca-mon`                                                                                       | Host macOS CLI       | Live status monitor (`--once`, `--json`, `--dir`, `--interval-ms`)                                                  |
+
 
 ## Performance
 
@@ -65,27 +67,31 @@ callback budget:
 
 ### Native DSP & session microbenchmarks
 
-| Benchmark | Workload / lane | Mean | Budget (`5.33 ms`) | p99 |
-| --- | --- | ---: | ---: | ---: |
-| `dxca-bench` | 32 active voices | `83.3 us` | `1.56%` | `88.5 us` |
-| `dxca-bench` | 64 active voices | `159.6 us` | `2.99%` | `166.8 us` |
-| `dxca-bench` | 128 active voices | `322.4 us` | `6.04%` | `388.3 us` |
-| `dxca-fuzz-bench` | `dsp-efx-fuzz` | `162.6 us` | `3.05%` | `187.8 us` |
-| `dxca-fuzz-bench` | `session-ring-render` | `1.4 us` | `0.03%` | `3.2 us` |
-| `dxca-fuzz-bench` | `session-control-drain` | `0.6 us` | `0.01%` | `2.5 us` |
-| `dxca-fuzz-bench` | `asio-xaudio2-codec-fuzz` | `1.3 us` | `0.02%` | `3.7 us` |
-| `dxca-fuzz-bench` | `coremidi-wasapi-fuzz` | `7.7 us` | `0.15%` | `24.3 us` |
+
+| Benchmark         | Workload / lane           | Mean       | Budget (`5.33 ms`) | p99        |
+| ----------------- | ------------------------- | ----------: | ------------------: | ----------: |
+| `dxca-bench`      | 32 active voices          | `83.3 us`  | `1.56%`            | `88.5 us`  |
+| `dxca-bench`      | 64 active voices          | `159.6 us` | `2.99%`            | `166.8 us` |
+| `dxca-bench`      | 128 active voices         | `322.4 us` | `6.04%`            | `388.3 us` |
+| `dxca-fuzz-bench` | `dsp-efx-fuzz`            | `162.6 us` | `3.05%`            | `187.8 us` |
+| `dxca-fuzz-bench` | `session-ring-render`     | `1.4 us`   | `0.03%`            | `3.2 us`   |
+| `dxca-fuzz-bench` | `session-control-drain`   | `0.6 us`   | `0.01%`            | `2.5 us`   |
+| `dxca-fuzz-bench` | `asio-xaudio2-codec-fuzz` | `1.3 us`   | `0.02%`            | `3.7 us`   |
+| `dxca-fuzz-bench` | `coremidi-wasapi-fuzz`    | `7.7 us`   | `0.15%`            | `24.3 us`  |
+
 
 ### Wine workloads (x86 / FEX / ARM64 host)
 
-| Workload | Notes | Underruns | AUHAL p99 |
-| --- | --- | ---: | ---: |
-| 9 Wine API harnesses | OpenAL, `dsound` FX, WASAPI MMCSS, XAudio2 (32v), MIDI In/Out, ASIO, XACT, DirectMusic | `0` | `11.71–183.50 us` |
-| `harness-xact-x86` | `WBND`/`SDBK`/`XGSF`, MS-ADPCM, notifications (`0.960 s` WAV) | `0` | `13.71 us` |
-| `harness-dmusic-x86` | `WAVE` + SMF MIDI + `DMSG` + `DLS` (`1.040 s` WAV) | `0` | `28.54 us` |
-| `harness-asio-x86` | 48 kHz / 256 frames / 406 buffer switches | `0` | `18.88 us` |
-| *Street Fighter IV* (45 s) | `dsound` A/B capture (`42.77 s` WAV) | `0` | `12.42 us` |
-| *S.T.A.L.K.E.R.: Call of Pripyat* | `snd_efx on`, `FEX_DISKCACHE=0` | `0` | `12.88 us` |
+
+| Workload                          | Notes                                                                                  | Underruns | AUHAL p99         |
+| --------------------------------- | -------------------------------------------------------------------------------------- | ---------: | -----------------: |
+| 9 Wine API harnesses              | OpenAL, `dsound` FX, WASAPI MMCSS, XAudio2 (32v), MIDI In/Out, ASIO, XACT, DirectMusic | `0`       | `11.71–183.50 us` |
+| `harness-xact-x86`                | `WBND`/`SDBK`/`XGSF`, MS-ADPCM, notifications (`0.960 s` WAV)                          | `0`       | `13.71 us`        |
+| `harness-dmusic-x86`              | `WAVE` + SMF MIDI + `DMSG` + `DLS` (`1.040 s` WAV)                                     | `0`       | `28.54 us`        |
+| `harness-asio-x86`                | 48 kHz / 256 frames / 406 buffer switches                                              | `0`       | `18.88 us`        |
+| *Street Fighter IV* (45 s)        | `dsound` A/B capture (`42.77 s` WAV)                                                   | `0`       | `12.42 us`        |
+| *S.T.A.L.K.E.R.: Call of Pripyat* | `snd_efx on`, `FEX_DISKCACHE=0`                                                        | `0`       | `12.88 us`        |
+
 
 A/B highlights (`hadron-0.4.1` ARM64 Wine + FEX):
 
@@ -185,6 +191,49 @@ scripts/run_python.sh scripts/tools/package_release.py --out dist/dxca-bundle
 
 See [AGENTS.md](AGENTS.md) and [specs/index.md](specs/index.md) for the full
 build layout and domain specifications.
+
+## Credits & Acknowledgments
+
+dxca is an independent clean-room implementation (not forked from or affiliated
+with Wine, OpenAL Soft, FAudio, or vendor audio SDKs), built on the shoulders of
+open-source audio, Wine, emulation, and formal-methods work across the macOS
+and Apple Silicon communities:
+
+- [**Wine**](https://www.winehq.org) and **`winecoreaudio.drv`** (WineHQ,
+CodeWeavers, and contributors) — for the Windows compatibility layer,
+PE/unixlib ABI, macOS CoreAudio integration, and the `dsound`/audio
+conformance suites used as behavioral oracles.
+
+- [**OpenAL Soft**](https://openal-soft.org) (Chris Robinson and
+contributors) — for the OpenAL 1.1 / `ALC_EXT_EFX` / `AL_SOFT_*` ecosystem
+and serving as our A/B behavioral and performance reference.
+- [**FAudio**](https://github.com/FNA-XNA/FAudio) (Ethan Lee / flibitijibibo
+and contributors) — for XAudio2, X3DAudio, XAPOFX, and XACT behavioral
+references.
+- [**Perfetto**](https://github.com/google/perfetto) (Google / Android Open
+Source Project) — for the optional host-Unix timeline tracing integration.
+
+Thanks also to the broader Apple Silicon Wine, emulation, compiler, and
+verification ecosystems that make running and verifying dxca possible:
+
+[**Sikarugir**](https://github.com/Sikarugir-App),
+[**Gcenx**](https://github.com/Gcenx),
+[**CrossOver**](https://www.codeweavers.com/crossover) (CodeWeavers),
+[**FEX**](https://github.com/FEX-Emu/FEX),
+[**llvm-mingw**](https://github.com/mstorsjo/llvm-mingw) (Martin Storsjö),
+[**Lean 4**](https://github.com/leanprover/lean4),
+[**TLA+ / TLC**](https://github.com/tlaplus/tlaplus),
+[**GenMC**](https://github.com/MPI-SWS/genmc) (MPI-SWS), the OpenAL 1.1 / EFX
+and EAX specifications, Microsoft's DirectSound, DirectMusic, WASAPI, XAudio2,
+XACT, and SAPI documentation, and Apple's CoreAudio, AudioToolbox, and CoreMIDI
+documentation.
+
+### Agentic coding
+
+dxca was developed heavily with agentic coding workflows. Large-scale codebase
+implementation, formal modeling, and test harness development were carried out
+primarily with Neon, while Opus and Neon (among others) were used for
+adversarial review, hardening, and debugging.
 
 ## License
 
