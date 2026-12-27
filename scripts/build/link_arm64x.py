@@ -110,17 +110,18 @@ def stamp_wine_builtin(dll_path: Path, winebuild: Path | None) -> None:
         res = subprocess.run([str(winebuild), "--builtin", str(dll_path)], capture_output=True)
         if res.returncode == 0:
             data = dll_path.read_bytes()
-            if b"Wine builtin DLL" in data[:0x200]:
+            if len(data) >= 0x64 and data[0x40:0x60] == BUILTIN_SIG:
                 return
 
     buf = bytearray(dll_path.read_bytes())
     if len(buf) < 0x80 or buf[:2] != b"MZ":
         raise RuntimeError(f"{dll_path}: invalid PE DOS header")
     e_lfanew = struct.unpack_from("<I", buf, 0x3C)[0]
-    if e_lfanew < 0x60:
+    if e_lfanew < 0x60 or e_lfanew > len(buf) - 4:
         raise RuntimeError(f"{dll_path}: e_lfanew={hex(e_lfanew)} too small for Wine builtin stub")
-    end_off = min(e_lfanew, 0x40 + len(BUILTIN_SIG))
-    buf[0x40:end_off] = BUILTIN_SIG[: end_off - 0x40]
+    if buf[e_lfanew : e_lfanew + 4] != b"PE\x00\x00":
+        raise RuntimeError(f"{dll_path}: missing PE signature at {hex(e_lfanew)}")
+    buf[0x40:0x60] = BUILTIN_SIG
     dll_path.write_bytes(bytes(buf))
 
 
@@ -132,8 +133,8 @@ def verify_arm64x_dll(dll_path: Path, llvm_mingw: Path, expect_builtin: bool) ->
     raw_machine = struct.unpack_from("<H", data, e_lfanew + 4)[0]
     if raw_machine not in (0xAA64, 0xA64E):
         raise RuntimeError(f"{dll_path}: unexpected PE machine {hex(raw_machine)}")
-    if expect_builtin and b"Wine builtin DLL" not in data[:0x200]:
-        raise RuntimeError(f"{dll_path}: missing 'Wine builtin DLL' DOS stub marker")
+    if expect_builtin and (len(data) < 0x64 or data[0x40:0x60] != BUILTIN_SIG):
+        raise RuntimeError(f"{dll_path}: missing exact 32-byte 'Wine builtin DLL' signature at 0x40..0x60")
     readobj = llvm_mingw / "bin" / "llvm-readobj"
     if not readobj.is_file():
         raise RuntimeError(f"{dll_path}: required verification tool not found: {readobj}")

@@ -7,7 +7,8 @@ Contents
   unix/x86_64-unix/winedxca.so       Rosetta x86_64 macOS Wine unixlib
   pe/i386-windows/*.dll              32-bit WoW64 PE DLLs
   pe/x86_64-windows/*.dll            64-bit x86_64 PE DLLs (when built)
-  pe/aarch64-windows/*.dll           ARM64EC / ARM64 PE DLLs (when built)
+  pe/arm64ec-windows/*.dll           ARM64EC PE DLLs (when built)
+  pe/aarch64-windows/*.dll           Hybrid ARM64X / native ARM64 PE DLLs (when built)
   dxca.conf                          Optional configuration template
   install.sh                         Safe Wine install/backup/uninstall helper
 
@@ -37,6 +38,12 @@ Installation
 
   Register ASIO COM server in a Wine prefix (optional):
     wine regsvr32 dxcaasio.dll
+
+  Non-destructive CrossOver (26.x / Preview) bottle overlay (leaves CrossOver.app untouched):
+    ./install.sh --crossover "<BottleName>" [--include-mmdevapi --include-xaudio2 ...]
+    ./install.sh --crossover "<BottleName>" --uninstall
+    If cxbottle.conf already sets CX_ROOT to an existing overlay directory,
+    install.sh chains onto it cleanly and restores it on --uninstall.
 
   Uninstall & restore original Wine builtins:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx] --uninstall

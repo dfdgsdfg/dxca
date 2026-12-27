@@ -102,12 +102,28 @@ A/B highlights (`hadron-0.4.1` ARM64 Wine + FEX):
 ## Requirements
 
 - **macOS on Apple Silicon** (native ARM64 Wine with WoW64/FEX/ARM64EC, or x86_64 Wine under Rosetta 2 / Sikarugir).
-- Audio-only Wine builtin/app-local DLLs — does not replace `d3d9.dll` or graphics layers, so it coexists cleanly with `dxmt9`, DXVK, or WineD3D.
+- Audio-only Wine builtin DLLs — does not replace `d3d9.dll` or graphics layers, so it coexists cleanly with DXVK or WineD3D.
+
+| Wine runtime | Works? | Notes |
+| --- | --- | --- |
+| CrossOver Preview (27 / ARM64 & Rosetta x86_64) | Yes (`--crossover` overlay) | Dual-host `WineArch` detection (`aarch64-unix`/`aarch64-windows` and `x86_64-unix`/`x86_64-windows`); leaves `CrossOver Preview.app` unmodified |
+| CrossOver (stable / 26.x) | Yes (`--crossover` overlay) | Non-destructive per-bottle `CX_ROOT` overlay leaves code-signed `CrossOver.app` untouched |
+| [Hadron](https://github.com/Broyojo/hadron) | Yes | Native ARM64 Wine (WoW64 / FEX / ARM64EC) via `--wine-root` / `--prefix` |
+| [Sikarugir](https://github.com/Sikarugir-App) engines | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
+| Heroic / Gcenx / stock WineHQ builds | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
 
 ## Installation
 
-Extract a packaged bundle (or assemble one with `scripts/tools/package_release.py`)
-and stage into your Wine distribution and/or prefix using [install.sh](packaging/install.sh):
+Download the archive matching your Wine host architecture from
+[Releases](https://github.com/dfdgsdfg/dxca/releases):
+
+- `dxca-<version>-arm64-wine.tar.gz` — Native ARM64 Wine (`aarch64-unix` + `i386`, `x86_64`, `arm64ec`, hybrid `ARM64X` PE)
+- `dxca-<version>-x86_64-wine.tar.gz` — x86_64 Wine under Rosetta 2 (`x86_64-unix` + `i386`, `x86_64` PE)
+- `dxca-<version>-universal.tar.gz` — Both Unix providers + all PE targets
+
+Extract the archive and stage into your Wine distribution and/or prefix using
+[install.sh](packaging/install.sh) (`winedxca.so` is automatically ad-hoc
+codesigned during staging):
 
 ```sh
 # Core audio DLLs (winedxca, avrt, dxcaasio, openal32, dsound, dsdmo)
@@ -116,6 +132,26 @@ and stage into your Wine distribution and/or prefix using [install.sh](packaging
 # Include WASAPI / WinMM waveOut+MIDI, XAudio2, DirectMusic, XACT, and SAPI TTS
 ./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx \
   --include-mmdevapi --include-xaudio2 --include-dmusic --include-xact --include-sapi
+```
+
+### CrossOver (26.x / Preview) bottle overlay
+
+To avoid modifying a code-signed `CrossOver.app` bundle, `install.sh` creates
+a non-destructive per-bottle `CX_ROOT` overlay under
+`~/Library/Application Support/dxca/CrossOverBottles/` and updates `"CX_ROOT"`
+in the bottle's `cxbottle.conf`. If the bottle already points `"CX_ROOT"` at
+another overlay directory, `dxca` chains cleanly onto it without modifying
+either the existing overlay or `CrossOver.app`:
+
+```sh
+./install.sh --crossover "<BottleName>"
+./install.sh --crossover "<BottleName>" --include-mmdevapi --include-xaudio2
+```
+
+To remove the overlay and restore `cxbottle.conf` and bottle DLL backups:
+
+```sh
+./install.sh --crossover "<BottleName>" --uninstall
 ```
 
 If using `dxcaasio.dll` with Windows ASIO hosts, register the COM server once in
@@ -182,6 +218,10 @@ meson setup build-win32-x86-builtin --cross-file cross/i686-windows.ini
 meson compile -C build-win32-x86-builtin
 
 # Optional: link hybrid ARM64X DLLs for ARM64 WoW64 Wine (aarch64-windows)
+# Standalone -Dwine_builtin_dll=true builds stamp the exact 32-byte Wine
+# builtin signature via scripts/tools/stamp_wine_builtin.py (no Wine tree needed).
+meson setup build-win32-arm64 --cross-file cross/aarch64-windows.ini -Dwine_builtin_dll=true
+meson setup build-win32-arm64ec --cross-file cross/arm64ec-windows.ini -Dwine_builtin_dll=true
 meson compile -C build-win32-arm64 && meson compile -C build-win32-arm64ec
 scripts/run_python.sh scripts/build/link_arm64x.py
 

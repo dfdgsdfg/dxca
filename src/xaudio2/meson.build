@@ -210,10 +210,7 @@ if wine_builtin_dll
       pair[0] + '_builtin_postprocess',
       input: pair[1],
       output: pair[0] + '.dll.postproc',
-      command: [
-        'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-        'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-      ],
+      command: dxca_builtin_postproc_cmd,
       depends: pair[1],
       build_by_default: true,
     )
@@ -222,10 +219,7 @@ if wine_builtin_dll
     'xaudio2_8_builtin_postprocess',
     input: xaudio2_8_dll,
     output: 'xaudio2_8.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
+    command: dxca_builtin_postproc_cmd,
     depends: xaudio2_8_dll,
     build_by_default: true,
   )
@@ -233,10 +227,7 @@ if wine_builtin_dll
     'xaudio2_9_builtin_postprocess',
     input: xaudio2_9_dll,
     output: 'xaudio2_9.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
+    command: dxca_builtin_postproc_cmd,
     depends: xaudio2_9_dll,
     build_by_default: true,
   )
@@ -244,10 +235,7 @@ if wine_builtin_dll
     'xaudio2_9redist_builtin_postprocess',
     input: xaudio2_9redist_dll,
     output: 'xaudio2_9redist.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
+    command: dxca_builtin_postproc_cmd,
     depends: xaudio2_9redist_dll,
     build_by_default: true,
   )
@@ -256,10 +244,7 @@ if wine_builtin_dll
       pair[0] + '_builtin_postprocess',
       input: pair[1],
       output: pair[0] + '.dll.postproc',
-      command: [
-        'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-        'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-      ],
+      command: dxca_builtin_postproc_cmd,
       depends: pair[1],
       build_by_default: true,
     )
@@ -269,10 +254,7 @@ if wine_builtin_dll
       pair[0] + '_builtin_postprocess',
       input: pair[1],
       output: pair[0] + '.dll.postproc',
-      command: [
-        'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-        'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-      ],
+      command: dxca_builtin_postproc_cmd,
       depends: pair[1],
       build_by_default: true,
     )

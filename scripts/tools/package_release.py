@@ -14,6 +14,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 AUDIT_INSTALL_NAME = REPO_ROOT / "scripts" / "check" / "audit_winedxca_install_names.py"
+STAMP_WINE_BUILTIN = REPO_ROOT / "scripts" / "tools" / "stamp_wine_builtin.py"
 
 DLL_REL_PATHS = {
     "winedxca.dll": Path("src/winedxca/pe/winedxca.dll"),
@@ -107,6 +108,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pe-arm64x", type=Path, default=REPO_ROOT / "build-win32-arm64x")
     parser.add_argument("--tarball", action="store_true", help="Also write <out>.tar.gz")
     parser.add_argument("--skip-install-name-audit", action="store_true")
+    parser.add_argument("--skip-builtin-audit", action="store_true")
     args = parser.parse_args(argv)
 
     out_dir = args.out.resolve()
@@ -177,13 +179,26 @@ def main(argv: list[str] | None = None) -> int:
             staged_files.append(dst)
             arches_found["unix"].append(arch_label)
 
+    copied_pe_dlls: list[Path] = []
     for arch_label, build_dir in validated_pe:
         for dll_name, rel_path in DLL_REL_PATHS.items():
             src = build_dir / rel_path
             dst = out_dir / "pe" / arch_label / dll_name
             if copy_if_present(src, dst):
                 staged_files.append(dst)
+                copied_pe_dlls.append(dst)
         arches_found["pe"].append(arch_label)
+
+    if copied_pe_dlls and not args.skip_builtin_audit and not args.skip_install_name_audit:
+        proc = subprocess.run(
+            [sys.executable, str(STAMP_WINE_BUILTIN), "--check", *(str(p) for p in copied_pe_dlls)],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            print(proc.stderr or proc.stdout, file=sys.stderr)
+            return 1
 
     packaging_dir = REPO_ROOT / "packaging"
     for fname in ("dxca.conf", "README.txt", "install.sh"):

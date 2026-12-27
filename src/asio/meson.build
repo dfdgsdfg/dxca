@@ -36,10 +36,7 @@ if wine_builtin_dll
     'dxcaasio_builtin_postprocess',
     input: dxcaasio_dll,
     output: 'dxcaasio.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
+    command: dxca_builtin_postproc_cmd,
     depends: dxcaasio_dll,
     build_by_default: true,
   )

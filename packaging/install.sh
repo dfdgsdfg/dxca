@@ -3,18 +3,24 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: install.sh --wine-root <path> [options]
+Usage:
+  install.sh --wine-root <path> [options]
+  install.sh --crossover <bottle> [options]
 
 Options:
-  --wine-root <path>     Wine distribution root containing lib/wine/ (required)
+  --wine-root <path>     Wine distribution root containing lib/wine/
   --prefix <path>        Optional Wine prefix (also updates drive_c/windows/{syswow64,system32})
   --unix-arch <arch>     auto | aarch64 | x86_64 (default: auto)
+  --crossover <bottle>   Install/uninstall a non-destructive CX_ROOT overlay for a CrossOver bottle name or path
+  --crossover-app <path> Path to CrossOver.app (or Contents/SharedSupport/CrossOver)
+  --overlay-root <dir>   Base directory for per-bottle CrossOver overlays
+                         (default: ~/Library/Application Support/dxca/CrossOverBottles)
   --include-mmdevapi     Also stage opt-in mmdevapi.dll
   --include-xaudio2      Also stage opt-in xaudio2_*, x3daudio1_*, xapofx1_*
   --include-dmusic       Also stage opt-in DirectMusic DLLs (dmusic/dmime/dmloader/dmsynth/...)
   --include-xact         Also stage opt-in xactengine2_0..3_7.dll
   --include-sapi         Also stage opt-in SAPI 5 TTS DLL (sapi.dll)
-  --uninstall            Restore .dxca_orig backups and remove staged dxca files
+  --uninstall            Restore backups and remove staged dxca files / overlay
   -h, --help             Show this help
 EOF
 }
@@ -23,6 +29,9 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 WINE_ROOT=""
 PREFIX=""
 UNIX_ARCH="auto"
+CROSSOVER_BOTTLE=""
+CROSSOVER_APP=""
+OVERLAY_ROOT=""
 INCLUDE_MMDEVAPI=0
 INCLUDE_XAUDIO2=0
 INCLUDE_DMUSIC=0
@@ -47,6 +56,21 @@ while (( $# > 0 )); do
         echo "install.sh: --unix-arch requires a value" >&2; usage >&2; exit 2
       fi
       UNIX_ARCH="$2"; shift 2 ;;
+    --crossover)
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "install.sh: --crossover requires a bottle name or path" >&2; usage >&2; exit 2
+      fi
+      CROSSOVER_BOTTLE="$2"; shift 2 ;;
+    --crossover-app)
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "install.sh: --crossover-app requires a path value" >&2; usage >&2; exit 2
+      fi
+      CROSSOVER_APP="$2"; shift 2 ;;
+    --overlay-root)
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "install.sh: --overlay-root requires a path value" >&2; usage >&2; exit 2
+      fi
+      OVERLAY_ROOT="$2"; shift 2 ;;
     --include-mmdevapi) INCLUDE_MMDEVAPI=1; shift ;;
     --include-xaudio2) INCLUDE_XAUDIO2=1; shift ;;
     --include-dmusic) INCLUDE_DMUSIC=1; shift ;;
@@ -58,13 +82,19 @@ while (( $# > 0 )); do
   esac
 done
 
-if [[ -z "$WINE_ROOT" || ! -d "$WINE_ROOT/lib/wine" ]]; then
-  echo "install.sh: valid --wine-root containing lib/wine/ is required" >&2
+if [[ -n "$WINE_ROOT" && -n "$CROSSOVER_BOTTLE" ]]; then
+  echo "install.sh: --wine-root and --crossover are mutually exclusive" >&2
   exit 2
 fi
-if [[ -n "$PREFIX" && ! -d "$PREFIX" ]]; then
-  echo "install.sh: --prefix directory does not exist: $PREFIX" >&2
-  exit 2
+if [[ -z "$CROSSOVER_BOTTLE" ]]; then
+  if [[ -z "$WINE_ROOT" || ! -d "$WINE_ROOT/lib/wine" ]]; then
+    echo "install.sh: valid --wine-root containing lib/wine/ (or --crossover <bottle>) is required" >&2
+    exit 2
+  fi
+  if [[ -n "$PREFIX" && ! -d "$PREFIX" ]]; then
+    echo "install.sh: --prefix directory does not exist: $PREFIX" >&2
+    exit 2
+  fi
 fi
 
 TEMP_FILES=()
@@ -134,6 +164,249 @@ marker_matches_dst() {
   [[ "$actual" == "$recorded" ]]
 }
 
+codesign_if_macho() {
+  local target="$1"
+  [[ -f "$target" ]] || return 0
+  command -v codesign >/dev/null 2>&1 || return 0
+  local magic
+  magic=$(dd if="$target" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n' || true)
+  case "$magic" in
+    cffaedfe|cefaedfe|cafebabe|bebafeca|fedcfaed|fedccefa)
+      codesign --force --sign - "$target" >/dev/null 2>&1 || \
+        echo "[dxca-install] warning: ad-hoc codesign failed for $target" >&2
+      ;;
+  esac
+}
+
+canonicalize_path() {
+  local raw="$1"
+  if [[ -d "$raw" ]]; then
+    (cd -- "$raw" && pwd -P)
+    return 0
+  fi
+  local parent base canon_parent
+  parent=$(dirname -- "$raw")
+  base=$(basename -- "$raw")
+  if [[ "$parent" == "$raw" ]]; then
+    printf '%s\n' "$raw"
+    return 0
+  fi
+  canon_parent=$(canonicalize_path "$parent")
+  case "$canon_parent" in
+    /) printf '/%s\n' "$base" ;;
+    *) printf '%s/%s\n' "$canon_parent" "$base" ;;
+  esac
+}
+
+resolve_crossover_bottle() {
+  local spec="$1"
+  local bottle_dir
+  case "$spec" in
+    */*)
+      bottle_dir="$spec"
+      ;;
+    *)
+      if [[ -d "$spec" && -f "$spec/cxbottle.conf" ]]; then
+        bottle_dir="$spec"
+      else
+        bottle_dir="${HOME:-/tmp}/Library/Application Support/CrossOver/Bottles/$spec"
+      fi
+      ;;
+  esac
+  if [[ ! -d "$bottle_dir" || ! -f "$bottle_dir/cxbottle.conf" ]]; then
+    echo "install.sh: CrossOver bottle not found or missing cxbottle.conf: $bottle_dir" >&2
+    return 1
+  fi
+  (cd -- "$bottle_dir" && pwd -P)
+}
+
+resolve_crossover_root() {
+  local explicit="$1"
+  if [[ -n "$explicit" ]]; then
+    if [[ -d "$explicit/Contents/SharedSupport/CrossOver" ]]; then
+      (cd -- "$explicit/Contents/SharedSupport/CrossOver" && pwd -P)
+      return 0
+    fi
+    if [[ -d "$explicit/lib/wine" ]]; then
+      (cd -- "$explicit" && pwd -P)
+      return 0
+    fi
+    echo "install.sh: invalid --crossover-app path: $explicit" >&2
+    return 1
+  fi
+  local cand
+  for cand in \
+    "/Applications/CrossOver.app/Contents/SharedSupport/CrossOver" \
+    "${HOME:-/tmp}/Applications/CrossOver.app/Contents/SharedSupport/CrossOver" \
+    "/Applications/CrossOver Preview.app/Contents/SharedSupport/CrossOver" \
+    "${HOME:-/tmp}/Applications/CrossOver Preview.app/Contents/SharedSupport/CrossOver"; do
+    if [[ -d "$cand/lib/wine" ]]; then
+      (cd -- "$cand" && pwd -P)
+      return 0
+    fi
+  done
+  echo "install.sh: could not locate CrossOver.app; pass --crossover-app <path>" >&2
+  return 1
+}
+
+read_cxbottle_wine_arch() {
+  local conf="$1"
+  [[ -f "$conf" ]] || { printf 'win64\n'; return 0; }
+  local val
+  val=$(awk '
+    /^[[:space:]]*\[/ {
+      sec = tolower($0)
+      sub(/^[[:space:]]*\[/, "", sec)
+      sub(/\].*$/, "", sec)
+      gsub(/^[[:space:]]+|[[:space:]]+|\r$/, "", sec)
+      in_bottle = (sec == "bottle")
+      next
+    }
+    in_bottle && $0 ~ /^[[:space:]]*"WineArch"[[:space:]]*=/ {
+      v = $0
+      sub(/^[^=]*=/, "", v)
+      gsub(/^[[:space:]"]+|[[:space:]"\r]+$/, "", v)
+      print tolower(v)
+      found = 1
+      exit
+    }
+    END { if (!found) print "win64" }
+  ' "$conf" || true)
+  printf '%s\n' "${val:-win64}"
+}
+
+read_cxbottle_cx_root_line() {
+  local conf="$1"
+  [[ -f "$conf" ]] || return 0
+  awk '
+    /^[[:space:]]*\[/ {
+      sec = tolower($0)
+      sub(/^[[:space:]]*\[/, "", sec)
+      sub(/\].*$/, "", sec)
+      gsub(/^[[:space:]]+|[[:space:]]+|\r$/, "", sec)
+      in_env = (sec == "environmentvariables")
+      next
+    }
+    in_env && $0 ~ /^[[:space:]]*"CX_ROOT"[[:space:]]*=/ {
+      print
+      exit
+    }
+  ' "$conf" || true
+}
+
+extract_cxbottle_value() {
+  local line="$1"
+  [[ -n "$line" ]] || return 0
+  printf '%s\n' "$line" | sed 's/^[^=]*=[[:space:]]*//; s/^"//; s/"[[:space:]\r]*$//'
+}
+
+crossover_overlay_dir() {
+  local bottle_dir="$1"
+  local root_override="$2"
+  local base_root="${root_override:-${HOME:-/tmp}/Library/Application Support/dxca/CrossOverBottles}"
+  base_root=$(canonicalize_path "$base_root")
+  local leaf hash
+  leaf=$(basename -- "$bottle_dir" | tr -cs 'A-Za-z0-9._-' '_' | sed 's/^_*//;s/_*$//')
+  [[ -n "$leaf" ]] || leaf="bottle"
+  hash=$(printf '%s' "$bottle_dir" | cksum | awk '{print $1}')
+  printf '%s/%s-%s\n' "$base_root" "$leaf" "$hash"
+}
+
+marker_value() {
+  local marker="$1"
+  local key="$2"
+  [[ -f "$marker" ]] || return 0
+  awk -v k="$key" '
+    index($0, k "=") == 1 {
+      print substr($0, length(k) + 2)
+      exit
+    }
+  ' "$marker" || true
+}
+
+update_cxbottle_cx_root() {
+  local conf="$1"
+  local new_root="$2"
+  local tmp="${conf}.dxca-tmp.$$"
+  TEMP_FILES+=("$tmp")
+  awk -v val="$new_root" '
+    BEGIN {
+      in_env = 0
+      saw_env = 0
+      replaced = 0
+    }
+    /^[[:space:]]*\[/ {
+      if (in_env && !replaced) {
+        print "\"CX_ROOT\" = \"" val "\""
+        replaced = 1
+      }
+      sec = tolower($0)
+      sub(/^[[:space:]]*\[/, "", sec)
+      sub(/\].*$/, "", sec)
+      gsub(/^[[:space:]]+|[[:space:]]+|\r$/, "", sec)
+      in_env = (sec == "environmentvariables")
+      if (in_env) saw_env = 1
+      print
+      next
+    }
+    in_env && $0 ~ /^[[:space:]]*"CX_ROOT"[[:space:]]*=/ {
+      if (!replaced) {
+        print "\"CX_ROOT\" = \"" val "\""
+        replaced = 1
+      }
+      next
+    }
+    { print }
+    END {
+      if (in_env && !replaced) {
+        print "\"CX_ROOT\" = \"" val "\""
+      } else if (!saw_env) {
+        print ""
+        print "[EnvironmentVariables]"
+        print "\"CX_ROOT\" = \"" val "\""
+      }
+    }
+  ' "$conf" > "$tmp"
+  mv -f -- "$tmp" "$conf"
+}
+
+restore_cxbottle_cx_root() {
+  local conf="$1"
+  local prev_line="$2"
+  local tmp="${conf}.dxca-tmp.$$"
+  TEMP_FILES+=("$tmp")
+  awk -v prev="$prev_line" '
+    BEGIN { in_env = 0; restored = 0 }
+    /^[[:space:]]*\[/ {
+      if (in_env && !restored && prev != "") {
+        print prev
+        restored = 1
+      }
+      sec = tolower($0)
+      sub(/^[[:space:]]*\[/, "", sec)
+      sub(/\].*$/, "", sec)
+      gsub(/^[[:space:]]+|[[:space:]]+|\r$/, "", sec)
+      in_env = (sec == "environmentvariables")
+      print
+      next
+    }
+    in_env && $0 ~ /^[[:space:]]*"CX_ROOT"[[:space:]]*=/ {
+      if (prev != "" && !restored) {
+        print prev
+        restored = 1
+      }
+      next
+    }
+    { print }
+    END {
+      if (in_env && !restored && prev != "") {
+        print prev
+      }
+    }
+  ' "$conf" > "$tmp"
+  mv -f -- "$tmp" "$conf"
+}
+
 uninstall_target() {
   local dst="$1"
   local backup="${dst}.dxca_orig"
@@ -160,6 +433,397 @@ uninstall_target() {
   fi
   rm -f "$marker"
 }
+
+stage_file() {
+  local src="$1"
+  local dst="$2"
+  local required="${3:-0}"
+  local dst_dir
+  dst_dir=$(dirname "$dst")
+  [[ -d "$dst_dir" ]] || return 0
+  if [[ ! -f "$src" ]]; then
+    if (( required )); then
+      echo "install.sh: missing required staged binary $src" >&2
+      exit 2
+    fi
+    if [[ -f "${dst}.dxca_staged" ]]; then
+      uninstall_target "$dst"
+    fi
+    return 0
+  fi
+  local backup="${dst}.dxca_orig"
+  local marker="${dst}.dxca_staged"
+  local tmp="${dst}.dxca_tmp.$$"
+  TEMP_FILES+=("$tmp")
+  cp -f "$src" "$tmp"
+  codesign_if_macho "$tmp"
+  local staged_hash
+  staged_hash=$(file_sha256 "$tmp")
+  if [[ ( -e "$dst" || -L "$dst" ) && ! -e "$backup" && ! -L "$backup" && ! -e "$marker" ]]; then
+    if ! is_dxca_binary "$dst"; then
+      mv "$dst" "$backup"
+      echo "[dxca-install] backed up $dst"
+    else
+      rm -f "$dst"
+    fi
+  elif [[ ( -e "$dst" || -L "$dst" ) && -f "$marker" ]] && ! marker_matches_dst "$dst" "$marker"; then
+    if ! is_dxca_binary "$dst"; then
+      # Wine upgraded dst since last dxca install: preserve prior backup by rotating, then back up newer Wine file.
+      if [[ -e "$backup" || -L "$backup" ]]; then
+        local rotated
+        rotated=$(rotate_backup_path "$backup")
+        mv "$backup" "$rotated"
+        echo "[dxca-install] preserved prior backup at $rotated"
+      fi
+      mv "$dst" "$backup"
+      echo "[dxca-install] updated backup from newer Wine $dst"
+    fi
+  elif [[ ( -e "$dst" || -L "$dst" ) && ( -e "$backup" || -L "$backup" ) && ! -e "$marker" ]] && ! is_dxca_binary "$dst"; then
+    # Interrupted install followed by Wine upgrade: rotate prior backup and back up newer Wine file.
+    local rotated
+    rotated=$(rotate_backup_path "$backup")
+    mv "$backup" "$rotated"
+    echo "[dxca-install] preserved prior backup at $rotated"
+    mv "$dst" "$backup"
+    echo "[dxca-install] updated backup from newer Wine $dst"
+  elif [[ -L "$dst" ]]; then
+    # Never write through a Wine symlink into $WINE_ROOT.
+    rm -f "$dst"
+  fi
+  mv -f "$tmp" "$dst"
+  write_marker_atomic "$marker" "$staged_hash"
+  echo "[dxca-install] staged $dst"
+}
+
+if [[ -n "$CROSSOVER_BOTTLE" ]]; then
+  ENABLED_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll)
+  if (( INCLUDE_MMDEVAPI )); then
+    ENABLED_DLLS+=(mmdevapi.dll)
+  fi
+  if (( INCLUDE_XAUDIO2 )); then
+    ENABLED_DLLS+=(xaudio2_0.dll xaudio2_1.dll xaudio2_2.dll xaudio2_3.dll xaudio2_4.dll xaudio2_5.dll xaudio2_6.dll xaudio2_7.dll xaudio2_8.dll xaudio2_9.dll xaudio2_9redist.dll x3daudio1_0.dll x3daudio1_1.dll x3daudio1_2.dll x3daudio1_3.dll x3daudio1_4.dll x3daudio1_5.dll x3daudio1_6.dll x3daudio1_7.dll xapofx1_0.dll xapofx1_1.dll xapofx1_2.dll xapofx1_3.dll xapofx1_4.dll xapofx1_5.dll)
+  fi
+  if (( INCLUDE_DMUSIC )); then
+    ENABLED_DLLS+=("${DMUSIC_DLLS[@]}")
+  fi
+  if (( INCLUDE_XACT )); then
+    ENABLED_DLLS+=("${XACT_DLLS[@]}")
+  fi
+  if (( INCLUDE_SAPI )); then
+    ENABLED_DLLS+=(sapi.dll)
+  fi
+
+  is_enabled_dll() {
+    local needle="$1"
+    local item
+    for item in "${ENABLED_DLLS[@]}"; do
+      if [[ "$item" == "$needle" ]]; then
+        return 0
+      fi
+    done
+    return 1
+  }
+
+  prune_disabled_dlls_in_dir() {
+    local dir="$1"
+    [[ -d "$dir" ]] || return 0
+    local dll
+    for dll in "${ALL_DLLS[@]}"; do
+      if ! is_enabled_dll "$dll" && [[ -f "$dir/$dll.dxca_staged" ]]; then
+        uninstall_target "$dir/$dll"
+      fi
+    done
+  }
+
+  is_required_dll() {
+    case "$1" in
+      winedxca.dll|openal32.dll|dsound.dll) return 0 ;;
+      mmdevapi.dll) (( INCLUDE_MMDEVAPI )) && return 0 ;;
+      sapi.dll) (( INCLUDE_SAPI )) && return 0 ;;
+      dmusic.dll) (( INCLUDE_DMUSIC )) && return 0 ;;
+      xactengine3_7.dll) (( INCLUDE_XACT )) && return 0 ;;
+    esac
+    return 1
+  }
+
+  stage_dll_if_enabled() {
+    local src="$1"
+    local dst="$2"
+    local dll="$3"
+    local req=0
+    if is_required_dll "$dll"; then
+      req=1
+    fi
+    stage_file "$src" "$dst" "$req"
+  }
+
+  bottle_dir=$(resolve_crossover_bottle "$CROSSOVER_BOTTLE")
+  overlay_dir=$(crossover_overlay_dir "$bottle_dir" "$OVERLAY_ROOT")
+  marker="$overlay_dir/.dxca-overlay"
+  conf="$bottle_dir/cxbottle.conf"
+
+  if (( UNINSTALL )); then
+    if [[ ! -f "$marker" ]]; then
+      echo "install.sh: refusing to uninstall; missing overlay marker $marker" >&2
+      exit 1
+    fi
+    prev_cx_root=$(marker_value "$marker" "prev_cx_root")
+    restore_cxbottle_cx_root "$conf" "$prev_cx_root"
+    for win_sub in drive_c/windows/syswow64 drive_c/windows/system32; do
+      if [[ -d "$bottle_dir/$win_sub" ]]; then
+        for dll in "${ALL_DLLS[@]}"; do
+          uninstall_target "$bottle_dir/$win_sub/$dll"
+        done
+      fi
+      if [[ -d "$bottle_dir/$win_sub/Speech/Common" ]]; then
+        uninstall_target "$bottle_dir/$win_sub/Speech/Common/sapi.dll"
+      fi
+    done
+    rm -rf -- "$overlay_dir"
+    echo "[dxca-install] uninstalled CrossOver overlay for bottle $bottle_dir"
+    exit 0
+  fi
+
+  prev_cx_root=""
+  cx_root=""
+  if [[ -f "$marker" ]]; then
+    prev_cx_root=$(marker_value "$marker" "prev_cx_root")
+    base_cx_root=$(marker_value "$marker" "cx_root")
+    if [[ -n "$CROSSOVER_APP" ]]; then
+      cx_root=$(resolve_crossover_root "$CROSSOVER_APP")
+    elif [[ -n "$base_cx_root" && -d "$base_cx_root/lib/wine" && "$base_cx_root" != "$overlay_dir" ]]; then
+      cx_root=$(canonicalize_path "$base_cx_root")
+    else
+      cx_root=$(resolve_crossover_root "")
+    fi
+  else
+    prev_cx_root=$(read_cxbottle_cx_root_line "$conf")
+    if [[ -n "$CROSSOVER_APP" ]]; then
+      cx_root=$(resolve_crossover_root "$CROSSOVER_APP")
+    else
+      existing_cx_val=$(extract_cxbottle_value "$prev_cx_root")
+      if [[ -n "$existing_cx_val" && -d "$existing_cx_val/lib/wine" ]]; then
+        existing_cx_canon=$(canonicalize_path "$existing_cx_val")
+        if [[ "$existing_cx_canon" != "$overlay_dir" ]]; then
+          cx_root="$existing_cx_canon"
+          echo "[dxca-install] chaining CrossOver overlay onto existing CX_ROOT: $cx_root"
+        fi
+      fi
+      if [[ -z "$cx_root" ]]; then
+        cx_root=$(resolve_crossover_root "")
+      fi
+    fi
+  fi
+
+  case "$overlay_dir/" in
+    "$cx_root"/*)
+      echo "install.sh: refusing to place overlay inside CrossOver root ($overlay_dir)" >&2
+      exit 1
+      ;;
+  esac
+  if [[ -e "$overlay_dir" && ! -f "$marker" ]]; then
+    echo "install.sh: overlay directory exists without .dxca-overlay marker: $overlay_dir" >&2
+    exit 1
+  fi
+
+  # Match CrossOver Preview bin/wine host selection (win64 uses x86_64 when lib/x86_64 exists).
+  bottle_wine_arch=$(read_cxbottle_wine_arch "$conf")
+  if [[ -e "$cx_root/lib/wine/aarch64-unix/ntdll.so" ]]; then
+    if [[ "$bottle_wine_arch" == "win64" && -e "$cx_root/lib/wine/x86_64-unix/ntdll.so" && -d "$cx_root/lib/x86_64" ]]; then
+      cx_host_unix="x86_64-unix"
+      cx_active_pe="x86_64-windows"
+    else
+      cx_host_unix="aarch64-unix"
+      cx_active_pe="aarch64-windows"
+    fi
+  elif [[ -e "$cx_root/lib/wine/x86_64-unix/ntdll.so" ]]; then
+    cx_host_unix="x86_64-unix"
+    cx_active_pe="x86_64-windows"
+  else
+    echo "install.sh: could not detect host unix directory under $cx_root/lib/wine" >&2
+    exit 1
+  fi
+
+  if [[ ! -f "$SCRIPT_DIR/unix/$cx_host_unix/winedxca.so" ]]; then
+    echo "install.sh: missing required unix provider $SCRIPT_DIR/unix/$cx_host_unix/winedxca.so" >&2
+    exit 2
+  fi
+  # Pre-flight validate required PE binaries before mutating overlay or bottle.
+  for pe_req in "$cx_active_pe" i386-windows; do
+    if [[ "$pe_req" == "i386-windows" && ! -d "$cx_root/lib/wine/i386-windows" ]]; then
+      continue
+    fi
+    if [[ ! -d "$SCRIPT_DIR/pe/$pe_req" ]]; then
+      echo "install.sh: missing required PE directory $SCRIPT_DIR/pe/$pe_req" >&2
+      exit 2
+    fi
+    for dll in "${ENABLED_DLLS[@]}"; do
+      if is_required_dll "$dll" && [[ ! -f "$SCRIPT_DIR/pe/$pe_req/$dll" ]]; then
+        echo "install.sh: missing required staged binary $SCRIPT_DIR/pe/$pe_req/$dll" >&2
+        exit 2
+      fi
+    done
+  done
+
+  if [[ -e "$overlay_dir" ]]; then
+    rm -rf -- "$overlay_dir"
+  fi
+  mkdir -p "$overlay_dir/lib/wine"
+
+  bin_target=""
+  if [[ -L "$cx_root/bin" ]]; then
+    raw_bin_target=$(readlink "$cx_root/bin")
+    case "$raw_bin_target" in
+      /*|*/*|"") bin_target="" ;;
+      *) bin_target="$raw_bin_target" ;;
+    esac
+  fi
+
+  for item in "$cx_root"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    name=$(basename -- "$item")
+    case "$name" in
+      bin|lib) continue ;;
+    esac
+    if [[ -n "$bin_target" && "$name" == "$bin_target" ]]; then
+      continue
+    fi
+    ln -s "$item" "$overlay_dir/$name"
+  done
+
+  # Anchor wineloader inside a real bin dir (preserving symlinked bin -> CrossOver-Hosted Application).
+  if [[ -n "$bin_target" ]]; then
+    bin_real_src="$cx_root/$bin_target"
+    bin_real_dst="$overlay_dir/$bin_target"
+    mkdir -p "$bin_real_dst"
+    ln -s "$bin_target" "$overlay_dir/bin"
+  else
+    bin_real_src="$cx_root/bin"
+    bin_real_dst="$overlay_dir/bin"
+    mkdir -p "$bin_real_dst"
+  fi
+  for item in "$bin_real_src"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    name=$(basename -- "$item")
+    if [[ "$name" == "wineloader" ]]; then
+      cp -p -- "$item" "$bin_real_dst/$name"
+    else
+      ln -s "$item" "$bin_real_dst/$name"
+    fi
+  done
+
+  for item in "$cx_root/lib"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    name=$(basename -- "$item")
+    [[ "$name" == "wine" ]] && continue
+    ln -s "$item" "$overlay_dir/lib/$name"
+  done
+
+  for item in "$cx_root/lib/wine"/*; do
+    [[ -e "$item" || -L "$item" ]] || continue
+    name=$(basename -- "$item")
+    case "$name" in
+      aarch64-unix|x86_64-unix)
+        so_cand="$SCRIPT_DIR/unix/$name/winedxca.so"
+        if [[ "$name" == "$cx_host_unix" || -f "$so_cand" ]]; then
+          [[ -f "$so_cand" ]] || { echo "install.sh: missing unix provider $so_cand" >&2; exit 2; }
+          mkdir -p "$overlay_dir/lib/wine/$name"
+          # Anchor ntdll.so and wine / wine.app as real copies so Wine init_paths()
+          # sets dll_paths[0] to this overlay; skip winedxca.so to prevent write-through.
+          for uitem in "$item"/*; do
+            [[ -e "$uitem" || -L "$uitem" ]] || continue
+            uname=$(basename -- "$uitem")
+            case "$uname" in
+              winedxca.so) continue ;;
+              ntdll.so|wine)
+                if [[ -d "$uitem" && ! -L "$uitem" ]]; then
+                  cp -Rp -- "$uitem" "$overlay_dir/lib/wine/$name/$uname"
+                else
+                  cp -p -- "$uitem" "$overlay_dir/lib/wine/$name/$uname"
+                fi
+                ;;
+              wine.app)
+                cp -Rp -- "$uitem" "$overlay_dir/lib/wine/$name/$uname"
+                ;;
+              *)
+                ln -s "$uitem" "$overlay_dir/lib/wine/$name/$uname"
+                ;;
+            esac
+          done
+          so_dst="$overlay_dir/lib/wine/$name/winedxca.so"
+          so_tmp="${so_dst}.dxca_tmp.$$"
+          TEMP_FILES+=("$so_tmp")
+          cp -f -- "$so_cand" "$so_tmp"
+          codesign_if_macho "$so_tmp"
+          mv -f -- "$so_tmp" "$so_dst"
+        else
+          ln -s "$item" "$overlay_dir/lib/wine/$name"
+        fi
+        ;;
+      aarch64-windows|x86_64-windows|arm64ec-windows|i386-windows)
+        bdir="$SCRIPT_DIR/pe/$name"
+        if [[ -d "$bdir" ]]; then
+          mkdir -p "$overlay_dir/lib/wine/$name"
+          for pitem in "$item"/*; do
+            [[ -e "$pitem" || -L "$pitem" ]] || continue
+            pname=$(basename -- "$pitem")
+            if is_enabled_dll "$pname"; then
+              continue
+            fi
+            ln -s "$pitem" "$overlay_dir/lib/wine/$name/$pname"
+          done
+          for dll in "${ENABLED_DLLS[@]}"; do
+            if [[ -f "$bdir/$dll" ]]; then
+              cp -f -- "$bdir/$dll" "$overlay_dir/lib/wine/$name/$dll"
+            fi
+          done
+        else
+          ln -s "$item" "$overlay_dir/lib/wine/$name"
+        fi
+        ;;
+      *)
+        ln -s "$item" "$overlay_dir/lib/wine/$name"
+        ;;
+    esac
+  done
+
+  if [[ -d "$bottle_dir/drive_c/windows/syswow64" && -d "$SCRIPT_DIR/pe/i386-windows" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_dll_if_enabled "$SCRIPT_DIR/pe/i386-windows/$dll" "$bottle_dir/drive_c/windows/syswow64/$dll" "$dll"
+    done
+    prune_disabled_dlls_in_dir "$bottle_dir/drive_c/windows/syswow64"
+    if (( INCLUDE_SAPI )) && [[ -d "$bottle_dir/drive_c/windows/syswow64/Speech/Common" ]]; then
+      stage_file "$SCRIPT_DIR/pe/i386-windows/sapi.dll" "$bottle_dir/drive_c/windows/syswow64/Speech/Common/sapi.dll" 1
+    elif [[ -f "$bottle_dir/drive_c/windows/syswow64/Speech/Common/sapi.dll.dxca_staged" ]]; then
+      uninstall_target "$bottle_dir/drive_c/windows/syswow64/Speech/Common/sapi.dll"
+    fi
+  fi
+  if [[ -d "$bottle_dir/drive_c/windows/system32" && -d "$SCRIPT_DIR/pe/$cx_active_pe" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_dll_if_enabled "$SCRIPT_DIR/pe/$cx_active_pe/$dll" "$bottle_dir/drive_c/windows/system32/$dll" "$dll"
+    done
+    prune_disabled_dlls_in_dir "$bottle_dir/drive_c/windows/system32"
+    if (( INCLUDE_SAPI )) && [[ -d "$bottle_dir/drive_c/windows/system32/Speech/Common" ]]; then
+      stage_file "$SCRIPT_DIR/pe/$cx_active_pe/sapi.dll" "$bottle_dir/drive_c/windows/system32/Speech/Common/sapi.dll" 1
+    elif [[ -f "$bottle_dir/drive_c/windows/system32/Speech/Common/sapi.dll.dxca_staged" ]]; then
+      uninstall_target "$bottle_dir/drive_c/windows/system32/Speech/Common/sapi.dll"
+    fi
+  fi
+
+  {
+    printf 'bottle=%s\n' "$bottle_dir"
+    printf 'cx_root=%s\n' "$cx_root"
+    printf 'prev_cx_root=%s\n' "$prev_cx_root"
+    printf 'cx_host_unix=%s\n' "$cx_host_unix"
+  } > "$marker"
+
+  if [[ ! -e "$conf.dxca_orig" ]]; then
+    cp -p -- "$conf" "$conf.dxca_orig"
+  fi
+  update_cxbottle_cx_root "$conf" "$overlay_dir"
+  echo "[dxca-install] installed CrossOver overlay ($cx_host_unix) into $overlay_dir for bottle $bottle_dir (mmdevapi=$INCLUDE_MMDEVAPI xaudio2=$INCLUDE_XAUDIO2 dmusic=$INCLUDE_DMUSIC xact=$INCLUDE_XACT sapi=$INCLUDE_SAPI)"
+  exit 0
+fi
 
 if (( UNINSTALL )); then
   for arch in aarch64-unix x86_64-unix; do
@@ -209,66 +873,6 @@ else
   UNIX_ARCHES=("$UNIX_ARCH")
 fi
 PRIMARY_UNIX_ARCH="${UNIX_ARCHES[0]}"
-
-stage_file() {
-  local src="$1"
-  local dst="$2"
-  local required="${3:-0}"
-  local dst_dir
-  dst_dir=$(dirname "$dst")
-  [[ -d "$dst_dir" ]] || return 0
-  if [[ ! -f "$src" ]]; then
-    if (( required )); then
-      echo "install.sh: missing required staged binary $src" >&2
-      exit 2
-    fi
-    if [[ -f "${dst}.dxca_staged" ]]; then
-      uninstall_target "$dst"
-    fi
-    return 0
-  fi
-  local backup="${dst}.dxca_orig"
-  local marker="${dst}.dxca_staged"
-  local tmp="${dst}.dxca_tmp.$$"
-  TEMP_FILES+=("$tmp")
-  cp -f "$src" "$tmp"
-  local staged_hash
-  staged_hash=$(file_sha256 "$tmp")
-  if [[ ( -e "$dst" || -L "$dst" ) && ! -e "$backup" && ! -L "$backup" && ! -e "$marker" ]]; then
-    if ! is_dxca_binary "$dst"; then
-      mv "$dst" "$backup"
-      echo "[dxca-install] backed up $dst"
-    else
-      rm -f "$dst"
-    fi
-  elif [[ ( -e "$dst" || -L "$dst" ) && -f "$marker" ]] && ! marker_matches_dst "$dst" "$marker"; then
-    if ! is_dxca_binary "$dst"; then
-      # Wine upgraded dst since last dxca install: preserve prior backup by rotating, then back up newer Wine file.
-      if [[ -e "$backup" || -L "$backup" ]]; then
-        local rotated
-        rotated=$(rotate_backup_path "$backup")
-        mv "$backup" "$rotated"
-        echo "[dxca-install] preserved prior backup at $rotated"
-      fi
-      mv "$dst" "$backup"
-      echo "[dxca-install] updated backup from newer Wine $dst"
-    fi
-  elif [[ ( -e "$dst" || -L "$dst" ) && ( -e "$backup" || -L "$backup" ) && ! -e "$marker" ]] && ! is_dxca_binary "$dst"; then
-    # Interrupted install followed by Wine upgrade: rotate prior backup and back up newer Wine file.
-    local rotated
-    rotated=$(rotate_backup_path "$backup")
-    mv "$backup" "$rotated"
-    echo "[dxca-install] preserved prior backup at $rotated"
-    mv "$dst" "$backup"
-    echo "[dxca-install] updated backup from newer Wine $dst"
-  elif [[ -L "$dst" ]]; then
-    # Never write through a Wine symlink into $WINE_ROOT.
-    rm -f "$dst"
-  fi
-  mv -f "$tmp" "$dst"
-  write_marker_atomic "$marker" "$staged_hash"
-  echo "[dxca-install] staged $dst"
-}
 
 is_enabled_dll() {
   local needle="$1"

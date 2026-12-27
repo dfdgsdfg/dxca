@@ -39,10 +39,7 @@ if wine_builtin_dll
     'openal32_builtin_postprocess',
     input: openal32_dll,
     output: 'openal32.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
+    command: dxca_builtin_postproc_cmd,
     depends: openal32_dll,
     build_by_default: true,
   )

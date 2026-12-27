@@ -36,10 +36,7 @@ if wine_builtin_dll
     'sapi_builtin_postprocess',
     input: sapi_dll,
     output: 'sapi.dll.postproc',
-    command: [
-      'sh', '-c', '"$1" --builtin "$2" && touch "$3"',
-      'sh', dxca_winebuild, '@INPUT@', '@OUTPUT@',
-    ],
+    command: dxca_builtin_postproc_cmd,
     depends: sapi_dll,
     build_by_default: true,
   )
