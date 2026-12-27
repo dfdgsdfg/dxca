@@ -110,7 +110,7 @@ A/B highlights (`hadron-0.4.1` ARM64 Wine + FEX):
 | CrossOver (stable / 26.x) | Yes (`--crossover` overlay) | Non-destructive per-bottle `CX_ROOT` overlay leaves code-signed `CrossOver.app` untouched |
 | [Hadron](https://github.com/Broyojo/hadron) | Yes | Native ARM64 Wine (WoW64 / FEX / ARM64EC) via `--wine-root` / `--prefix` |
 | [Sikarugir](https://github.com/Sikarugir-App) engines | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
-| Heroic / Gcenx / stock WineHQ builds | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
+| Heroic / stock WineHQ builds | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
 
 ## Installation
 
@@ -257,7 +257,6 @@ Thanks also to the broader Apple Silicon Wine, emulation, compiler, and
 verification ecosystems that make running and verifying dxca possible:
 
 [**Sikarugir**](https://github.com/Sikarugir-App),
-[**Gcenx**](https://github.com/Gcenx),
 [**CrossOver**](https://www.codeweavers.com/crossover) (CodeWeavers),
 [**FEX**](https://github.com/FEX-Emu/FEX),
 [**llvm-mingw**](https://github.com/mstorsjo/llvm-mingw) (Martin Storsjö),
