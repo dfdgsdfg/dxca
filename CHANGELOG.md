@@ -4,6 +4,20 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-27
+
+### Added
+- **XAudio2 Lazy Voice & Lazy Filter Leasing:** Split voice/filter allocation in `Xa2GlobalIdPool`, deferred `voiceId_`/`filterId_` leasing out of `CreateSourceVoice` until `Start()` or playing `SubmitSourceBuffer()`, allocated EFX filter slots lazily only when non-inline filters are active, replayed queued buffers (preserving loop regions and `DXCA_VBUF_FLAG_LOOP_INFINITE`) on `attachLeasedVoiceLocked()`, and added two-pass `acquireVoiceForPlay()` using the Lean-proved `dsShouldPreferVoiceVictim` order under `LockHierarchy`.
+- **XACT Voice Reclaim & Victim Eviction:** Upgraded `DxcaXactEngine::allocateVoice()` to poll/reclaim naturally completed one-shots first and then evict the lowest-priority / non-looping / oldest wave or cue via `dsShouldPreferVoiceVictim`, deferring cue-stop callbacks safely outside `cs_`.
+- **OpenAL 256-Handle / 64-Voice Lazy Leasing:** Widened PE source handle space to 256 (reporting `ALC_MONO_SOURCES` and `ALC_STEREO_SOURCES` as `256`), deferred unix voice creation until `alSourcePlay()`, guarded all `VOICE_*` and cursor-slot calls with `unixVoiceId`, released leases on `Stop`/`Rewind`/`Delete`/`Close`, and added two-pass reclaim/eviction via `dsShouldPreferVoiceVictim`.
+- **Regression & Unit Tests:** Added TDD voice/filter exhaustion checks to `xaudio2_scene_harness_x86` (128 created voices, 17th voice filter round-trip, 70 concurrent `Start()`), `xact_harness_x86` (32 concurrent `Play()` burst + post-burst reclaim), and `openal_ext_harness_x86` (`alGenSources(128)` + 70 concurrent `alSourcePlayv()`), plus `XAudio2QueueShadow` replay unit tests in `xaudio2_core_spec.cpp`.
+- **Documentation:** Added `Credits & Acknowledgments` and `Agentic coding` sections to `README.md`.
+
+### Fixed
+- **XAudio2:** Fixed `XAUDIO2_E_INVALID_CALL` on the 65th `CreateSourceVoice` and silent EFX filter-slot starvation after 16 non-filter voices.
+- **XACT:** Fixed `E_FAIL` on the 29th concurrent `Play()` when finished one-shots had not been explicitly stopped.
+- **OpenAL:** Fixed `AL_OUT_OF_MEMORY` on `alGenSources(>64)`.
+
 ## [0.2.2] - 2026-12-26
 
 ### Added
@@ -90,7 +104,8 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/dfdgsdfg/dxca/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/dfdgsdfg/dxca/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/dfdgsdfg/dxca/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/dfdgsdfg/dxca/compare/v0.1.2...v0.2.0
