@@ -199,7 +199,7 @@ void commitEax20ListenerLocked() {
   pushSlotPacketLocked(kEax20SlotId, slot);
 
   gEaxActive = true;
-  for (uint32_t i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
+  for (uint32_t i = kOpenAlSourceBase; i < kOpenAlSourceBase + kOpenAlSourceCount; ++i) {
     if (gSources[i].allocated && dxca::openal::shouldForceReattachEaxSlot(
                                      gSources[i].auxSlotId[0], gSources[i].eaxRoomMuted)) {
       gSources[i].auxSlotId[0] = kEax20SlotId;
@@ -402,7 +402,7 @@ void commitEax30ListenerLocked() {
   pushSlotPacketLocked(kEax20SlotId, slot);
 
   gEaxActive = true;
-  for (uint32_t i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
+  for (uint32_t i = kOpenAlSourceBase; i < kOpenAlSourceBase + kOpenAlSourceCount; ++i) {
     if (gSources[i].allocated && dxca::openal::shouldForceReattachEaxSlot(
                                      gSources[i].auxSlotId[0], gSources[i].eaxRoomMuted)) {
       gSources[i].auxSlotId[0] = kEax20SlotId;
@@ -1383,7 +1383,7 @@ ALenum handleEax45ContextSet(ALuint baseProp, bool deferred, const ALvoid* value
   gEax45ContextDirty = tr.nextDirty;
   if (tr.publishesLive) {
     gEax45ContextCommitted = ctx;
-    for (uint32_t i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
+    for (uint32_t i = kOpenAlSourceBase; i < kOpenAlSourceBase + kOpenAlSourceCount; ++i) {
       if (gSources[i].allocated && gSources[i].activeEaxVersion == 4u) {
         applyEaxSourceLocked(i, gSources[i]);
       }
@@ -2042,7 +2042,7 @@ ALenum __cdecl EAXSet(const ALvoid* propertySetID, ALuint property, ALuint sourc
     GUID propGuid{};
     std::memcpy(&propGuid, propertySetID, sizeof(GUID));
     const bool validSrc =
-        dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) &&
+        dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) &&
         gSources[source].allocated;
     if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
       err = handleEaxListenerPropSet(baseProp, deferred, value, size);
@@ -2094,7 +2094,7 @@ ALenum __cdecl EAXGet(const ALvoid* propertySetID, ALuint property, ALuint sourc
     GUID propGuid{};
     std::memcpy(&propGuid, propertySetID, sizeof(GUID));
     const bool validSrc =
-        dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) &&
+        dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) &&
         gSources[source].allocated;
     if (oalGuidEq(propGuid, kEax20ListenerGuid)) {
       err = handleEaxListenerPropGet(baseProp, value, size);

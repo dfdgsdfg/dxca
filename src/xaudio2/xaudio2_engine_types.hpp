@@ -95,34 +95,44 @@ class Xa2GlobalIdPool {
 public:
   static Xa2GlobalIdPool& instance();
 
-  uint32_t allocVoiceId(uint32_t& outFilterId) {
+  uint32_t allocVoiceId() {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
-    outFilterId = 0u;
     for (uint32_t i = 0u; i < kXaVoiceIdCount; ++i) {
       if (!usedVoices_[i]) {
         usedVoices_[i] = true;
-        for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
-          if (!usedFilters_[f]) {
-            usedFilters_[f] = true;
-            outFilterId =
-                dxca::generated::id_space::slotLeaseId(true, f, kXaFilterIdBase, kXaFilterIdCount);
-            break;
-          }
-        }
         return dxca::generated::id_space::slotLeaseId(true, i, kXaVoiceIdBase, kXaVoiceIdCount);
       }
     }
     return 0u;
   }
 
-  void freeVoiceId(uint32_t voiceId, uint32_t filterId) {
+  void freeVoiceId(uint32_t voiceId) {
     dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (voiceId >= kXaVoiceIdBase && voiceId < kXaVoiceIdBase + kXaVoiceIdCount) {
       usedVoices_[voiceId - kXaVoiceIdBase] = false;
     }
+  }
+
+  uint32_t allocFilterId() {
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
+    for (uint32_t f = 0u; f < kXaFilterIdCount; ++f) {
+      if (!usedFilters_[f]) {
+        usedFilters_[f] = true;
+        return dxca::generated::id_space::slotLeaseId(true, f, kXaFilterIdBase, kXaFilterIdCount);
+      }
+    }
+    return 0u;
+  }
+
+  void freeFilterId(uint32_t filterId) {
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
     if (filterId >= kXaFilterIdBase && filterId < kXaFilterIdBase + kXaFilterIdCount) {
       usedFilters_[filterId - kXaFilterIdBase] = false;
     }
+  }
+
+  uint64_t nextPlaySerial() noexcept {
+    return playSerial_.fetch_add(1u, std::memory_order_relaxed) + 1u;
   }
 
   uint32_t allocBufferId() {
@@ -147,6 +157,7 @@ public:
 
 private:
   std::mutex mu_;
+  std::atomic<uint64_t> playSerial_{0u};
   std::array<bool, kXaVoiceIdCount> usedVoices_{};
   std::array<bool, kXaFilterIdCount> usedFilters_{};
   std::array<bool, kXaBufferIdCount> usedBuffers_{};
@@ -583,7 +594,11 @@ public:
 
   ~SourceVoiceCore() override;
 
-  bool isValid() const { return voiceId_ != 0u; }
+  bool isValid() const { return valid_; }
+
+  bool tryReclaimIdleVoice();
+  bool inspectVictimCandidate(uint32_t& outPriority, bool& outLooping, uint64_t& outSerial);
+  bool evictVoiceLease();
 
   HRESULT start(uint32_t opSet = kXaCommitNow);
   HRESULT stop(uint32_t flags, uint32_t opSet = kXaCommitNow);
@@ -625,6 +640,8 @@ private:
   uint64_t readCursorSamplesLocked() const DXCA_REQUIRES(mu_);
   void releaseBufferLocked(uint32_t bufferId) DXCA_REQUIRES(mu_);
   void drainPendingDeletesLocked() DXCA_REQUIRES(mu_);
+  void releaseVoiceLeaseLocked() DXCA_REQUIRES(mu_);
+  void attachLeasedVoiceLocked(uint32_t vid) DXCA_REQUIRES(mu_);
 
   WAVEFORMATEX fmt_{};
   MsAdpcmConfig msAdpcmCfg_{};
@@ -639,8 +656,10 @@ private:
   float maxFreqRatio_ = 2.0f;
   float freqRatio_ = 1.0f;
   CallbackSink* callback_ = nullptr;
+  bool valid_ = false;
   const DxcaSharedCursorSlot* cursorSlot_ = nullptr;
   uint32_t createSeqId_ = 0u;
+  uint64_t playSerial_ DXCA_GUARDED_BY(mu_) = 0u;
   bool playing_ DXCA_GUARDED_BY(mu_) = false;
   bool tailMuteAux_ DXCA_GUARDED_BY(mu_) = false;
   bool discontinuity_ DXCA_GUARDED_BY(mu_) = false;
@@ -673,8 +692,12 @@ public:
   bool init();
   void shutdown();
 
-  uint32_t allocVoiceId(uint32_t& outFilterId);
-  void freeVoiceId(uint32_t voiceId, uint32_t filterId = 0u);
+  uint32_t allocVoiceId();
+  void freeVoiceId(uint32_t voiceId);
+  uint32_t allocFilterId();
+  void freeFilterId(uint32_t filterId);
+  uint64_t nextPlaySerial() noexcept;
+  uint32_t acquireVoiceForPlay(SourceVoiceCore* requester);
   bool isRegisteredVoice(const VoiceCore* v) const;
   uint32_t allocBufferId();
   void freeBufferId(uint32_t bufferId);

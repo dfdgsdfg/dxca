@@ -6,6 +6,10 @@
 namespace dxca::openal::detail {
 
 void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
+  (void)sid;
+  if (isCurrentContextLoopback() || s.unixVoiceId == 0u) {
+    return;
+  }
   DxcaCmdVoiceParamsPayload p{};
   float eaxScale = 1.0f;
   float effRolloff = s.rolloff;
@@ -123,10 +127,10 @@ void pushSourceParams(ALuint sid, const SourceMeta& s, uint32_t mask) {
                 (bypassSpatial ? (DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION |
                                   DXCA_VPARAM_VELOCITY | DXCA_VPARAM_SOURCE_REL)
                                : 0u);
-  if (isCurrentContextLoopback()) {
+  if (isCurrentContextLoopback() || s.unixVoiceId == 0u) {
     return;
   }
-  winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, sid, &p, sizeof(p), 0, nullptr);
+  winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, s.unixVoiceId, &p, sizeof(p), 0, nullptr);
 }
 
 float angleDegToCos(float deg) {
@@ -136,7 +140,8 @@ float angleDegToCos(float deg) {
 }
 
 void pushSourceEfxLocked(ALuint sid, const SourceMeta& s, uint32_t updateMask) {
-  if (isCurrentContextLoopback()) {
+  (void)sid;
+  if (isCurrentContextLoopback() || s.unixVoiceId == 0u) {
     return;
   }
   DxcaCmdVoiceEfxPayload p{};
@@ -160,7 +165,7 @@ void pushSourceEfxLocked(ALuint sid, const SourceMeta& s, uint32_t updateMask) {
     p.auxInlineGain[i] = s.auxInlineGain[i];
     p.auxInlineGainHf[i] = s.auxInlineGainHf[i];
   }
-  winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, sid, &p, sizeof(p), 0, nullptr);
+  winedxca_submit_packet(DXCA_CMD_VOICE_SET_EFX, s.unixVoiceId, &p, sizeof(p), 0, nullptr);
 }
 
 void detachSourceAllBuffersLocked(SourceMeta& src) {
@@ -188,11 +193,12 @@ void detachSourceAllBuffersLocked(SourceMeta& src) {
 }
 
 uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src) {
+  (void)sid;
   const bool lb = isCurrentContextLoopback();
   uint32_t doneSeq = 0u;
   uint32_t rtProcessed = 0u;
-  if (!lb) {
-    const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
+  if (!lb && src.unixVoiceId != 0u) {
+    const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(src.unixVoiceId);
     winedxca_inc_cursor_poll();
     if (slot) {
       DxcaSharedCursorSlot snap{};
@@ -207,12 +213,13 @@ uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src) {
 }
 
 ALenum querySourceStateLocked(ALuint sid, const SourceMeta& src) {
+  (void)sid;
   const bool lb = isCurrentContextLoopback();
-  if (lb) {
+  if (lb || src.unixVoiceId == 0u) {
     return static_cast<ALenum>(dxca::openal::resolveSourceState(
         true, static_cast<uint32_t>(src.expectedState), 0u, 0u, 0u));
   }
-  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
+  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(src.unixVoiceId);
   winedxca_inc_cursor_poll();
   if (!slot) {
     return src.expectedState;
@@ -247,10 +254,10 @@ uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src) {
     return static_cast<uint64_t>(safePos) * bpf;
   }
   const ALenum state = querySourceStateLocked(sid, src);
-  if (state != AL_PLAYING && state != AL_PAUSED) {
+  if ((state != AL_PLAYING && state != AL_PAUSED) || src.unixVoiceId == 0u) {
     return 0u;
   }
-  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(sid);
+  const DxcaSharedCursorSlot* slot = winedxca_get_cursor_slot(src.unixVoiceId);
   if (!slot) {
     return 0u;
   }
@@ -266,6 +273,131 @@ ALuint currentSourceBufferIdLocked(const SourceMeta& src) {
   return src.queueMode ? (src.fifoCount > 0u ? src.fifo[src.fifoHead] : 0u) : src.staticBufferId;
 }
 
+void releaseSourceUnixVoiceLocked(ALuint sid, SourceMeta& s) {
+  const uint32_t vid = s.unixVoiceId;
+  if (vid == 0u) {
+    return;
+  }
+  winedxca_submit_packet(DXCA_CMD_VOICE_STOP, vid, nullptr, 0u, 1, nullptr);
+  winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, vid, nullptr, 0u, 1, nullptr);
+  if (vid >= kOpenAlVoiceBase && vid < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT) {
+    const uint32_t slotIdx = vid - kOpenAlVoiceBase;
+    if (gUnixVoiceOwner[slotIdx] == sid) {
+      gUnixVoiceOwner[slotIdx] = 0u;
+    }
+  }
+  s.unixVoiceId = 0u;
+}
+
+uint32_t acquireUnixVoiceForSourceLocked(ALuint sid) {
+  const auto* cfg = winedxca_get_config();
+  const uint32_t maxUnixVoices = dxca::openal::validateMaxVoices(
+      cfg ? cfg->maxVoices : DXCA_OPENAL_VOICE_COUNT, DXCA_OPENAL_VOICE_COUNT);
+  for (uint32_t i = 0u; i < maxUnixVoices; ++i) {
+    if (gUnixVoiceOwner[i] == 0u) {
+      gUnixVoiceOwner[i] = sid;
+      return kOpenAlVoiceBase + i;
+    }
+  }
+  // Pass 1: reclaim stopped or initial sources.
+  for (uint32_t i = 0u; i < maxUnixVoices; ++i) {
+    const ALuint owner = gUnixVoiceOwner[i];
+    if (owner == 0u || owner == sid || owner >= gSources.size()) {
+      continue;
+    }
+    SourceMeta& os = gSources[owner];
+    const ALenum st = querySourceStateLocked(owner, os);
+    if (st == AL_STOPPED || st == AL_INITIAL) {
+      os.expectedState = st;
+      if (os.queueMode && st == AL_STOPPED) {
+        os.unixQueueCleared = true;
+        os.optimisticStop = true;
+        os.optimisticStopSeq = os.nextQueueSeq;
+      }
+      releaseSourceUnixVoiceLocked(owner, os);
+      if (gUnixVoiceOwner[i] == 0u) {
+        gUnixVoiceOwner[i] = sid;
+        return kOpenAlVoiceBase + i;
+      }
+    }
+  }
+  // Pass 2: evict best victim via Lean-proved dsShouldPreferVoiceVictim.
+  ALuint bestOwner = 0u;
+  uint32_t bestPriority = 0u;
+  bool bestLooping = false;
+  uint64_t bestSerial = 0u;
+  for (uint32_t i = 0u; i < maxUnixVoices; ++i) {
+    const ALuint owner = gUnixVoiceOwner[i];
+    if (owner == 0u || owner == sid || owner >= gSources.size()) {
+      continue;
+    }
+    const SourceMeta& os = gSources[owner];
+    const ALenum st = querySourceStateLocked(owner, os);
+    const uint32_t candPrio = (st == AL_PLAYING) ? 1u : 0u;
+    const bool candLoop = (os.looping != 0u);
+    if (dxca::generated::frontend_math::dsShouldPreferVoiceVictim(
+            true, false, candPrio, candLoop, os.playSerial, bestOwner != 0u, bestPriority,
+            bestLooping, bestSerial)) {
+      bestOwner = owner;
+      bestPriority = candPrio;
+      bestLooping = candLoop;
+      bestSerial = os.playSerial;
+    }
+  }
+  if (bestOwner != 0u) {
+    SourceMeta& victim = gSources[bestOwner];
+    victim.expectedState = AL_STOPPED;
+    if (victim.queueMode) {
+      victim.unixQueueCleared = true;
+      victim.optimisticStop = true;
+      victim.optimisticStopSeq = victim.nextQueueSeq;
+    }
+    releaseSourceUnixVoiceLocked(bestOwner, victim);
+  }
+  for (uint32_t i = 0u; i < maxUnixVoices; ++i) {
+    if (gUnixVoiceOwner[i] == 0u) {
+      gUnixVoiceOwner[i] = sid;
+      return kOpenAlVoiceBase + i;
+    }
+  }
+  return 0u;
+}
+
+void hydrateUnixVoiceLocked(ALuint sid, SourceMeta& s) {
+  if (s.unixVoiceId != 0u) {
+    return;
+  }
+  const uint32_t vid = acquireUnixVoiceForSourceLocked(sid);
+  if (vid == 0u) {
+    return;
+  }
+  s.unixVoiceId = vid;
+  uint32_t seq = 0u;
+  winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, &seq);
+  s.lastLifecycleSeq = seq;
+  constexpr uint32_t kAllParamsMask =
+      DXCA_VPARAM_GAIN | DXCA_VPARAM_PITCH | DXCA_VPARAM_MIN_GAIN | DXCA_VPARAM_MAX_GAIN |
+      DXCA_VPARAM_REF_DIST | DXCA_VPARAM_MAX_DIST | DXCA_VPARAM_ROLLOFF | DXCA_VPARAM_POSITION |
+      DXCA_VPARAM_VELOCITY | DXCA_VPARAM_LOOPING | DXCA_VPARAM_SOURCE_REL;
+  pushSourceParams(sid, s, kAllParamsMask);
+  constexpr uint32_t kAllEfxMask = DXCA_VEFX_DIRECT_FILTER | DXCA_VEFX_AUX_SEND | DXCA_VEFX_CONE |
+                                   DXCA_VEFX_DIRECTION | DXCA_VEFX_AIR_ROOM |
+                                   DXCA_VEFX_INLINE_FILTERS;
+  pushSourceEfxLocked(sid, s, kAllEfxMask);
+  if (!s.queueMode && s.staticBufferId != 0u) {
+    DxcaCmdVoiceBufferPayload bp{s.staticBufferId, 0u, 0u, 0u, 0u, 0u};
+    winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, vid, &bp, sizeof(bp), 1, &seq);
+    s.lastLifecycleSeq = seq;
+    if (s.pendingUnixSeek) {
+      DxcaCmdVoiceSeekPayload seek{s.pendingUnixSeekFrame, 0u, 0u};
+      winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, vid, &seek, sizeof(seek), 1, &seq);
+      s.lastLifecycleSeq = seq;
+    }
+  } else if (s.queueMode && s.fifoCount > 0u) {
+    s.unixQueueCleared = true;
+  }
+}
+
 }  // namespace dxca::openal::detail
 
 using namespace dxca::openal::detail;
@@ -274,12 +406,9 @@ extern "C" {
 
 void __cdecl alGenSources(ALsizei n, ALuint* sources) {
   OalScopedLock oalLock;
-  const auto* cfg = winedxca_get_config();
-  const uint32_t maxVoices = dxca::openal::validateMaxVoices(
-      cfg ? cfg->maxVoices : DXCA_OPENAL_VOICE_COUNT, DXCA_OPENAL_VOICE_COUNT);
-  const uint32_t voiceEnd = kOpenAlVoiceBase + maxVoices;
+  const uint32_t sourceEnd = kOpenAlSourceBase + kOpenAlSourceCount;
   ALsizei avail = 0;
-  for (uint32_t i = kOpenAlVoiceBase; i < voiceEnd && avail < n; ++i) {
+  for (uint32_t i = kOpenAlSourceBase; i < sourceEnd && avail < n; ++i) {
     if (!gSources[i].allocated) {
       ++avail;
     }
@@ -293,22 +422,15 @@ void __cdecl alGenSources(ALsizei n, ALuint* sources) {
     setAlError(AL_OUT_OF_MEMORY);
     return;
   }
-  const bool lb = isCurrentContextLoopback();
   ALsizei found = 0;
-  for (uint32_t i = kOpenAlVoiceBase; i < voiceEnd && found < n; ++i) {
+  for (uint32_t i = kOpenAlSourceBase; i < sourceEnd && found < n; ++i) {
     if (!gSources[i].allocated) {
       gSources[i] = SourceMeta{};
       gSources[i].allocated = true;
       gSources[i].expectedState = AL_INITIAL;
       sources[found++] = i;
-      if (!lb) {
-        uint32_t seq = 0u;
-        winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, i, nullptr, 0u, 1, &seq);
-        gSources[i].lastLifecycleSeq = seq;
-        if (gEaxActive) {
-          gSources[i].auxSlotId[0] = kEax20SlotId;
-          pushSourceEfxLocked(i, gSources[i], DXCA_VEFX_AUX_SEND);
-        }
+      if (gEaxActive) {
+        gSources[i].auxSlotId[0] = kEax20SlotId;
       }
     }
   }
@@ -326,9 +448,8 @@ void __cdecl alDeleteSources(ALsizei n, const ALuint* sources) {
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = sources[i];
-    const bool inRange =
-        dxca::openal::validateObjectId(sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT);
-    if (dxca::openal::validateDeleteResource(sid, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT,
+    const bool inRange = dxca::openal::validateObjectId(sid, kOpenAlSourceBase, kOpenAlSourceCount);
+    if (dxca::openal::validateDeleteResource(sid, kOpenAlSourceBase, kOpenAlSourceCount,
                                              inRange ? gSources[sid].allocated : false,
                                              false) != 0u) {
       setAlError(AL_INVALID_NAME);
@@ -341,23 +462,20 @@ void __cdecl alDeleteSources(ALsizei n, const ALuint* sources) {
       }
     }
   }
-  const bool lb = isCurrentContextLoopback();
   for (ALsizei i = 0; i < n; ++i) {
     const ALuint sid = sources[i];
     if (!gSources[sid].allocated) {
       continue;
     }
+    releaseSourceUnixVoiceLocked(sid, gSources[sid]);
     detachSourceAllBuffersLocked(gSources[sid]);
     gSources[sid] = SourceMeta{};
-    if (!lb) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, sid, nullptr, 0u, 1, nullptr);
-    }
   }
 }
 
 ALboolean __cdecl alIsSource(ALuint source) {
   OalScopedLock oalLock;
-  return (dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) &&
+  return (dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) &&
           gSources[source].allocated)
              ? AL_TRUE
              : AL_FALSE;
@@ -365,7 +483,7 @@ ALboolean __cdecl alIsSource(ALuint source) {
 
 void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -564,10 +682,12 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
       if (!isCurrentContextLoopback()) {
         s.pendingUnixSeek = true;
         s.pendingUnixSeekFrame = targetFrame;
-        DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
-        uint32_t seq = 0u;
-        winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, &seq);
-        s.lastLifecycleSeq = seq;
+        if (s.unixVoiceId != 0u) {
+          DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
+          uint32_t seq = 0u;
+          winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, s.unixVoiceId, &seek, sizeof(seek), 1, &seq);
+          s.lastLifecycleSeq = seq;
+        }
       }
       return;
     }
@@ -584,7 +704,7 @@ void __cdecl alSourcef(ALuint source, ALenum param, ALfloat value) {
 
 void __cdecl alSource3f(ALuint source, ALenum param, ALfloat v1, ALfloat v2, ALfloat v3) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -642,7 +762,7 @@ void __cdecl alSourcefv(ALuint source, ALenum param, const ALfloat* values) {
 
 void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -671,10 +791,10 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       if (bid != 0u) {
         attachBufferRefLocked(bid);
       }
-      if (!isCurrentContextLoopback()) {
+      if (!isCurrentContextLoopback() && s.unixVoiceId != 0u) {
         DxcaCmdVoiceBufferPayload p{bid, 0u, 0u, 0u, 0u, 0u};
         uint32_t seq = 0u;
-        winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, source, &p, sizeof(p), 1, &seq);
+        winedxca_submit_packet(DXCA_CMD_VOICE_SET_BUFFER, s.unixVoiceId, &p, sizeof(p), 1, &seq);
         s.lastLifecycleSeq = seq;
         // Re-evaluate multichannel spatialization bypass immediately on buffer attach.
         pushSourceParams(source, s,
@@ -781,10 +901,12 @@ void __cdecl alSourcei(ALuint source, ALenum param, ALint value) {
       if (!isCurrentContextLoopback()) {
         s.pendingUnixSeek = true;
         s.pendingUnixSeekFrame = targetFrame;
-        DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
-        uint32_t seq = 0u;
-        winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, &seq);
-        s.lastLifecycleSeq = seq;
+        if (s.unixVoiceId != 0u) {
+          DxcaCmdVoiceSeekPayload seek{targetFrame, 0u, 0u};
+          uint32_t seq = 0u;
+          winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, s.unixVoiceId, &seek, sizeof(seek), 1, &seq);
+          s.lastLifecycleSeq = seq;
+        }
       }
       return;
     }
@@ -865,7 +987,7 @@ void __cdecl alSource3i(ALuint source, ALenum param, ALint v1, ALint v2, ALint v
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -918,7 +1040,7 @@ void __cdecl alGetSourcei(ALuint source, ALenum param, ALint* value) {
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1054,7 +1176,7 @@ void __cdecl alGetSource3i(ALuint source, ALenum param, ALint* v1, ALint* v2, AL
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1095,7 +1217,7 @@ void __cdecl alGetSourcef(ALuint source, ALenum param, ALfloat* value) {
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1209,7 +1331,7 @@ void __cdecl alGetSource3f(ALuint source, ALenum param, ALfloat* v1, ALfloat* v2
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1280,7 +1402,7 @@ void __cdecl alGetSourcei64vSOFT(ALuint source, ALenum param, ALint64SOFT* value
   }
   if (param == AL_SAMPLE_OFFSET_LATENCY_SOFT) {
     OalScopedLock oalLock;
-    if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+    if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
         !gSources[source].allocated) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -1358,7 +1480,7 @@ void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
   }
   if (param == AL_SEC_OFFSET_LATENCY_SOFT) {
     OalScopedLock oalLock;
-    if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+    if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
         !gSources[source].allocated) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -1390,7 +1512,7 @@ void __cdecl alGetSourcedvSOFT(ALuint source, ALenum param, ALdouble* values) {
 
 void __cdecl alSourcePlay(ALuint source) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1408,38 +1530,45 @@ void __cdecl alSourcePlay(ALuint source) {
     s.loopbackSeekPending = lbPlay.seekPending;
   }
   if (!isCurrentContextLoopback()) {
-    // OpenAL 1.1 §4.3.6: alSourcePlay on AL_PLAYING restarts from offset 0; replaying a
-    // naturally-finished queue (AL_STOPPED with fifoCount > 0) must re-enqueue its buffers.
-    const bool needResubmitQueue =
-        s.queueMode && s.fifoCount > 0u &&
-        (s.unixQueueCleared || curState == AL_STOPPED || curState == AL_PLAYING);
-    if (curState == AL_PLAYING || needResubmitQueue) {
-      if (s.queueMode) {
-        // Clear any already-queued entries in MixerRt before re-enqueuing the FIFO so an
-        // underrun-STOPPED source that just received alSourceQueueBuffers does not play twice.
-        winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, nullptr);
-      } else if (curState == AL_PLAYING) {
-        DxcaCmdVoiceSeekPayload seek{0u, 0u, 0u};
-        winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, nullptr);
-      }
+    s.playSerial = ++gOalPlaySerial;
+    if (hasAudio && s.unixVoiceId == 0u) {
+      hydrateUnixVoiceLocked(source, s);
     }
-    if (needResubmitQueue) {
-      s.unqueuedTotal = s.nextQueueSeq;
-      for (uint32_t i = 0u; i < s.fifoCount; ++i) {
-        const uint32_t idx = (s.fifoHead + i) % kMaxSourceFifo;
-        ++s.nextQueueSeq;
-        DxcaCmdVoiceBufferPayload q{s.fifo[idx], s.nextQueueSeq, 0u, 0u, 0u, 0u};
-        winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, source, &q, sizeof(q), 1, nullptr);
+    const uint32_t vid = s.unixVoiceId;
+    if (vid != 0u) {
+      // OpenAL 1.1 §4.3.6: alSourcePlay on AL_PLAYING restarts from offset 0; replaying a
+      // naturally-finished queue (AL_STOPPED with fifoCount > 0) must re-enqueue its buffers.
+      const bool needResubmitQueue =
+          s.queueMode && s.fifoCount > 0u &&
+          (s.unixQueueCleared || curState == AL_STOPPED || curState == AL_PLAYING);
+      if (curState == AL_PLAYING || needResubmitQueue) {
+        if (s.queueMode) {
+          // Clear any already-queued entries in MixerRt before re-enqueuing the FIFO so an
+          // underrun-STOPPED source that just received alSourceQueueBuffers does not play twice.
+          winedxca_submit_packet(DXCA_CMD_VOICE_STOP, vid, nullptr, 0u, 1, nullptr);
+        } else if (curState == AL_PLAYING) {
+          DxcaCmdVoiceSeekPayload seek{0u, 0u, 0u};
+          winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, vid, &seek, sizeof(seek), 1, nullptr);
+        }
       }
-      if (s.pendingUnixSeek && curState != AL_PLAYING) {
-        DxcaCmdVoiceSeekPayload seek{s.pendingUnixSeekFrame, 0u, 0u};
-        winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, source, &seek, sizeof(seek), 1, nullptr);
+      if (needResubmitQueue) {
+        s.unqueuedTotal = s.nextQueueSeq;
+        for (uint32_t i = 0u; i < s.fifoCount; ++i) {
+          const uint32_t idx = (s.fifoHead + i) % kMaxSourceFifo;
+          ++s.nextQueueSeq;
+          DxcaCmdVoiceBufferPayload q{s.fifo[idx], s.nextQueueSeq, 0u, 0u, 0u, 0u};
+          winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, vid, &q, sizeof(q), 1, nullptr);
+        }
+        if (s.pendingUnixSeek && curState != AL_PLAYING) {
+          DxcaCmdVoiceSeekPayload seek{s.pendingUnixSeekFrame, 0u, 0u};
+          winedxca_submit_packet(DXCA_CMD_VOICE_SEEK, vid, &seek, sizeof(seek), 1, nullptr);
+        }
       }
+      s.pendingUnixSeek = false;
+      uint32_t seq = 0u;
+      winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, vid, nullptr, 0u, 1, &seq);
+      s.lastLifecycleSeq = seq;
     }
-    s.pendingUnixSeek = false;
-    uint32_t seq = 0u;
-    winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, source, nullptr, 0u, 1, &seq);
-    s.lastLifecycleSeq = seq;
   }
   const auto qs =
       dxca::openal::stepQueueShadow(2u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal,
@@ -1453,16 +1582,14 @@ void __cdecl alSourcePlay(ALuint source) {
 
 void __cdecl alSourceStop(ALuint source) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   SourceMeta& s = gSources[source];
-  if (!isCurrentContextLoopback()) {
-    uint32_t seq = 0u;
-    winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, &seq);
-    s.lastLifecycleSeq = seq;
+  if (!isCurrentContextLoopback() && s.unixVoiceId != 0u) {
+    releaseSourceUnixVoiceLocked(source, s);
   }
   const auto lbStop = dxca::openal::stepLoopback(
       s.fifoCount, s.loopbackQueueIdx, static_cast<uint64_t>(std::max(0.0, s.loopbackFramePos)),
@@ -1484,16 +1611,16 @@ void __cdecl alSourceStop(ALuint source) {
 
 void __cdecl alSourcePause(ALuint source) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
   }
   SourceMeta& s = gSources[source];
   const ALenum curState = querySourceStateLocked(source, s);
-  if (!isCurrentContextLoopback()) {
+  if (!isCurrentContextLoopback() && s.unixVoiceId != 0u) {
     uint32_t seq = 0u;
-    winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, source, nullptr, 0u, 1, &seq);
+    winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, s.unixVoiceId, nullptr, 0u, 1, &seq);
     s.lastLifecycleSeq = seq;
   }
   s.expectedState = static_cast<ALenum>(
@@ -1502,7 +1629,7 @@ void __cdecl alSourcePause(ALuint source) {
 
 void __cdecl alSourceRewind(ALuint source) {
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1516,13 +1643,12 @@ void __cdecl alSourceRewind(ALuint source) {
   s.loopbackSeekPending = lbRew.seekPending;
   if (!isCurrentContextLoopback()) {
     if (s.queueMode) {
-      winedxca_submit_packet(DXCA_CMD_VOICE_STOP, source, nullptr, 0u, 1, nullptr);
       s.unixQueueCleared = true;
       s.unqueuedTotal = s.nextQueueSeq;
     }
-    uint32_t seq = 0u;
-    winedxca_submit_packet(DXCA_CMD_VOICE_REWIND, source, nullptr, 0u, 1, &seq);
-    s.lastLifecycleSeq = seq;
+    if (s.unixVoiceId != 0u) {
+      releaseSourceUnixVoiceLocked(source, s);
+    }
   }
   const auto qs =
       dxca::openal::stepQueueShadow(3u, s.fifoCount, s.nextQueueSeq, s.unqueuedTotal,
@@ -1545,7 +1671,7 @@ void __cdecl alSourcePlayv(ALsizei n, const ALuint* sources) {
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
-    if (!dxca::openal::validateObjectId(sources[i], kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+    if (!dxca::openal::validateObjectId(sources[i], kOpenAlSourceBase, kOpenAlSourceCount) ||
         !gSources[sources[i]].allocated) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -1564,7 +1690,7 @@ void __cdecl alSourceStopv(ALsizei n, const ALuint* sources) {
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
-    if (!dxca::openal::validateObjectId(sources[i], kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+    if (!dxca::openal::validateObjectId(sources[i], kOpenAlSourceBase, kOpenAlSourceCount) ||
         !gSources[sources[i]].allocated) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -1583,7 +1709,7 @@ void __cdecl alSourcePausev(ALsizei n, const ALuint* sources) {
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
-    if (!dxca::openal::validateObjectId(sources[i], kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+    if (!dxca::openal::validateObjectId(sources[i], kOpenAlSourceBase, kOpenAlSourceCount) ||
         !gSources[sources[i]].allocated) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -1602,7 +1728,7 @@ void __cdecl alSourceRewindv(ALsizei n, const ALuint* sources) {
   if (bv == 1u) return;
   OalScopedLock oalLock;
   for (ALsizei i = 0; i < n; ++i) {
-    if (!dxca::openal::validateObjectId(sources[i], kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+    if (!dxca::openal::validateObjectId(sources[i], kOpenAlSourceBase, kOpenAlSourceCount) ||
         !gSources[sources[i]].allocated) {
       setAlError(AL_INVALID_NAME);
       return;
@@ -1620,7 +1746,7 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1665,14 +1791,19 @@ void __cdecl alSourceQueueBuffers(ALuint source, ALsizei nb, const ALuint* buffe
     ++s.fifoCount;
     attachBufferRefLocked(buffers[i]);
     if (!s.unixQueueCleared && !lb) {
-      const uint32_t qSeq = ++s.nextQueueSeq;
-      DxcaCmdVoiceBufferPayload q{buffers[i], qSeq, 0u, 0u, 0u, 0u};
-      winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, source, &q, sizeof(q), 1, nullptr);
+      if (s.unixVoiceId != 0u) {
+        const uint32_t qSeq = ++s.nextQueueSeq;
+        DxcaCmdVoiceBufferPayload q{buffers[i], qSeq, 0u, 0u, 0u, 0u};
+        winedxca_submit_packet(DXCA_CMD_VOICE_QUEUE_BUFFER, s.unixVoiceId, &q, sizeof(q), 1,
+                               nullptr);
+      } else {
+        s.unixQueueCleared = true;
+      }
     }
   }
   s.optimisticStop = qs.optimisticStop;
   s.optimisticStopSeq = static_cast<uint32_t>(qs.optimisticStopSeq);
-  s.unixQueueCleared = qs.unixQueueCleared;
+  s.unixQueueCleared = qs.unixQueueCleared || (!lb && s.unixVoiceId == 0u);
 }
 
 void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) {
@@ -1682,7 +1813,7 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
     return;
   }
   OalScopedLock oalLock;
-  if (!dxca::openal::validateObjectId(source, kOpenAlVoiceBase, DXCA_OPENAL_VOICE_COUNT) ||
+  if (!dxca::openal::validateObjectId(source, kOpenAlSourceBase, kOpenAlSourceCount) ||
       !gSources[source].allocated) {
     setAlError(AL_INVALID_NAME);
     return;
@@ -1716,7 +1847,7 @@ void __cdecl alSourceUnqueueBuffers(ALuint source, ALsizei nb, ALuint* buffers) 
   s.unqueuedTotal = static_cast<uint32_t>(qs.unqueuedTotal);
   s.optimisticStop = qs.optimisticStop;
   s.optimisticStopSeq = static_cast<uint32_t>(qs.optimisticStopSeq);
-  s.unixQueueCleared = qs.unixQueueCleared;
+  s.unixQueueCleared = qs.unixQueueCleared || (!isCurrentContextLoopback() && s.unixVoiceId == 0u);
 }
 
 }  // extern "C"

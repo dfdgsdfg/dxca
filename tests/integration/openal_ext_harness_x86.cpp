@@ -435,6 +435,60 @@ int main() {
     al.alDeleteEffects(14, effects);
   }
   al.alDeleteSources(kSources, sources);
+
+  // Lazy source pool exhaustion check: 128 generated handles, 70 concurrent Play().
+  {
+    constexpr ALsizei kManySources = 128;
+    constexpr ALsizei kConcurrentPlay = 70;
+    std::vector<ALuint> manySources(kManySources, 0u);
+    (void)al.alGetError();
+    al.alGenSources(kManySources, manySources.data());
+    const ALenum genErr = al.alGetError();
+    bool allNonZero = true;
+    for (ALuint sid : manySources) {
+      if (sid == 0u) allNonZero = false;
+    }
+    if (genErr != AL_NO_ERROR || !allNonZero) {
+      std::fprintf(stderr, "[openal-ext-harness] FAIL: alGenSources(128) failed err=0x%04x\n",
+                   static_cast<unsigned>(genErr));
+      al.alDeleteBuffers(3, bufs);
+      al.alcMakeContextCurrent(nullptr);
+      al.alcDestroyContext(ctx);
+      al.alcCloseDevice(dev);
+      return 1;
+    }
+    for (ALsizei i = 0; i < kManySources; ++i) {
+      al.alSourcei(manySources[i], AL_BUFFER, static_cast<ALint>(bufs[0]));
+      al.alSourcef(manySources[i], AL_GAIN, 0.05f);
+      al.alSourcei(manySources[i], AL_LOOPING, AL_TRUE);
+    }
+    al.alSourcePlayv(kConcurrentPlay, manySources.data());
+    const ALenum playErr = al.alGetError();
+    if (!check(playErr == AL_NO_ERROR, "alSourcePlayv(70) failed")) {
+      al.alSourceStopv(kManySources, manySources.data());
+      al.alDeleteSources(kManySources, manySources.data());
+      al.alDeleteBuffers(3, bufs);
+      al.alcMakeContextCurrent(nullptr);
+      al.alcDestroyContext(ctx);
+      al.alcCloseDevice(dev);
+      return 1;
+    }
+    Sleep(30u);
+    ALint st = 0;
+    al.alGetSourcei(manySources[kConcurrentPlay - 1], AL_SOURCE_STATE, &st);
+    if (!check(st == AL_PLAYING, "lazy source kConcurrentPlay-1 state != AL_PLAYING")) {
+      al.alSourceStopv(kManySources, manySources.data());
+      al.alDeleteSources(kManySources, manySources.data());
+      al.alDeleteBuffers(3, bufs);
+      al.alcMakeContextCurrent(nullptr);
+      al.alcDestroyContext(ctx);
+      al.alcCloseDevice(dev);
+      return 1;
+    }
+    al.alSourceStopv(kManySources, manySources.data());
+    al.alDeleteSources(kManySources, manySources.data());
+  }
+
   al.alDeleteBuffers(3, bufs);
   al.alcMakeContextCurrent(nullptr);
   al.alcDestroyContext(ctx);

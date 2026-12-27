@@ -62,12 +62,78 @@ void EngineCore::shutdown() {
   winedxca_session_close();
 }
 
-uint32_t EngineCore::allocVoiceId(uint32_t& outFilterId) {
-  return Xa2GlobalIdPool::instance().allocVoiceId(outFilterId);
+uint32_t EngineCore::allocVoiceId() {
+  return Xa2GlobalIdPool::instance().allocVoiceId();
 }
 
-void EngineCore::freeVoiceId(uint32_t voiceId, uint32_t filterId) {
-  Xa2GlobalIdPool::instance().freeVoiceId(voiceId, filterId);
+void EngineCore::freeVoiceId(uint32_t voiceId) {
+  Xa2GlobalIdPool::instance().freeVoiceId(voiceId);
+}
+
+uint32_t EngineCore::allocFilterId() {
+  return Xa2GlobalIdPool::instance().allocFilterId();
+}
+
+void EngineCore::freeFilterId(uint32_t filterId) {
+  Xa2GlobalIdPool::instance().freeFilterId(filterId);
+}
+
+uint64_t EngineCore::nextPlaySerial() noexcept {
+  return Xa2GlobalIdPool::instance().nextPlaySerial();
+}
+
+uint32_t EngineCore::acquireVoiceForPlay(SourceVoiceCore* requester) {
+  if (uint32_t vid = allocVoiceId(); vid != 0u) {
+    return vid;
+  }
+  dxca::protocol::ScopedHierarchicalLock gLock(lifecycleMu_, dxca::protocol::LockLevel::Lifecycle);
+  if (uint32_t vid = allocVoiceId(); vid != 0u) {
+    return vid;
+  }
+  std::vector<SourceVoiceCore*> snapshot;
+  {
+    dxca::protocol::ScopedHierarchicalLock lock(mu_, dxca::protocol::LockLevel::Xapo);
+    snapshot = sourceVoices_;
+  }
+  // Pass 1: reclaim idle or drained leased voices.
+  for (SourceVoiceCore* v : snapshot) {
+    if (!v || v == requester) {
+      continue;
+    }
+    if (v->tryReclaimIdleVoice()) {
+      if (uint32_t vid = allocVoiceId(); vid != 0u) {
+        return vid;
+      }
+    }
+  }
+  // Pass 2: evict best active victim using the Lean-proved selection order.
+  SourceVoiceCore* best = nullptr;
+  uint32_t bestPriority = 0u;
+  bool bestLooping = false;
+  uint64_t bestSerial = 0u;
+  for (SourceVoiceCore* v : snapshot) {
+    if (!v || v == requester) {
+      continue;
+    }
+    uint32_t candPriority = 0u;
+    bool candLooping = false;
+    uint64_t candSerial = 0u;
+    if (!v->inspectVictimCandidate(candPriority, candLooping, candSerial)) {
+      continue;
+    }
+    if (dxca::generated::frontend_math::dsShouldPreferVoiceVictim(
+            true, false, candPriority, candLooping, candSerial, best != nullptr, bestPriority,
+            bestLooping, bestSerial)) {
+      best = v;
+      bestPriority = candPriority;
+      bestLooping = candLooping;
+      bestSerial = candSerial;
+    }
+  }
+  if (best && best->evictVoiceLease()) {
+    return allocVoiceId();
+  }
+  return 0u;
 }
 
 bool EngineCore::isRegisteredVoice(const VoiceCore* v) const {

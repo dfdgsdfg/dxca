@@ -693,6 +693,58 @@ bool testXapofxParameterMappings() {
                  "XAPOFX mappers sanitize NaN/Inf inputs");
 }
 
+bool testQueueShadowLazyReplayHelpers() {
+  XAudio2QueueShadow q;
+  q.reset();
+  q.setBytesPerFrame(4u);
+  if (!require(!q.hasInfiniteLoop(), "empty queue hasInfiniteLoop is false")) {
+    return false;
+  }
+  (void)q.enqueue({
+      .context = 0x1111u,
+      .decodedFrames = 100u,
+      .decodedBytes = 400u,
+      .effectiveFrames = 100u,
+      .endOfStream = false,
+      .loopCount = 0u,
+      .bufferId = 2050u,
+      .infiniteLoop = false,
+  });
+  (void)q.enqueue({
+      .context = 0x2222u,
+      .decodedFrames = 200u,
+      .decodedBytes = 800u,
+      .effectiveFrames = 200u,
+      .endOfStream = true,
+      .loopCount = 255u,
+      .bufferId = 2051u,
+      .infiniteLoop = true,
+      .loopStartFrame = 16u,
+      .loopLengthFrames = 128u,
+  });
+  if (!require(q.hasInfiniteLoop(), "hasInfiniteLoop detects queued infinite loop entry")) {
+    return false;
+  }
+  std::vector<uint32_t> replayedIds;
+  bool sawLoop = false;
+  q.forEachQueued([&](const XaQueuedBufferDesc& d) {
+    replayedIds.push_back(d.bufferId);
+    if (d.infiniteLoop && d.loopStartFrame == 16u && d.loopLengthFrames == 128u) {
+      sawLoop = true;
+    }
+  });
+  if (!require(
+          replayedIds.size() == 2u && replayedIds[0] == 2050u && replayedIds[1] == 2051u && sawLoop,
+          "forEachQueued preserves FIFO order and loop region metadata")) {
+    return false;
+  }
+  std::vector<XaCallbackEvent> ev;
+  std::vector<uint32_t> done;
+  q.advanceByProcessed(2u, false, ev, done);
+  return require(!q.hasInfiniteLoop() && q.buffersQueued() == 0u,
+                 "hasInfiniteLoop clears once entries complete");
+}
+
 }  // namespace
 
 int main() {
@@ -712,6 +764,9 @@ int main() {
     return 1;
   }
   if (!testXapofxParameterMappings()) {
+    return 1;
+  }
+  if (!testQueueShadowLazyReplayHelpers()) {
     return 1;
   }
   std::printf(

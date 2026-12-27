@@ -663,6 +663,9 @@ struct XaQueuedBufferDesc {
   bool endOfStream = false;
   uint32_t loopCount = 0u;
   uint32_t bufferId = 0u;
+  bool infiniteLoop = false;
+  uint32_t loopStartFrame = 0u;
+  uint32_t loopLengthFrames = 0u;
 };
 
 struct XaCallbackEvent {
@@ -880,6 +883,24 @@ public:
   uint32_t processedWatermark() const noexcept { return processedBeforeQueueReset_; }
 
   uint32_t buffersQueued() const { return static_cast<uint32_t>(entries_.size()); }
+
+  bool hasInfiniteLoop() const noexcept {
+    for (const auto& e : entries_) {
+      if (!e.ended && e.desc.infiniteLoop) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  template <typename Fn>
+  void forEachQueued(Fn&& fn) const {
+    for (const auto& e : entries_) {
+      if (!e.ended) {
+        fn(e.desc);
+      }
+    }
+  }
 
   uintptr_t currentBufferContext() const {
     return entries_.empty() ? 0u : entries_.front().desc.context;

@@ -813,6 +813,61 @@ int main() {
       CoUninitialize();
       return 1;
     }
+
+    // Voice-pool burst check: 32 concurrent Play() calls exceed kXactMaxVoices (28).
+    constexpr int kWaveBurst = 32;
+    std::vector<IXact3WaveCom*> burstWaves(kWaveBurst, nullptr);
+    auto cleanupBurst = [&](IXact3WaveCom* extra) {
+      for (IXact3WaveCom* w : burstWaves) {
+        if (w) {
+          (void)w->Stop(0u);
+          (void)w->Destroy();
+        }
+      }
+      if (extra) {
+        (void)extra->Stop(0u);
+        (void)extra->Destroy();
+      }
+    };
+    auto cleanupAll = [&](IXact3WaveCom* extra) {
+      cleanupBurst(extra);
+      (void)sb->Destroy();
+      (void)wb->Destroy();
+      (void)engine->ShutDown();
+      engine->Release();
+      FreeLibrary(modXact);
+      CoUninitialize();
+    };
+    for (int i = 0; i < kWaveBurst; ++i) {
+      const HRESULT prepHr = engine->PrepareInMemoryWave(0u, validEntry, nullptr,
+                                                         reinterpret_cast<uint8_t*>(dirPcm.data()),
+                                                         0u, 0u, &burstWaves[i]);
+      const HRESULT playHr = (SUCCEEDED(prepHr) && burstWaves[i]) ? burstWaves[i]->Play() : E_FAIL;
+      if (FAILED(prepHr) || FAILED(playHr)) {
+        std::fprintf(stderr,
+                     "[xact-harness] FAIL: burst wave Play failed at i=%d prepHr=0x%08lx "
+                     "playHr=0x%08lx\n",
+                     i, static_cast<unsigned long>(prepHr), static_cast<unsigned long>(playHr));
+        cleanupAll(nullptr);
+        return 1;
+      }
+    }
+    Sleep(80u);
+    (void)engine->DoWork();
+    IXact3WaveCom* extraWave = nullptr;
+    const HRESULT extraPrepHr = engine->PrepareInMemoryWave(
+        0u, validEntry, nullptr, reinterpret_cast<uint8_t*>(dirPcm.data()), 0u, 0u, &extraWave);
+    const HRESULT extraPlayHr = (SUCCEEDED(extraPrepHr) && extraWave) ? extraWave->Play() : E_FAIL;
+    if (FAILED(extraPrepHr) || FAILED(extraPlayHr)) {
+      std::fprintf(stderr,
+                   "[xact-harness] FAIL: post-burst wave Play failed prepHr=0x%08lx "
+                   "playHr=0x%08lx\n",
+                   static_cast<unsigned long>(extraPrepHr),
+                   static_cast<unsigned long>(extraPlayHr));
+      cleanupAll(extraWave);
+      return 1;
+    }
+    cleanupBurst(extraWave);
   }
 
   (void)sb->Destroy();

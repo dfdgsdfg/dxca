@@ -12,6 +12,7 @@ void detachSourceAllBuffersLocked(SourceMeta& src);
 uint32_t computeProcessedCountLocked(ALuint sid, const SourceMeta& src);
 ALenum querySourceStateLocked(ALuint sid, const SourceMeta& src);
 uint64_t querySourcePlayBytesLocked(ALuint sid, const SourceMeta& src);
+void releaseSourceUnixVoiceLocked(ALuint sid, SourceMeta& s);
 ALuint currentSourceBufferIdLocked(const SourceMeta& src);
 
 }  // namespace dxca::openal::detail

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #pragma once
 
+#include "generated/frontend_math.generated.hpp"
 #include "generated/id_space.generated.hpp"
 #include "generated/peripheral_guards.generated.hpp"
 #include "xact_types.hpp"
@@ -45,6 +46,12 @@ public:
   HRESULT STDMETHODCALLTYPE GetProperties(void* pProperties) override;
 
   void pollState();
+  void evictVoiceLeaseLocked();
+  uint32_t leasedVoiceId() const noexcept { return voiceId_; }
+  bool isLoopingVoice() const noexcept { return loopCount_ == 255u; }
+  bool isPlayingState() const noexcept { return state_ == kXactStatePlaying; }
+  uint64_t playSerial() const noexcept { return playSerial_; }
+  void setPlaySerial(uint64_t s) noexcept { playSerial_ = s; }
   void setAutoReclaim(bool v) noexcept { autoReclaim_ = v; }
   bool isAutoReclaim() const noexcept { return autoReclaim_; }
   bool isStopped() const noexcept { return state_ == kXactStateStopped; }
@@ -64,6 +71,7 @@ private:
   uint8_t loopCount_ = 0u;
   uint32_t voiceId_ = 0u;
   uint32_t playLifecycleSeq_ = 0u;
+  uint64_t playSerial_ = 0u;
   float volume_ = 1.0f;
   float matrixGain_ = 1.0f;
   float pan_ = 0.0f;
@@ -185,6 +193,12 @@ public:
 #endif
 
   void pollState();
+  void evictVoiceLeaseLocked();
+  uint32_t leasedVoiceId() const noexcept { return voiceId_; }
+  bool isLoopingVoice() const noexcept { return looping_; }
+  bool isPlayingState() const noexcept { return state_ == kXactStatePlaying; }
+  uint64_t playSerial() const noexcept { return playSerial_; }
+  void setPlaySerial(uint64_t s) noexcept { playSerial_ = s; }
   void refreshVoiceParams();
   void setAutoReclaim(bool v) noexcept { autoReclaim_ = v; }
   bool isAutoReclaim() const noexcept { return autoReclaim_; }
@@ -199,6 +213,8 @@ private:
   uint32_t instanceId_ = 0u;
   uint32_t voiceId_ = 0u;
   uint32_t playLifecycleSeq_ = 0u;
+  uint64_t playSerial_ = 0u;
+  bool looping_ = false;
   float matrixGain_ = 1.0f;
   float pan_ = 0.0f;
   std::array<float, kMaxVariables> localVars_{};
@@ -844,21 +860,8 @@ public:
   }
 
   // Helpers invoked by child COM objects.
-  uint32_t allocateVoice() {
-    EnterCriticalSection(&cs_);
-    for (uint32_t i = 0u; i < kXactMaxVoices; ++i) {
-      if (!voiceUsed_[i]) {
-        voiceUsed_[i] = true;
-        const uint32_t vid =
-            dxca::generated::id_space::slotLeaseId(true, i, kXactVoiceBase, kXactMaxVoices);
-        winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
-        LeaveCriticalSection(&cs_);
-        return vid;
-      }
-    }
-    LeaveCriticalSection(&cs_);
-    return 0u;
-  }
+  uint64_t nextPlaySerial() noexcept { return ++playSerial_; }
+  uint32_t allocateVoice(const void* excludeOwner = nullptr);
 
   void releaseVoice(uint32_t voiceId) {
     if (voiceId < kXactVoiceBase || voiceId >= kXactVoiceBase + kXactMaxVoices) {
@@ -1342,6 +1345,7 @@ private:
   std::array<std::vector<CategorySlotState>, kMaxCategories> categorySlots_{};
   std::array<float, kMaxVariables> globalVars_{};
   std::array<bool, kXactMaxVoices> voiceUsed_{};
+  uint64_t playSerial_ = 0u;
   std::atomic<uint32_t> nextBufferSeq_{0u};
   std::atomic<uint32_t> nextCueInstanceId_{1u};
   std::atomic<uint64_t> nextCueStartSeq_{1u};

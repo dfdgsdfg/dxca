@@ -161,14 +161,15 @@ ALCboolean __cdecl alcCloseDevice(ALCdevice* device) {
   if (!wasLoopback) {
     // Stop and delete any allocated Unix voices before closing the session so a looping source
     // cannot keep playing if another frontend (e.g. DirectSound) holds the shared session open.
-    for (ALuint sid = kOpenAlVoiceBase; sid < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++sid) {
+    for (ALuint sid = kOpenAlSourceBase; sid < kOpenAlSourceBase + kOpenAlSourceCount; ++sid) {
       if (sid < gSources.size() && gSources[sid].allocated) {
-        winedxca_submit_packet(DXCA_CMD_VOICE_STOP, sid, nullptr, 0u, 1, nullptr);
-        winedxca_submit_packet(DXCA_CMD_VOICE_DELETE, sid, nullptr, 0u, 1, nullptr);
+        releaseSourceUnixVoiceLocked(sid, gSources[sid]);
       }
     }
     gBuffers.fill(BufferMeta{});
     gSources.fill(SourceMeta{});
+    gUnixVoiceOwner.fill(0u);
+    gOalPlaySerial = 0u;
     gEffects.fill(EffectMeta{});
     gFilters.fill(FilterMeta{});
     gAuxSlots.fill(AuxSlotMeta{});
@@ -504,8 +505,8 @@ void __cdecl alcGetIntegerv(ALCdevice* device, ALCenum param, ALCsizei size, ALC
   const ALCint freq =
       (device == &gLoopbackDevice) ? static_cast<ALCint>(gLoopbackDevice.loopbackFreq) : defaultSr;
   const ALCint maxSends = isEaxEnabled() ? static_cast<ALCint>(kMaxAuxSends) : 0;
-  const ALCint monoSources = static_cast<ALCint>(DXCA_OPENAL_VOICE_COUNT);
-  const ALCint stereoSources = static_cast<ALCint>(DXCA_OPENAL_VOICE_COUNT);
+  const ALCint monoSources = static_cast<ALCint>(kOpenAlSourceCount);
+  const ALCint stereoSources = static_cast<ALCint>(kOpenAlSourceCount);
   const ALCint attrs[13] = {
       ALC_FREQUENCY,
       freq,
@@ -780,13 +781,13 @@ void __cdecl alcDevicePauseSOFT(ALCdevice* device) {
     return;
   }
   device->pausedOnSuspend.fill(false);
-  for (ALuint i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
+  for (ALuint i = kOpenAlSourceBase; i < kOpenAlSourceBase + kOpenAlSourceCount; ++i) {
     if (gSources[i].allocated && querySourceStateLocked(i, gSources[i]) == AL_PLAYING) {
       device->pausedOnSuspend[i] = true;
       gSources[i].expectedState = AL_PAUSED;
-      if (device == &gDevice) {
+      if (device == &gDevice && gSources[i].unixVoiceId != 0u) {
         uint32_t seq = 0u;
-        winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, i, nullptr, 0u, 1, &seq);
+        winedxca_submit_packet(DXCA_CMD_VOICE_PAUSE, gSources[i].unixVoiceId, nullptr, 0u, 1, &seq);
         gSources[i].lastLifecycleSeq = seq;
       }
     }
@@ -804,13 +805,13 @@ void __cdecl alcDeviceResumeSOFT(ALCdevice* device) {
   if (!tr.shouldTransition) {
     return;
   }
-  for (ALuint i = kOpenAlVoiceBase; i < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++i) {
+  for (ALuint i = kOpenAlSourceBase; i < kOpenAlSourceBase + kOpenAlSourceCount; ++i) {
     if (device->pausedOnSuspend[i] && gSources[i].allocated &&
         gSources[i].expectedState == AL_PAUSED) {
       gSources[i].expectedState = AL_PLAYING;
-      if (device == &gDevice) {
+      if (device == &gDevice && gSources[i].unixVoiceId != 0u) {
         uint32_t seq = 0u;
-        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, i, nullptr, 0u, 1, &seq);
+        winedxca_submit_packet(DXCA_CMD_VOICE_PLAY, gSources[i].unixVoiceId, nullptr, 0u, 1, &seq);
         gSources[i].lastLifecycleSeq = seq;
       }
     }
@@ -867,7 +868,7 @@ void __cdecl alcRenderSamplesSOFT(ALCdevice* device, ALCvoid* buffer, ALCsizei s
   std::vector<float> mix(static_cast<size_t>(samples) * dstCh, 0.0f);
 
   if (!gLoopbackDevice.paused) {
-    for (ALuint sid = kOpenAlVoiceBase; sid < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT; ++sid) {
+    for (ALuint sid = kOpenAlSourceBase; sid < kOpenAlSourceBase + kOpenAlSourceCount; ++sid) {
       SourceMeta& s = gSources[sid];
       if (!s.allocated || s.expectedState != AL_PLAYING) {
         continue;

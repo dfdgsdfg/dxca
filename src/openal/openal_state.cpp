@@ -32,6 +32,8 @@ ALfloat gSpeedOfSound = 343.3f;
 ListenerCache gListener{};
 std::array<BufferMeta, kMaxPeBuffers> gBuffers{};
 std::array<SourceMeta, kMaxPeSources> gSources{};
+std::array<ALuint, DXCA_OPENAL_VOICE_COUNT> gUnixVoiceOwner{};
+uint64_t gOalPlaySerial = 0u;
 std::array<EffectMeta, kMaxEfxEffects> gEffects{};
 std::array<FilterMeta, kMaxEfxFilters> gFilters{};
 std::array<AuxSlotMeta, kMaxAuxSlots + 1u> gAuxSlots{};

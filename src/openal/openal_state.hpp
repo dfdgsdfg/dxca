@@ -23,6 +23,9 @@
 #include <cstring>
 #include <vector>
 
+inline constexpr uint32_t kOpenAlSourceBase = 1u;
+inline constexpr uint32_t kOpenAlSourceCount = 256u;
+
 struct ALCdevice_struct {
   bool open = false;
   uint32_t openRefCount = 0u;
@@ -38,7 +41,7 @@ struct ALCdevice_struct {
   uint32_t loopbackFreq = 44100u;
   ALCenum loopbackChannels = ALC_STEREO_SOFT;
   ALCenum loopbackType = ALC_SHORT_SOFT;
-  std::array<bool, DXCA_ID_MAX_VOICES> pausedOnSuspend{};
+  std::array<bool, kOpenAlSourceBase + kOpenAlSourceCount> pausedOnSuspend{};
   char name[128] = "dxca CoreAudio";
 };
 
@@ -54,7 +57,7 @@ namespace dxca::openal::detail {
 inline constexpr ALfloat kPi = 3.14159265358979323846f;
 inline constexpr uint32_t kMaxContexts = 16u;
 inline constexpr uint32_t kMaxPeBuffers = DXCA_ID_MAX_BUFFERS;
-inline constexpr uint32_t kMaxPeSources = DXCA_ID_MAX_VOICES;
+inline constexpr uint32_t kMaxPeSources = kOpenAlSourceBase + kOpenAlSourceCount;
 inline constexpr uint32_t kOpenAlVoiceBase = DXCA_OPENAL_VOICE_BASE;
 inline constexpr uint32_t kOpenAlBufferBase = DXCA_OPENAL_BUFFER_BASE;
 inline constexpr uint32_t kOpenAlBufferEnd = DXCA_OPENAL_BUFFER_BASE + DXCA_OPENAL_BUFFER_COUNT;
@@ -381,6 +384,8 @@ struct BufferMeta {
 struct SourceMeta {
   bool allocated = false;
   bool queueMode = false;
+  uint32_t unixVoiceId = 0u;
+  uint64_t playSerial = 0u;
   ALuint staticBufferId = 0u;
   float gain = 1.0f;
   float pitch = 1.0f;
@@ -584,6 +589,8 @@ extern ALfloat gSpeedOfSound;
 extern ListenerCache gListener;
 extern std::array<BufferMeta, kMaxPeBuffers> gBuffers;
 extern std::array<SourceMeta, kMaxPeSources> gSources;
+extern std::array<ALuint, DXCA_OPENAL_VOICE_COUNT> gUnixVoiceOwner;
+extern uint64_t gOalPlaySerial;
 extern std::array<EffectMeta, kMaxEfxEffects> gEffects;
 extern std::array<FilterMeta, kMaxEfxFilters> gFilters;
 extern std::array<AuxSlotMeta, kMaxAuxSlots + 1u> gAuxSlots;

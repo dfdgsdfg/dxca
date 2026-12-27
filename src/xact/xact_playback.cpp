@@ -4,6 +4,107 @@
 
 namespace dxca::xact::com {
 
+uint32_t DxcaXactEngine::allocateVoice(const void* excludeOwner) {
+  auto tryAllocFreeLocked = [this]() -> uint32_t {
+    for (uint32_t i = 0u; i < kXactMaxVoices; ++i) {
+      if (!voiceUsed_[i]) {
+        voiceUsed_[i] = true;
+        const uint32_t vid =
+            dxca::generated::id_space::slotLeaseId(true, i, kXactVoiceBase, kXactMaxVoices);
+        winedxca_submit_packet(DXCA_CMD_VOICE_CREATE, vid, nullptr, 0u, 1, nullptr);
+        return vid;
+      }
+    }
+    return 0u;
+  };
+  EnterCriticalSection(&cs_);
+  if (uint32_t vid = tryAllocFreeLocked(); vid != 0u) {
+    LeaveCriticalSection(&cs_);
+    return vid;
+  }
+  // Pass 1: reclaim naturally completed one-shots.
+  for (DxcaXactWave* w : waves_) {
+    if (w && w != excludeOwner && w->leasedVoiceId() != 0u) {
+      w->pollState();
+    }
+  }
+  for (DxcaXactCue* c : cues_) {
+    if (c && c != excludeOwner && c->leasedVoiceId() != 0u) {
+      c->pollState();
+    }
+  }
+  if (uint32_t vid = tryAllocFreeLocked(); vid != 0u) {
+    LeaveCriticalSection(&cs_);
+    return vid;
+  }
+  // Pass 2: evict best victim via Lean-proved dsShouldPreferVoiceVictim.
+  DxcaXactWave* bestWave = nullptr;
+  DxcaXactCue* bestCue = nullptr;
+  uint32_t bestPriority = 0u;
+  bool bestLooping = false;
+  uint64_t bestSerial = 0u;
+  for (DxcaXactWave* w : waves_) {
+    if (!w || w == excludeOwner || w->leasedVoiceId() == 0u) {
+      continue;
+    }
+    const bool hasBest = (bestWave != nullptr || bestCue != nullptr);
+    const uint32_t candPrio = w->isPlayingState() ? 1u : 0u;
+    if (dxca::generated::frontend_math::dsShouldPreferVoiceVictim(
+            true, false, candPrio, w->isLoopingVoice(), w->playSerial(), hasBest, bestPriority,
+            bestLooping, bestSerial)) {
+      bestWave = w;
+      bestCue = nullptr;
+      bestPriority = candPrio;
+      bestLooping = w->isLoopingVoice();
+      bestSerial = w->playSerial();
+    }
+  }
+  for (DxcaXactCue* c : cues_) {
+    if (!c || c == excludeOwner || c->leasedVoiceId() == 0u) {
+      continue;
+    }
+    const bool hasBest = (bestWave != nullptr || bestCue != nullptr);
+    const uint32_t candPrio = c->isPlayingState() ? 1u : 0u;
+    if (dxca::generated::frontend_math::dsShouldPreferVoiceVictim(
+            true, false, candPrio, c->isLoopingVoice(), c->playSerial(), hasBest, bestPriority,
+            bestLooping, bestSerial)) {
+      bestWave = nullptr;
+      bestCue = c;
+      bestPriority = candPrio;
+      bestLooping = c->isLoopingVoice();
+      bestSerial = c->playSerial();
+    }
+  }
+  if (bestWave) {
+    bestWave->evictVoiceLeaseLocked();
+  } else if (bestCue) {
+    bestCue->evictVoiceLeaseLocked();
+  }
+  const uint32_t vid = tryAllocFreeLocked();
+  LeaveCriticalSection(&cs_);
+  return vid;
+}
+
+void DxcaXactWave::evictVoiceLeaseLocked() {
+  if (voiceId_ != 0u) {
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
+  }
+  state_ = kXactStateStopped;
+}
+
+void DxcaXactCue::evictVoiceLeaseLocked() {
+  engine_->releaseCueCategorySlot(meta_.category, instanceId_);
+  if (voiceId_ != 0u) {
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
+  }
+  if (state_ != kXactStateStopped) {
+    state_ = kXactStateStopped;
+    engine_->emitNotification(kNotifyCueStop, cueIndex_, soundBank_, nullptr, this, nullptr);
+  }
+}
+
 HRESULT STDMETHODCALLTYPE DxcaXactWave::Destroy() {
   engine_->lockEngine();
   if (voiceId_ != 0u) {
@@ -17,25 +118,28 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Destroy() {
 
 HRESULT STDMETHODCALLTYPE DxcaXactWave::Play() {
   engine_->lockEngine();
+  engine_->beginDeferNotifsLocked();
   if (pcm16_.empty()) {
     state_ = kXactStateStopped;
-    engine_->unlockEngine();
+    engine_->endDeferNotifsAndUnlock();
     return S_OK;
   }
   if (voiceId_ == 0u) {
-    voiceId_ = engine_->allocateVoice();
+    voiceId_ = engine_->allocateVoice(this);
   }
   if (voiceId_ == 0u) {
     state_ = kXactStateStopped;
-    engine_->unlockEngine();
+    engine_->endDeferNotifsAndUnlock();
     return E_FAIL;
   }
   if (!engine_->submitPcmToVoice(voiceId_, pcm16_.data(), pcm16_.size(), channels_, sampleRate_,
                                  std::clamp(volume_ * matrixGain_, 0.0f, 4.0f),
                                  xactPitchCentsToRatio(pitchCents_), loopCount_ == 255u,
                                  &playLifecycleSeq_)) {
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
     state_ = kXactStateStopped;
-    engine_->unlockEngine();
+    engine_->endDeferNotifsAndUnlock();
     return E_FAIL;
   }
   if (pan_ != 0.0f) {
@@ -44,8 +148,9 @@ HRESULT STDMETHODCALLTYPE DxcaXactWave::Play() {
     vp.paramMask = DXCA_VPARAM_PAN;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
   }
+  playSerial_ = engine_->nextPlaySerial();
   state_ = kXactStatePlaying;
-  engine_->unlockEngine();
+  engine_->endDeferNotifsAndUnlock();
   return S_OK;
 }
 
@@ -295,7 +400,7 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
     return E_FAIL;
   }
   if (voiceId_ == 0u) {
-    voiceId_ = engine_->allocateVoice();
+    voiceId_ = engine_->allocateVoice(this);
   }
   if (voiceId_ == 0u) {
     engine_->releaseCueCategorySlot(meta_.category, instanceId_);
@@ -307,6 +412,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
   if (!engine_->submitPcmToVoice(voiceId_, pcm.data(), pcm.size(), ch, rate, gain, pitchRatio,
                                  hasLoop, &playLifecycleSeq_)) {
     engine_->releaseCueCategorySlot(meta_.category, instanceId_);
+    engine_->releaseVoice(voiceId_);
+    voiceId_ = 0u;
     state_ = kXactStateStopped;
     engine_->endDeferNotifsAndUnlock();
     return E_FAIL;
@@ -317,6 +424,8 @@ HRESULT STDMETHODCALLTYPE DxcaXactCue::Play() {
     vp.paramMask = DXCA_VPARAM_PAN;
     winedxca_submit_packet(DXCA_CMD_VOICE_SET_PARAMS, voiceId_, &vp, sizeof(vp), 0, nullptr);
   }
+  looping_ = hasLoop;
+  playSerial_ = engine_->nextPlaySerial();
   state_ = kXactStatePlaying;
   engine_->endDeferNotifsAndUnlock();
   return S_OK;

@@ -1071,7 +1071,7 @@ void __cdecl alDeleteFilters(ALsizei n, const ALuint* filters) {
     const bool inRange =
         dxca::openal::validateObjectId(fid, kOpenAlFilterBase, DXCA_OPENAL_FILTER_COUNT);
     bool inUse = false;
-    for (uint32_t s = kOpenAlVoiceBase; s < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT && !inUse;
+    for (uint32_t s = kOpenAlSourceBase; s < kOpenAlSourceBase + kOpenAlSourceCount && !inUse;
          ++s) {
       if (!gSources[s].allocated) continue;
       if (gSources[s].directFilterId == fid) inUse = true;
@@ -1284,7 +1284,7 @@ void __cdecl alDeleteAuxiliaryEffectSlots(ALsizei n, const ALuint* effectslots) 
     const bool inRange =
         dxca::openal::validateObjectId(sid, kOpenAlAuxSlotBase, DXCA_OPENAL_AUX_SLOT_COUNT);
     bool inUse = false;
-    for (uint32_t s = kOpenAlVoiceBase; s < kOpenAlVoiceBase + DXCA_OPENAL_VOICE_COUNT && !inUse;
+    for (uint32_t s = kOpenAlSourceBase; s < kOpenAlSourceBase + kOpenAlSourceCount && !inUse;
          ++s) {
       if (!gSources[s].allocated) continue;
       for (uint32_t k = 0u; k < kMaxAuxSends; ++k) {

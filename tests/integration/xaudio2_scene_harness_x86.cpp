@@ -838,6 +838,87 @@ int main() {
     (void)wmaVoice->Stop(0u, XAUDIO2_COMMIT_NOW);
     wmaVoice->DestroyVoice();
   }
+
+  // Lazy voice/filter pool exhaustion regression check (128 created, 70 concurrent Play).
+  {
+    constexpr int kLazyTotal = 128;
+    constexpr int kLazyConcurrent = 70;
+    std::vector<IXAudio2SourceVoice*> lazyVoices(kLazyTotal, nullptr);
+    auto cleanupLazy = [&]() {
+      for (int j = 0; j < kLazyTotal; ++j) {
+        if (lazyVoices[j]) {
+          (void)lazyVoices[j]->Stop(0u, XAUDIO2_COMMIT_NOW);
+          lazyVoices[j]->DestroyVoice();
+          lazyVoices[j] = nullptr;
+        }
+      }
+    };
+    auto cleanupAll = [&]() {
+      cleanupLazy();
+      submix->DestroyVoice();
+      master->DestroyVoice();
+      xa->Release();
+      customXapo->Release();
+      if (mod3d7) FreeLibrary(mod3d7);
+      if (modFx) FreeLibrary(modFx);
+      FreeLibrary(mod9);
+      CoUninitialize();
+    };
+
+    for (int i = 0; i < kLazyTotal; ++i) {
+      const UINT32 flags = (i >= 16) ? XAUDIO2_VOICE_USEFILTER : 0u;
+      const HRESULT hr =
+          xa->CreateSourceVoice(&lazyVoices[i], &wfxPcm, flags, 2.0f, nullptr, &sendList, nullptr);
+      if (FAILED(hr) || lazyVoices[i] == nullptr) {
+        std::fprintf(stderr,
+                     "[xaudio2-scene-harness] FAIL: lazy CreateSourceVoice failed at i=%d "
+                     "hr=0x%08lx\n",
+                     i, static_cast<unsigned long>(hr));
+        cleanupAll();
+        return 1;
+      }
+    }
+
+    // 17th voice must retain a working filter slot even after 16 non-filter voices.
+    XAUDIO2_FILTER_PARAMETERS lp{LowPassFilter, 0.25f, 1.0f};
+    const HRESULT hrFilt = lazyVoices[16]->SetFilterParameters(&lp, XAUDIO2_COMMIT_NOW);
+    XAUDIO2_FILTER_PARAMETERS lpOut{};
+    lazyVoices[16]->GetFilterParameters(&lpOut);
+    if (!check(SUCCEEDED(hrFilt) && lpOut.Type == LowPassFilter &&
+                   std::fabs(lpOut.Frequency - 0.25f) < 1e-4f,
+               "lazy voice 16 SetFilterParameters/GetFilterParameters round-trip failed")) {
+      cleanupAll();
+      return 1;
+    }
+
+    XAUDIO2_BUFFER xbLazy{};
+    xbLazy.LoopCount = XAUDIO2_LOOP_INFINITE;
+    xbLazy.AudioBytes = static_cast<UINT32>(pcmBase.size() * sizeof(int16_t));
+    xbLazy.pAudioData = reinterpret_cast<const BYTE*>(pcmBase.data());
+    for (int i = 0; i < kLazyConcurrent; ++i) {
+      (void)lazyVoices[i]->SetVolume(0.01f, XAUDIO2_COMMIT_NOW);
+      const HRESULT hrSub = lazyVoices[i]->SubmitSourceBuffer(&xbLazy, nullptr);
+      const HRESULT hrStart = lazyVoices[i]->Start(0u, XAUDIO2_COMMIT_NOW);
+      if (FAILED(hrSub) || FAILED(hrStart)) {
+        std::fprintf(stderr,
+                     "[xaudio2-scene-harness] FAIL: lazy voice Submit/Start failed at i=%d "
+                     "sub=0x%08lx start=0x%08lx\n",
+                     i, static_cast<unsigned long>(hrSub), static_cast<unsigned long>(hrStart));
+        cleanupAll();
+        return 1;
+      }
+    }
+    Sleep(40u);
+    XAUDIO2_VOICE_STATE lazySt{};
+    lazyVoices[kLazyConcurrent - 1]->GetState(&lazySt, 0u);
+    if (!check(lazySt.SamplesPlayed > 0u,
+               "lazy concurrent voice kLazyConcurrent-1 SamplesPlayed stayed 0")) {
+      cleanupAll();
+      return 1;
+    }
+    cleanupLazy();
+  }
+
   submix->DestroyVoice();
   master->DestroyVoice();
   xa->Release();
