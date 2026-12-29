@@ -30,6 +30,12 @@ Included Audio Frontends
 
 Installation
 ------------
+  Isolated per-prefix install (leaves your Wine installation untouched):
+    ./install.sh --prefix /path/to/pfx [--include-mmdevapi --include-xaudio2 ...]
+    "/path/to/pfx/.dxca/dxca-wine" wine game.exe
+    # or: source "/path/to/pfx/.dxca/env.sh" && wine game.exe
+    ./install.sh --prefix /path/to/pfx --uninstall
+
   Install core audio DLLs into a Wine installation / prefix:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx]
 

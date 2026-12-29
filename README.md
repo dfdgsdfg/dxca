@@ -121,6 +121,29 @@ Download the archive matching your Wine host architecture from
 - `dxca-<version>-x86_64-wine.tar.gz` — x86_64 Wine under Rosetta 2 (`x86_64-unix` + `i386`, `x86_64` PE)
 - `dxca-<version>-universal.tar.gz` — Both Unix providers + all PE targets
 
+### Per-prefix isolated install (leaves Wine root untouched)
+
+Like DXMT / CrossOver overlays, you can install `dxca` into a single Wine
+prefix without modifying your Wine distribution. `install.sh --prefix` creates
+`<prefix>/.dxca/{lib/wine,env.sh,dxca-wine}` (`WINEDLLPATH` overlay containing
+`winedxca.so` and enabled PE DLLs) and stages the prefix's
+`drive_c/windows/{syswow64,system32}` with `.dxca_orig` backups:
+
+```sh
+./install.sh --prefix /path/to/pfx [--include-mmdevapi --include-xaudio2 ...]
+
+# Launch via the generated wrapper (preserves existing WINEDLLPATH e.g. DXMT)
+/path/to/pfx/.dxca/dxca-wine wine game.exe
+
+# Or source the env snippet in your shell / launcher
+source /path/to/pfx/.dxca/env.sh && wine game.exe
+
+# Uninstall and restore original prefix DLLs
+./install.sh --prefix /path/to/pfx --uninstall
+```
+
+### Wine-root install (shared across prefixes)
+
 Extract the archive and stage into your Wine distribution and/or prefix using
 [install.sh](packaging/install.sh) (`winedxca.so` is automatically ad-hoc
 codesigned during staging):
@@ -182,6 +205,8 @@ DXCA_LOG_LEVEL=info
 Restore `.dxca_orig` backups and remove staged `dxca` files:
 
 ```sh
+./install.sh --prefix /path/to/pfx --uninstall
+# or for a Wine-root install:
 ./install.sh --wine-root /path/to/wine/dist --prefix /path/to/pfx --uninstall
 ```
 

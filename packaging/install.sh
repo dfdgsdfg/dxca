@@ -4,12 +4,15 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  install.sh --wine-root <path> [options]
+  install.sh --prefix <path> [options]
+  install.sh --wine-root <path> [--prefix <path>] [options]
   install.sh --crossover <bottle> [options]
 
 Options:
-  --wine-root <path>     Wine distribution root containing lib/wine/
-  --prefix <path>        Optional Wine prefix (also updates drive_c/windows/{syswow64,system32})
+  --prefix <path>        Standalone per-prefix install (leaves Wine root untouched; creates
+                         <prefix>/.dxca/{lib/wine,env.sh,dxca-wine} + stages prefix DLLs).
+                         When combined with --wine-root, also updates prefix DLLs in place.
+  --wine-root <path>     Wine distribution root containing lib/wine/ (stages into Wine root)
   --unix-arch <arch>     auto | aarch64 | x86_64 (default: auto)
   --crossover <bottle>   Install/uninstall a non-destructive CX_ROOT overlay for a CrossOver bottle name or path
   --crossover-app <path> Path to CrossOver.app (or Contents/SharedSupport/CrossOver)
@@ -82,13 +85,17 @@ while (( $# > 0 )); do
   esac
 done
 
-if [[ -n "$WINE_ROOT" && -n "$CROSSOVER_BOTTLE" ]]; then
-  echo "install.sh: --wine-root and --crossover are mutually exclusive" >&2
+if [[ -n "$CROSSOVER_BOTTLE" && ( -n "$WINE_ROOT" || -n "$PREFIX" ) ]]; then
+  echo "install.sh: --crossover cannot be combined with --wine-root or --prefix" >&2
   exit 2
 fi
 if [[ -z "$CROSSOVER_BOTTLE" ]]; then
-  if [[ -z "$WINE_ROOT" || ! -d "$WINE_ROOT/lib/wine" ]]; then
-    echo "install.sh: valid --wine-root containing lib/wine/ (or --crossover <bottle>) is required" >&2
+  if [[ -z "$WINE_ROOT" && -z "$PREFIX" ]]; then
+    echo "install.sh: one of --prefix <path>, --wine-root <path>, or --crossover <bottle> is required" >&2
+    exit 2
+  fi
+  if [[ -n "$WINE_ROOT" && ! -d "$WINE_ROOT/lib/wine" ]]; then
+    echo "install.sh: valid --wine-root containing lib/wine/ is required" >&2
     exit 2
   fi
   if [[ -n "$PREFIX" && ! -d "$PREFIX" ]]; then
@@ -495,67 +502,105 @@ stage_file() {
   echo "[dxca-install] staged $dst"
 }
 
-if [[ -n "$CROSSOVER_BOTTLE" ]]; then
-  ENABLED_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll)
-  if (( INCLUDE_MMDEVAPI )); then
-    ENABLED_DLLS+=(mmdevapi.dll)
-  fi
-  if (( INCLUDE_XAUDIO2 )); then
-    ENABLED_DLLS+=(xaudio2_0.dll xaudio2_1.dll xaudio2_2.dll xaudio2_3.dll xaudio2_4.dll xaudio2_5.dll xaudio2_6.dll xaudio2_7.dll xaudio2_8.dll xaudio2_9.dll xaudio2_9redist.dll x3daudio1_0.dll x3daudio1_1.dll x3daudio1_2.dll x3daudio1_3.dll x3daudio1_4.dll x3daudio1_5.dll x3daudio1_6.dll x3daudio1_7.dll xapofx1_0.dll xapofx1_1.dll xapofx1_2.dll xapofx1_3.dll xapofx1_4.dll xapofx1_5.dll)
-  fi
-  if (( INCLUDE_DMUSIC )); then
-    ENABLED_DLLS+=("${DMUSIC_DLLS[@]}")
-  fi
-  if (( INCLUDE_XACT )); then
-    ENABLED_DLLS+=("${XACT_DLLS[@]}")
-  fi
-  if (( INCLUDE_SAPI )); then
-    ENABLED_DLLS+=(sapi.dll)
-  fi
+ENABLED_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll)
+if (( INCLUDE_MMDEVAPI )); then
+  ENABLED_DLLS+=(mmdevapi.dll)
+fi
+if (( INCLUDE_XAUDIO2 )); then
+  ENABLED_DLLS+=(xaudio2_0.dll xaudio2_1.dll xaudio2_2.dll xaudio2_3.dll xaudio2_4.dll xaudio2_5.dll xaudio2_6.dll xaudio2_7.dll xaudio2_8.dll xaudio2_9.dll xaudio2_9redist.dll x3daudio1_0.dll x3daudio1_1.dll x3daudio1_2.dll x3daudio1_3.dll x3daudio1_4.dll x3daudio1_5.dll x3daudio1_6.dll x3daudio1_7.dll xapofx1_0.dll xapofx1_1.dll xapofx1_2.dll xapofx1_3.dll xapofx1_4.dll xapofx1_5.dll)
+fi
+if (( INCLUDE_DMUSIC )); then
+  ENABLED_DLLS+=("${DMUSIC_DLLS[@]}")
+fi
+if (( INCLUDE_XACT )); then
+  ENABLED_DLLS+=("${XACT_DLLS[@]}")
+fi
+if (( INCLUDE_SAPI )); then
+  ENABLED_DLLS+=(sapi.dll)
+fi
 
-  is_enabled_dll() {
-    local needle="$1"
-    local item
-    for item in "${ENABLED_DLLS[@]}"; do
-      if [[ "$item" == "$needle" ]]; then
-        return 0
-      fi
-    done
-    return 1
-  }
-
-  prune_disabled_dlls_in_dir() {
-    local dir="$1"
-    [[ -d "$dir" ]] || return 0
-    local dll
-    for dll in "${ALL_DLLS[@]}"; do
-      if ! is_enabled_dll "$dll" && [[ -f "$dir/$dll.dxca_staged" ]]; then
-        uninstall_target "$dir/$dll"
-      fi
-    done
-  }
-
-  is_required_dll() {
-    case "$1" in
-      winedxca.dll|openal32.dll|dsound.dll) return 0 ;;
-      mmdevapi.dll) (( INCLUDE_MMDEVAPI )) && return 0 ;;
-      sapi.dll) (( INCLUDE_SAPI )) && return 0 ;;
-      dmusic.dll) (( INCLUDE_DMUSIC )) && return 0 ;;
-      xactengine3_7.dll) (( INCLUDE_XACT )) && return 0 ;;
-    esac
-    return 1
-  }
-
-  stage_dll_if_enabled() {
-    local src="$1"
-    local dst="$2"
-    local dll="$3"
-    local req=0
-    if is_required_dll "$dll"; then
-      req=1
+is_enabled_dll() {
+  local needle="$1"
+  local item
+  for item in "${ENABLED_DLLS[@]}"; do
+    if [[ "$item" == "$needle" ]]; then
+      return 0
     fi
-    stage_file "$src" "$dst" "$req"
-  }
+  done
+  return 1
+}
+
+prune_disabled_dlls_in_dir() {
+  local dir="$1"
+  [[ -d "$dir" ]] || return 0
+  local dll
+  for dll in "${ALL_DLLS[@]}"; do
+    if ! is_enabled_dll "$dll" && [[ -f "$dir/$dll.dxca_staged" ]]; then
+      uninstall_target "$dir/$dll"
+    fi
+  done
+}
+
+is_required_dll() {
+  case "$1" in
+    winedxca.dll|openal32.dll|dsound.dll) return 0 ;;
+    mmdevapi.dll) (( INCLUDE_MMDEVAPI )) && return 0 ;;
+    sapi.dll) (( INCLUDE_SAPI )) && return 0 ;;
+    dmusic.dll) (( INCLUDE_DMUSIC )) && return 0 ;;
+    xactengine3_7.dll) (( INCLUDE_XACT )) && return 0 ;;
+  esac
+  return 1
+}
+
+stage_dll_if_enabled() {
+  local src="$1"
+  local dst="$2"
+  local dll="$3"
+  local req=0
+  if is_required_dll "$dll"; then
+    req=1
+  fi
+  stage_file "$src" "$dst" "$req"
+}
+
+shell_quote() {
+  local s="$1"
+  printf "'%s'" "${s//\'/\'\\\'\'}"
+}
+
+detect_prefix_sys32_arch() {
+  local sys32="$1"
+  local default_unix="${2:-}"
+  local probe=""
+  for cand in "$sys32/ntdll.dll" "$sys32/kernel32.dll" "$sys32/dsound.dll"; do
+    if [[ -f "$cand" ]]; then
+      probe="$cand"
+      break
+    fi
+  done
+  if [[ -n "$probe" ]] && command -v file >/dev/null 2>&1; then
+    local fdesc
+    fdesc=$(file -L "$probe" 2>/dev/null || true)
+    if [[ "$fdesc" == *"Aarch64"* || "$fdesc" == *"ARM64"* || "$fdesc" == *"aarch64"* ]]; then
+      echo "aarch64-windows"
+      return 0
+    elif [[ "$fdesc" == *"x86-64"* || "$fdesc" == *"x86_64"* ]]; then
+      echo "x86_64-windows"
+      return 0
+    fi
+  fi
+  if [[ "$default_unix" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
+    echo "aarch64-windows"
+  elif [[ -d "$SCRIPT_DIR/pe/x86_64-windows" ]]; then
+    echo "x86_64-windows"
+  elif [[ -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
+    echo "aarch64-windows"
+  else
+    echo "i386-windows"
+  fi
+}
+
+if [[ -n "$CROSSOVER_BOTTLE" ]]; then
 
   bottle_dir=$(resolve_crossover_bottle "$CROSSOVER_BOTTLE")
   overlay_dir=$(crossover_overlay_dir "$bottle_dir" "$OVERLAY_ROOT")
@@ -825,6 +870,178 @@ if [[ -n "$CROSSOVER_BOTTLE" ]]; then
   exit 0
 fi
 
+# Standalone per-prefix isolated installation (leaves Wine root completely untouched).
+if [[ -z "$WINE_ROOT" && -n "$PREFIX" ]]; then
+  PREFIX_DIR=$(canonicalize_path "$PREFIX")
+  PFX_OVERLAY="$PREFIX_DIR/.dxca"
+  PFX_MARKER="$PFX_OVERLAY/.dxca-prefix-overlay"
+  PFX_DLLPATH="$PFX_OVERLAY/lib/wine"
+
+  if (( UNINSTALL )); then
+    if [[ -e "$PFX_OVERLAY" && ! -f "$PFX_MARKER" ]]; then
+      echo "install.sh: refusing to remove unmarked directory $PFX_OVERLAY" >&2
+      exit 1
+    fi
+    for win_sub in drive_c/windows/syswow64 drive_c/windows/system32; do
+      if [[ -d "$PREFIX_DIR/$win_sub" ]]; then
+        for dll in "${ALL_DLLS[@]}"; do
+          uninstall_target "$PREFIX_DIR/$win_sub/$dll"
+        done
+      fi
+      if [[ -d "$PREFIX_DIR/$win_sub/Speech/Common" ]]; then
+        uninstall_target "$PREFIX_DIR/$win_sub/Speech/Common/sapi.dll"
+      fi
+    done
+    if [[ -d "$PFX_OVERLAY" ]]; then
+      rm -rf -- "$PFX_OVERLAY"
+    fi
+    echo "[dxca-install] uninstalled per-prefix dxca overlay from $PREFIX_DIR"
+    exit 0
+  fi
+
+  if [[ -e "$PFX_OVERLAY" && ! -f "$PFX_MARKER" ]]; then
+    echo "install.sh: prefix overlay directory exists without .dxca-prefix-overlay marker: $PFX_OVERLAY" >&2
+    exit 1
+  fi
+
+  PFX_UNIX_ARCHES=()
+  if [[ "$UNIX_ARCH" == "auto" ]]; then
+    for cand in aarch64 x86_64; do
+      if [[ -f "$SCRIPT_DIR/unix/${cand}-unix/winedxca.so" ]]; then
+        PFX_UNIX_ARCHES+=("$cand")
+      fi
+    done
+  else
+    if [[ ! -f "$SCRIPT_DIR/unix/${UNIX_ARCH}-unix/winedxca.so" ]]; then
+      echo "install.sh: missing $SCRIPT_DIR/unix/${UNIX_ARCH}-unix/winedxca.so" >&2
+      exit 2
+    fi
+    PFX_UNIX_ARCHES=("$UNIX_ARCH")
+  fi
+  if (( ${#PFX_UNIX_ARCHES[@]} == 0 )); then
+    echo "install.sh: no unix/*/winedxca.so found in bundle $SCRIPT_DIR" >&2
+    exit 2
+  fi
+  PFX_PRIMARY_UNIX="${PFX_UNIX_ARCHES[0]}"
+
+  PFX_PE_ARCHES=()
+  for pe_sub in i386-windows x86_64-windows arm64ec-windows aarch64-windows; do
+    if [[ -d "$SCRIPT_DIR/pe/$pe_sub" ]]; then
+      PFX_PE_ARCHES+=("$pe_sub")
+    fi
+  done
+  if (( ${#PFX_PE_ARCHES[@]} == 0 )); then
+    echo "install.sh: no pe/* directories found in bundle $SCRIPT_DIR" >&2
+    exit 2
+  fi
+
+  # Pre-flight validation before mutating prefix or .dxca overlay.
+  for pe_sub in "${PFX_PE_ARCHES[@]}"; do
+    for dll in "${ENABLED_DLLS[@]}"; do
+      if is_required_dll "$dll" && [[ ! -f "$SCRIPT_DIR/pe/$pe_sub/$dll" ]]; then
+        echo "install.sh: missing required staged binary $SCRIPT_DIR/pe/$pe_sub/$dll" >&2
+        exit 2
+      fi
+    done
+  done
+
+  if [[ -d "$PFX_OVERLAY" ]]; then
+    rm -rf -- "$PFX_OVERLAY"
+  fi
+  mkdir -p "$PFX_DLLPATH"
+
+  for uarch in "${PFX_UNIX_ARCHES[@]}"; do
+    udst="$PFX_DLLPATH/${uarch}-unix"
+    mkdir -p "$udst"
+    so_tmp="$udst/winedxca.so.dxca_tmp.$$"
+    TEMP_FILES+=("$so_tmp")
+    cp -f -- "$SCRIPT_DIR/unix/${uarch}-unix/winedxca.so" "$so_tmp"
+    codesign_if_macho "$so_tmp"
+    mv -f -- "$so_tmp" "$udst/winedxca.so"
+  done
+
+  for pe_sub in "${PFX_PE_ARCHES[@]}"; do
+    pdst="$PFX_DLLPATH/$pe_sub"
+    mkdir -p "$pdst"
+    for dll in "${ENABLED_DLLS[@]}"; do
+      if [[ -f "$SCRIPT_DIR/pe/$pe_sub/$dll" ]]; then
+        cp -f -- "$SCRIPT_DIR/pe/$pe_sub/$dll" "$pdst/$dll"
+      fi
+    done
+  done
+
+  # Also stage enabled DLLs into drive_c/windows/{syswow64,system32} when initialized,
+  # so pre-existing Wine builtin stubs in the prefix resolve to dxca without WINEDLLOVERRIDES.
+  if [[ -d "$PREFIX_DIR/drive_c/windows/syswow64" ]]; then
+    if [[ -d "$SCRIPT_DIR/pe/i386-windows" ]]; then
+      for dll in "${ENABLED_DLLS[@]}"; do
+        stage_dll_if_enabled "$SCRIPT_DIR/pe/i386-windows/$dll" "$PREFIX_DIR/drive_c/windows/syswow64/$dll" "$dll"
+      done
+      prune_disabled_dlls_in_dir "$PREFIX_DIR/drive_c/windows/syswow64"
+      if (( INCLUDE_SAPI )) && [[ -d "$PREFIX_DIR/drive_c/windows/syswow64/Speech/Common" ]]; then
+        stage_file "$SCRIPT_DIR/pe/i386-windows/sapi.dll" "$PREFIX_DIR/drive_c/windows/syswow64/Speech/Common/sapi.dll" 1
+      elif [[ -f "$PREFIX_DIR/drive_c/windows/syswow64/Speech/Common/sapi.dll.dxca_staged" ]]; then
+        uninstall_target "$PREFIX_DIR/drive_c/windows/syswow64/Speech/Common/sapi.dll"
+      fi
+    fi
+    PFX_SYS32_PE_SUB=$(detect_prefix_sys32_arch "$PREFIX_DIR/drive_c/windows/system32" "$PFX_PRIMARY_UNIX")
+  else
+    PFX_SYS32_PE_SUB="i386-windows"
+  fi
+  if [[ -d "$PREFIX_DIR/drive_c/windows/system32" && -d "$SCRIPT_DIR/pe/$PFX_SYS32_PE_SUB" ]]; then
+    for dll in "${ENABLED_DLLS[@]}"; do
+      stage_dll_if_enabled "$SCRIPT_DIR/pe/$PFX_SYS32_PE_SUB/$dll" "$PREFIX_DIR/drive_c/windows/system32/$dll" "$dll"
+    done
+    prune_disabled_dlls_in_dir "$PREFIX_DIR/drive_c/windows/system32"
+    if (( INCLUDE_SAPI )) && [[ -d "$PREFIX_DIR/drive_c/windows/system32/Speech/Common" ]]; then
+      stage_file "$SCRIPT_DIR/pe/$PFX_SYS32_PE_SUB/sapi.dll" "$PREFIX_DIR/drive_c/windows/system32/Speech/Common/sapi.dll" 1
+    elif [[ -f "$PREFIX_DIR/drive_c/windows/system32/Speech/Common/sapi.dll.dxca_staged" ]]; then
+      uninstall_target "$PREFIX_DIR/drive_c/windows/system32/Speech/Common/sapi.dll"
+    fi
+  fi
+
+  q_pfx=$(shell_quote "$PREFIX_DIR")
+  q_dll=$(shell_quote "$PFX_DLLPATH")
+  cat > "$PFX_OVERLAY/env.sh" <<EOF
+# Source this file to run Wine against this prefix with dxca isolated via WINEDLLPATH.
+export WINEPREFIX=${q_pfx}
+_dxca_dllpath=${q_dll}
+case ":\${WINEDLLPATH:-}:" in
+  *":\${_dxca_dllpath}:"*) ;;
+  *) export WINEDLLPATH="\${_dxca_dllpath}\${WINEDLLPATH:+:\${WINEDLLPATH}}" ;;
+esac
+unset _dxca_dllpath
+EOF
+
+  cat > "$PFX_OVERLAY/dxca-wine" <<EOF
+#!/usr/bin/env sh
+set -eu
+export WINEPREFIX=${q_pfx}
+_dxca_dllpath=${q_dll}
+case ":\${WINEDLLPATH:-}:" in
+  *":\${_dxca_dllpath}:"*) ;;
+  *) export WINEDLLPATH="\${_dxca_dllpath}\${WINEDLLPATH:+:\${WINEDLLPATH}}" ;;
+esac
+unset _dxca_dllpath
+if [ "\$#" -eq 0 ]; then
+  echo "Usage: \$0 <wine-binary> [args...]" >&2
+  exit 2
+fi
+exec "\$@"
+EOF
+  chmod 755 "$PFX_OVERLAY/dxca-wine"
+
+  {
+    printf 'prefix=%s\n' "$PREFIX_DIR"
+    printf 'unix_arches=%s\n' "${PFX_UNIX_ARCHES[*]}"
+    printf 'pe_arches=%s\n' "${PFX_PE_ARCHES[*]}"
+  } > "$PFX_MARKER"
+
+  echo "[dxca-install] installed isolated per-prefix overlay into $PFX_OVERLAY (unix=${PFX_UNIX_ARCHES[*]} pe=${PFX_PE_ARCHES[*]} mmdevapi=$INCLUDE_MMDEVAPI xaudio2=$INCLUDE_XAUDIO2 dmusic=$INCLUDE_DMUSIC xact=$INCLUDE_XACT sapi=$INCLUDE_SAPI)"
+  echo "[dxca-install] launch with: \"$PFX_OVERLAY/dxca-wine\" wine <app.exe>  (or: source \"$PFX_OVERLAY/env.sh\")"
+  exit 0
+fi
+
 if (( UNINSTALL )); then
   for arch in aarch64-unix x86_64-unix; do
     if [[ -d "$WINE_ROOT/lib/wine/$arch" ]]; then
@@ -874,50 +1091,6 @@ else
 fi
 PRIMARY_UNIX_ARCH="${UNIX_ARCHES[0]}"
 
-is_enabled_dll() {
-  local needle="$1"
-  local item
-  for item in "${ENABLED_DLLS[@]}"; do
-    if [[ "$item" == "$needle" ]]; then
-      return 0
-    fi
-  done
-  return 1
-}
-
-prune_disabled_dlls_in_dir() {
-  local dir="$1"
-  [[ -d "$dir" ]] || return 0
-  local dll
-  for dll in "${ALL_DLLS[@]}"; do
-    if ! is_enabled_dll "$dll" && [[ -f "$dir/$dll.dxca_staged" ]]; then
-      uninstall_target "$dir/$dll"
-    fi
-  done
-}
-
-is_required_dll() {
-  case "$1" in
-    winedxca.dll|openal32.dll|dsound.dll) return 0 ;;
-    mmdevapi.dll) (( INCLUDE_MMDEVAPI )) && return 0 ;;
-    sapi.dll) (( INCLUDE_SAPI )) && return 0 ;;
-    dmusic.dll) (( INCLUDE_DMUSIC )) && return 0 ;;
-    xactengine3_7.dll) (( INCLUDE_XACT )) && return 0 ;;
-  esac
-  return 1
-}
-
-stage_dll_if_enabled() {
-  local src="$1"
-  local dst="$2"
-  local dll="$3"
-  local req=0
-  if is_required_dll "$dll"; then
-    req=1
-  fi
-  stage_file "$src" "$dst" "$req"
-}
-
 for uarch in "${UNIX_ARCHES[@]}"; do
   UNIX_SRC="$SCRIPT_DIR/unix/${uarch}-unix/winedxca.so"
   if [[ ! -f "$UNIX_SRC" ]]; then
@@ -926,54 +1099,10 @@ for uarch in "${UNIX_ARCHES[@]}"; do
   fi
 done
 
-ENABLED_DLLS=(winedxca.dll avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll)
-if (( INCLUDE_MMDEVAPI )); then
-  ENABLED_DLLS+=(mmdevapi.dll)
-fi
-if (( INCLUDE_XAUDIO2 )); then
-  ENABLED_DLLS+=(xaudio2_0.dll xaudio2_1.dll xaudio2_2.dll xaudio2_3.dll xaudio2_4.dll xaudio2_5.dll xaudio2_6.dll xaudio2_7.dll xaudio2_8.dll xaudio2_9.dll xaudio2_9redist.dll x3daudio1_0.dll x3daudio1_1.dll x3daudio1_2.dll x3daudio1_3.dll x3daudio1_4.dll x3daudio1_5.dll x3daudio1_6.dll x3daudio1_7.dll xapofx1_0.dll xapofx1_1.dll xapofx1_2.dll xapofx1_3.dll xapofx1_4.dll xapofx1_5.dll)
-fi
-if (( INCLUDE_DMUSIC )); then
-  ENABLED_DLLS+=("${DMUSIC_DLLS[@]}")
-fi
-if (( INCLUDE_XACT )); then
-  ENABLED_DLLS+=("${XACT_DLLS[@]}")
-fi
-if (( INCLUDE_SAPI )); then
-  ENABLED_DLLS+=(sapi.dll)
-fi
-
-detect_prefix_sys32_arch() {
-  local sys32="$1"
-  local probe=""
-  for cand in "$sys32/ntdll.dll" "$sys32/kernel32.dll" "$sys32/dsound.dll"; do
-    if [[ -f "$cand" ]]; then
-      probe="$cand"
-      break
-    fi
-  done
-  if [[ -n "$probe" ]] && command -v file >/dev/null 2>&1; then
-    local fdesc
-    fdesc=$(file -L "$probe" 2>/dev/null || true)
-    if [[ "$fdesc" == *"Aarch64"* || "$fdesc" == *"ARM64"* || "$fdesc" == *"aarch64"* ]]; then
-      echo "aarch64-windows"
-      return 0
-    elif [[ "$fdesc" == *"x86-64"* || "$fdesc" == *"x86_64"* ]]; then
-      echo "x86_64-windows"
-      return 0
-    fi
-  fi
-  if [[ "$PRIMARY_UNIX_ARCH" == "aarch64" && -d "$SCRIPT_DIR/pe/aarch64-windows" ]]; then
-    echo "aarch64-windows"
-  else
-    echo "x86_64-windows"
-  fi
-}
-
 PREFIX_SYS32_PE_SUB=""
 if [[ -n "$PREFIX" ]]; then
   if [[ -d "$PREFIX/drive_c/windows/syswow64" ]]; then
-    PREFIX_SYS32_PE_SUB=$(detect_prefix_sys32_arch "$PREFIX/drive_c/windows/system32")
+    PREFIX_SYS32_PE_SUB=$(detect_prefix_sys32_arch "$PREFIX/drive_c/windows/system32" "$PRIMARY_UNIX_ARCH")
   else
     PREFIX_SYS32_PE_SUB="i386-windows"
   fi

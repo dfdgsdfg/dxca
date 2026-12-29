@@ -638,6 +638,146 @@ class TestPackaging(unittest.TestCase):
             self.assertFalse(ov.exists())
             self.assertIn(f'"CX_ROOT" = "{existing_ov}"', (bottle / "cxbottle.conf").read_text(encoding="utf-8"))
 
+    def test_standalone_prefix_isolated_install_wrapper_and_uninstall(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bundle = self._make_crossover_bundle(root, tag="DXCA_BINARY_V1")
+
+            # Prefix path with spaces to exercise POSIX shell quoting in env.sh / dxca-wine.
+            pfx = root / "My Game Prefix"
+            (pfx / "drive_c" / "windows" / "syswow64").mkdir(parents=True)
+            (pfx / "drive_c" / "windows" / "system32").mkdir(parents=True)
+            (pfx / "drive_c" / "windows" / "syswow64" / "dsound.dll").write_bytes(b"ORIG-PFX-X86")
+            (pfx / "drive_c" / "windows" / "system32" / "dsound.dll").write_bytes(b"ORIG-PFX-A64")
+            (pfx / "drive_c" / "windows" / "syswow64" / "d3d9.dll").write_bytes(b"DXMT-D3D9")
+
+            # 1. Install with --include-xaudio2 (no --wine-root).
+            p_inst = subprocess.run(
+                [
+                    "bash",
+                    str(bundle / "install.sh"),
+                    "--prefix",
+                    str(pfx),
+                    "--include-xaudio2",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_inst.returncode, 0, msg=p_inst.stderr)
+            ov = pfx / ".dxca"
+            dllpath = ov / "lib" / "wine"
+            self.assertTrue((ov / ".dxca-prefix-overlay").is_file())
+            self.assertEqual(
+                (dllpath / "aarch64-unix" / "winedxca.so").read_bytes(),
+                b"DXCA_BINARY_V1-SO-aarch64-unix",
+            )
+            self.assertEqual(
+                (dllpath / "x86_64-unix" / "winedxca.so").read_bytes(),
+                b"DXCA_BINARY_V1-SO-x86_64-unix",
+            )
+            self.assertEqual(
+                (dllpath / "i386-windows" / "xaudio2_9.dll").read_bytes(),
+                b"DXCA_BINARY_V1-i386-windows-xaudio2_9.dll",
+            )
+            self.assertFalse((dllpath / "i386-windows" / "mmdevapi.dll").exists())
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(),
+                b"DXCA_BINARY_V1-i386-windows-dsound.dll",
+            )
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "syswow64" / "xaudio2_9.dll").read_bytes(),
+                b"DXCA_BINARY_V1-i386-windows-xaudio2_9.dll",
+            )
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "system32" / "dsound.dll").read_bytes(),
+                b"DXCA_BINARY_V1-aarch64-windows-dsound.dll",
+            )
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "syswow64" / "d3d9.dll").read_bytes(),
+                b"DXMT-D3D9",
+            )
+
+            # 2. Wrapper & env.sh prepend WINEDLLPATH while preserving existing entries (e.g. DXMT)
+            #    and avoid duplicating on repeated sourcing.
+            env_probe = os.environ.copy()
+            env_probe["WINEDLLPATH"] = "/opt/dxmt/lib/wine"
+            p_wrap = subprocess.run(
+                [
+                    str(ov / "dxca-wine"),
+                    "sh",
+                    "-c",
+                    '. "$1"; printf "%s|%s" "$WINEPREFIX" "$WINEDLLPATH"',
+                    "_",
+                    str(ov / "env.sh"),
+                ],
+                env=env_probe,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_wrap.returncode, 0, msg=p_wrap.stderr)
+            self.assertEqual(
+                p_wrap.stdout,
+                f"{pfx.resolve()}|{dllpath.resolve()}:/opt/dxmt/lib/wine",
+            )
+
+            # 3. Re-install without --include-xaudio2 prunes xaudio2_9.dll cleanly.
+            p_re = subprocess.run(
+                ["bash", str(bundle / "install.sh"), "--prefix", str(pfx)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_re.returncode, 0, msg=p_re.stderr)
+            self.assertFalse((dllpath / "i386-windows" / "xaudio2_9.dll").exists())
+            self.assertFalse((pfx / "drive_c" / "windows" / "syswow64" / "xaudio2_9.dll").exists())
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(),
+                b"DXCA_BINARY_V1-i386-windows-dsound.dll",
+            )
+
+            # 4. Uninstall removes .dxca and restores original prefix DLLs.
+            p_un = subprocess.run(
+                ["bash", str(bundle / "install.sh"), "--prefix", str(pfx), "--uninstall"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_un.returncode, 0, msg=p_un.stderr)
+            self.assertFalse(ov.exists())
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "syswow64" / "dsound.dll").read_bytes(),
+                b"ORIG-PFX-X86",
+            )
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "system32" / "dsound.dll").read_bytes(),
+                b"ORIG-PFX-A64",
+            )
+            self.assertEqual(
+                (pfx / "drive_c" / "windows" / "syswow64" / "d3d9.dll").read_bytes(),
+                b"DXMT-D3D9",
+            )
+
+            # 5. Refuse to overwrite or uninstall an unmarked .dxca directory.
+            ov.mkdir(parents=True)
+            (ov / "keep.txt").write_text("user", encoding="utf-8")
+            self.assertNotEqual(
+                subprocess.run(
+                    ["bash", str(bundle / "install.sh"), "--prefix", str(pfx)],
+                    capture_output=True,
+                ).returncode,
+                0,
+            )
+            self.assertNotEqual(
+                subprocess.run(
+                    ["bash", str(bundle / "install.sh"), "--prefix", str(pfx), "--uninstall"],
+                    capture_output=True,
+                ).returncode,
+                0,
+            )
+            self.assertTrue((ov / "keep.txt").is_file())
+
 
 if __name__ == "__main__":
     unittest.main()
