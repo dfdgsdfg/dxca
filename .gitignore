@@ -6,6 +6,9 @@ meson-logs/
 meson-private/
 compile_commands.json
 
+# Packaged release bundles.
+/dist/
+
 # Compiled objects and binaries.
 *.o
 *.obj
