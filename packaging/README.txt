@@ -56,6 +56,14 @@ Installation
     ./install.sh --notproton --uninstall
     Restart Steam, then enable "dxca Audio" under Game -> Properties -> Compatibility.
 
+  Heroic Games Launcher (macOS):
+    ./install.sh --prefix ~/Games/Heroic/Prefixes/default/<Game> [--include-mmdevapi --include-xaudio2 ...]
+    In Heroic: Game -> Settings -> Advanced -> Wrapper Command -> add the full path
+    to <prefix>/.dxca/dxca-wine (no Arguments, no %command%; coexists with DXMT).
+    Alternatives: --wine-root "$HOME/Library/Application Support/heroic/tools/wine/<Wine-Version>/Contents/Resources/wine"
+    for a Heroic Wine Manager runner, or --crossover "<BottleName>" for a CrossOver bottle.
+    Uninstall: clear the Wrapper Command and run ./install.sh --prefix <prefix> --uninstall
+
   Uninstall & restore original Wine builtins:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx] --uninstall
 

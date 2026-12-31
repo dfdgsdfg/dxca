@@ -111,7 +111,8 @@ A/B highlights (`hadron-0.4.1` ARM64 Wine + FEX):
 | [NotProton](https://github.com/NotProtonNot/NotProton) (Steam Play on macOS) | Yes (`--notproton` plugin) | Per-game Steam Compatibility toggles (`plugins/dxca.conf`) + zero-collision `variants/dxca-bridge.conf` on both Rosetta and FEX |
 | [Hadron](https://github.com/Broyojo/hadron) | Yes | Native ARM64 Wine (WoW64 / FEX / ARM64EC) via `--wine-root` / `--prefix` |
 | [Sikarugir](https://github.com/Sikarugir-App) engines | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
-| Heroic / stock WineHQ builds | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
+| [Heroic Games Launcher](https://heroicgameslauncher.com) | Yes | Per-game `--prefix` + Wrapper Command (`dxca-wine`), `--wine-root` on Heroic Wine builds, or `--crossover` for CrossOver bottles |
+| Stock WineHQ builds | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
 
 ## Installation
 
@@ -203,6 +204,44 @@ per game; turning `dxca Audio` off restores original runner DLLs automatically).
 ```sh
 ./install.sh --notproton --uninstall
 ```
+
+### Heroic Games Launcher (macOS)
+
+Heroic does not have a third-party plugin system, so the cleanest way to enable
+`dxca` per game without modifying Heroic's Wine runners (and while coexisting
+with DXMT) is the isolated `--prefix` overlay paired with Heroic's **Wrapper
+Command**:
+
+```sh
+# Check the game's WinePrefix path in Heroic's game settings
+# (typically under ~/Games/Heroic/Prefixes/default/<Game>)
+./install.sh --prefix ~/Games/Heroic/Prefixes/default/<Game> \
+  [--include-mmdevapi --include-xaudio2 ...]
+```
+
+1. Open **Game → Settings → Advanced → Wrapper Command** in Heroic.
+2. Add the absolute path to `<prefix>/.dxca/dxca-wine` (leave **Arguments**
+   empty and do **not** add `%command%`). `dxca-wine` prepends
+   `<prefix>/.dxca/lib/wine` ahead of Heroic's existing `WINEDLLPATH` (e.g.,
+   DXMT) before `exec "$@"`.
+3. Optionally add `DXCA_*` environment variables (such as `DXCA_HRTF`,
+   `DXCA_RESAMPLER`, or `DXCA_MUTE_ON_FOCUS_LOST`) under **Game → Settings →
+   Advanced → Environment Variables**.
+
+To uninstall, clear the Wrapper Command in Heroic and restore the prefix:
+
+```sh
+./install.sh --prefix ~/Games/Heroic/Prefixes/default/<Game> --uninstall
+```
+
+Alternatives for Heroic:
+
+- **Shared Heroic Wine Manager runner (`--wine-root`):** run
+  `./install.sh --wine-root "$HOME/Library/Application Support/heroic/tools/wine/<Wine-Version>/Contents/Resources/wine" --prefix <prefix>`
+  (no Wrapper Command needed, though updating the Wine runner requires
+  re-running `install.sh`).
+- **CrossOver bottle in Heroic:** if the game uses a CrossOver bottle, use
+  `./install.sh --crossover "<BottleName>"` instead.
 
 If using `dxcaasio.dll` with Windows ASIO hosts, register the COM server once in
 the prefix:
