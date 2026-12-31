@@ -210,6 +210,15 @@ def main(argv: list[str] | None = None) -> int:
                 os.chmod(dst, 0o755)
             staged_files.append(dst)
 
+    np_dir = packaging_dir / "notproton"
+    for fname in ("dxca.conf", "dxca-bridge.conf"):
+        src = np_dir / fname
+        if src.is_file():
+            dst = out_dir / "notproton" / fname
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            staged_files.append(dst)
+
     for root_doc in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         doc_src = REPO_ROOT / root_doc
         if doc_src.is_file():

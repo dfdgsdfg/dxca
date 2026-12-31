@@ -7,6 +7,7 @@ Usage:
   install.sh --prefix <path> [options]
   install.sh --wine-root <path> [--prefix <path>] [options]
   install.sh --crossover <bottle> [options]
+  install.sh --notproton [options]
 
 Options:
   --prefix <path>        Standalone per-prefix install (leaves Wine root untouched; creates
@@ -18,6 +19,9 @@ Options:
   --crossover-app <path> Path to CrossOver.app (or Contents/SharedSupport/CrossOver)
   --overlay-root <dir>   Base directory for per-bottle CrossOver overlays
                          (default: ~/Library/Application Support/dxca/CrossOverBottles)
+  --notproton            Install/uninstall dxca as a NotProton per-game Steam plugin + bridge variant
+  --notproton-dir <dir>  NotProton support directory
+                         (default: ~/Library/Application Support/notproton)
   --include-mmdevapi     Also stage opt-in mmdevapi.dll
   --include-xaudio2      Also stage opt-in xaudio2_*, x3daudio1_*, xapofx1_*
   --include-dmusic       Also stage opt-in DirectMusic DLLs (dmusic/dmime/dmloader/dmsynth/...)
@@ -35,6 +39,8 @@ UNIX_ARCH="auto"
 CROSSOVER_BOTTLE=""
 CROSSOVER_APP=""
 OVERLAY_ROOT=""
+NOTPROTON_MODE=0
+NOTPROTON_DIR=""
 INCLUDE_MMDEVAPI=0
 INCLUDE_XAUDIO2=0
 INCLUDE_DMUSIC=0
@@ -74,6 +80,12 @@ while (( $# > 0 )); do
         echo "install.sh: --overlay-root requires a path value" >&2; usage >&2; exit 2
       fi
       OVERLAY_ROOT="$2"; shift 2 ;;
+    --notproton) NOTPROTON_MODE=1; shift ;;
+    --notproton-dir)
+      if (( $# < 2 )) || [[ -z "${2:-}" || "${2:-}" == -* ]]; then
+        echo "install.sh: --notproton-dir requires a path value" >&2; usage >&2; exit 2
+      fi
+      NOTPROTON_DIR="$2"; shift 2 ;;
     --include-mmdevapi) INCLUDE_MMDEVAPI=1; shift ;;
     --include-xaudio2) INCLUDE_XAUDIO2=1; shift ;;
     --include-dmusic) INCLUDE_DMUSIC=1; shift ;;
@@ -85,13 +97,17 @@ while (( $# > 0 )); do
   esac
 done
 
+if (( NOTPROTON_MODE )) && [[ -n "$CROSSOVER_BOTTLE" || -n "$WINE_ROOT" || -n "$PREFIX" ]]; then
+  echo "install.sh: --notproton cannot be combined with --crossover, --wine-root, or --prefix" >&2
+  exit 2
+fi
 if [[ -n "$CROSSOVER_BOTTLE" && ( -n "$WINE_ROOT" || -n "$PREFIX" ) ]]; then
   echo "install.sh: --crossover cannot be combined with --wine-root or --prefix" >&2
   exit 2
 fi
-if [[ -z "$CROSSOVER_BOTTLE" ]]; then
+if (( ! NOTPROTON_MODE )) && [[ -z "$CROSSOVER_BOTTLE" ]]; then
   if [[ -z "$WINE_ROOT" && -z "$PREFIX" ]]; then
-    echo "install.sh: one of --prefix <path>, --wine-root <path>, or --crossover <bottle> is required" >&2
+    echo "install.sh: one of --prefix <path>, --wine-root <path>, --crossover <bottle>, or --notproton is required" >&2
     exit 2
   fi
   if [[ -n "$WINE_ROOT" && ! -d "$WINE_ROOT/lib/wine" ]]; then
@@ -567,6 +583,140 @@ shell_quote() {
   local s="$1"
   printf "'%s'" "${s//\'/\'\\\'\'}"
 }
+
+copy_pe_unstamped() {
+  local src="$1"
+  local dst="$2"
+  mkdir -p "$(dirname "$dst")"
+  cp -f -- "$src" "$dst"
+  local mz sig
+  mz=$(dd if="$dst" bs=1 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n' || true)
+  sig=$(dd if="$dst" bs=1 skip=64 count=16 2>/dev/null || true)
+  if [[ "$mz" == "4d5a" && "$sig" == "Wine builtin DLL" ]]; then
+    dd if=/dev/zero of="$dst" bs=1 seek=64 count=32 conv=notrunc 2>/dev/null
+  fi
+}
+
+if (( NOTPROTON_MODE )); then
+  NP_BASE="${NOTPROTON_DIR:-${HOME:-/tmp}/Library/Application Support/notproton}"
+  NP_DXCA="$NP_BASE/dxca"
+  NP_MARKER="$NP_DXCA/.dxca-notproton"
+  NP_PLUGIN="$NP_BASE/plugins/dxca.conf"
+  NP_VARIANT="$NP_BASE/variants/dxca-bridge.conf"
+
+  if (( UNINSTALL )); then
+    if [[ -e "$NP_DXCA" && ! -f "$NP_MARKER" ]]; then
+      echo "install.sh: refusing to remove unmarked directory $NP_DXCA" >&2
+      exit 1
+    fi
+    rm -f -- "$NP_PLUGIN" "$NP_VARIANT"
+    if [[ -d "$NP_DXCA" ]]; then
+      rm -rf -- "$NP_DXCA"
+    fi
+    echo "[dxca-install] uninstalled NotProton plugin from $NP_BASE"
+    exit 0
+  fi
+
+  if [[ -e "$NP_DXCA" && ! -f "$NP_MARKER" ]]; then
+    echo "install.sh: refusing to overwrite unmarked directory $NP_DXCA" >&2
+    exit 1
+  fi
+
+  NP_CONF_SRC="$SCRIPT_DIR/notproton/dxca.conf"
+  NP_VAR_SRC="$SCRIPT_DIR/notproton/dxca-bridge.conf"
+  if [[ ! -f "$NP_CONF_SRC" || ! -f "$NP_VAR_SRC" ]]; then
+    echo "install.sh: missing NotProton manifests under $SCRIPT_DIR/notproton/" >&2
+    exit 2
+  fi
+
+  NP_UNIX_ARCHES=()
+  if [[ "$UNIX_ARCH" == "auto" ]]; then
+    for cand in aarch64 x86_64; do
+      if [[ -f "$SCRIPT_DIR/unix/${cand}-unix/winedxca.so" ]]; then
+        NP_UNIX_ARCHES+=("$cand")
+      fi
+    done
+  else
+    if [[ ! -f "$SCRIPT_DIR/unix/${UNIX_ARCH}-unix/winedxca.so" ]]; then
+      echo "install.sh: missing $SCRIPT_DIR/unix/${UNIX_ARCH}-unix/winedxca.so" >&2
+      exit 2
+    fi
+    NP_UNIX_ARCHES=("$UNIX_ARCH")
+  fi
+  if (( ${#NP_UNIX_ARCHES[@]} == 0 )); then
+    echo "install.sh: no unix/*/winedxca.so found in bundle $SCRIPT_DIR" >&2
+    exit 2
+  fi
+
+  NP_STAGE_ARCHES=()
+  for pe_sub in i386-windows x86_64-windows; do
+    if [[ -d "$SCRIPT_DIR/pe/$pe_sub" ]]; then
+      for req in winedxca.dll openal32.dll dsound.dll; do
+        if [[ ! -f "$SCRIPT_DIR/pe/$pe_sub/$req" ]]; then
+          echo "install.sh: missing required binary $SCRIPT_DIR/pe/$pe_sub/$req" >&2
+          exit 2
+        fi
+      done
+      NP_STAGE_ARCHES+=("$pe_sub")
+    fi
+  done
+  if (( ${#NP_STAGE_ARCHES[@]} == 0 )); then
+    echo "install.sh: need at least one of pe/i386-windows or pe/x86_64-windows for NotProton plugin" >&2
+    exit 2
+  fi
+
+  mkdir -p "$NP_BASE/plugins" "$NP_BASE/variants"
+  rm -rf -- "$NP_DXCA"
+  mkdir -p "$NP_DXCA/bridge"
+
+  for uarch in "${NP_UNIX_ARCHES[@]}"; do
+    udst="$NP_DXCA/bridge/${uarch}-unix"
+    mkdir -p "$udst"
+    so_tmp="$udst/winedxca.so.dxca_tmp.$$"
+    TEMP_FILES+=("$so_tmp")
+    cp -f -- "$SCRIPT_DIR/unix/${uarch}-unix/winedxca.so" "$so_tmp"
+    codesign_if_macho "$so_tmp"
+    mv -f -- "$so_tmp" "$udst/winedxca.so"
+  done
+
+  for barch in i386-windows x86_64-windows aarch64-windows; do
+    if [[ -f "$SCRIPT_DIR/pe/$barch/winedxca.dll" ]]; then
+      mkdir -p "$NP_DXCA/bridge/$barch"
+      cp -f -- "$SCRIPT_DIR/pe/$barch/winedxca.dll" "$NP_DXCA/bridge/$barch/winedxca.dll"
+    fi
+  done
+
+  NP_CORE_DLLS=(avrt.dll dxcaasio.dll openal32.dll dsound.dll dsdmo.dll)
+  NP_WASAPI_DLLS=(mmdevapi.dll)
+  NP_XA2_DLLS=(xaudio2_0.dll xaudio2_1.dll xaudio2_2.dll xaudio2_3.dll xaudio2_4.dll xaudio2_5.dll xaudio2_6.dll xaudio2_7.dll xaudio2_8.dll xaudio2_9.dll xaudio2_9redist.dll x3daudio1_0.dll x3daudio1_1.dll x3daudio1_2.dll x3daudio1_3.dll x3daudio1_4.dll x3daudio1_5.dll x3daudio1_6.dll x3daudio1_7.dll xapofx1_0.dll xapofx1_1.dll xapofx1_2.dll xapofx1_3.dll xapofx1_4.dll xapofx1_5.dll)
+  NP_SAPI_DLLS=(sapi.dll)
+
+  stage_notproton_group() {
+    local grp="$1"; shift
+    local pe_sub dll
+    for pe_sub in "${NP_STAGE_ARCHES[@]}"; do
+      for dll in "$@"; do
+        if [[ -f "$SCRIPT_DIR/pe/$pe_sub/$dll" ]]; then
+          copy_pe_unstamped "$SCRIPT_DIR/pe/$pe_sub/$dll" "$NP_DXCA/$grp/$pe_sub/$dll"
+        fi
+      done
+    done
+  }
+
+  stage_notproton_group core "${NP_CORE_DLLS[@]}"
+  stage_notproton_group wasapi "${NP_WASAPI_DLLS[@]}"
+  stage_notproton_group xaudio2 "${NP_XA2_DLLS[@]}"
+  stage_notproton_group dmusic "${DMUSIC_DLLS[@]}"
+  stage_notproton_group xact "${XACT_DLLS[@]}"
+  stage_notproton_group sapi "${NP_SAPI_DLLS[@]}"
+
+  printf 'installed_from=%s\nunix_arches=%s\n' "$SCRIPT_DIR" "${NP_UNIX_ARCHES[*]}" > "$NP_MARKER"
+  cp -f -- "$NP_CONF_SRC" "$NP_PLUGIN"
+  cp -f -- "$NP_VAR_SRC" "$NP_VARIANT"
+  echo "[dxca-install] installed NotProton plugin into $NP_BASE (unix=${NP_UNIX_ARCHES[*]} stage=${NP_STAGE_ARCHES[*]})"
+  echo "[dxca-install] restart Steam, then enable 'dxca Audio' under Game -> Properties -> Compatibility."
+  exit 0
+fi
 
 detect_prefix_sys32_arch() {
   local sys32="$1"

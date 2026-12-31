@@ -51,6 +51,11 @@ Installation
     If cxbottle.conf already sets CX_ROOT to an existing overlay directory,
     install.sh chains onto it cleanly and restores it on --uninstall.
 
+  NotProton per-game Steam plugin (supports both CrossOver Rosetta and ARM64/FEX runners):
+    ./install.sh --notproton [--notproton-dir /path/to/notproton]
+    ./install.sh --notproton --uninstall
+    Restart Steam, then enable "dxca Audio" under Game -> Properties -> Compatibility.
+
   Uninstall & restore original Wine builtins:
     ./install.sh --wine-root /path/to/wine/dist [--prefix /path/to/pfx] --uninstall
 

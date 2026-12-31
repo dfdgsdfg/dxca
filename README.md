@@ -106,8 +106,9 @@ A/B highlights (`hadron-0.4.1` ARM64 Wine + FEX):
 
 | Wine runtime | Works? | Notes |
 | --- | --- | --- |
-| CrossOver Preview (27 / ARM64 & Rosetta x86_64) | Yes (`--crossover` overlay) | Dual-host `WineArch` detection (`aarch64-unix`/`aarch64-windows` and `x86_64-unix`/`x86_64-windows`); leaves `CrossOver Preview.app` unmodified |
-| CrossOver (stable / 26.x) | Yes (`--crossover` overlay) | Non-destructive per-bottle `CX_ROOT` overlay leaves code-signed `CrossOver.app` untouched |
+| CrossOver Preview (27 / ARM64 & Rosetta x86_64) | Yes (`--crossover` / `--notproton`) | Dual-host `WineArch` detection (`aarch64-unix`/`aarch64-windows` and `x86_64-unix`/`x86_64-windows`); leaves `CrossOver Preview.app` unmodified |
+| CrossOver (stable / 26.x) | Yes (`--crossover` / `--notproton`) | Non-destructive per-bottle `CX_ROOT` overlay leaves code-signed `CrossOver.app` untouched |
+| [NotProton](https://github.com/NotProtonNot/NotProton) (Steam Play on macOS) | Yes (`--notproton` plugin) | Per-game Steam Compatibility toggles (`plugins/dxca.conf`) + zero-collision `variants/dxca-bridge.conf` on both Rosetta and FEX |
 | [Hadron](https://github.com/Broyojo/hadron) | Yes | Native ARM64 Wine (WoW64 / FEX / ARM64EC) via `--wine-root` / `--prefix` |
 | [Sikarugir](https://github.com/Sikarugir-App) engines | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
 | Heroic / stock WineHQ builds | Yes | x86_64 Wine under Rosetta 2 via `--wine-root` / `--prefix` |
@@ -175,6 +176,32 @@ To remove the overlay and restore `cxbottle.conf` and bottle DLL backups:
 
 ```sh
 ./install.sh --crossover "<BottleName>" --uninstall
+```
+
+### NotProton per-game Steam plugin
+
+For [NotProton](https://github.com/NotProtonNot/NotProton) (Steam Play on macOS
+with CrossOver Rosetta or ARM64/FEX runners), `dxca` ships both a standalone
+NotProton plugin archive (`package_notproton.py` → `install-notproton.sh`) and
+built-in `--notproton` support in `install.sh`:
+
+```sh
+# From a standard dxca release archive:
+./install.sh --notproton
+# Or from a dedicated dxca-notproton archive:
+./install-notproton.sh
+```
+
+This installs `variants/dxca-bridge.conf` (adding only `winedxca.so` +
+`winedxca.dll`, with zero CrossOver version pinning) and `plugins/dxca.conf`
+into `~/Library/Application Support/notproton/`. Restart Steam and enable
+**dxca Audio → Enable dxca CoreAudio offload** per game under
+**Library → [Game] → Properties → Compatibility** (optional WASAPI, XAudio2,
+DirectMusic, XACT, SAPI layers and HRTF/resampler/capture knobs can be toggled
+per game; turning `dxca Audio` off restores original runner DLLs automatically).
+
+```sh
+./install.sh --notproton --uninstall
 ```
 
 If using `dxcaasio.dll` with Windows ASIO hosts, register the COM server once in

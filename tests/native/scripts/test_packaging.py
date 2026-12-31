@@ -15,8 +15,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PACKAGE_SCRIPT = REPO_ROOT / "scripts" / "tools" / "package_release.py"
+PACKAGE_NOTPROTON_SCRIPT = REPO_ROOT / "scripts" / "tools" / "package_notproton.py"
 STAMP_SCRIPT = REPO_ROOT / "scripts" / "tools" / "stamp_wine_builtin.py"
 INSTALL_SH = REPO_ROOT / "packaging" / "install.sh"
+NOTPROTON_PLUGIN_CONF = REPO_ROOT / "packaging" / "notproton" / "dxca.conf"
+NOTPROTON_VARIANT_CONF = REPO_ROOT / "packaging" / "notproton" / "dxca-bridge.conf"
 WINE_BUILTIN_SIG = b"Wine builtin DLL" + b"\x00" * 16
 
 
@@ -777,6 +780,284 @@ class TestPackaging(unittest.TestCase):
                 0,
             )
             self.assertTrue((ov / "keep.txt").is_file())
+
+    def test_notproton_conf_schema_compliance(self) -> None:
+        # Validate packaging/notproton/{dxca.conf,dxca-bridge.conf} against NotProton conf.c rules.
+        import re
+
+        plugin_fields = {
+            "label": 1, "description": 1, "description_on": 16, "section": 1, "on": 1, "off": 1,
+            "depends": 1, "requires": 4, "inject": 1, "env": 16, "overrides": 1, "stage": 1,
+            "stage32": 1, "compatible_with": 8, "tools": 8, "type": 1, "choice": 16, "min": 1,
+            "max": 1, "step": 1, "default": 1, "suffix": 1, "hide_crossover": 1, "apps": 128,
+            "patch": 16, "variants": 8, "group": 1, "improves": 128, "needed_for": 128,
+            "launcher": 1, "launch": 16, "present": 16, "prelaunch": 1, "postexit": 1, "name": 1,
+            "graphics_backends": 1, "processes": 8, "open": 4, "run": 4, "button": 4, "missing": 4,
+        }
+        variant_fields = {"label": 1, "variant": 1, "src": 1, "dst": 1, "build": 8, "remove": 32, "apps": 16}
+
+        def parse_conf(path: Path, is_variant: bool) -> dict[str, list[tuple[str, str]]]:
+            records: dict[str, list[tuple[str, str]]] = {}
+            cur_id: str | None = None
+            allowed = variant_fields if is_variant else plugin_fields
+            for raw_line in path.read_text(encoding="utf-8").splitlines():
+                self.assertLess(len(raw_line), 2048)
+                self.assertNotIn("\t", raw_line)
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                if line.startswith("[") and line.endswith("]"):
+                    cur_id = line[1:-1].strip()
+                    if is_variant:
+                        self.assertRegex(cur_id, r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+                    else:
+                        self.assertRegex(cur_id, r"^NOTPROTON_[A-Z0-9_]+$")
+                        self.assertLess(len(cur_id), 192)
+                    self.assertNotIn(cur_id, records)
+                    records[cur_id] = []
+                    continue
+                self.assertIsNotNone(cur_id, msg=f"field before section header: {line}")
+                k, sep, v = line.partition("=")
+                self.assertEqual(sep, "=", msg=f"missing '=' in {line}")
+                k = k.strip()
+                v = v.strip()
+                self.assertIn(k, allowed, msg=f"unknown field {k!r} in {path.name}")
+                self.assertTrue(v, msg=f"empty value for {k!r} in {cur_id}")
+                records[cur_id].append((k, v))
+            for rec_id, kvs in records.items():
+                counts: dict[str, int] = {}
+                for k, _ in kvs:
+                    counts[k] = counts.get(k, 0) + 1
+                    self.assertLessEqual(counts[k], allowed[k], msg=f"too many {k} in {rec_id}")
+                if is_variant:
+                    self.assertIn("src", counts)
+                    self.assertIn("dst", counts)
+                    dst = dict(kvs)["dst"]
+                    self.assertFalse(dst.startswith("/") or ".." in dst)
+                else:
+                    self.assertIn("label", counts)
+                    kv_map = dict(kvs)
+                    if kv_map.get("type") == "choice":
+                        choices = [val.split("=", 1)[0].strip() for fk, val in kvs if fk == "choice"]
+                        self.assertTrue(choices, msg=f"choice record {rec_id} missing choices")
+                        if "default" in kv_map:
+                            self.assertIn(kv_map["default"], choices)
+            return records
+
+        v_recs = parse_conf(NOTPROTON_VARIANT_CONF, is_variant=True)
+        p_recs = parse_conf(NOTPROTON_PLUGIN_CONF, is_variant=False)
+        self.assertIn("dxca-bridge", v_recs)
+        self.assertIn("NOTPROTON_DXCA", p_recs)
+        for rec_id, kvs in p_recs.items():
+            for fk, fv in kvs:
+                if fk == "variants":
+                    self.assertIn(fv, v_recs)
+                if fk == "depends":
+                    self.assertIn(fv, p_recs)
+                if fk in ("stage", "stage32", "requires"):
+                    self.assertFalse(fv.startswith("/") or ".." in fv)
+
+    def test_notproton_packager_and_installers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Create a synthetic release bundle containing real Wine-builtin-stamped PE stubs.
+            u_arm64 = root / "u-arm64"
+            u_x64 = root / "u-x64"
+            for ud, tag in ((u_arm64, b"FAKE-SO-ARM64"), (u_x64, b"FAKE-SO-X64")):
+                (ud / "src" / "winedxca" / "unix").mkdir(parents=True)
+                (ud / "src" / "winedxca" / "unix" / "winedxca.so").write_bytes(tag)
+
+            pe_x86 = root / "pe-x86"
+            pe_x64 = root / "pe-x64"
+            pe_a64x = root / "pe-a64x"
+            dll_map = {
+                "winedxca.dll": Path("src/winedxca/pe/winedxca.dll"),
+                "avrt.dll": Path("src/avrt/avrt.dll"),
+                "dxcaasio.dll": Path("src/asio/dxcaasio.dll"),
+                "openal32.dll": Path("src/openal/openal32.dll"),
+                "dsound.dll": Path("src/dsound/dsound.dll"),
+                "dsdmo.dll": Path("src/dsound/dsdmo.dll"),
+                "mmdevapi.dll": Path("src/wasapi/mmdevapi.dll"),
+                "xaudio2_9.dll": Path("src/xaudio2/xaudio2_9.dll"),
+                "dmusic.dll": Path("src/dmusic/dmusic.dll"),
+                "xactengine3_7.dll": Path("src/xact/xactengine3_7.dll"),
+                "sapi.dll": Path("src/sapi/sapi.dll"),
+            }
+
+            def make_stamped_pe(tag: bytes) -> bytes:
+                buf = make_minimal_pe(0x80)
+                buf[0x40:0x60] = WINE_BUILTIN_SIG
+                return bytes(buf) + tag
+
+            for pdir, arch_tag in ((pe_x86, b"X86"), (pe_x64, b"X64"), (pe_a64x, b"A64X")):
+                for dll, rel in dll_map.items():
+                    dst = pdir / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    dst.write_bytes(make_stamped_pe(arch_tag + b"-" + dll.encode("ascii")))
+
+            # 1. Test package_notproton.py directly from build dirs (--tarball + --zip).
+            np_out = root / "dxca-notproton-test"
+            p_np = subprocess.run(
+                [
+                    sys.executable,
+                    str(PACKAGE_NOTPROTON_SCRIPT),
+                    "--out",
+                    str(np_out),
+                    "--unix-arm64",
+                    str(u_arm64),
+                    "--unix-x64",
+                    str(u_x64),
+                    "--pe-x86",
+                    str(pe_x86),
+                    "--pe-x64",
+                    str(pe_x64),
+                    "--pe-arm64",
+                    str(root / "missing-a64"),
+                    "--pe-arm64x",
+                    str(pe_a64x),
+                    "--tarball",
+                    "--zip",
+                    "--skip-install-name-audit",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_np.returncode, 0, msg=p_np.stderr)
+            manifest = json.loads((np_out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["kind"], "notproton-plugin")
+            self.assertEqual(manifest["arches"]["unix"], ["aarch64-unix", "x86_64-unix"])
+            self.assertEqual(manifest["arches"]["bridge_pe"], ["i386-windows", "x86_64-windows", "aarch64-windows"])
+            self.assertEqual(manifest["arches"]["stage_pe"], ["i386-windows", "x86_64-windows"])
+            self.assertTrue((root / "dxca-notproton-test.tar.gz").is_file())
+            self.assertTrue((root / "dxca-notproton-test.tar.gz.sha256").is_file())
+            self.assertTrue((root / "dxca-notproton-test.zip").is_file())
+            self.assertTrue((root / "dxca-notproton-test.zip.sha256").is_file())
+
+            # Bridge winedxca.dll MUST keep Wine builtin stamp; staged frontends MUST be unstamped.
+            for barch in ("i386-windows", "x86_64-windows", "aarch64-windows"):
+                raw = (np_out / "dxca" / "bridge" / barch / "winedxca.dll").read_bytes()
+                self.assertEqual(raw[0x40:0x60], WINE_BUILTIN_SIG)
+            for grp, dll in (("core", "dsound.dll"), ("wasapi", "mmdevapi.dll"), ("xaudio2", "xaudio2_9.dll")):
+                for sarch in ("i386-windows", "x86_64-windows"):
+                    raw = (np_out / "dxca" / grp / sarch / dll).read_bytes()
+                    self.assertEqual(raw[0x40:0x60], b"\x00" * 32)
+
+            # 2. Test install-notproton.sh install & uninstall into fake NotProton dir.
+            np_home = root / "notproton_home"
+            p_in = subprocess.run(
+                ["bash", str(np_out / "install-notproton.sh"), "--notproton-dir", str(np_home)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_in.returncode, 0, msg=p_in.stderr)
+            self.assertTrue((np_home / "plugins" / "dxca.conf").is_file())
+            self.assertTrue((np_home / "variants" / "dxca-bridge.conf").is_file())
+            self.assertTrue((np_home / "dxca" / ".dxca-notproton").is_file())
+            self.assertTrue((np_home / "dxca" / "bridge" / "aarch64-unix" / "winedxca.so").is_file())
+
+            p_un = subprocess.run(
+                ["bash", str(np_out / "install-notproton.sh"), "--notproton-dir", str(np_home), "--uninstall"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_un.returncode, 0, msg=p_un.stderr)
+            self.assertFalse((np_home / "plugins" / "dxca.conf").exists())
+            self.assertFalse((np_home / "variants" / "dxca-bridge.conf").exists())
+            self.assertFalse((np_home / "dxca").exists())
+
+            # 3. Test standard package_release.py bundle + install.sh --notproton + --from-bundle.
+            std_bundle = root / "std_bundle"
+            p_std = subprocess.run(
+                [
+                    sys.executable,
+                    str(PACKAGE_SCRIPT),
+                    "--out",
+                    str(std_bundle),
+                    "--unix-arm64",
+                    str(u_arm64),
+                    "--unix-x64",
+                    str(u_x64),
+                    "--pe-x86",
+                    str(pe_x86),
+                    "--pe-x64",
+                    str(pe_x64),
+                    "--pe-arm64ec",
+                    str(root / "missing-a64ec"),
+                    "--pe-arm64",
+                    str(root / "missing-a64"),
+                    "--pe-arm64x",
+                    str(pe_a64x),
+                    "--skip-install-name-audit",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_std.returncode, 0, msg=p_std.stderr)
+            self.assertTrue((std_bundle / "notproton" / "dxca.conf").is_file())
+            self.assertTrue((std_bundle / "notproton" / "dxca-bridge.conf").is_file())
+
+            np_home2 = root / "notproton_home2"
+            p_sh = subprocess.run(
+                ["bash", str(std_bundle / "install.sh"), "--notproton", "--notproton-dir", str(np_home2)],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_sh.returncode, 0, msg=p_sh.stderr)
+            self.assertEqual(
+                (np_home2 / "dxca" / "bridge" / "aarch64-windows" / "winedxca.dll").read_bytes()[0x40:0x60],
+                WINE_BUILTIN_SIG,
+            )
+            self.assertEqual(
+                (np_home2 / "dxca" / "core" / "i386-windows" / "dsound.dll").read_bytes()[0x40:0x60],
+                b"\x00" * 32,
+            )
+            p_sh_un = subprocess.run(
+                ["bash", str(std_bundle / "install.sh"), "--notproton", "--notproton-dir", str(np_home2), "--uninstall"],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_sh_un.returncode, 0, msg=p_sh_un.stderr)
+            self.assertFalse((np_home2 / "dxca").exists())
+
+            # Refuse to overwrite unmarked dxca/ dir.
+            (np_home2 / "dxca").mkdir(parents=True)
+            (np_home2 / "dxca" / "keep.txt").write_text("user", encoding="utf-8")
+            self.assertNotEqual(
+                subprocess.run(
+                    ["bash", str(std_bundle / "install.sh"), "--notproton", "--notproton-dir", str(np_home2)],
+                    capture_output=True,
+                ).returncode,
+                0,
+            )
+            self.assertTrue((np_home2 / "dxca" / "keep.txt").is_file())
+
+            # Also verify package_notproton.py --from-bundle mode.
+            np_from_b = root / "dxca-notproton-from-bundle"
+            p_fb = subprocess.run(
+                [
+                    sys.executable,
+                    str(PACKAGE_NOTPROTON_SCRIPT),
+                    "--from-bundle",
+                    str(std_bundle),
+                    "--out",
+                    str(np_from_b),
+                    "--skip-install-name-audit",
+                ],
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            self.assertEqual(p_fb.returncode, 0, msg=p_fb.stderr)
+            self.assertEqual(
+                (np_from_b / "dxca" / "core" / "x86_64-windows" / "openal32.dll").read_bytes()[0x40:0x60],
+                b"\x00" * 32,
+            )
 
 
 if __name__ == "__main__":
