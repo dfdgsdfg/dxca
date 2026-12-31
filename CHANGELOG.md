@@ -4,6 +4,18 @@ All notable changes to **dxca** are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
+### Added
+- **Standalone Per-Prefix Isolated Install (`install.sh --prefix`):** Added `--prefix <path>` standalone mode without `--wine-root`, creating an isolated `<prefix>/.dxca/{lib/wine,env.sh,dxca-wine}` `WINEDLLPATH` overlay (with automatic ad-hoc Mach-O codesigning and pre-existing `WINEDLLPATH` preservation for DXMT coexistence) and staging `drive_c/windows/{syswow64,system32}` with `.dxca_orig` backups while leaving the Wine distribution root completely untouched (`--uninstall` restores original prefix DLLs and guards `.dxca` via `.dxca-prefix-overlay`).
+- **NotProton Per-Game Steam Plugin & Dedicated Packager:** Added `packaging/notproton/{dxca.conf,dxca-bridge.conf,install-notproton.sh,README.txt}`, `scripts/tools/package_notproton.py`, `package_release.py` integration, and `install.sh --notproton [--notproton-dir <dir>] [--uninstall]`:
+  - Zero-collision runner variant (`variants/dxca-bridge.conf`) supplying only `winedxca.so` + Wine-builtin-stamped `winedxca.dll` (`i386`, `x86_64`, hybrid `ARM64X`), requiring zero CrossOver version pinning across both Rosetta and ARM64/FEX runners.
+  - Per-game Steam Compatibility toggles (`plugins/dxca.conf`) staging unstamped native PE frontend DLLs by API group (`core`, `wasapi`, `xaudio2`, `dmusic`, `xact`, `sapi`) with `=n,b` overrides and per-game `DXCA_*` dropdown controls (`DXCA_HRTF`, `DXCA_HRTF_PROFILE`, `DXCA_RESAMPLER`, `DXCA_CAPTURE`, `DXCA_MUTE_ON_FOCUS_LOST`).
+- **Packaging Tests & Documentation:** Added `test_standalone_prefix_isolated_install_wrapper_and_uninstall`, `test_notproton_conf_schema_compliance`, and `test_notproton_packager_and_installers` to `tests/native/scripts/test_packaging.py` (9/9 passing) plus updated `README.md` and `packaging/README.txt`.
+
+### Changed
+- **README Cleanup:** Removed Gcenx references from `README.md` (`5feeb2a`).
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
@@ -116,7 +128,8 @@ All notable changes to **dxca** are documented in this file.
 ### License
 - Licensed under **LGPL-2.1-or-later** (`LICENSE`).
 
-[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/dfdgsdfg/dxca/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/dfdgsdfg/dxca/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/dfdgsdfg/dxca/compare/v0.2.3...v0.3.0
 [0.2.3]: https://github.com/dfdgsdfg/dxca/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/dfdgsdfg/dxca/compare/v0.2.1...v0.2.2
